@@ -65,7 +65,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_canvasGroupGuide") || Exists("m_imgGuideHand"), Is.False, "没有引导时画面收起");
     }
 
-    /// <summary>显示一句，逐帧核对手指从抬起到按下（半次轻点，0.575 秒）；<paramref name="shot"/> 不为空时取图。</summary>
+    /// <summary>显示一句，逐帧核对手指从抬起到按下（半次轻点）；<paramref name="shot"/> 不为空时取图。</summary>
     private static IEnumerator CheckGuide(RenderTexture screen, string shot, MergeGuideLine line, int boxes, params GameObject[] targets)
     {
         string what = $"{screen.name} {line.Key}";
@@ -94,7 +94,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator WatchHand(RenderTexture screen, string what, Camera camera, Rect[] parts, Rect node)
     {
         var hand = Find("m_imgGuideHand");
-        for (float end = Time.realtimeSinceStartup + 0.6f; Time.realtimeSinceStartup < end;)
+        float press = IntroBoard().Guide.Settings.TapSeconds / 2;
+        for (float end = Time.realtimeSinceStartup + press + 0.03f; Time.realtimeSinceStartup < end;)
         {
             var rect = ScreenRect(hand, camera);
             Vector2 tip = RectTransformUtility.WorldToScreenPoint(camera, hand.transform.position);
@@ -107,12 +108,20 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 现在画着的引导：高亮框数对，对话整体在这一档画面内、不盖任何目标。返回界面相机、对话各部分和目标在屏幕上的矩形。
+    /// 现在画着的引导：高亮框数对、都在画面内（箭头画在两框之间，随框在内），对话整体在这一档画面内、不盖任何目标。
+    /// 返回界面相机、对话各部分和目标在屏幕上的矩形。
     /// </summary>
     private static (Camera Camera, Rect[] Parts, Rect[] Nodes) AssertGuideDrawn(RenderTexture screen, string what, int boxes,
         params GameObject[] targets)
     {
-        Assert.That(IntroBoard().Guide.Boxes.Count, Is.EqualTo(boxes), $"{what}：高亮框数");
+        var guide = IntroBoard().Guide;
+        Assert.That(guide.Boxes.Count, Is.EqualTo(boxes), $"{what}：高亮框数");
+        var canvas = guide.rectTransform.rect;
+        foreach (var box in guide.Boxes)
+        {
+            Assert.That(box.Left >= -0.5f && box.Top >= -0.5f && box.Right <= canvas.width + 0.5f && box.Bottom <= canvas.height + 0.5f, Is.True,
+                $"{what}：高亮框 左 {box.Left} 上 {box.Top} 右 {box.Right} 下 {box.Bottom} 在画面 {canvas.size} 内");
+        }
         var dialogue = Find("m_btnGuideDialogue");
         var camera = dialogue.GetComponentInParent<GraphicRaycaster>().eventCamera;
         Assert.That(camera.targetTexture, Is.SameAs(screen), $"{what}：界面画在这一档的纹理上");

@@ -180,10 +180,13 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(content.anchoredPosition.x, Is.Zero.Within(1e-3f), "一开始在最前");
         Assert.That(FullyInView(card), Is.False, "化妆品订单没有完整露出");
 
+        // 玩家滑走后停手多久滑回来，引导画面出现后从动效资源现读。
+        float back = 0;
+
         // 每帧看：没到位不高亮。
         IEnumerator ShownAt(float x, string what)
         {
-            float end = Time.realtimeSinceStartup + 4;
+            float end = Time.realtimeSinceStartup + 4 + back;
             bool moved = false;
             while (!GuideShown())
             {
@@ -198,6 +201,7 @@ public sealed partial class OfflineMergeBoardTests
         GuideOn();
         yield return ShownAt(home, "滑到化妆品订单");
         Assert.That(FullyInView(card) && Says(SAY_BRUSH_ORDER), Is.True, "订单完整露出");
+        back = IntroBoard().Guide.Settings.RailReturnSeconds;
 
         using (var touch = new VirtualTouch())
         {
@@ -208,14 +212,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
             float held = content.anchoredPosition.x;
             Assert.That(held, Is.GreaterThan(home + 100), "玩家把订单栏滑走了");
-            for (float end = Time.realtimeSinceStartup + 2.4f; Time.realtimeSinceStartup < end;)
+            for (float end = Time.realtimeSinceStartup + back + 0.4f; Time.realtimeSinceStartup < end;)
             {
                 Assert.That(GuideShown(), Is.False, "按着订单栏时收起");
                 Assert.That(content.anchoredPosition.x, Is.EqualTo(held).Within(1f), "按着时不抢");
                 yield return null;
             }
             yield return touch.Release(1);
-            for (float end = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < end;)
+            for (float end = Time.realtimeSinceStartup + back * 0.75f; Time.realtimeSinceStartup < end;)
             {
                 Assert.That(content.anchoredPosition.x, Is.GreaterThan(home + 100), "刚松手不抢");
                 yield return null;
@@ -226,6 +230,66 @@ public sealed partial class OfflineMergeBoardTests
         yield return SeeMakeupOrder(card.gameObject);
         yield return ShownAt(0, "滑回临时奖励仓");
         Assert.That(Says(TextOf(SAY_BRUSH_DEPOT, GUIDE_BRUSH_ID)), Is.True, "下一句是取刷子");
+    }
+
+    /// <summary>教看化妆品订单时，点那张卡的角色处也打开它的详情；别的卡、说这句之前和看过之后，角色处都不接点击。</summary>
+    [UnityTest]
+    public IEnumerator BoardGuideOpensTheTaughtOrderFromTheWholeCard() => Run(OnPointerBoard(WholeCardSteps, ArrangeEmptyGuideBoard));
+
+    private static IEnumerator WholeCardSteps(IMergeBoardSession session)
+    {
+        yield return OpenOnDay(session, 4);
+        var cards = OrderCards();
+        GameObject Body(string name) => Find(cards.First(item => item.name == name).gameObject, "m_rectCard");
+        // 卡中心是角色，需求图标在它下面。
+        bool Clickable(GameObject body) => UnityEngine.EventSystems.ExecuteEvents
+            .GetEventHandler<UnityEngine.EventSystems.IPointerClickHandler>(RaycastTop(ScreenCenter(body))) == body;
+        Assert.That(Clickable(Body("MergeOrder0")), Is.False, "没有引导时角色处不接点击");
+
+        GuideOn();
+        yield return WaitSays(SAY_BRUSH_ORDER, "教看化妆品订单");
+        var taught = Body("MergeOrder1");
+        Assert.That(Clickable(taught), Is.True, "教的这张整张能点");
+        Assert.That(Clickable(Body("MergeOrder2")), Is.False, "旁边的卡照旧");
+        yield return ClickDetailButton(taught);
+        yield return WaitFor(DetailShown, "详情打开");
+        int need = session.Rules.Orders[session.Rules.Days[3].OrderIds[1]].Requirements[0].PieceId;
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(new MergeBoardTexts().PieceName(need)), "打开的是它要的棋子");
+        yield return CloseDetailOnce();
+        yield return WaitSays(TextOf(SAY_BRUSH_DEPOT, GUIDE_BRUSH_ID), "看过之后说下一句");
+        Assert.That(Clickable(Body("MergeOrder0")), Is.False, "看过之后都不接点击");
+        Assert.That(taught.GetComponent<UnityEngine.UI.Button>().enabled, Is.False, "教过的那张也恢复原样");
+    }
+
+    /// <summary>引导关着时，按住订单栏不打断“订单刚备齐时回到最前”的滑动。</summary>
+    [UnityTest]
+    public IEnumerator BoardGuideOffLeavesTheOrderBarAlone() => Run(OnPointerBoard(GuideOffSlideSteps, ArrangeEmptyGuideBoard));
+
+    private static IEnumerator GuideOffSlideSteps(IMergeBoardSession session)
+    {
+        var content = (RectTransform)Find("m_rectOrderContent").transform;
+        using var touch = new VirtualTouch();
+        yield return SlideOrderBar(touch, -0.7f);
+        yield return new WaitForSecondsRealtime(0.5f);
+        float away = content.anchoredPosition.x;
+        Assert.That(away, Is.LessThan(-100f), "玩家把订单栏滑走了");
+
+        float timeScale = Time.timeScale;
+        try
+        {
+            // 放慢，好在滑动途中按下。
+            Time.timeScale = 0.1f;
+            PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds[0]]);
+            yield return WaitFor(() => content.anchoredPosition.x > away + 1f, "开始滑回最前");
+            yield return touch.Press(1, ScreenCenter(Find("m_rectOrderScroll")));
+            Assert.That(content.anchoredPosition.x, Is.LessThan(-1f), "按下时还没滑到");
+            yield return WaitFor(() => content.anchoredPosition.x > -1f, "按着也滑到最前", 6);
+            yield return touch.Release(1);
+        }
+        finally
+        {
+            Time.timeScale = timeScale;
+        }
     }
 
     /// <summary>订单卡左右都在订单栏视口里。</summary>

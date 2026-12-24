@@ -21,13 +21,13 @@ public sealed partial class OfflineMergeBoardTests
     private const int NOTE_DEFAULT = 51000534, NOTE_SCHEDULE = 51000535, NOTE_DEPOT = 51000536, NOTE_FULL = 51000537,
         NOTE_NEW_BAG = 51000538, NOTE_BRUSH_PAIR = 51000539, NOTE_POUCH = 51000540, NOTE_READY = 51000541, NOTE_UPGRADE = 51000542;
 
-    /// <summary>换掉两种手指的等待，其余照正式配置；棋盘页打开时读一次。</summary>
+    /// <summary>换掉两种手指的等待，并让它们开放到 <see cref="HAND_DAY"/>，其余照正式配置；棋盘页打开时读一次。</summary>
     private static IDisposable HandSeconds(float depot, params float[] emitter)
     {
         var real = BoardGuideConfigMgr.Instance.Config;
         return BoardGuideConfigMgr.OverrideForTests(new BoardGuideConfig
         {
-            HandLastDay = real.HandLastDay, EmitterHandWaitSeconds = emitter.ToList(), DepotHandIdleSeconds = depot,
+            HandLastDay = HAND_DAY, EmitterHandWaitSeconds = emitter.ToList(), DepotHandIdleSeconds = depot,
             BoardFullIdleSeconds = real.BoardFullIdleSeconds, FirstOrderTipSeconds = real.FirstOrderTipSeconds,
             NewBagTipSeconds = real.NewBagTipSeconds, OpeningPieceIds = real.OpeningPieceIds, SuitcaseId = real.SuitcaseId,
             DoubleSuitcaseId = real.DoubleSuitcaseId, FirstBagId = real.FirstBagId, HatPieceIds = real.HatPieceIds,
@@ -58,10 +58,7 @@ public sealed partial class OfflineMergeBoardTests
     private static void AssertHandOn(GameObject node, string what)
     {
         Assert.That(Exists("m_imgGuideHand"), Is.True, $"{what}：有手指");
-        var hand = Find("m_imgGuideHand");
-        var camera = hand.GetComponentInParent<UnityEngine.UI.GraphicRaycaster>().eventCamera;
-        Assert.That(ScreenRect(node, camera).Contains(RectTransformUtility.WorldToScreenPoint(camera, hand.transform.position)), Is.True,
-            $"{what}：指尖在 {node.name} 里");
+        Assert.That(HandOn(node), Is.True, $"{what}：指尖在 {node.name} 里");
         Assert.That(Exists("m_canvasGroupGuide"), Is.False, $"{what}：只有手指");
     }
 
@@ -119,7 +116,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => Exists("m_imgGuideHand"), "按着切到后台，回来抬起后从头等", 4);
         }
 
-        yield return SwitchGuide(51000533);
+        yield return SwitchGuide(TIP_GUIDE_OFF);
         yield return NoHandFor(waits.Max() + 0.5f, "从 GM 面板关掉");
     }
 
@@ -247,23 +244,25 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(turns, Is.GreaterThanOrEqualTo(4), "手指和合成吸引轮流");
 
         PutGuidePiece(session, HAND_EMITTER, EmitterForFirstOrder(session));
-        yield return WaitFor(() => Exists("m_imgGuideHand") && !Moving() && HandOn($"MergeCell{HAND_EMITTER}"), "发射器手指", emitterWait + 2);
+        var emitter = Find($"MergeCell{HAND_EMITTER}");
+        yield return WaitFor(() => !Moving() && HandOn(emitter), "发射器手指", emitterWait + 2);
         yield return new WaitForSecondsRealtime(0.2f);
         for (float end = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < end;)
         {
             Assert.That(Moving(), Is.False, "发射器手指显示时合成吸引停播");
-            Assert.That(HandOn($"MergeCell{HAND_EMITTER}"), Is.True, "发射器手指一直在");
+            Assert.That(HandOn(emitter), Is.True, "发射器手指一直在");
             yield return null;
         }
     }
 
-    private static bool HandOn(string node)
+    /// <summary>有手指，并且指尖落在 <paramref name="node"/> 里。</summary>
+    private static bool HandOn(GameObject node)
     {
         if (!Exists("m_imgGuideHand"))
             return false;
         var hand = Find("m_imgGuideHand");
         var camera = hand.GetComponentInParent<UnityEngine.UI.GraphicRaycaster>().eventCamera;
-        return ScreenRect(Find(node), camera).Contains(RectTransformUtility.WorldToScreenPoint(camera, hand.transform.position));
+        return ScreenRect(node, camera).Contains(RectTransformUtility.WorldToScreenPoint(camera, hand.transform.position));
     }
 
     /// <summary>三档屏幕上只有手指的两种提示：整只手在画面内，指尖在目标里，不盖目标中心。</summary>
@@ -282,7 +281,7 @@ public sealed partial class OfflineMergeBoardTests
             string what = $"{target.name} {shot}";
             if (shot == "2-emitter")
                 PutGuidePiece(session, HAND_EMITTER, EmitterForFirstOrder(session));
-            yield return WaitFor(() => HandOn(node), what, 4);
+            yield return WaitFor(() => HandOn(Find(node)), what, 4);
             AssertHandOn(Find(node), what);
             yield return CaptureTarget(target, $"{target.name}-{shot}");
             yield return WatchHand(target, what, camera, Array.Empty<Rect>(), ScreenRect(Find(node), camera));
@@ -356,8 +355,10 @@ public sealed partial class OfflineMergeBoardTests
         }
         IEnumerator Stays(string what)
         {
+            // 比会滑回来的句子的停手时间再久一点。
+            float rest = IntroBoard().Guide.Settings.RailReturnSeconds + 0.8f;
             float held = content.anchoredPosition.x;
-            for (float end = Time.realtimeSinceStartup + 2.8f; Time.realtimeSinceStartup < end;)
+            for (float end = Time.realtimeSinceStartup + rest; Time.realtimeSinceStartup < end;)
             {
                 Assert.That(content.anchoredPosition.x, Is.EqualTo(held).Within(1f), $"{what}：不滑回来");
                 yield return null;

@@ -24,6 +24,8 @@ public sealed partial class OfflineMergeBoardTests
     private const int SAY_HANGERS = 51000482, SAY_AGAIN = 51000484, SAY_MASKED = 51000486, SAY_SUITCASE = 51000521,
         SAY_TAP_SUITCASE = 51000522, SAY_HATS = 51000518, SAY_DELIVER = 51000512, SAY_FIRST_ORDER = 51000516, SAY_PHOTO = 51000488,
         SAY_CLAIM = 51000489, SAY_UPGRADE_BOX = 51000528;
+    // 点 GM 开关后的提示。
+    private const int TIP_GUIDE_ON = 51000532, TIP_GUIDE_OFF = 51000533;
 
     /// <summary>打开引导并忘掉离线棋盘的记录；棋盘下一帧开始显示。夹具在每条用例开头关上（<see cref="LoadLogin"/>）。</summary>
     private static void GuideOn()
@@ -78,8 +80,8 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 三步依次出现；每一步里拖别的棋子、入包、点订单需求都不生效，合成表现播放中、对话收起后也一样；
-    /// 顶栏商城照常打开，开着时引导收起。三步做完后别的棋子可以移动。
+    /// 第一步里拖别的棋子、入包、点订单需求都不生效，对话收起后、合成表现播放中也一样；做完三步后别的棋子可以移动。
+    /// 每一步各挡哪些操作由 GameClientTests 的同名用例覆盖。
     /// </summary>
     [UnityTest]
     public IEnumerator BoardGuideOpeningOnlyAcceptsTheTaughtPair() => Run(OnPointerBoard(OpeningOnlySteps, ArrangeOpeningBoard));
@@ -87,42 +89,34 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OpeningOnlySteps(IMergeBoardSession session)
     {
         GuideOn();
-        var steps = new[]
-        {
-            (From: TEACH_FIRST, To: TEACH_SECOND, Text: SAY_HANGERS), (TEACH_SECOND, TEACH_THIRD, SAY_AGAIN),
-            (TEACH_THIRD, TEACH_MASKED, SAY_MASKED)
-        };
-        foreach (var (from, to, text) in steps)
-        {
-            string step = G.R(text);
-            yield return WaitSays(text, "开局教学");
-            Assert.That(IntroBoard().Guide.Boxes.Count, Is.EqualTo(to == TEACH_MASKED ? 2 : 1), $"{step}：相邻两格一个框，斜着的各一个");
-            yield return Capture($"board-guide-opening-{from}");
-            // 同一文案正在显示时不重新计时：先等上一步末尾的那条消失，再核对这一步提示了。
-            yield return WaitFor(() => TipText() == null, $"{step}：上一条提示消失", 3);
-            yield return Unchanged(session, $"{step} 拖别的棋子", Drag(SPARE_A, SPARE_EMPTY));
-            yield return WaitFor(() => TipText() == step, $"{step}：重新强调", 3);
-            yield return Unchanged(session, $"{step} 入包", DragToBag(SPARE_A));
-            var need = OrderSlots(OrderCards().First(card => card.name == "MergeOrder0").gameObject, "m_itemRequirement")[0];
-            yield return Unchanged(session, $"{step} 点订单", ClickDetailButton(Find(need, "m_btnIcon")));
-            Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False, $"{step}：点订单不打开详情");
+        yield return WaitSays(SAY_HANGERS, "第一步");
+        yield return Capture($"board-guide-opening-{TEACH_FIRST}");
+        yield return Unchanged(session, "拖别的棋子", Drag(SPARE_A, SPARE_EMPTY));
+        yield return WaitFor(() => TipText() == G.R(SAY_HANGERS), "重新强调", 3);
+        yield return Unchanged(session, "入包", DragToBag(SPARE_A));
+        var need = OrderSlots(OrderCards().First(card => card.name == "MergeOrder0").gameObject, "m_itemRequirement")[0];
+        yield return Unchanged(session, "点订单", ClickDetailButton(Find(need, "m_btnIcon")));
+        Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False, "点订单不打开详情");
 
-            Assert.That(Says(text), Is.True, $"{step}：对话还在");
-            ScreenPointer.Press(ScreenCenter(Find("m_textGuideText")), Find("m_btnGuideDialogue")).Release();
-            yield return null;
-            Assert.That(Exists("m_btnGuideDialogue"), Is.False, $"{step}：对话已收起");
-            yield return Unchanged(session, $"{step} 收起后拖别的棋子", Drag(SPARE_A, SPARE_EMPTY));
+        Assert.That(Says(SAY_HANGERS), Is.True, "对话还在");
+        ScreenPointer.Press(ScreenCenter(Find("m_textGuideText")), Find("m_btnGuideDialogue")).Release();
+        yield return null;
+        Assert.That(Exists("m_btnGuideDialogue"), Is.False, "对话已收起");
+        yield return Unchanged(session, "收起后拖别的棋子", Drag(SPARE_A, SPARE_EMPTY));
 
-            // 合成松手的同一帧表现还在播。
-            var pointer = ScreenPointer.Press(CellCenter(from), Find($"MergeCell{from}"));
-            pointer.MoveTo(CellCenter(to));
-            pointer.Release();
-            Assert.That(session.State.Cells[from], Is.Zero, $"{step}：教学的一对合成");
-            Assert.That(IntroBoard().Idle, Is.False, $"{step}：合成表现在播");
-            if (to == TEACH_MASKED)
-                break;
-            yield return Unchanged(session, $"{step} 表现播放中拖别的棋子", Drag(SPARE_A, SPARE_EMPTY));
-        }
+        // 合成松手的同一帧表现还在播。
+        var pointer = ScreenPointer.Press(CellCenter(TEACH_FIRST), Find($"MergeCell{TEACH_FIRST}"));
+        pointer.MoveTo(CellCenter(TEACH_SECOND));
+        pointer.Release();
+        Assert.That(session.State.Cells[TEACH_FIRST], Is.Zero, "教学的一对合成");
+        Assert.That(IntroBoard().Idle, Is.False, "合成表现在播");
+        yield return Unchanged(session, "表现播放中拖别的棋子", Drag(SPARE_A, SPARE_EMPTY));
+
+        yield return WaitSays(SAY_AGAIN, "第二步");
+        yield return Drag(TEACH_SECOND, TEACH_THIRD);
+        yield return WaitSays(SAY_MASKED, "第三步");
+        yield return Capture($"board-guide-opening-{TEACH_THIRD}");
+        yield return Drag(TEACH_THIRD, TEACH_MASKED);
         yield return WaitSays(SAY_TAP_SUITCASE, "三步之后");
         yield return Drag(SPARE_A, SPARE_EMPTY);
         Assert.That(session.State.Cells[SPARE_EMPTY], Is.EqualTo(SPARE_ID), "三步做完后别的棋子可以移动");
@@ -197,7 +191,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         GuideOn();
         yield return WaitSays(SAY_HANGERS, "打开着");
-        yield return SwitchGuide(51000533);
+        yield return SwitchGuide(TIP_GUIDE_OFF);
         Assert.That(BoardGuideSaveData.Get.GuideOn, Is.False, "存进本机存档");
         yield return Capture("board-guide-off");
         Assert.That(GuideShown(), Is.False, "对话和高亮都不出现");
@@ -214,7 +208,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
         }
 
-        yield return SwitchGuide(51000532);
+        yield return SwitchGuide(TIP_GUIDE_ON);
         yield return WaitSays(SAY_HANGERS, "再打开后恢复");
         yield return Unchanged(session, "恢复后拖别的棋子", Drag(SPARE_EMPTY, SPARE_A));
     }
@@ -350,57 +344,26 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 记录存在本机存档里：离线棋盘用过背包后，重开棋盘还记得，别的账号没有；清空离线存档时一起清掉，账号的不动。
-    /// 没有记录且已在第 3 天时，棋盘上有第 1、2 天要教的棋子也不出现引导，不限制操作。
+    /// 离线棋盘入过包就记进本机存档的离线记录，清空离线存档时一起清掉、从头教起。
+    /// 按账号隔离、已过的天不补教由 GameClientTests 的 BoardGuideRecordsStayWithTheAccount 覆盖。
     /// </summary>
     [UnityTest]
-    public IEnumerator BoardGuideRecordsStayWithTheAccount() => Run(OnPointerBoard(RecordSteps, ArrangeOpeningBoard));
+    public IEnumerator BoardGuideRecordsAreClearedWithTheSave() => Run(OnPointerBoard(RecordSteps, ArrangeOpeningBoard));
 
     private static IEnumerator RecordSteps(IMergeBoardSession session)
     {
-        var save = BoardGuideSaveData.Get;
-        MergeGuideRecords Offline() => MergeGuideRecords.Offline(save);
-        MergeGuideRecords Account(ulong role) => MergeGuideRecords.Online(save, 1, role);
-        GuideOn();
-        Account(7).Clear();
-        Account(8).Clear();
-        Account(8).Mark(MergeGuideFact.MadeFirstBag);
-
-        // 关着引导也照样记。
-        save.GuideOn = false;
-        yield return null;
+        bool UsedBag() => MergeGuideRecords.Offline(BoardGuideSaveData.Get).Has(MergeGuideFact.UsedBag);
+        MergeGuideRecords.Offline(BoardGuideSaveData.Get).Clear();
+        // 引导关着时入包，照样记。
         yield return DragToBag(SPARE_A);
         Assert.That(session.State.Backpack.Count, Is.EqualTo(1), "已入包");
-        Assert.That(Offline().Has(MergeGuideFact.UsedBag), Is.True, "离线棋盘记下用过背包");
-        Assert.That(Account(7).Has(MergeGuideFact.UsedBag) || Account(8).Has(MergeGuideFact.UsedBag), Is.False, "两个账号都不受影响");
-        Assert.That(Account(7).Has(MergeGuideFact.MadeFirstBag) || Offline().Has(MergeGuideFact.MadeFirstBag), Is.False,
-            "8 号账号的记录不影响别人");
+        Assert.That(UsedBag(), Is.True, "离线棋盘记下用过背包");
 
-        // 第 3 天，没有记录。
-        FastForwardTo(session, 3);
-        yield return WaitFor(() => Exists(nameof(MergeNewDayPopupUI)) || IntroBoard().Idle, "换天表现", 30);
-        GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-        yield return null;
-        GuideOn();
-        GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
-        yield return OpenBoard(session);
-        yield return WaitForIdle();
-        Assert.That(Offline().Has(MergeGuideFact.UsedBag), Is.False, "从没有记录开始");
-        for (float end = Time.realtimeSinceStartup + 1f; Time.realtimeSinceStartup < end;)
-        {
-            Assert.That(Exists("m_canvasGroupGuide"), Is.False, "第 3 天不出现第 1、2 天的内容");
-            yield return null;
-        }
-        yield return Capture("board-guide-third-day");
-
-        // 确认清空：回到开局，离线记录一起清，账号的还在。
-        Offline().Mark(MergeGuideFact.UsedBag);
+        BoardGuideSaveData.Get.GuideOn = true;
         yield return Click(Find("m_btnClear"));
         yield return Click(Find("m_btnClear"));
         yield return WaitSays(SAY_HANGERS, "清空后从头教");
-        Assert.That(Offline().Has(MergeGuideFact.UsedBag), Is.False, "离线记录一起清掉");
-        Assert.That(Account(8).Has(MergeGuideFact.MadeFirstBag), Is.True, "账号的记录不动");
-        Account(8).Clear();
+        Assert.That(UsedBag(), Is.False, "离线记录一起清掉");
     }
 
     /// <summary>
