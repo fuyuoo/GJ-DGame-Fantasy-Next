@@ -426,16 +426,9 @@ public sealed partial class OnlineMergeBoardTests
 
     private static IEnumerator FinishTheLastTwo(OnlineFixture online)
     {
-        // 用例隔离了本机存储，草稿改存在这份字典里，重登后换了棋盘页也读得到。
-        StarScheduleDraft.StoreForTests = new Dictionary<string, object>();
-        try
-        {
-            yield return FinishTheLastTwoSteps(online);
-        }
-        finally
-        {
-            StarScheduleDraft.StoreForTests = null;
-        }
+        // 用例隔离了本机存储，草稿改存在内存里，重登后换了棋盘页也读得到。
+        using var drafts = StarScheduleDraft.Store.OverrideForTests();
+        yield return FinishTheLastTwoSteps(online);
     }
 
     private static IEnumerator FinishTheLastTwoSteps(OnlineFixture online)

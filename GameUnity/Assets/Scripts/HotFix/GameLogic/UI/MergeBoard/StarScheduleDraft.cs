@@ -9,9 +9,6 @@ namespace GameLogic
     /// <summary>仅保留拍照之前的选色和稳定节点。联机按区服与角色隔离，离线只随本次棋盘保留。</summary>
     internal sealed class StarScheduleDraft
     {
-        /// <summary>用例运行时本机存储被隔离、写入丢弃；用例给一份字典代替它，重登后还能读到草稿。</summary>
-        internal static Dictionary<string, object> StoreForTests;
-
         string m_key;
         int m_selection;
         internal ScheduleInk Ink { get; private set; }
@@ -27,11 +24,11 @@ namespace GameLogic
             if (m_key == key) return;
             m_key = key;
             Ink = null;
-            AtBottle = !IsLocal && row.Template == MergeScheduleTemplate.Campaign && Has(key + ".bottle") && Number(key + ".bottle") == 1;
-            AtWings = !IsLocal && row.Template == MergeScheduleTemplate.EncoreConcert && Has(key + ".wings") && Number(key + ".wings") == 1;
-            if (row.RequiresInk && !IsLocal && Has(key + ".ink"))
+            AtBottle = !IsLocal && row.Template == MergeScheduleTemplate.Campaign && Store.Has(key + ".bottle") && Store.Number(key + ".bottle") == 1;
+            AtWings = !IsLocal && row.Template == MergeScheduleTemplate.EncoreConcert && Store.Has(key + ".wings") && Store.Number(key + ".wings") == 1;
+            if (row.RequiresInk && !IsLocal && Store.Has(key + ".ink"))
             {
-                string encoded = StoreForTests != null ? (string)StoreForTests[key + ".ink"] : Preferences.GetString(key + ".ink");
+                string encoded = Store.Text(key + ".ink");
                 var bytes = new byte[ScheduleInk.MaxBytes];
                 if (encoded.Length <= (ScheduleInk.MaxBytes + 2) / 3 * 4 &&
                     Convert.TryFromBase64String(encoded, bytes, out int count))
@@ -41,25 +38,10 @@ namespace GameLogic
                 }
             }
             // 存储被隔离时 GetInt 返回 -1，正好也是第一色的取景草稿。仅在键存在时解释带符号色号。
-            m_selection = !IsLocal && Has(key) ? Number(key) : 0;
+            m_selection = !IsLocal && Store.Has(key) ? Store.Number(key) : 0;
         }
 
         bool IsLocal => m_key.StartsWith("StarDraft.local.", System.StringComparison.Ordinal);
-
-        static bool Has(string key) => StoreForTests?.ContainsKey(key) ?? Preferences.HasKey(key);
-        static int Number(string key) => StoreForTests != null ? (int)StoreForTests[key] : Preferences.GetInt(key);
-
-        static void Save(string key, int value)
-        {
-            if (StoreForTests != null) StoreForTests[key] = value;
-            else Preferences.SetInt(key, value);
-        }
-
-        static void Drop(string key)
-        {
-            if (StoreForTests != null) StoreForTests.Remove(key);
-            else Preferences.DeleteKey(key);
-        }
 
         public bool Resume(MergeScheduleConfig row, out int index, out bool camera)
         {
@@ -74,7 +56,7 @@ namespace GameLogic
         public void Remember(int choice, bool camera)
         {
             m_selection = camera ? -choice : choice;
-            if (!IsLocal) Save(m_key, m_selection);
+            if (!IsLocal) Store.Save(m_key, m_selection);
         }
 
         internal void RememberInk(int choice, ScheduleInk ink, bool camera)
@@ -82,10 +64,8 @@ namespace GameLogic
             Ink = ink;
             if (!IsLocal)
             {
-                string encoded = ink == null ? null : Convert.ToBase64String(ink.Copy());
-                if (ink == null) Drop(m_key + ".ink");
-                else if (StoreForTests != null) StoreForTests[m_key + ".ink"] = encoded;
-                else Preferences.SetString(m_key + ".ink", encoded);
+                if (ink == null) Store.Drop(m_key + ".ink");
+                else Store.Save(m_key + ".ink", Convert.ToBase64String(ink.Copy()));
             }
             Remember(choice, camera);
         }
@@ -95,8 +75,8 @@ namespace GameLogic
             AtBottle = stage == MergeShotStage.Bottle;
             if (!IsLocal)
             {
-                if (AtBottle) Save(m_key + ".bottle", 1);
-                else Drop(m_key + ".bottle");
+                if (AtBottle) Store.Save(m_key + ".bottle", 1);
+                else Store.Drop(m_key + ".bottle");
             }
             Remember(choice, stage == MergeShotStage.Campaign);
         }
@@ -105,7 +85,7 @@ namespace GameLogic
         internal void RememberWings(int choice, bool camera)
         {
             AtWings = true;
-            if (!IsLocal) Save(m_key + ".wings", 1);
+            if (!IsLocal) Store.Save(m_key + ".wings", 1);
             Remember(choice, camera);
         }
 
@@ -117,12 +97,43 @@ namespace GameLogic
             Ink = null;
             if (!IsLocal)
             {
-                Drop(m_key);
-                Drop(m_key + ".bottle");
-                Drop(m_key + ".wings");
-                Drop(m_key + ".ink");
+                Store.Drop(m_key);
+                Store.Drop(m_key + ".bottle");
+                Store.Drop(m_key + ".wings");
+                Store.Drop(m_key + ".ink");
             }
             m_key = null;
+        }
+
+        /// <summary>草稿的本机存储。用例运行时本机存储被隔离、写入丢弃，要在重登后读到草稿的用例换成一份内存字典。</summary>
+        internal static class Store
+        {
+            static readonly ConfigTestOverride<Dictionary<string, object>> s_override = new();
+
+            /// <summary>受控测试换成空的内存存储，作用域释放时换回之前的。</summary>
+            internal static IDisposable OverrideForTests() => s_override.Begin(new Dictionary<string, object>());
+
+            public static bool Has(string key) => s_override.Value?.ContainsKey(key) ?? Preferences.HasKey(key);
+            public static int Number(string key) => s_override.Value != null ? (int)s_override.Value[key] : Preferences.GetInt(key);
+            public static string Text(string key) => s_override.Value != null ? (string)s_override.Value[key] : Preferences.GetString(key);
+
+            public static void Save(string key, int value)
+            {
+                if (s_override.Value != null) s_override.Value[key] = value;
+                else Preferences.SetInt(key, value);
+            }
+
+            public static void Save(string key, string value)
+            {
+                if (s_override.Value != null) s_override.Value[key] = value;
+                else Preferences.SetString(key, value);
+            }
+
+            public static void Drop(string key)
+            {
+                if (s_override.Value != null) s_override.Value.Remove(key);
+                else Preferences.DeleteKey(key);
+            }
         }
     }
 }

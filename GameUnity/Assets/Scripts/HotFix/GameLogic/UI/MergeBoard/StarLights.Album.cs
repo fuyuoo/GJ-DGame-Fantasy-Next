@@ -8,6 +8,8 @@ namespace GameLogic
     {
         // 一个绘制单位合多少设计像素。阴影和边缘渐隐按设计像素给，不随相纸缩放。
         float m_scale = 1;
+        // 印章画成 226×88 的几倍。
+        float m_stampSize = 1;
         bool m_halo;
 
         /// <summary><paramref name="halo"/> 为当天照片外圈的暖光。</summary>
@@ -30,7 +32,7 @@ namespace GameLogic
         internal void Stamp(float size)
         {
             m_look = Look.Stamp;
-            m_scale = size;
+            m_stampSize = size;
             SetVerticesDirty();
         }
 
@@ -51,7 +53,7 @@ namespace GameLogic
 
         void StampPlate(VertexHelper v)
         {
-            float k = m_scale;
+            float k = m_stampSize;
             Round(v, 540, 1200, 226 * k, 88 * k, 12 * k, Rgb(0x0f323c, .62f), Rgb(0x0f323c, .62f));
             Border(v, 226 * k, 88 * k, 12 * k, 4 * k, .5f, Rgb(0xffefc9));
         }
