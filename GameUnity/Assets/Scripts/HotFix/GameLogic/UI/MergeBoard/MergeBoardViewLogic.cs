@@ -222,7 +222,9 @@ namespace GameLogic
         /// 现在要显示的引导，没有时为空：表现播放中、换天过场、开局入场、有弹窗或全屏窗口、页面不在前台时都不显示，结束后恢复。
         /// 界面每帧 <see cref="Tick"/> 之后取一次交给画面部件；同一句的 <see cref="MergeGuideLine.Key"/> 不变。
         /// </summary>
-        public MergeGuideLine GuideLine => Idle && m_hostClear && m_foreground && !m_detail.IsOpen ? m_guide?.Line : null;
+        public MergeGuideLine GuideLine => GuideClear ? m_guide?.Line : null;
+
+        private bool GuideClear => Idle && m_hostClear && m_foreground && !m_detail.IsOpen;
 
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
         public void Refresh() => Refresh(bagHintPiece: 0);
@@ -408,7 +410,7 @@ namespace GameLogic
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点，或会话开始、不再同步得慢时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
         /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
-        /// 开局教学期间只播教学的那一对，其他引导显示时停播。
+        /// 引导指定了一对（开局教学、第 2 天合手提衣箱）时只播那一对，其他引导显示时停播。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
         /// <param name="attractCheckInterval">合成吸引的检查间隔（秒），由宿主从配置读出。</param>
@@ -430,10 +432,10 @@ namespace GameLogic
                 m_idleSubmitDue = false;
                 SubmitIdleCommands();
             }
-            m_guide?.Tick(deltaSeconds, m_queue.Idle);
+            m_guide?.Tick(deltaSeconds, m_queue.Idle, GuideClear && !m_dragging && !m_pressing, m_session.PendingCount == 0);
 
-            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示开局教学以外的引导。
-            var taught = m_guide?.Opening;
+            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示不指定一对的引导。
+            var taught = m_guide?.AttractPair;
             if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle && (taught != null || GuideLine == null))
             {
                 if (m_attract.Advance(deltaSeconds, attractCheckInterval))
@@ -553,6 +555,7 @@ namespace GameLogic
         {
             m_pressing = true;
             m_attract.Interrupt();
+            m_guide?.OnPressed();
         }
 
         /// <summary>棋盘格手势结束（点按抬起；拖动放下、回源、入包、被中断）：累计清零，再满一个间隔才检查。</summary>
@@ -915,6 +918,8 @@ namespace GameLogic
                 return;
             }
 
+            if (context == MergeDetailContext.Order)
+                m_guide?.OnOrderOpened(pieceId);
             m_detail.Open(pieceId, context);
             Refresh();
         }
@@ -1063,6 +1068,8 @@ namespace GameLogic
             }
             ShowRejection(rejection);
             CueRejection(command, rejection);
+            if (rejection == MergeRejection.BoardFull)
+                m_guide?.OnBoardFull();
             // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
             if (rejection == MergeRejection.ShelfChanged)
                 Refresh();
@@ -1280,7 +1287,7 @@ namespace GameLogic
             SkipToLatest();
             // 恢复、读档、清空：之前的观察作废，从恢复后的时间重新开始，已错过的恢复不补。
             m_charges.Stop();
-            m_guide?.OnRestored();
+            m_guide?.OnRestored(discarded: m_session.NeedsReplay == true);
             m_shown.Selected = -1;
             // 快照恢复（有分歧）、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
             m_detail.Clear();

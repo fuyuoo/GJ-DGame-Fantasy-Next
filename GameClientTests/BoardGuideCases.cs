@@ -3,9 +3,10 @@ using GameLogic;
 using static ControlledRules;
 
 /// <summary>
-/// 棋盘引导（spec #570、票 #573）第 1 天的内容：按棋盘状态给出“当前这句”，开局教学只接受教学的一对，记录按账号隔离。
+/// 棋盘引导（spec #570、票 #573、#574）：按棋盘状态给出“当前这句”，开局教学只接受教学的一对，记录按账号隔离。
 /// 用例只经界面逻辑断言现在显示哪一句（编号、文本 ID、高亮目标）和提交了哪些指令；配置是受控值。
-/// 对应关系：开局三步 61→62→63，手提衣箱 64（手动发射器，产出 5），帽子 5（合成 6）和 1（合成 2）。
+/// 对应关系：开局三步 61→62→63，手提衣箱 64（手动发射器，产出 5），帽子 5（合成 6）和 1（合成 2）；
+/// 第 2 天见 <see cref="SecondDayGuide"/>，化妆品见 <see cref="Parameters"/>。
 /// </summary>
 internal static class BoardGuideCases
 {
@@ -23,13 +24,26 @@ internal static class BoardGuideCases
         (nameof(BoardGuideStaysHiddenWhileTheBoardIsBusy), BoardGuideStaysHiddenWhileTheBoardIsBusy),
         (nameof(BoardGuideRecordsStayWithTheAccount), BoardGuideRecordsStayWithTheAccount),
         (nameof(BoardGuideSubmitsNoCommands), BoardGuideSubmitsNoCommands),
-        (nameof(BoardGuideAttractsOnlyTheTaughtPairOrNothing), BoardGuideAttractsOnlyTheTaughtPairOrNothing)
+        (nameof(BoardGuideAttractsOnlyTheTaughtPairOrNothing), BoardGuideAttractsOnlyTheTaughtPairOrNothing),
+        (nameof(BoardGuideFollowsTheSecondDay), BoardGuideFollowsTheSecondDay),
+        (nameof(BoardGuideNewBagTipEndsOnTimeOrPress), BoardGuideNewBagTipEndsOnTimeOrPress),
+        (nameof(BoardGuideNewBagNeedsAnOrderAndTheFirstTime), BoardGuideNewBagNeedsAnOrderAndTheFirstTime),
+        (nameof(BoardGuideFollowsTheMakeupCase), BoardGuideFollowsTheMakeupCase),
+        (nameof(BoardGuideMakeupTakesBrushesFromTheBagFirst), BoardGuideMakeupTakesBrushesFromTheBagFirst),
+        (nameof(BoardGuideMakeupSkipsWhatIsDone), BoardGuideMakeupSkipsWhatIsDone),
+        (nameof(BoardGuideTeachesTheBagOnceWhenFull), BoardGuideTeachesTheBagOnceWhenFull),
+        (nameof(BoardGuideBagWaitsForIdleOrRejection), BoardGuideBagWaitsForIdleOrRejection),
+        (nameof(BoardGuideLaterDaysKeepThePriority), BoardGuideLaterDaysKeepThePriority),
+        (nameof(BoardGuideRemembersOnlyCommittedDeeds), BoardGuideRemembersOnlyCommittedDeeds)
     ];
 
     private const int Low = PrerequisiteLow, Middle = PrerequisiteLow + 1, High = PrerequisiteLow + 2;
     private const int Suitcase = FirstStageEmitter;
     private const int FirstOrder = 101, SecondOrder = 102, ThirdOrder = 103, DayTwoOrder = 104, DayThreeOrder = 105;
-    private const float TipSeconds = 2;
+    private const int MakeupOrder = 106;
+    private const int Box = FirstStageEmitter;
+    private const float TipSeconds = 2, BagTipSeconds = 3, FullIdleSeconds = 2;
+    private static readonly MergeGuideTarget Depot = new(MergeGuideTargetKind.Depot), Bag = new(MergeGuideTargetKind.Bag);
 
     /// <summary>计时用例的帧间隔（秒）：二进制可精确表示，累计不产生误差。</summary>
     private const float Step = 0.5f;
@@ -53,11 +67,43 @@ internal static class BoardGuideCases
             ],
             schedules: schedules ? [new(1, 1, [1]), new(2, 2, [1])] : []);
 
-    private static MergeGuideWatch Guide(float tipSeconds = TipSeconds) => new(new MergeGuideParameters
+    /// <summary>双层衣箱 66（只产出 70，即第一个包袋），化妆刷 61→62→63，化妆包 64（只产出 5，所以要 5、6 的是化妆品订单）。</summary>
+    private static MergeGuideParameters Parameters(float tipSeconds = TipSeconds) => new()
     {
         OpeningPieceIds = [Low, Middle, High], HatPieceIds = [Plain, Produced], SuitcaseId = Suitcase,
-        FirstOrderTipSeconds = tipSeconds
-    }, MergeGuideRecords.Offline(new FakeStorage()), new FakeTexts());
+        DoubleSuitcaseId = TopStageEmitter, FirstBagId = StageProduct, BrushPieceIds = [Low, Middle, High],
+        MakeupPouchId = FirstStageEmitter, FirstOrderTipSeconds = tipSeconds, NewBagTipSeconds = BagTipSeconds,
+        BoardFullIdleSeconds = FullIdleSeconds
+    };
+
+    private static MergeGuideWatch Guide(float tipSeconds = TipSeconds) => Guide(Parameters(tipSeconds), new FakeStorage());
+
+    private static MergeGuideWatch Guide(MergeGuideParameters parameters, FakeStorage storage) =>
+        new(parameters, MergeGuideRecords.Offline(storage), new FakeTexts());
+
+    /// <summary>第 2 天的内容：收纳盒 64→手提衣箱 65→双层衣箱 66→产出包袋 70（合成 71）。</summary>
+    private static MergeGuideWatch SecondDayGuide(FakeStorage? storage = null)
+    {
+        var parameters = Parameters();
+        parameters.OpeningPieceIds = [Middle, High, Box];
+        parameters.SuitcaseId = ProducingEmitter;
+        return Guide(parameters, storage ?? new FakeStorage());
+    }
+
+    /// <summary>四天，每天第一单依次要 8、<paramref name="secondDayNeed"/>、8、6；第 4 天另有一单要两件 8，不是化妆品。</summary>
+    private static MergeRules LaterDays(string cells, int secondDayNeed = StageProductTop, int stamina = StaminaMax) =>
+        Build(5, cells, Settings(initialStamina: stamina),
+            orders:
+            [
+                new(FirstOrder, [new(8, 1)], [Gold(1)]), new(DayTwoOrder, [new(secondDayNeed, 1)], [Gold(1)]),
+                new(DayThreeOrder, [new(8, 1)], [Gold(1)]), new(SecondOrder, [new(8, 2)], [Gold(1)]),
+                new(MakeupOrder, [new(6, 1)], [Gold(1)])
+            ],
+            days:
+            [
+                new(1, [Gold(1)], [FirstOrder]), new(2, [Gold(1)], [DayTwoOrder]), new(3, [Gold(1)], [DayThreeOrder]),
+                new(4, [], [SecondOrder, MakeupOrder])
+            ]);
 
     /// <summary>打开引导的棋盘，已走过一帧。</summary>
     private static Board Open(MergeRules rules, float tipSeconds = TipSeconds)
@@ -74,14 +120,29 @@ internal static class BoardGuideCases
     /// <summary>现在显示的是编号 <paramref name="number"/> 的这句：两行文本 ID 和高亮目标（含顺序）都对。</summary>
     private static void AssertSays(Board board, string number, int lead, int text, string what, params MergeGuideTarget[] focus)
     {
+        AssertSays(board, number, $"#{lead}", $"#{text}", what, focus);
+        Check.Equal(focus.Length == 2, board.Logic.GuideLine.Arrow, $"{what}：两格才有箭头");
+        Check.True(board.Logic.GuideLine.Hand == null, $"{what}：不带手指");
+    }
+
+    /// <summary>同上，两行按带参数的文本比较，不看箭头和手指。</summary>
+    private static void AssertSays(Board board, string number, string lead, string text, string what, params MergeGuideTarget[] focus)
+    {
         var line = board.Logic.GuideLine ?? throw new CheckFailed($"{what}：没有显示引导");
         Check.Equal(number, line.Key.Split(':')[0], $"{what}：编号");
-        Check.Equal($"#{lead}", line.Lead, $"{what}：上行");
-        Check.Equal($"#{text}", line.Text, $"{what}：下行");
+        Check.Equal(lead, line.Lead, $"{what}：上行");
+        Check.Equal(text, line.Text, $"{what}：下行");
         Check.Sequence(focus.Select(target => (target.Kind, target.Id)), line.Focus.Select(target => (target.Kind, target.Id)),
             $"{what}：高亮目标");
-        Check.Equal(focus.Length == 2, line.Arrow, $"{what}：两格才有箭头");
-        Check.True(line.Hand == null, $"{what}：第 1 天的对白不带手指");
+    }
+
+    /// <summary>化妆品引导里带手指的一句：唯一的高亮目标也是手指的目标。</summary>
+    private static void AssertPointsAt(Board board, string lead, string text, string what, MergeGuideTarget target)
+    {
+        AssertSays(board, "G4", lead, text, what, target);
+        Check.True(!board.Logic.GuideLine.Arrow, $"{what}：没有箭头");
+        Check.Equal<(MergeGuideTargetKind, int)?>((target.Kind, target.Id),
+            board.Logic.GuideLine.Hand is { } hand ? (hand.Kind, hand.Id) : null, $"{what}：手指目标");
     }
 
     private static void AssertSilent(Board board, string what) =>
@@ -305,7 +366,7 @@ internal static class BoardGuideCases
     private static void BoardGuideSuitcaseNeedsStaminaSpaceAndCharge()
     {
         AssertSilent(Open("64N 7N 0E 0E 0E", stamina: 0), "没有体力");
-        AssertSilent(Open("64N 7N 9N 12N 40N"), "没有空格");
+        AssertSays(Open("64N 7N 9N 12N 40N"), "G6", 51000513, 51000514, "没有空格时教腾位", Cell(1), Bag);
         AssertSilent(Open("64H 7N 0E 0E 0E"), "衣箱还盖着半遮罩");
 
         // 用完一层的 2 次进入充能；产出的帽子随即删掉，只看衣箱这一句。
@@ -480,8 +541,347 @@ internal static class BoardGuideCases
         Check.Sequence([(2, 3)], board.View.Attracts, "没有引导时恢复原来的轮播");
     }
 
-    /// <summary>把同一套规则推进到第 <paramref name="day"/> 天，再在打开引导的棋盘上恢复出来（没有任何本机记录）。</summary>
-    private static Board OnDay(int day, MergeRules rules)
+    private static void StoreReward(Board board, params int[] pieces)
+    {
+        foreach (int piece in pieces)
+            board.Session.TrySubmit(MergeCommand.GmStoreReward(piece), out _);
+        board.View.CompleteAll();
+    }
+
+    /// <summary>选中 <paramref name="emitter"/> 并产出一件，播完。</summary>
+    private static void Produce(Board board, int emitter)
+    {
+        if (board.View.Data.Selected != emitter)
+            board.Logic.Tap(emitter);
+        board.Logic.Tap(emitter);
+        Check.Equal(MergeCommand.TapEmitter(emitter), board.Session.Committed[^1].Command, "产出被接受");
+        board.View.CompleteAll();
+    }
+
+    /// <summary>
+    /// 从临时奖励仓取收纳盒（在最上面、压在别的下面两种说法）→ 合收纳盒 → 合衣箱（吸引只播这一对）→ 点双层衣箱 → 看到新包袋；
+    /// 用过双层衣箱后都不再出现。
+    /// </summary>
+    private static void BoardGuideFollowsTheSecondDay()
+    {
+        var board = OnDay(2, LaterDays("64N 65N 0E 0E 0E 7N 7N 0E 0E 0E"), SecondDayGuide());
+        AssertSilent(board, "没有可做的");
+        StoreReward(board, Box);
+        AssertSays(board, "G12", 51000529, 51000530, "收纳盒在最上面", Depot);
+        StoreReward(board, Replacement);
+        AssertSays(board, "G12", 51000529, 51000531, "收纳盒压在下面", Depot);
+        board.Logic.ClaimReward();
+        board.View.CompleteAll();
+        board.Logic.ClaimReward();
+        board.View.CompleteAll();
+        AssertSays(board, "G11", 51000527, 51000528, "两个收纳盒", Cell(0), Cell(3));
+
+        board.AttractInterval = 1;
+        board.Tick(2, 1);
+        Check.Equal(0, board.View.Attracts.Count, "收纳盒这一句显示时停播");
+        Merge(board, (0, 3));
+        AssertSays(board, "G11", 51000525, 51000526, "两台衣箱", Cell(1), Cell(3));
+        board.Tick(2, 1);
+        Check.Sequence([(1, 3), (1, 3)], board.View.Attracts, "只播两台衣箱这一对");
+        board.AttractInterval = float.PositiveInfinity;
+
+        Merge(board, (1, 3));
+        AssertSays(board, "G10", 51000523, 51000524, "新的双层衣箱", Cell(3));
+        board.Logic.Tap(3);
+        board.Tick();
+        AssertSilent(board, "包袋还在飞");
+        board.View.CompleteAll();
+        int bag = board.Session.State.Cells.ToList().IndexOf(StageProduct);
+        AssertSays(board, "G3", $"#51000490(name{StageProduct})", "#51000491", "新包袋落地", Cell(bag),
+            new MergeGuideTarget(MergeGuideTargetKind.OrderNeed, DayTwoOrder));
+        Check.True(board.Logic.GuideLine.Cheer && !board.Logic.GuideLine.Arrow && board.Logic.GuideLine.Hand == null,
+            "新包袋：欢呼，没有箭头和手指");
+        board.Tick(1 + (int)(BagTipSeconds / Step), Step);
+        AssertSilent(board, "双层衣箱已用过");
+        StoreReward(board, Box);
+        AssertSilent(board, "有了双层衣箱，不再教取收纳盒");
+    }
+
+    /// <summary>打开第 2 天、有一台双层衣箱的棋盘。</summary>
+    private static Board WithDoubleSuitcase(FakeStorage? storage = null, int need = StageProductTop) =>
+        OnDay(2, LaterDays("66N 0E 0E 0E 0E", need), SecondDayGuide(storage));
+
+    /// <summary>新包袋提示从落地起停留配置的秒数；落地前的按下不算，落地后按下立即结束；快照恢复后不出现。</summary>
+    private static void BoardGuideNewBagTipEndsOnTimeOrPress()
+    {
+        var timed = WithDoubleSuitcase();
+        timed.Logic.Tap(0);
+        timed.Logic.Tap(0);
+        timed.Tick(20, Step);
+        timed.Logic.OnCellPressed();
+        timed.Logic.OnGestureEnded();
+        timed.View.CompleteAll();
+        timed.Tick(1, Step);
+        timed.Tick((int)(BagTipSeconds / Step) - 1, Step);
+        Check.Equal("G3", timed.Logic.GuideLine?.Key.Split(':')[0], "还没到时间");
+        timed.Tick(1, Step);
+        AssertSilent(timed, "到时间");
+
+        var pressed = WithDoubleSuitcase();
+        Produce(pressed, 0);
+        pressed.Tick();
+        Check.Equal("G3", pressed.Logic.GuideLine?.Key.Split(':')[0], "落地后");
+        pressed.Logic.OnCellPressed();
+        AssertSilent(pressed, "按下");
+        pressed.Logic.OnGestureEnded();
+        pressed.Tick();
+        AssertSilent(pressed, "抬起后不恢复");
+
+        var restored = WithDoubleSuitcase();
+        Produce(restored, 0);
+        restored.Session.Restore(restored.Session.Game);
+        restored.Tick();
+        AssertSilent(restored, "快照恢复后");
+    }
+
+    /// <summary>没有订单缺包袋、以前产出过、包袋已被挪走时都不出现。</summary>
+    private static void BoardGuideNewBagNeedsAnOrderAndTheFirstTime()
+    {
+        var other = WithDoubleSuitcase(need: 8);
+        Produce(other, 0);
+        AssertSilent(other, "没有缺包袋的订单");
+
+        var storage = new FakeStorage();
+        MergeGuideRecords.Offline(storage).Mark(MergeGuideFact.MadeFirstBag);
+        var again = WithDoubleSuitcase(storage);
+        Produce(again, 0);
+        AssertSilent(again, "以前产出过");
+
+        var moved = WithDoubleSuitcase();
+        Produce(moved, 0);
+        int bag = moved.Session.State.Cells.ToList().IndexOf(StageProduct);
+        Check.True(moved.Logic.Drag(bag, 4), "挪走包袋");
+        moved.View.CompleteAll();
+        AssertSilent(moved, "包袋不在落点");
+    }
+
+    /// <summary>
+    /// 看订单 → 取出压着刷子的奖励 → 取刷子 → 再取一把 → 三次合成（含半遮罩格）→ 选中化妆包 → 点它生产；
+    /// 点开的不是化妆品订单时不算看过。
+    /// </summary>
+    private static void BoardGuideFollowsTheMakeupCase()
+    {
+        var board = OnDay(4, LaterDays("0E 0E 0E 0E 0E 0E 0E 0E 0E 63H"));
+        StoreReward(board, Low, Low, Replacement);
+        var order = new MergeGuideTarget(MergeGuideTargetKind.Order, MakeupOrder);
+        AssertPointsAt(board, "#51000492(name6)", "#51000493", "化妆品订单", order);
+        board.Logic.OpenDetail(8, MergeDetailContext.Order);
+        board.Logic.CloseDetail();
+        board.Logic.OpenDetail(6, MergeDetailContext.InfoBar);
+        board.Logic.CloseDetail();
+        AssertPointsAt(board, "#51000492(name6)", "#51000493", "看的不是这张订单", order);
+        board.Logic.OpenDetail(6, MergeDetailContext.Order);
+        AssertSilent(board, "详情开着");
+        board.Logic.CloseDetail();
+
+        void Claim() { board.Logic.ClaimReward(); board.View.CompleteAll(); }
+        AssertPointsAt(board, "#51000502", "#51000503", "刷子压在别的奖励下面", Depot);
+        Claim();
+        AssertPointsAt(board, "#51000506", $"#51000507(name{Low})", "刷子在最上面", Depot);
+        Claim();
+        AssertPointsAt(board, "#51000504", "#51000505", "还差一把", Depot);
+        Claim();
+        AssertSays(board, "G4", 51000494, 51000495, "两把刷子", Cell(1), Cell(2));
+
+        Merge(board, (1, 2));
+        AssertSilent(board, "只有一件，别处也没有");
+        Put(board, 1, Middle);
+        AssertSays(board, "G4", 51000496, 51000497, "两件 62", Cell(1), Cell(2));
+        Merge(board, (1, 2));
+        AssertSays(board, "G4", 51000498, 51000499, "目标是半遮罩格", Cell(2), Cell(9));
+        Put(board, 1, High);
+        board.Logic.Tap(1);
+        AssertSays(board, "G4", 51000498, 51000499, "三件 63 时先教含选中的", Cell(1), Cell(9));
+        Merge(board, (1, 9));
+
+        AssertPointsAt(board, "#51000508", "#51000510", "刚合出的化妆包已选中", Cell(9));
+        board.Logic.Tap(3);
+        AssertPointsAt(board, "#51000508", "#51000509", "化妆包没选中", Cell(9));
+        Check.True(board.Logic.GuideLine.Cheer, "化妆包：欢呼");
+        Produce(board, 9);
+        AssertSilent(board, "用过化妆包后");
+        Put(board, 1, High);
+        AssertSilent(board, "用过化妆包后不再教合刷子");
+    }
+
+    /// <summary>刷子在背包：先说背包，不带手指；取出后再说临时奖励仓。棋盘满时不教取刷子，让给满盘。</summary>
+    private static void BoardGuideMakeupTakesBrushesFromTheBagFirst()
+    {
+        var board = OnDay(4, LaterDays("62N 0E 0E 0E 0E"));
+        board.Logic.OpenDetail(6, MergeDetailContext.Order);
+        board.Logic.CloseDetail();
+        StoreReward(board, Middle);
+        Check.True(board.Logic.StoreToBag(0), "刷子入包");
+        board.View.CompleteAll();
+        AssertSays(board, "G4", "#51000500", $"#51000501(name{Middle})", "刷子在背包", Bag);
+        Check.True(board.Logic.GuideLine.Hand == null && !board.Logic.GuideLine.Arrow, "背包不带手指和箭头");
+        board.Logic.TakeFromBag(0);
+        board.View.CompleteAll();
+        AssertPointsAt(board, "#51000506", $"#51000507(name{Middle})", "手上有别级的刷子，不说还差一把", Depot);
+
+        var full = OnDay(4, LaterDays("7N 9N 40N 41N 0E"));
+        full.Logic.OpenDetail(6, MergeDetailContext.Order);
+        full.Logic.CloseDetail();
+        StoreReward(full, Low);
+        Put(full, 4, 42);
+        AssertSays(full, "G6", 51000513, 51000514, "棋盘满时先腾位", Cell(0), Bag);
+    }
+
+    /// <summary>提前做完的步骤跳过：没看订单就有化妆包时直接教点它；订单已备齐、体力不够、别的日子都不出现。</summary>
+    private static void BoardGuideMakeupSkipsWhatIsDone()
+    {
+        AssertPointsAt(OnDay(4, LaterDays("64N 61N 61N 0E 0E")), "#51000508", "#51000509", "已有没用过的化妆包", Cell(0));
+        AssertSays(OnDay(4, LaterDays("61N 61N 0E 0E 0E")), "G4", "#51000492(name6)", "#51000493", "没看过订单",
+            new MergeGuideTarget(MergeGuideTargetKind.Order, MakeupOrder));
+        AssertSilent(OnDay(4, LaterDays("61N 61N 6N 0E 0E")), "化妆品订单已备齐");
+        AssertSilent(OnDay(4, LaterDays("65N 61N 61N 0E 0E")), "已有更高级的化妆包");
+        AssertSilent(OnDay(3, LaterDays("64N 61N 61N 0E 0E")), "第 3 天");
+
+        var storage = new FakeStorage();
+        MergeGuideRecords.Offline(storage).Mark(MergeGuideFact.SawMakeupOrder);
+        AssertSays(OnDay(4, LaterDays("61N 61N 0E 0E 0E"), Guide(Parameters(), storage)), "G4", 51000494, 51000495, "看过订单", Cell(0), Cell(1));
+    }
+
+    /// <summary>棋盘上只有一件 8 被订单标出（要两件，不能交付），其余 7 以外都不成对。</summary>
+    private static MergeRules FullRules(string cells) => Build(5, cells,
+        orders: [new(FirstOrder, [new(8, 2)], [Gold(1)])], days: [new(1, [], [FirstOrder])]);
+
+    /// <summary>
+    /// 满盘又没有可合的一对时立即出现，不选订单标出的格子；用过背包后再满也不出现。背包也满、只剩订单要的产品时不出现。
+    /// </summary>
+    private static void BoardGuideTeachesTheBagOnceWhenFull()
+    {
+        var board = Open(FullRules("8N 5N 9N 12N 0E"));
+        AssertSilent(board, "还有空格");
+        Put(board, 4, 40);
+        AssertSays(board, "G6", 51000513, 51000514, "满盘", Cell(1), Bag);
+        Check.True(board.Logic.StoreToBag(1), "照做");
+        board.View.CompleteAll();
+        AssertSilent(board, "腾出空位");
+        board.Logic.TakeFromBag(0);
+        board.View.CompleteAll();
+        board.Tick(10, Step);
+        AssertSilent(board, "用过背包后再满");
+
+        var source = new Board(FullRules("8N 5N 9N 12N 7N"));
+        source.Session.SubmitUnseen(MergeCommand.StoreToBag(1));
+        source.Session.SubmitUnseen(MergeCommand.GmPutPiece(1, 40, 0));
+        var bagFull = new Board(source.Session.Rules, guide: Guide());
+        bagFull.Session.Restore(source.Session.Game);
+        bagFull.Tick(10, Step);
+        AssertSilent(bagFull, "背包也满");
+
+        var needed = Open(FullRules("8N 64N 11N 13N 61N"));
+        needed.Tick(10, Step);
+        AssertSilent(needed, "只有订单要的产品");
+    }
+
+    /// <summary>
+    /// 还有可合的一对时，停手满配置的秒数才出现，按下重新计时，选没有同款的一件；出现后再按下也不消失。
+    /// 被满盘拒绝时立即出现；腾出空位后再满要重新等。
+    /// </summary>
+    private static void BoardGuideBagWaitsForIdleOrRejection()
+    {
+        const string cells = "64N 7N 7N 8N 12N";
+        int steps = (int)(FullIdleSeconds / Step);
+        var idle = Open(FullRules(cells));
+        idle.Tick(steps - 1, Step);
+        AssertSilent(idle, "停手不够久");
+        idle.Logic.OnCellPressed();
+        idle.Tick(steps, Step);
+        AssertSilent(idle, "按住不算停手");
+        idle.Logic.OnGestureEnded();
+        idle.Tick(steps - 1, Step);
+        AssertSilent(idle, "抬起后重新计时");
+        idle.Tick(1, Step);
+        AssertSays(idle, "G6", 51000513, 51000514, "停手够久", Cell(4), Bag);
+        idle.Logic.OnCellPressed();
+        idle.Tick(1, Step);
+        AssertSays(idle, "G6", 51000513, 51000514, "出现后按下不消失", Cell(4), Bag);
+
+        var rejected = Open(FullRules(cells));
+        rejected.Logic.Tap(0);
+        rejected.Logic.Tap(0);
+        Check.Equal(MergeRejection.BoardFull, rejected.Session.Submitted[^1].Rejection, "满盘拒绝");
+        AssertSays(rejected, "G6", 51000513, 51000514, "被满盘拒绝", Cell(4), Bag);
+        rejected.Logic.Tap(4);
+        rejected.Logic.Sell();
+        rejected.View.CompleteAll();
+        Put(rejected, 4, Sellable);
+        AssertSilent(rejected, "腾出空位后再满，重新等");
+    }
+
+    /// <summary>
+    /// 同时成立时取靠前的：新包袋在交付之前；有可交付订单时第 2 天的其余内容让位；点双层衣箱先于合成，合成先于取奖励。
+    /// 没有体力时不教点发射器。
+    /// </summary>
+    private static void BoardGuideLaterDaysKeepThePriority()
+    {
+        var board = OnDay(2, LaterDays("66N 65N 65N 0E 0E 0E 0E 0E 0E 0E"), SecondDayGuide());
+        StoreReward(board, Box);
+        AssertSays(board, "G10", 51000523, 51000524, "已有双层衣箱", Cell(0));
+
+        var merge = OnDay(2, LaterDays("65N 65N 0E 0E 0E"), SecondDayGuide());
+        StoreReward(merge, Box);
+        AssertSays(merge, "G11", 51000525, 51000526, "合成先于取奖励", Cell(0), Cell(1));
+        Put(merge, 4, StageProductTop);
+        AssertSays(merge, "G5", 51000511, 51000512, "备齐时让位给交付",
+            new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, DayTwoOrder));
+
+        var full = OnDay(2, LaterDays("9N 0E 40N 41N 42N"), SecondDayGuide());
+        StoreReward(full, Box);
+        AssertSays(full, "G12", 51000529, 51000530, "有空格时教取奖励", Depot);
+        Put(full, 1, 43);
+        AssertSays(full, "G6", 51000513, 51000514, "满盘先于取奖励", Cell(0), Bag);
+
+        AssertSilent(OnDay(2, LaterDays("66N 0E 0E 0E 0E", stamina: 0), SecondDayGuide()), "没有体力");
+        AssertSilent(OnDay(4, LaterDays("64N 0E 0E 0E 0E", stamina: 0)), "第 4 天没有体力");
+    }
+
+    /// <summary>
+    /// 只有被接受的操作才记下，存进本机。状态被快照替换不会记下任何事；没同步完的操作被快照丢弃时撤回它们记下的，已同步的保留。
+    /// </summary>
+    private static void BoardGuideRemembersOnlyCommittedDeeds()
+    {
+        var storage = new FakeStorage();
+        bool Has(MergeGuideFact fact) => MergeGuideRecords.Offline(storage).Has(fact);
+        var board = OnDay(2, LaterDays("66N 64N 0E 0E 0E 0E 0E 0E 0E 0E"), SecondDayGuide(storage));
+        Check.True(!Has(MergeGuideFact.UsedDoubleSuitcase) && !Has(MergeGuideFact.UsedMakeupPouch), "恢复出来的棋盘什么都不记");
+        Put(board, 9, StageProduct);
+        Check.True(!Has(MergeGuideFact.MadeFirstBag), "不是产出来的不算");
+
+        board.Session.PendingCount = 1;
+        Produce(board, 0);
+        Check.True(Has(MergeGuideFact.UsedDoubleSuitcase) && Has(MergeGuideFact.MadeFirstBag), "用过双层衣箱、产出过包袋");
+        board.Tick();
+        board.Session.PendingCount = 0;
+        board.Tick();
+        board.Session.PendingCount = 2;
+        Produce(board, 1);
+        Check.True(board.Logic.StoreToBag(9), "入包");
+        Check.True(Has(MergeGuideFact.UsedMakeupPouch) && Has(MergeGuideFact.UsedBag), "用过化妆包、用过背包");
+
+        board.Session.NeedsReplay = true;
+        board.Session.Restore(board.Session.Game);
+        Check.True(!Has(MergeGuideFact.UsedMakeupPouch) && !Has(MergeGuideFact.UsedBag), "没同步完就被丢弃的撤回");
+        Check.True(Has(MergeGuideFact.UsedDoubleSuitcase) && Has(MergeGuideFact.MadeFirstBag), "已同步的保留");
+
+        Produce(board, 1);
+        board.Session.NeedsReplay = false;
+        board.Session.Restore(board.Session.Game);
+        Check.True(Has(MergeGuideFact.UsedMakeupPouch), "没有丢弃操作的恢复不撤回");
+    }
+
+    /// <summary>
+    /// 把同一套规则推进到第 <paramref name="day"/> 天，再在打开引导的棋盘上恢复出来；
+    /// <paramref name="guide"/> 默认没有任何本机记录。
+    /// </summary>
+    private static Board OnDay(int day, MergeRules rules, MergeGuideWatch? guide = null)
     {
         var source = new Board(rules);
         for (int current = 1; current < day; current++)
@@ -495,7 +895,7 @@ internal static class BoardGuideCases
             source.Session.SubmitUnseen(MergeCommand.ClaimDayReward());
         }
 
-        var board = new Board(rules, guide: Guide());
+        var board = new Board(rules, guide: guide ?? Guide());
         board.Session.Restore(source.Session.Game);
         board.Tick();
         Check.Equal(day, board.View.Data.Day, "恢复到指定的经营日");

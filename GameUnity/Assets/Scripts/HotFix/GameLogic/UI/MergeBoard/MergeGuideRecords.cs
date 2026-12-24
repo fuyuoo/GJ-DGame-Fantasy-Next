@@ -69,6 +69,16 @@ namespace GameLogic
             m_storage.Save(m_key, (int)m_facts);
         }
 
+        /// <summary>撤回几件事并立即存本机：记下它们的操作没有真正生效。</summary>
+        public void Unmark(MergeGuideFact facts)
+        {
+            if (!Has(facts))
+                return;
+
+            m_facts &= ~facts;
+            m_storage.Save(m_key, (int)m_facts);
+        }
+
         /// <summary>忘掉这个归属的全部记录，清空离线存档时调用。</summary>
         public void Clear()
         {
