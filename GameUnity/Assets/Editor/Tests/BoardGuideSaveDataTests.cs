@@ -1,3 +1,4 @@
+using System.Reflection;
 using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
@@ -12,8 +13,26 @@ namespace DGame.Tests
     {
         private const string KEY = "BoardGuideSaveDataTests";
 
-        [SetUp, TearDown]
-        public void DeleteKey() => PlayerPrefs.DeleteKey(KEY);
+        // PlayMode 夹具关掉的玩家存储到下次进 Play 或域重载才恢复；同一个 Editor 里先跑过 PlayMode 时，这里自己打开，结束后还原。
+        private static readonly FieldInfo s_isolated =
+            typeof(Utility.PlayerPrefsUtil).GetField("s_isolated", BindingFlags.NonPublic | BindingFlags.Static); // redline-ok: 测试夹具
+
+        private bool m_wasIsolated;
+
+        [SetUp]
+        public void OpenStorage()
+        {
+            m_wasIsolated = (bool)s_isolated.GetValue(null);
+            s_isolated.SetValue(null, false);
+            PlayerPrefs.DeleteKey(KEY);
+        }
+
+        [TearDown]
+        public void RestoreStorage()
+        {
+            PlayerPrefs.DeleteKey(KEY);
+            s_isolated.SetValue(null, m_wasIsolated);
+        }
 
         private static BoardGuideSaveData Load()
         {
