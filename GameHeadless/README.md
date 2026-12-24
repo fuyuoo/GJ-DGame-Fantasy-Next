@@ -27,6 +27,7 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 | `ruleCases` | 受控配置的自动发射器：自动补位（八邻空格按 X、Y 补满与体力、充能与离线、多发射器先后与随机流、格子准入、“有可补位的自动发射器”查询与指令结果一致），点击与跳过充能，发射器耗尽保留格子状态（`AutoEmitterCases.cs`） | `auto-emitter-fill`、`auto-emitter-charge`、`auto-emitter-order`、`auto-emitter-cell-access`、`auto-emitter-query`、`auto-emitter-manual`、`auto-emitter-skip-charge`、`emitter-depleted-keeps-state` |
 | `ruleCases` | 受控配置的买体力：首次免费后按阶梯扣钻、末档封顶，业务日重置（开局在负数区），拒绝顺序（商品不存在 → 钻石不足 → 体力已达上限），存档恢复校验，下一个业务日起点查询（`ShopCases.cs`） | `shop-stamina-free-then-steps`、`shop-stamina-daily-reset`、`shop-stamina-cap-rejected`、`shop-stamina-no-diamond-rejected`、`shop-stamina-no-diamond-before-cap`、`shop-stamina-unknown-product-rejected`、`shop-stamina-bad-save-rejected`、`shop-next-business-day-start` |
 | `ruleCases` | 受控配置的货架：商城结算的拒绝顺序（货架未解锁 → 无需结算），按订单缺口生成（第 0 格只差一个、互不重复、每格可售、剩余等于限购），卖低一级与低一级不存在或不可售时卖本级，没有缺口时取兜底池，离线跨多个刷新点只生成一次，存档恢复校验；买货架棋子（首购折扣价 `max(1, 原价 × 折扣 / 10000)` 向下取整、第二次原价、棋子进临时奖励仓）与付费刷新（10、20、30、50 末档封顶，版本加 1、刷新点不变）的成功与每种拒绝（货架未解锁 → 货架已变化 → 商品不存在 → 已售罄 → 钻石不足），在售查询；逐格内容是固定种子的实测值（`ShelfCases.cs`） | `shop-shelf-locked-before-unlock-day`、`shop-shelf-generates-from-order-gaps`、`shop-shelf-sells-lower-level`、`shop-shelf-fallback-when-no-gap`、`shop-settle-refreshes-once-after-long-offline`、`shop-settle-nothing-rejected`、`shop-shelf-bad-save-rejected`、`shop-shelf-buy-discount-first-only`、`shop-shelf-sold-out-rejected`、`shop-shelf-stale-revision-rejected`、`shop-shelf-bad-slot-rejected`、`shop-shelf-no-diamond-rejected`、`shop-shelf-buy-and-refresh-locked-before-unlock-day`、`shop-shelf-expired-rejected`、`shop-shelf-never-generated-rejected`、`shop-shelf-paid-refresh-steps`、`shop-shelf-on-sale-query` |
+| `ruleCases` | 与策划版逐项比对，预期来自导出的数据，见[策划版规则对照](#策划版规则对照)（`PlannerParity/PlannerParityCases.cs`） | `planner-random-stream`、`order-planner-parity`、`planner-parity-finds-cell` |
 | `configurationCases` | 规则配置装配的缺项报告，含明星日程表缺表与六种行错误（`ConfigurationCases.cs`） | `config-*`（日程表为 `config-schedule-*`） |
 
 报告的 `playthrough` 是脚本试玩 `orders-3days`（`OrderPlaythrough.cs`；选步在 `GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs`，与 PlayMode 联机纯生产用例编译同一份）：正式配置、棋盘表的固定种子、不用 GM 指令，按固定优先级（领取日奖励 → 交付在场订单 → 合成 → 领取临时奖励仓 → 收取资源 → 点发射器 → 满盘时处置）连续完成前 3 个经营日并领取日奖励。逐步记录拒绝原因、事件（交付扣了哪些格子和背包位、换天解开了哪些遮罩）和状态摘要，`days` 按经营日汇总操作数、体力消耗、合成、产出、交付、逻辑时间和解开的遮罩格，摘要打印在标准错误流。没有完成 3 天、出现任何拒绝或指令里有 GM 类型时作为首条差异。
@@ -36,3 +37,24 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 `--replay` 使用报告里的开局存档和带序号、逻辑时间的指令重新执行，并比较版本、逐条结果、完整状态、事件和场景指标；脚本试玩同样按记录的指令重新执行，比较逐条结果、事件、摘要和每日指标。通过退出码为 `0`，首条差异退出码为 `1`，参数或报告无法读取时退出码为 `2`。
 
 规则位于 Unity 自动加载的内嵌包 `GameUnity/Packages/com.dgame.shared-gameplay`。Headless 通过 `GameShared/GameShared.csproj` 编译同一批源文件。宿主用 `MergeGame.Create`（按表开局）或 `MergeGame.Restore`（读存档）得到玩法实例，通过 `MergeGame.Submit(指令, 序号, 逻辑时间, allowGm)` 执行（`allowGm` 默认 false，GM 指令被拒绝为 `GmNotAllowed`；Headless 回放、GM 离线棋盘和开发环境的服务器传 true）并从返回的 `MergeOutcome` 取拒绝原因和事件，通过 `MergeGame.State`（`IMergeQuery`）查询，通过 `MergeGame.Project(逻辑时间)` 取结算到某一时间的只读结果。释放气泡和跳过充能的钻石价用 `MergeGame.BubbleReleasePrice`、`MergeGame.SkipChargePrice` 查询（不可释放、不可跳过时为 -1，跳过充能同样经格子准入），背包扩下一格的钻石价用 `MergeGame.BackpackExpandPrice` 查询，体力商品的当前价、是否免费和划线原价用 `MergeGame.StaminaOffer`（须传结算到当前时间的状态，即 `MergeGame.Project`），业务日序号用 `MergeGame.BusinessDay`，下一个业务日起点（阶梯回第一档的时刻）用 `MergeGame.NextBusinessDayStart`。货架是否已解锁用 `MergeGame.IsShelfUnlocked`，是否过期（需要商城结算 `MergeCommand.SettleShop()`）用 `MergeGame.IsShelfExpired`（同样传 `MergeGame.Project` 的结果），刷新点序号与下一个刷新点用 `MergeGame.ShelfRefreshPoint`、`MergeGame.NextShelfRefreshTime`，6 格内容取 `IMergeQuery.ShelfPieces`、`ShelfRemaining`、`ShelfFirstDiscounts`，每格当前价与是否打折用 `MergeGame.ShelfSlotPrice`，付费刷新当前价用 `MergeGame.ShelfRefreshPrice`，某棋子是否在售（下标最小的一格、当前价、货架版本）用 `MergeGame.TryFindShelfSale`，买和付费刷新提交 `MergeCommand.BuyShelfPiece(货架版本, 格下标)`、`MergeCommand.RefreshShelf(货架版本)`，棋子的低一级用 `MergeRules.LowerLevelOf`。当天的订单序列取 `MergeRules.Days[经营日 - 1].OrderIds`，各单是否完成和日奖励能否领取取 `IMergeQuery.OrderDone`、`DayRewardReady`，订单每个需求项已有多少棋子、够不够交付整单用 `MergeGame.OrderProgress` 查询。哪些订单在场用 `MergeOrders.Active`（当天订单序列的下标），一张单当前要什么用 `MergeOrders.Needs`（可变需求已换成定下的棋子，不直接读订单表），交付金币用 `MergeOrders.Gold`，留给在场订单的格子、背包下标和缺件用 `MergeOrders.Reserve`。一格的棋子现在能做什么用格子准入查询 `MergeCellAccess.CanActivate`、`CanDispose`、`CanDrag`、`CanMerge`（源格拖到目标格会合成）、`CanSubmitOrder`，指令处理器的准入走同一段判定；有没有可补位的自动发射器用 `MergeCellAccess.CanAutoEmit(规则, MergeGame.Project(当前逻辑时间))` 查询，为真 ⇔ 同一状态提交自动补位（`MergeCommand.AutoEmit()`）被接受，否则拒绝 `NothingToEmit`；某种格子状态的单个开关用 `MergeCellAccess.Allows(规则, 格子状态, CellAction)` 查询（读格子状态表）。新棋子只落空格，落点判定是核心内部实现。纯生产选步和局面查找（`FirstMerge`、`FirstManualEmitter`）在 `ProductionStepPicker.cs`，与 PlayMode 用例共用。指令执行前的时间结算入口是 `MergeGame.Settle`，随机流用 `MergeRandom.ForCommand(种子, 序号)` 派生。
+
+## 策划版规则对照
+
+`PlannerParity/export.mjs` 只读运行策划先行版的 `src/model.js`，把一批局面执行一条操作前后的状态导出成 JSON；`PlannerParity.cs` 用同一份数据摆出同一局、执行同一条操作，逐项比对。数据随用例提交，平时跑 Headless 不需要策划版目录和 Node，只有重新导出时需要（Node 22）：
+
+```powershell
+node GameHeadless/PlannerParity/export.mjs --planner <策划版目录> --scenes GameHeadless/PlannerParity/order-scenes.mjs --out GameHeadless/PlannerParity/order.json
+```
+
+- 策划版目录是含 `src/`、`config/` 的那一层，工具不往里写文件。`model.js` 在没有 `require`、`process` 的独立上下文里运行；它的 `stream` 随机流在内存里换成 `MergeRandom.ForCommand` 的算法，找不到这个函数时报错停止。
+- 道具编号在进出策划版时互换：dryer ↔ 1601，butterfly ↔ 1602，magnet ↔ 1603。局面模块和导出的数据一律写工程编号。
+- 局面由固定种子生成，重跑得到相同的文件。每个局面通过还是拒绝、策划版的拒绝原因打印在标准错误流。
+- 数据里任何一项对不上时，用例那一行列出局面名、操作前或操作后、哪一项、策划版的值和工程的值；格子写成 `(列,行)`，从 0 起。
+
+新增一组对照：
+
+1. 写 `PlannerParity/<名>-scenes.mjs`，默认导出 `({ config, plan, stream }) => 局面[]`。`config`、`plan` 是策划版配置在内存里的一份，可以直接改（如清空合成后掉落），改后的内容一起导出；`stream(种子, 序号)` 用来生成随机棋盘。可选导出 `random`（要核对的数列）和 `extra(S)`（返回策划版状态里还要导出的字段，写进操作前后的 `extra`）。
+2. 局面的字段：`name`、`seed`、`sequence`、`time`、`day`、`board`（每行一串格子，写法同固定用例：`303N`、`0E`）、`operation`（`type` 加策划版的参数）；可选 `bag`、`depot`、`done`（已交付的订单）、`firstNeeds`（第 5 天必填，两张可变需求单定下的棋子）、`days`（自己的订单）、`plan`（换掉的参数，会写进数据）、`prepare(S)`（操作前直接改策划版状态，如已领盒数）。
+3. 导出后在 `PlannerParityCases.cs` 加一条用例，把操作换成指令，并按需比对事件。棋盘、背包、临时奖励仓、资源、订单和订单保留由 `Differences` 统一比对；`extra` 和新的 `plan` 参数要在 `PlannerParity.cs` 的记录类型里加字段才会读取。
+
+`order.json`（`order-scenes.mjs`）覆盖交付、领取第 4 天奖励时定下可变需求和点发射器。`planner-parity-finds-cell` 改掉每个局面操作前、操作后的每一格，确认都会报出这一格。

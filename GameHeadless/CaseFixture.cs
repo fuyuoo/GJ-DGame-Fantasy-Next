@@ -150,6 +150,32 @@ internal static class CaseFixture
         return buffer.ToArray();
     }
 
+    /// <summary>
+    /// 存档的副本，换成经营日 <paramref name="day"/> 的订单（是否完成、可变需求棋子），用来直接摆出某一天的局面；
+    /// 全部完成时标记为可领取，所以只用于当天没有日程的配置。其余字段不变。
+    /// </summary>
+    public static byte[] WithOrders(byte[] saved, IMergeQuery state, int day, IReadOnlyCollection<(bool Done, int FirstNeed)> orders)
+    {
+        int start = Offset(saved, state, SavedField.OrderCount);
+        int end = Offset(saved, state, SavedField.DayRewardReady);
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer))
+        {
+            writer.Write(saved, 0, start);
+            writer.Write(orders.Count);
+            foreach (var (done, firstNeed) in orders)
+            {
+                writer.Write(done);
+                writer.Write(firstNeed);
+            }
+            writer.Write(orders.All(order => order.Done));
+            writer.Write(saved, end + 1, saved.Length - end - 1);
+        }
+        byte[] bytes = buffer.ToArray();
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(Offset(saved, state, SavedField.Day)), day);
+        return bytes;
+    }
+
     private static int Offset(byte[] saved, IMergeQuery state, SavedField field, int index = 0)
     {
         int shelfSlots = saved.Length - 12 * MergeShopSettings.ShelfSlots;
