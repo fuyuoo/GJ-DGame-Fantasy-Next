@@ -167,9 +167,19 @@ public sealed partial class OfflineMergeBoardTests
         {
             var image = ReadTarget(target);
             File.WriteAllBytes($"{directory}/{name}.png", image.EncodeToPNG());
+            AssertPainted(image, name);
             Object.Destroy(image);
         }
         yield return null;
+    }
+
+    /// <summary>画面不是单一颜色：相机没有画到目标纹理上时，读回来是一整张黑图。</summary>
+    internal static void AssertPainted(Texture2D image, string what)
+    {
+        var pixels = image.GetPixels32();
+        var first = pixels[0];
+        Assert.That(pixels.Any(pixel => pixel.r != first.r || pixel.g != first.g || pixel.b != first.b), Is.True,
+            $"{what}：整张图只有一种颜色 {first}，没有画面");
     }
 
     internal static Texture2D ReadTarget(RenderTexture target)

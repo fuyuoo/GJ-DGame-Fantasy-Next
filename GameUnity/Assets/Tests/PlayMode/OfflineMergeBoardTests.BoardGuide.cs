@@ -30,6 +30,8 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator BoardGuideFitsEveryScreenSteps()
     {
+        // 先进登录场景再换相机的目标纹理：换场景会销毁旧相机，第一档就画不到纹理上。
+        yield return LoadLogin();
         yield return OnEveryScreen("board-guide", target => OnPointerBoard(session => BoardGuideScreen(session, target), ArrangeGuideBoard));
     }
 
@@ -45,6 +47,10 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return CheckGuide(target, "single", GuideLine("single", 51000520, 51000521, GuideCell(GUIDE_SUITCASE)).WithHand(GuideCell(GUIDE_SUITCASE)),
             1, CellAt(GUIDE_SUITCASE));
+        yield return new WaitForEndOfFrame();
+        var frame = ReadTarget(target);
+        AssertPainted(frame, target.name);
+        Object.Destroy(frame);
         yield return CheckGuide(target, "adjacent", GuidePair("adjacent", GUIDE_A, GUIDE_B), 1, CellAt(GUIDE_A), CellAt(GUIDE_B));
         yield return CheckGuide(target, "far", GuidePair("far", GUIDE_A, GUIDE_FAR), 2, CellAt(GUIDE_A), CellAt(GUIDE_FAR));
         var orderTarget = new MergeGuideTarget(MergeGuideTargetKind.Order, order);
@@ -71,7 +77,9 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(board.Guide.Boxes.Count, Is.EqualTo(boxes), $"{what}：高亮框数");
         var dialogue = Find("m_btnGuideDialogue");
         var camera = dialogue.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Assert.That(camera.targetTexture, Is.SameAs(screen), $"{what}：界面画在这一档的纹理上");
         var area = ScreenRect(dialogue, camera);
+        Assert.That(area.width, Is.EqualTo(screen.width).Within(1f), $"{what}：对话框与这一档同宽");
         float unit = area.width / 1080f;
         var parts = s_guideDialogueParts.Select(part =>
             new Rect(area.x + part.x * unit, area.yMax - part.yMax * unit, part.width * unit, part.height * unit)).ToArray();
