@@ -4075,6 +4075,438 @@
     ]
   },
   {
+    "ID": 51000480,
+    "ArgNum": 0,
+    "Content": [
+      "舞台助理 · 阿律",
+      "Stage Assistant · Lyu"
+    ]
+  },
+  {
+    "ID": 51000481,
+    "ArgNum": 0,
+    "Content": [
+      "一起准备首演吧！",
+      "Let's get ready to debut!"
+    ]
+  },
+  {
+    "ID": 51000482,
+    "ArgNum": 0,
+    "Content": [
+      "把两个衣架拖到一起。",
+      "Drag the two hangers together."
+    ]
+  },
+  {
+    "ID": 51000483,
+    "ArgNum": 0,
+    "Content": [
+      "漂亮！再合一次，",
+      "Nice! One more merge"
+    ]
+  },
+  {
+    "ID": 51000484,
+    "ArgNum": 0,
+    "Content": [
+      "就能拿到收纳盒啦！",
+      "makes a clothing box!"
+    ]
+  },
+  {
+    "ID": 51000485,
+    "ArgNum": 0,
+    "Content": [
+      "有波纹也能合！",
+      "Rippled items merge too!"
+    ]
+  },
+  {
+    "ID": 51000486,
+    "ArgNum": 0,
+    "Content": [
+      "拖到带波纹的收纳盒上。",
+      "Drag it onto the rippled box."
+    ]
+  },
+  {
+    "ID": 51000487,
+    "ArgNum": 0,
+    "Content": [
+      "今天的委托都完成啦！",
+      "Today's requests are done!"
+    ]
+  },
+  {
+    "ID": 51000488,
+    "ArgNum": 0,
+    "Content": [
+      "一起去拍照吧！",
+      "Let's go take photos!"
+    ]
+  },
+  {
+    "ID": 51000489,
+    "ArgNum": 0,
+    "Content": [
+      "别忘了领取今天的奖励！",
+      "Don't forget today's reward!"
+    ]
+  },
+  {
+    "ID": 51000490,
+    "ArgNum": 1,
+    "Content": [
+      "看，{0}！",
+      "Look! {0}!"
+    ]
+  },
+  {
+    "ID": 51000491,
+    "ArgNum": 0,
+    "Content": [
+      "继续合成粉丝要的双肩包吧！",
+      "Keep merging for the backpack!"
+    ]
+  },
+  {
+    "ID": 51000492,
+    "ArgNum": 1,
+    "Content": [
+      "粉丝想要{0}！",
+      "A fan wants: {0}!"
+    ]
+  },
+  {
+    "ID": 51000493,
+    "ArgNum": 0,
+    "Content": [
+      "点开新委托，看看怎么做。",
+      "Open the new request to see how."
+    ]
+  },
+  {
+    "ID": 51000494,
+    "ArgNum": 0,
+    "Content": [
+      "两把刷子到齐啦！",
+      "Both brushes are here!"
+    ]
+  },
+  {
+    "ID": 51000495,
+    "ArgNum": 0,
+    "Content": [
+      "把两把刷子拖到一起。",
+      "Drag the two brushes together."
+    ]
+  },
+  {
+    "ID": 51000496,
+    "ArgNum": 0,
+    "Content": [
+      "接下来合成花漾化妆刷组。",
+      "Next up: Bloom Brush Set."
+    ]
+  },
+  {
+    "ID": 51000497,
+    "ArgNum": 0,
+    "Content": [
+      "把两件同款拖到一起。",
+      "Drag the matching pair together."
+    ]
+  },
+  {
+    "ID": 51000498,
+    "ArgNum": 0,
+    "Content": [
+      "再合一次，解锁半月化妆包！",
+      "Merge once more for the pouch!"
+    ]
+  },
+  {
+    "ID": 51000499,
+    "ArgNum": 0,
+    "Content": [
+      "拖到带波纹的同款上。",
+      "Drag it onto the rippled match."
+    ]
+  },
+  {
+    "ID": 51000500,
+    "ArgNum": 0,
+    "Content": [
+      "刷子收在左下角的仓库里。",
+      "Brushes are in the backpack."
+    ]
+  },
+  {
+    "ID": 51000501,
+    "ArgNum": 1,
+    "Content": [
+      "打开仓库，取出{0}。",
+      "Open it and take: {0}."
+    ]
+  },
+  {
+    "ID": 51000502,
+    "ArgNum": 0,
+    "Content": [
+      "化妆刷还在奖励下面。",
+      "Brushes are under a reward."
+    ]
+  },
+  {
+    "ID": 51000503,
+    "ArgNum": 0,
+    "Content": [
+      "先点这里取出上面的奖励。",
+      "Tap here to take the top one."
+    ]
+  },
+  {
+    "ID": 51000504,
+    "ArgNum": 0,
+    "Content": [
+      "还差一把柔毛化妆刷！",
+      "One more Soft Makeup Brush!"
+    ]
+  },
+  {
+    "ID": 51000505,
+    "ArgNum": 0,
+    "Content": [
+      "再点一下临时仓库。",
+      "Tap the reward storage again."
+    ]
+  },
+  {
+    "ID": 51000506,
+    "ArgNum": 0,
+    "Content": [
+      "用刷子就能合出化妆包！",
+      "Brushes merge into a pouch!"
+    ]
+  },
+  {
+    "ID": 51000507,
+    "ArgNum": 1,
+    "Content": [
+      "点临时仓库，取出{0}。",
+      "Take {0} from storage."
+    ]
+  },
+  {
+    "ID": 51000508,
+    "ArgNum": 0,
+    "Content": [
+      "解锁了 4 级半月化妆包！",
+      "Lv. 4 Crescent Pouch unlocked!"
+    ]
+  },
+  {
+    "ID": 51000509,
+    "ArgNum": 0,
+    "Content": [
+      "先选中化妆包吧！",
+      "Select the pouch first!"
+    ]
+  },
+  {
+    "ID": 51000510,
+    "ArgNum": 0,
+    "Content": [
+      "点一下，试做彩妆吧！",
+      "Tap it to make some makeup!"
+    ]
+  },
+  {
+    "ID": 51000511,
+    "ArgNum": 0,
+    "Content": [
+      "单品备齐啦！",
+      "Everything's ready!"
+    ]
+  },
+  {
+    "ID": 51000512,
+    "ArgNum": 0,
+    "Content": [
+      "点绿勾，交给粉丝吧！",
+      "Tap the green check to deliver!"
+    ]
+  },
+  {
+    "ID": 51000513,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘满啦，先腾个空位。",
+      "Board's full! Let's make room."
+    ]
+  },
+  {
+    "ID": 51000514,
+    "ArgNum": 0,
+    "Content": [
+      "把这件拖进左下角的仓库。",
+      "Drag this to the backpack below."
+    ]
+  },
+  {
+    "ID": 51000515,
+    "ArgNum": 0,
+    "Content": [
+      "第一颗爱心到手！",
+      "You got your first heart!"
+    ]
+  },
+  {
+    "ID": 51000516,
+    "ArgNum": 0,
+    "Content": [
+      "再交两单就能拍照啦！",
+      "Two more orders till photo time!"
+    ]
+  },
+  {
+    "ID": 51000517,
+    "ArgNum": 0,
+    "Content": [
+      "第一单要一顶毛线帽。",
+      "The first order needs a beanie."
+    ]
+  },
+  {
+    "ID": 51000518,
+    "ArgNum": 0,
+    "Content": [
+      "把两顶同款帽子合起来吧！",
+      "Merge the two matching hats!"
+    ]
+  },
+  {
+    "ID": 51000519,
+    "ArgNum": 0,
+    "Content": [
+      "拖到带波纹的同款帽子上。",
+      "Drag it onto the rippled hat."
+    ]
+  },
+  {
+    "ID": 51000520,
+    "ArgNum": 0,
+    "Content": [
+      "衣箱里有做造型的单品。",
+      "The suitcase holds outfit items."
+    ]
+  },
+  {
+    "ID": 51000521,
+    "ArgNum": 0,
+    "Content": [
+      "先点一下衣箱。",
+      "Tap the suitcase first."
+    ]
+  },
+  {
+    "ID": 51000522,
+    "ArgNum": 0,
+    "Content": [
+      "点点衣箱，拿出帽子吧！",
+      "Tap it again to get a hat!"
+    ]
+  },
+  {
+    "ID": 51000523,
+    "ArgNum": 0,
+    "Content": [
+      "双层衣箱能做包袋啦！",
+      "Double Suitcase makes bags!"
+    ]
+  },
+  {
+    "ID": 51000524,
+    "ArgNum": 0,
+    "Content": [
+      "点一下新衣箱试试。",
+      "Give the new suitcase a tap."
+    ]
+  },
+  {
+    "ID": 51000525,
+    "ArgNum": 0,
+    "Content": [
+      "该升级衣箱啦！",
+      "Time to upgrade the suitcase!"
+    ]
+  },
+  {
+    "ID": 51000526,
+    "ArgNum": 0,
+    "Content": [
+      "把两台衣箱拖到一起。",
+      "Drag the two suitcases together."
+    ]
+  },
+  {
+    "ID": 51000527,
+    "ArgNum": 0,
+    "Content": [
+      "咱们再做一台衣箱。",
+      "Let's make another suitcase."
+    ]
+  },
+  {
+    "ID": 51000528,
+    "ArgNum": 0,
+    "Content": [
+      "把两个收纳盒合起来吧！",
+      "Merge the two clothing boxes!"
+    ]
+  },
+  {
+    "ID": 51000529,
+    "ArgNum": 0,
+    "Content": [
+      "临时仓里有新东西！",
+      "New items in reward storage!"
+    ]
+  },
+  {
+    "ID": 51000530,
+    "ArgNum": 0,
+    "Content": [
+      "点这里，取出收纳盒。",
+      "Tap here to take the box."
+    ]
+  },
+  {
+    "ID": 51000531,
+    "ArgNum": 0,
+    "Content": [
+      "点这里，取出奖励。",
+      "Tap here to take the reward."
+    ]
+  },
+  {
+    "ID": 51000532,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘引导已开启",
+      "Board guide on"
+    ]
+  },
+  {
+    "ID": 51000533,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘引导已关闭",
+      "Board guide off"
+    ]
+  },
+  {
     "ID": 51000600,
     "ArgNum": 0,
     "Content": [
