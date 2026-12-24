@@ -239,6 +239,7 @@ public sealed partial class OfflineMergeBoardTests
             }
             yield return WaitFor(() => Exists("m_btnStarEntry"), "订单交完后出现日程入口");
             Assert.That(session.State.DayRewardReady, Is.False, "拍照前日奖励不可领");
+            AssertPortrait(run);
             yield return run.Shot("entry", "m_btnStarEntry");
 
             var before = session.State.Photos.ToArray();
@@ -289,6 +290,29 @@ public sealed partial class OfflineMergeBoardTests
             if (Directory.Exists(run.Export))
                 Directory.Delete(run.Export, true);
         }
+    }
+
+    /// <summary>
+    /// 日程入口的头像不变形。前五天取原画的整幅宽度；第 6 天取四格排练图左上格的三人（用户 2026-12-24 定，#566），
+    /// 三张脸都在裁切里，也不带进相邻格。
+    /// </summary>
+    private static void AssertPortrait(ScheduleRun run)
+    {
+        var picture = Find("m_rimgDiaryPortrait").GetComponent<RawImage>();
+        var crop = picture.uvRect;
+        var box = picture.rectTransform.rect;
+        float ratio = crop.width * picture.texture.width / (crop.height * picture.texture.height);
+        Assert.That(ratio, Is.EqualTo(box.width / box.height).Within(1e-3f), $"第 {run.Day} 天头像不变形");
+        if (run.Day != 6)
+        {
+            Assert.That(new[] { crop.xMin, crop.xMax }, Is.EqualTo(new[] { 0f, 1f }), $"第 {run.Day} 天头像取整幅宽度");
+            return;
+        }
+        Assert.That(picture.texture.name, Is.EqualTo("StarEncore_dance"), "第 6 天头像取四格排练图");
+        // 原图 1254 见方、四边补到 1256，左上格是像素 1～628。三张脸从左边的发髻到右边的头发、下到下巴，量自原图。
+        var source = new Rect(crop.xMin * 1256, (1 - crop.yMax) * 1256, crop.width * 1256, crop.height * 1256);
+        Assert.That(Contains(Rect.MinMaxRect(1, 1, 628, 628), source), Is.True, $"头像 {source} 不带进相邻格");
+        Assert.That(Contains(source, Rect.MinMaxRect(118, 22, 504, 155)), Is.True, $"头像 {source} 里有三张脸");
     }
 
     /// <summary>
