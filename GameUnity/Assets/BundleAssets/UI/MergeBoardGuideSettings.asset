@@ -27,3 +27,5 @@ MonoBehaviour:
   m_tapSeconds: 1.15
   m_tapDistance: 10.8
   m_tapScale: 0.92
+  m_railSeconds: 0.24
+  m_railReturnSeconds: 2

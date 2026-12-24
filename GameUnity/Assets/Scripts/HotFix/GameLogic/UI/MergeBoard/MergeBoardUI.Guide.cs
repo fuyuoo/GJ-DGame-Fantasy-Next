@@ -1,5 +1,6 @@
 using DGame;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace GameLogic
 {
@@ -13,6 +14,9 @@ namespace GameLogic
         private MergeBoardGuide m_guide;
         // 交给画面的最近一句。
         private MergeGuideLine m_guideLine;
+        private readonly MergeGuideRail m_guideRail = new();
+        // 画面任意处按着；这次按在订单栏上。
+        private bool m_pointerDown, m_railPressed;
 
         /// <summary>启用棋盘引导并记下玩家做过的事；性能记录的临时棋盘不启用。</summary>
         protected virtual bool Guided => true;
@@ -55,7 +59,35 @@ namespace GameLogic
             // 没有新的一句时不碰画面部件：引导关着或没有启用时从不创建它。
             if (m_viewLogic.GuideLine != m_guideLine)
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
-            m_guide?.Tick(deltaSeconds, m_grid.LiftedCell);
+            if (m_guide == null)
+                return;
+
+            var settings = m_guide.Settings;
+            if (m_guideRail.Advance(m_guideLine, m_pointerDown, m_orderBar.Sliding, deltaSeconds, settings.RailReturnSeconds) is { } target)
+                m_orderBar.SlideTo(target, settings.RailSeconds);
+            m_guide.Tick(deltaSeconds, m_grid.LiftedCell);
+        }
+
+        /// <summary>
+        /// 每帧读一次画面任意处有没有按着（鼠标左键或触屏），在界面逻辑推进之前调用：停手要算上订单栏和按钮，
+        /// 按住订单栏时自动滑动让给手指。按在对话上只是收起它，不算操作（策划版 input.js:185）。
+        /// </summary>
+        private void WatchPointer()
+        {
+            var mouse = Mouse.current;
+            var touch = Touchscreen.current;
+            bool touching = touch != null && touch.press.isPressed;
+            bool down = touching || mouse != null && mouse.leftButton.isPressed;
+            if (down == m_pointerDown)
+                return;
+
+            m_pointerDown = down;
+            var camera = GameModule.UIModule.UICamera;
+            var point = down ? (touching ? touch.position : mouse.position).ReadValue() : default;
+            m_viewLogic.SetPointerDown(down && m_guide?.DialogueAt(point, camera) != true);
+            m_railPressed = down && m_orderBar.Contains(point, camera);
+            if (m_railPressed)
+                m_orderBar.StopSlide();
         }
 
         /// <summary>显示引导的“当前这句”，为空时收起；可以每帧调用。</summary>
@@ -76,7 +108,8 @@ namespace GameLogic
             MergeGuideTargetKind.Cell => target.Id < m_grid.CellCount ? m_grid.Cell(target.Id).rectTransform : null,
             MergeGuideTargetKind.Bag => (RectTransform)m_btnBag.transform,
             MergeGuideTargetKind.Schedule => (RectTransform)m_btnStarEntry.transform,
-            _ => m_orderBar.GuideNode(target)
+            // 订单栏滑到位、玩家没按着它时才高亮（策划版 focusBoxes）。
+            _ => m_railPressed || m_orderBar.Sliding ? null : m_orderBar.GuideNode(target)
         };
     }
 }

@@ -32,9 +32,23 @@ public sealed partial class OfflineMergeBoardTests
         MergeGuideRecords.Offline(BoardGuideSaveData.Get).Clear();
     }
 
-    private static bool Says(int text) => Exists("m_btnGuideDialogue") && Shown("m_textGuideText") == G.R(text);
+    private static bool Says(int text) => Says(G.R(text));
 
-    private static IEnumerator WaitSays(int text, string what) => WaitFor(() => Says(text), $"{what}：{G.R(text)}", 8);
+    private static bool Says(string text) => Exists("m_btnGuideDialogue") && Shown("m_textGuideText") == text;
+
+    private static IEnumerator WaitSays(int text, string what) => WaitSays(G.R(text), what);
+
+    private static IEnumerator WaitSays(string text, string what) => WaitFor(() => Says(text), $"{what}：{text}", 8);
+
+    /// <summary>等到说出 <paramref name="text"/>，核对高亮框数和对话位置，取一张图。</summary>
+    private static IEnumerator CheckSaid(RenderTexture target, string shot, string text, int boxes, params GameObject[] targets)
+    {
+        string what = $"{target.name} {shot}";
+        yield return WaitSays(text, what);
+        yield return new WaitForSecondsRealtime(0.3f);
+        AssertGuideDrawn(target, what, boxes, targets);
+        yield return CaptureTarget(target, $"{target.name}-{shot}");
+    }
 
     private static bool GuideShown() => Exists("m_canvasGroupGuide") || Exists("m_imgGuideHand");
 
@@ -406,13 +420,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator FirstDayScreen(IMergeBoardSession session, RenderTexture target)
     {
         GuideOn();
-        IEnumerator Check(string shot, int text, int boxes, params GameObject[] targets)
-        {
-            yield return WaitSays(text, $"{target.name} {shot}");
-            yield return new WaitForSecondsRealtime(0.3f);
-            AssertGuideDrawn(target, $"{target.name} {shot}", boxes, targets);
-            yield return CaptureTarget(target, $"{target.name}-{shot}");
-        }
+        IEnumerator Check(string shot, int text, int boxes, params GameObject[] targets) =>
+            CheckSaid(target, shot, G.R(text), boxes, targets);
         void Merge(int from, int to) => Submit(session, MergeCommand.Drag(from, to), $"格 {from} 合到格 {to}");
         GameObject CellAt(int cell) => Find($"MergeCell{cell}");
 

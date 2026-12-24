@@ -364,7 +364,10 @@ namespace GameLogic
             SortTopBar();
             m_intro.Keep();
             if (m_guideWatch != null)
+            {
                 m_guideWatch.Enabled = m_guideSave.GuideOn;
+                WatchPointer();
+            }
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
             UpdateGuide(Time.unscaledDeltaTime);

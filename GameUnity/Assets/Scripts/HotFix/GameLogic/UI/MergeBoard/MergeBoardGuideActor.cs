@@ -38,6 +38,9 @@ namespace GameLogic
         /// <summary>骨骼节点；没有加载完成时为 null。公开只为测试观察动作轨道。</summary>
         public SkeletonGraphic Graphic { get; private set; }
 
+        /// <summary>可以说话了：骨骼加载完成，或加载失败、对话里不再有立绘。</summary>
+        public bool Ready { get; private set; }
+
         /// <summary>说一句：从头播讲解或欢呼，播完等待。骨骼还在加载时记下最新的一句，加载完成时播。</summary>
         public void Speak(bool cheer)
         {
@@ -70,6 +73,7 @@ namespace GameLogic
                     GameModule.ResourceModule.UnloadAsset(asset);
                 return;
             }
+            Ready = true;
             if (asset == null || asset.GetSkeletonData(true) == null)
             {
                 DLogger.Error($"棋盘引导：{SKELETON} 缺失或骨骼数据无效，对话不显示阿律");

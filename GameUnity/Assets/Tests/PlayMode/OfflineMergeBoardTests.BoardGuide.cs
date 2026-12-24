@@ -69,7 +69,6 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator CheckGuide(RenderTexture screen, string shot, MergeGuideLine line, int boxes, params GameObject[] targets)
     {
         string what = $"{screen.name} {line.Key}";
-        var viewport = new Rect(0, 0, screen.width, screen.height);
         var board = IntroBoard();
         board.ShowGuide(line);
         yield return WaitFor(() => board.Guide.Actor.Graphic != null, "阿律加载完成");
@@ -79,26 +78,32 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(board.Guide.HandShown, Is.EqualTo(line.Hand != null), $"{what}：告知手指已画出");
         if (line.Hand != null)
         {
-            var hand = Find("m_imgGuideHand");
             // 手指消失一帧再出现，轻点从抬起开始。
             board.ShowGuide(new MergeGuideLine { Key = line.Key, Lead = line.Lead, Text = line.Text, Focus = line.Focus });
             yield return null;
             Assert.That(Exists("m_imgGuideHand") || board.Guide.HandShown, Is.False, $"{what}：同一句去掉手指");
             board.ShowGuide(line);
             yield return null;
-            for (float end = Time.realtimeSinceStartup + 0.6f;Time.realtimeSinceStartup < end;)
-            {
-                var rect = ScreenRect(hand, camera);
-                Vector2 tip = RectTransformUtility.WorldToScreenPoint(camera, hand.transform.position);
-                Assert.That(Contains(viewport, rect), Is.True, $"{what}：手指 {rect} 在画面内");
-                Assert.That(nodes[0].Contains(tip), Is.True, $"{what}：指尖 {tip} 在目标 {nodes[0]} 内");
-                Assert.That(rect.Contains(nodes[0].center), Is.False, $"{what}：手指 {rect} 不盖目标中心 {nodes[0].center}");
-                Assert.That(parts.Any(part => part.Overlaps(rect)), Is.False, $"{what}：手指 {rect} 不盖对话");
-                yield return null;
-            }
+            yield return WatchHand(screen, what, camera, parts, nodes[0]);
         }
         if (shot != null)
             yield return CaptureTarget(screen, $"{screen.name}-{shot}");
+    }
+
+    /// <summary>逐帧核对手指从抬起到按下：整只在画面内，指尖落在目标 <paramref name="node"/> 内，不盖目标中心，也不盖对话。</summary>
+    private static IEnumerator WatchHand(RenderTexture screen, string what, Camera camera, Rect[] parts, Rect node)
+    {
+        var hand = Find("m_imgGuideHand");
+        for (float end = Time.realtimeSinceStartup + 0.6f; Time.realtimeSinceStartup < end;)
+        {
+            var rect = ScreenRect(hand, camera);
+            Vector2 tip = RectTransformUtility.WorldToScreenPoint(camera, hand.transform.position);
+            Assert.That(Contains(new Rect(0, 0, screen.width, screen.height), rect), Is.True, $"{what}：手指 {rect} 在画面内");
+            Assert.That(node.Contains(tip), Is.True, $"{what}：指尖 {tip} 在目标 {node} 内");
+            Assert.That(rect.Contains(node.center), Is.False, $"{what}：手指 {rect} 不盖目标中心 {node.center}");
+            Assert.That(parts.Any(part => part.Overlaps(rect)), Is.False, $"{what}：手指 {rect} 不盖对话");
+            yield return null;
+        }
     }
 
     /// <summary>
@@ -168,7 +173,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardGuideDragSteps(IMergeBoardSession session)
     {
         IntroBoard().ShowGuide(GuidePair("pair", GUIDE_A, GUIDE_B));
-        yield return null;
+        yield return WaitFor(() => Exists("m_btnGuideDialogue"), "对话出现");
         foreach (var (cell, focused) in new[] { (GUIDE_A, true), (GUIDE_FAR, false) })
         {
             var home = CellCenter(cell);
@@ -190,7 +195,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 普通句播讲解、欢呼句播欢呼，各播完一次后循环等待；说到一半换句立即说新的一句。只有手指的一句不出现对话和高亮。关页后骨骼数据归还。
+    /// 第一次说话等阿律加载好才出现。普通句播讲解、欢呼句播欢呼，各播完一次后循环等待；说到一半换句立即说新的一句。只有手指的一句不出现对话和高亮。关页后骨骼数据归还。
     /// </summary>
     [UnityTest]
     public IEnumerator BoardGuideDialogueActorSpeaksThenWaits() => Run(BoardGuideActorSteps());
@@ -214,7 +219,8 @@ public sealed partial class OfflineMergeBoardTests
 
         var talk = GuideLine("talk", 51000520, 51000521, GuideCell(GUIDE_SUITCASE));
         board.ShowGuide(talk);
-        yield return WaitFor(() => board.Guide.Actor.Graphic != null, "阿律加载完成");
+        yield return WaitFor(() => Exists("m_canvasGroupGuide"), "第一次说话");
+        Assert.That(board.Guide.Actor.Graphic != null, Is.True, "对话出现时阿律已加载好，头像框不空着");
         Spine.TrackEntry Track() => OrderRoleTrack(board.Guide.Actor.Graphic);
         Assert.That(Track().Animation.Name, Is.EqualTo(MergeBoardGuideActor.TALK));
         Assert.That(DrawnGuideRaycasts(board), Is.Empty, "立绘不接射线");

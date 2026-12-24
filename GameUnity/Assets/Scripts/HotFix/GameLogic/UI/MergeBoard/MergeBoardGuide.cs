@@ -34,6 +34,9 @@ namespace GameLogic
         /// <summary>这一帧画出的高亮框，相邻两格已合成一个；没有高亮时为空。</summary>
         internal IReadOnlyList<MergeGuideBox> Boxes => m_boxes;
 
+        /// <summary>动效参数，棋盘页滑订单栏时现读。</summary>
+        internal MergeBoardGuideSettings Settings => m_settings;
+
         /// <summary>阿律，测试读它的动作轨道。</summary>
         internal MergeBoardGuideActor Actor => m_actor;
 
@@ -92,11 +95,21 @@ namespace GameLogic
         /// <summary>目标在界面上并且左右都完整露出。订单栏里滑到一半、被屏幕边截掉的不算。</summary>
         internal bool IsVisible(MergeGuideTarget target) => Measure(target) != null;
 
+        /// <summary>对话显示着，屏幕上的这一点落在它的头像、名字条或气泡上。</summary>
+        internal bool DialogueAt(Vector2 screenPoint, Camera camera) => m_btnGuideDialogue.gameObject.activeInHierarchy &&
+            m_btnGuideDialogue.GetComponent<MergeBoardGuideHit>().IsRaycastLocationValid(screenPoint, camera);
+
         /// <summary>每帧更新画面。</summary>
         /// <param name="lifted">拿起的棋子所在的格子，没有拿起为 -1。</param>
         internal void Tick(float deltaSeconds, int lifted)
         {
             Layer(lifted >= 0);
+            // 阿律第一次说话时先等骨骼加载好，对话、高亮和手指再一起出现，头像框不会空着。
+            if (m_spokenKey != null && !m_actor.Ready)
+            {
+                m_imgGuideHand.gameObject.SetActive(false);
+                return;
+            }
             ShowFocus(deltaSeconds, lifted);
             ShowHand(deltaSeconds, lifted);
         }

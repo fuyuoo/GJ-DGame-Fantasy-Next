@@ -25,6 +25,9 @@ namespace GameLogic
         [SerializeField] private float m_tapSeconds = 1.15f;
         [SerializeField] private float m_tapDistance = 10.8f;
         [SerializeField] private float m_tapScale = 0.92f;
+        [Header("订单栏滑到目标；玩家滑走后停手多久滑回来")]
+        [SerializeField] private float m_railSeconds = 0.24f;
+        [SerializeField] private float m_railReturnSeconds = 2f;
 
         public float FadeSeconds => m_fadeSeconds;
         public float RiseSeconds => m_riseSeconds;
@@ -35,6 +38,8 @@ namespace GameLogic
         public float DashSpeed => m_dashSpeed;
         public float TapDistance => m_tapDistance;
         public float TapScale => m_tapScale;
+        public float RailSeconds => m_railSeconds;
+        public float RailReturnSeconds => m_railReturnSeconds;
 
         /// <summary>一句显示了 <paramref name="age"/> 秒时的压暗浓度。</summary>
         public float Veil(float age) =>

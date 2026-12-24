@@ -70,6 +70,8 @@ namespace GameLogic
         // 临时奖励仓入口和进度卡上次排到的位置，见 Place。
         private float m_depotX = float.NaN;
         private float m_progressX = float.NaN;
+        // 第一张订单排到的位置。
+        private float m_firstCardX;
         private bool m_rendered;
         // 上一次显示的数据，“将到”时按它重新排位。
         private MergeBoardViewData m_last;
@@ -136,6 +138,44 @@ namespace GameLogic
                 MergeGuideTargetKind.OrderNeed => card.Widget.Requirements[0].rectTransform,
                 _ => card.Body
             };
+        }
+
+        /// <summary>订单栏正在滑动：自动滑动、惯性或订单卡补位还没结束。</summary>
+        public bool Sliding
+        {
+            get
+            {
+                // 按住再松手后，ScrollRect 会留着一个接近 0 的速度不清掉。
+                if (Mathf.Abs(m_scroll.velocity.x) >= 1f || DOTween.IsTweening(m_content))
+                    return true;
+                foreach (var card in m_cards.Values)
+                {
+                    if (DOTween.IsTweening(card.Cell))
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>屏幕上的这一点落在订单栏里。</summary>
+        public bool Contains(Vector2 screenPoint, Camera camera) =>
+            RectTransformUtility.RectangleContainsScreenPoint(m_scroll.viewport, screenPoint, camera);
+
+        /// <summary>玩家按住了订单栏：自动滑动就地停下，让给手指。</summary>
+        public void StopSlide() => DOTween.Kill(m_content);
+
+        /// <summary>
+        /// 滑到引导目标：订单滑到第一张订单平时的位置，临时奖励仓和进度卡滑回最前（策划版 scrollOrders）。已经在位时不动。
+        /// </summary>
+        public void SlideTo(MergeGuideTarget target, float seconds)
+        {
+            float offset = m_cards.TryGetValue(target.Id, out var card) ? card.X - m_firstCardX : 0f;
+            float to = -Mathf.Clamp(offset, 0f, Mathf.Max(0f, m_content.rect.width - m_scroll.viewport.rect.width));
+            if (Mathf.Abs(to - m_content.anchoredPosition.x) <= 1f)
+                return;
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            m_content.DOAnchorPosX(to, seconds).SetEase(Ease.OutCubic).SetLink(m_content.gameObject);
         }
 
         /// <summary>数据里各订单卡的根节点，按订单顺序；不在栏里的订单跳过。开局入场缩放它们。</summary>
@@ -266,6 +306,7 @@ namespace GameLogic
                 x += PROGRESS_WIDTH + 4f;
             }
 
+            m_firstCardX = x;
             int entering = 0;
             bool scrollToFront = false;
             // 这次重算里刚变为可交付或交付刚被接受的卡：排位定下后，本次自动排位途中进入视口的让角色笑一次。
