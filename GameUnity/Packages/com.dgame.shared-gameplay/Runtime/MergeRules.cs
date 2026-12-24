@@ -661,7 +661,12 @@ namespace DGame.SharedGameplay
                     var merge = settings.OpeningMerges[i];
                     string at = $".{nameof(settings.OpeningMerges)}[{i}]";
                     RequirePiece(merge.PieceId, false, SettingsTable, $"{at}.{nameof(merge.PieceId)}");
-                    if (board != null &&
+                    // 链顶棋子没有合成结果，这一组永远不会触发。
+                    if (pieces?.FirstOrDefault(piece => piece.Id == merge.PieceId) is { MergeResultId: 0 })
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable,
+                            $"{at}.{nameof(merge.PieceId)}={merge.PieceId}.{nameof(MergePiece.MergeResultId)}=0");
+                    bool sameCell = merge.SourceX == merge.TargetX && merge.SourceY == merge.TargetY;
+                    if (sameCell || board != null &&
                         ((uint)merge.SourceX >= (uint)board.Width || (uint)merge.SourceY >= (uint)board.Height ||
                          (uint)merge.TargetX >= (uint)board.Width || (uint)merge.TargetY >= (uint)board.Height))
                         Add(MergeRuleProblemKind.BadReference, SettingsTable,
@@ -671,6 +676,8 @@ namespace DGame.SharedGameplay
                 {
                     string at = "." + nameof(settings.FirstEmission);
                     Require(first.Day >= 1, SettingsTable, $"{at}.{nameof(first.Day)}");
+                    if (first.Day > days?.Count)
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable, $"{at}.{nameof(first.Day)}={first.Day}");
                     var bag = pieces.FirstOrDefault(piece => piece.Id == first.EmitterId)?.Emitter?.DropBag;
                     if (bag == null)
                         Add(MergeRuleProblemKind.BadReference, SettingsTable, $"{at}.{nameof(first.EmitterId)}={first.EmitterId}");

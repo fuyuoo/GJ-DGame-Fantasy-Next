@@ -260,22 +260,26 @@ internal static class ConfigurationCases
                     "Duplicate TbMergeOrderConfig[1].FirstNeedChoices[2]=2", Accepted
                 ],
                 FirstNeed(2, 9), FirstNeed(2, 1, 2), FirstNeed(2, 1)),
-            // 首件固定：发射器要是发射器，棋子要在它的掉落袋里（受控发射器 3 只掉棋子 1），经营日不小于 1。
+            // 首件固定：发射器要是发射器，棋子要在它的掉落袋里（受控发射器 3 只掉棋子 1），经营日从 1 到配置的天数（受控 2 天）。
             Case("config-first-emission",
                 [
                     "BadReference TbGameConfig.FirstEmission.PieceId=2", "BadReference TbGameConfig.FirstEmission.EmitterId=1",
-                    "MissingField TbGameConfig.FirstEmission.Day", Accepted
+                    "MissingField TbGameConfig.FirstEmission.Day", "BadReference TbGameConfig.FirstEmission.Day=3", Accepted
                 ],
                 First(new FirstEmission(2, 3, 2)), First(new FirstEmission(2, 1, 1)), First(new FirstEmission(0, 3, 1)),
-                First(new FirstEmission(2, 3, 1))),
-            // 教学合成的棋子要在棋子表，两格都在棋盘内（受控棋盘 2×2）。
+                First(new FirstEmission(3, 3, 1)), First(new FirstEmission(2, 3, 1))),
+            // 教学合成的棋子要在棋子表、不是链顶（受控棋子 2 是链顶），两格都在棋盘内（受控棋盘 2×2）、不是同一格。
             Case("config-opening-merges",
                 [
                     "BadReference TbGameConfig.OpeningMerges[0].PieceId=9",
-                    "BadReference TbGameConfig.OpeningMerges[1]=(0,0)→(2,0)", Accepted
+                    "BadReference TbGameConfig.OpeningMerges[1]=(0,0)→(2,0)",
+                    "BadReference TbGameConfig.OpeningMerges[0].PieceId=2.MergeResultId=0",
+                    "BadReference TbGameConfig.OpeningMerges[1]=(1,1)→(1,1)", Accepted
                 ],
                 Assemble(tables => tables.Settings =
                     Settings(backpackMaxSlots: 2, openingMerges: [new(0, 0, 1, 0, 9), new(0, 0, 2, 0, 1)])),
+                Assemble(tables => tables.Settings =
+                    Settings(backpackMaxSlots: 2, openingMerges: [new(0, 0, 1, 0, 2), new(1, 1, 1, 1, 1)])),
                 Assemble(tables => tables.Settings = Settings(backpackMaxSlots: 2, openingMerges: [new(0, 0, 1, 0, 1)]))),
             // 在场上限至少 1；订单金币单价和戳破金币不为负，0 合法。
             Case("config-order-settings",
@@ -450,9 +454,10 @@ internal static class ConfigurationCases
     private static Func<MergeRules> FirstNeed(params int[] choices) => Assemble(tables => tables.Orders =
         [new MergeOrder(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Diamond, 0, 10)], firstNeedChoices: choices)]);
 
-    /// <summary>棋子表加手动发射器 3（掉落袋只有棋子 1），首件固定为 <paramref name="first"/>。</summary>
+    /// <summary>共 2 天，棋子表加手动发射器 3（掉落袋只有棋子 1），首件固定为 <paramref name="first"/>。</summary>
     private static Func<MergeRules> First(FirstEmission first) => Assemble(tables =>
     {
+        tables.Days = [new MergeDay(1, [], [1]), new MergeDay(2, [], [1])];
         tables.Pieces = [.. Pieces(), Emitter(3, 1)];
         tables.Settings = Settings(backpackMaxSlots: 2, firstEmission: first);
     });
@@ -461,18 +466,19 @@ internal static class ConfigurationCases
         bag: [.. bag.Select(piece => new PieceCount(piece, 1))], uses: 1);
 
     /// <summary>
-    /// 每行把「改前」「改后」各装配一次，比较配置版本。每次只差一个字段；两边共用同一张棋子表（发射器 3、4 都掉棋子 1、2）
-    /// 和两单的第 1 天。
+    /// 每行把「改前」「改后」各装配一次，比较配置版本。每次只差一个字段；两边共用同一张棋子表（1→2→5，发射器 3、4 都掉棋子 1、2）
+    /// 和三天的日奖励表，第 1 天两单。
     /// </summary>
     private static string[] OrderVersionChanges()
     {
         string Version(MergeSettings settings, int after = 0, params int[] choices) => Assemble(tables =>
         {
-            tables.Pieces = [.. Pieces(), Emitter(3, 1, 2), Emitter(4, 1, 2)];
+            tables.Pieces =
+                [Piece(1, mergeResultId: 2), Piece(2, mergeResultId: 5), Piece(5), Emitter(3, 1, 2), Emitter(4, 1, 2)];
             tables.Settings = settings;
             tables.Orders =
                 [.. Orders(), new MergeOrder(2, [new PieceCount(2, 1)], [], afterOrderId: after, firstNeedChoices: choices)];
-            tables.Days = [new MergeDay(1, [], [1, 2])];
+            tables.Days = [new MergeDay(1, [], [1, 2]), new MergeDay(2, [], [1]), new MergeDay(3, [], [1])];
         })().ConfigurationVersion;
         MergeSettings Opening(int sourceX, int sourceY, int targetX, int targetY, int piece) =>
             Settings(backpackMaxSlots: 2, openingMerges: [new(sourceX, sourceY, targetX, targetY, piece)]);
@@ -488,9 +494,9 @@ internal static class ConfigurationCases
             ("FirstNeedChoices", Version(plain), Version(plain, 0, 1)),
             ("FirstNeedChoices", Version(plain, 0, 1, 2), Version(plain, 0, 2, 1)),
             ("OpeningMerges", Version(plain), Version(Opening(0, 0, 1, 0, 1))),
-            ("OpeningMerges.SourceX", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(1, 0, 1, 0, 1))),
+            ("OpeningMerges.SourceX", Version(Opening(0, 0, 1, 1, 1)), Version(Opening(1, 0, 1, 1, 1))),
             ("OpeningMerges.SourceY", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(0, 1, 1, 0, 1))),
-            ("OpeningMerges.TargetX", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(0, 0, 0, 0, 1))),
+            ("OpeningMerges.TargetX", Version(Opening(0, 0, 1, 1, 1)), Version(Opening(0, 0, 0, 1, 1))),
             ("OpeningMerges.TargetY", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(0, 0, 1, 1, 1))),
             ("OpeningMerges.PieceId", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(0, 0, 1, 0, 2))),
             ("FirstEmission", Version(plain), Version(Emission(2, 3, 1))),
