@@ -8,10 +8,10 @@ namespace GameLogic
     // 人气爆棚演唱会：训练室跟三拍 → 侧台选应援棒颜色 → 点亮 → 副歌 → 取景。坐标和时刻取自策划版 performance.js 的 training、sideStage、lightShow、chorus。
     public partial class StarScheduleUI
     {
-        private const int BEATS = 3;
-        // 三个动作的名字和声音，各自连号。
+        internal const int BEATS = 3;
+        // 三个动作的名字和声音，各自连号；三段灯海的进度从点亮镜头的说明起连号。都由 StarScheduleConfigTests 查齐。
         internal const int TEXT_MOVE = 51000755;
-        private const int SOUND_MOVE = 1100265;
+        internal const int SOUND_MOVE = 1100265;
         private const int SOUND_TICK = 1100264;
         private const int SOUND_PASS = 1100268;
         private const int SOUND_CONFETTI = 1100275;
