@@ -174,9 +174,10 @@ if ($AssetBundlesOnly) {
         Snapshot = $baseDir
         Frozen = Read-PatchDllSnapshot $baseDir $settings $applicationId
         Output = Join-Path $patch.BuildRoot "$PatchPlatform/$($settings.PackageName)/$PackageVersion"
-        Origin = Join-Path $patch.StageRoot "$PatchEnvironment/$PackageVersion/build-origin.txt"
+        Origin = Get-PatchOriginPath $patch $PatchEnvironment $PackageVersion
     }
     if (Test-Path -LiteralPath $bundle.Output) { throw "构建输出已存在，发布号不能重用：$($bundle.Output)" }
+    if (Test-Path -LiteralPath $bundle.Origin) { throw "来源记录已存在，发布号不能重用：$($bundle.Origin)" }
 }
 
 # ---------- 工作区 ----------

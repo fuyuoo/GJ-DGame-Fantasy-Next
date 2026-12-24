@@ -20,7 +20,7 @@ param(
 )
 
 # Android 整版补丁的签名发布清单（#295）。各步分开执行，每步先说明目标与影响：
-#   Preview  只读：核对构建物（AOT 元数据、PlayVersion 与底包相同），组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
+#   Preview  只读：核对构建来源记录（Build-InviteAndroid 写的 build-origin.txt 须核对通过、提交一致）与构建物（AOT 元数据、PlayVersion 与底包相同），组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
 #   Upload   把版本文件写入发布目录的 releases/<发布号>/（不可覆盖，同号异物拒绝），签名清单最后写；不动入口。
 #   Verify   从发布目录（COS 经主地址的公开 HTTPS）回读清单与每个文件：清单由客户端同一份 PatchProtocol.cs 判定，
 #            发布端再核对长度、摘要与缓存策略；通过后写 <stageRoot>/<别名>/<发布号>/verify.json。
@@ -59,6 +59,16 @@ function Write-Problems($Problems) { foreach ($p in $Problems) { "  BLOCK $p" } 
 
 function Get-StagePath([string] $Name) { Join-Path $target.StageRoot "$Environment/$Release/$Name" }
 
+# Preview 与 Upload 共用。故障演练的样例是故意改坏的，没有通过核对的来源记录；普通环境带 -Fault 由 New-PatchPlan 拒绝。
+function Get-PublishPlan {
+    $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange
+    if (-not $Fault) {
+        $origin = Test-PatchOrigin (Get-PatchOriginPath $target $Environment $Release) $Release $plan.Payload.commit $plan.Source
+        if ($origin) { $plan.Problems.Add($origin) }
+    }
+    $plan
+}
+
 function Get-CurrentText {
     try {
         $current = Read-PatchCurrentEntry $target $store $settings
@@ -69,7 +79,7 @@ function Get-CurrentText {
 switch ($Action) {
     'Preview' {
         if (-not $Release) { throw '-Action Preview 需要 -Release' }
-        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange
+        $plan = Get-PublishPlan
         $p = $plan.Payload
         $layout = $plan.Layout
         '== 补丁发布预览（只读：不上传、不切入口、不用私钥）'
@@ -120,7 +130,7 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
     }
     'Upload' {
         if (-not $Release) { throw '-Action Upload 需要 -Release' }
-        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange
+        $plan = Get-PublishPlan
         if ($plan.Problems.Count -gt 0) { '结论          阻止上传'; Write-Problems $plan.Problems; exit 1 }
         $staged = Get-StagePath 'release.payload.json'
         if (-not (Test-Path -LiteralPath $staged)) { '结论          阻止上传：先 -Action Preview'; exit 1 }

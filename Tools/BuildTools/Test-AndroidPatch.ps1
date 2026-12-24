@@ -595,6 +595,34 @@ try {
         @($sample.environments.PSObject.Properties.Value | Where-Object { $_.channel -eq $shipped.m_patchChannel -and $_.environment -eq $shipped.m_patchEnvironment }).Count -gt 0 -and
         $shipped.m_patchPublicKey -eq (Get-Content -LiteralPath $PatchPublicKeyDefault -Raw).Trim()) "$($shipped.m_patchChannel)/$($shipped.m_patchEnvironment)"
 
+    '== 构建来源记录'
+    $head = "$(git -C $PatchRepo rev-parse HEAD)"
+    # 与 Build-InviteAndroid.ps1 -AssetBundlesOnly 写的格式相同；$Change 改其中的行。
+    function Write-Origin([string] $File, [string] $Release, [scriptblock] $Change = { $_ }) {
+        New-Item -ItemType Directory -Path (Split-Path $File) -Force | Out-Null
+        @('# Build-InviteAndroid.ps1 -AssetBundlesOnly 构建来源（放在版本目录之外，不上传）', '时间          2026-12-23T00:00:00Z，用时 1 分钟', "提交          $head（构建前后工作区干净）", "发布号        $Release",
+            "构建输出      $(ConvertTo-PatchPath (Join-Path $build "Android/DefaultPackage/$Release"))", '核对          通过') | ForEach-Object $Change | Set-Content -LiteralPath $File -Encoding utf8NoBOM
+    }
+    $r1Output = ConvertTo-PatchPath (Join-Path $build 'Android/DefaultPackage/r1')
+    $originFile = Get-PatchOriginPath $qa 't-qa' 'r1'
+    Check '没有来源记录时阻止' ((Test-PatchOrigin $originFile 'r1' $head $r1Output) -like '没有构建来源记录：*')
+    foreach ($action in 'Preview', 'Upload') {
+        $cli = Invoke-Publish @('-Action', $action, '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
+        Check "$action：没有来源记录时阻止" ($cli.Code -eq 1 -and $cli.Text -match '结论          阻止上传' -and $cli.Text -match 'BLOCK 没有构建来源记录') "退出码 $($cli.Code)"
+    }
+    Write-Origin $originFile 'r1' { if ($_ -like '核对*') { '核对          未通过'; '  BLOCK AOT 元数据与底包不同：mscorlib.dll' } else { $_ } }
+    foreach ($action in 'Preview', 'Upload') {
+        $cli = Invoke-Publish @('-Action', $action, '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
+        Check "$action：构建核对未通过时阻止" ($cli.Code -eq 1 -and $cli.Text -match '结论          阻止上传' -and $cli.Text -match 'BLOCK 构建核对未通过') "退出码 $($cli.Code)"
+    }
+    Write-Origin $originFile 'r1' { if ($_ -notlike '核对*') { $_ } }
+    Check '来源记录没写核对结果时阻止' ((Test-PatchOrigin $originFile 'r1' $head $r1Output) -like '构建核对未通过*')
+    Write-Origin $originFile 'r1'
+    Check '来源记录提交不同时阻止' ((Test-PatchOrigin $originFile 'r1' ('0' * 40) $r1Output) -like '来源记录的提交与当前提交*')
+    Check '来源记录发布号不同时阻止' ((Test-PatchOrigin $originFile 'r2' $head $r1Output) -like '来源记录的发布号是 r1*')
+    Check '来源记录构建输出不同时阻止' ((Test-PatchOrigin $originFile 'r1' $head (Join-Path $work 'other')) -like '来源记录的构建输出是*')
+    Check '来源记录齐全且核对通过时放行' (-not (Test-PatchOrigin $originFile 'r1' $head $r1Output))
+
     '== 命令行入口'
     $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Preview -Environment t-qa -Release r1 -EnvironmentFile $envFile 2>&1
     $text = $out -join "`n"

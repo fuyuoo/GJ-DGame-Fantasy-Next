@@ -390,6 +390,19 @@ function Test-PatchRuleChange($Env, [string] $PlayVersion) {
     if ($base -ne $PlayVersion) { return "规则改动：候选 PlayVersion $PlayVersion 与底包 $BaseVersion 的 $base 不同，B2 只换内容不换规则；$hint" }
 }
 
+function Get-PatchOriginPath($Env, [string] $Alias, [string] $Release) { Join-Path $Env.StageRoot "$Alias/$Release/build-origin.txt" }
+
+# 候选须带 Build-InviteAndroid.ps1 -AssetBundlesOnly 写的来源记录：同一提交、同一构建输出，且“核对 通过”。有问题时返回一条说明。
+function Test-PatchOrigin([string] $File, [string] $Release, [string] $Commit, [string] $Source) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return "没有构建来源记录：$File；补丁须用 Build-InviteAndroid.ps1 -AssetBundlesOnly 构建" }
+    $record = @{}
+    foreach ($line in Get-Content -LiteralPath $File -Encoding utf8) { if ($line -match '^(\S+)\s{2,}(.+)$') { $record[$Matches[1]] = $Matches[2].Trim() } }
+    if ($record['核对'] -cne '通过') { return "构建核对未通过：$File；修正后用新发布号重新构建" }
+    if ($record['发布号'] -cne $Release) { return "来源记录的发布号是 $($record['发布号'])，不是 $Release" }
+    if (-not "$($record['提交'])".StartsWith("$Commit（")) { return "来源记录的提交与当前提交 $($Commit.Substring(0, 10)) 不同：切到构建时的提交再预览" }
+    if ($record['构建输出'] -ne $Source) { return "来源记录的构建输出是 $($record['构建输出'])，不是 $Source" }
+}
+
 # 组装清单（不含时间，同一输入得到同样字节，预览与上传可逐字节比对）。
 # 候选 PlayVersion 须与底包快照记下的相同（B2 禁止改规则和存档解释）；B3 改规则时显式 -AllowRuleChange 放行。
 function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [string] $Fault = '', [switch] $AllowDirty,
