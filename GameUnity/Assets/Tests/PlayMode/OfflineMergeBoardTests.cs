@@ -2172,6 +2172,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Exists("m_btnGm") && Find("m_btnGm").GetComponent<Graphic>().depth >= 0, "默认打开登录窗口", 30);
         // 开场视频约 17 秒：现有联机、离线用例开局前预置“已播放”，不被视频拖慢；只有开场视频用例自己置 0 并还原。
         LoginSaveData.Get.OpeningVideoPlayed = 1;
+        // 棋盘引导默认关：开局三步会挡下别的操作。引导自己的用例打开（GuideOn），下一条用例又从这里关上。
+        BoardGuideSaveData.Get.GuideOn = false;
     }
 
     /// <summary>从 GM 面板打开离线棋盘页，等页面打开、图标加载完成。</summary>

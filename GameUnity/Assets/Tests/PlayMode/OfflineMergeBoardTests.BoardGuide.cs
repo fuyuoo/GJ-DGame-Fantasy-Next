@@ -74,22 +74,7 @@ public sealed partial class OfflineMergeBoardTests
         board.ShowGuide(line);
         yield return WaitFor(() => board.Guide.Actor.Graphic != null, "阿律加载完成");
         yield return new WaitForSecondsRealtime(0.25f);
-        Assert.That(board.Guide.Boxes.Count, Is.EqualTo(boxes), $"{what}：高亮框数");
-        var dialogue = Find("m_btnGuideDialogue");
-        var camera = dialogue.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        Assert.That(camera.targetTexture, Is.SameAs(screen), $"{what}：界面画在这一档的纹理上");
-        var area = ScreenRect(dialogue, camera);
-        Assert.That(area.width, Is.EqualTo(screen.width).Within(1f), $"{what}：对话框与这一档同宽");
-        float unit = area.width / 1080f;
-        var parts = s_guideDialogueParts.Select(part =>
-            new Rect(area.x + part.x * unit, area.yMax - part.yMax * unit, part.width * unit, part.height * unit)).ToArray();
-        var nodes = targets.Select(node => ScreenRect(node, camera)).ToArray();
-        foreach (var part in parts)
-        {
-            Assert.That(Contains(viewport, part), Is.True, $"{what}：对话 {part} 在画面内");
-            foreach (var node in nodes)
-                Assert.That(part.Overlaps(node), Is.False, $"{what}：对话 {part} 不盖目标 {node}");
-        }
+        var (camera, parts, nodes) = AssertGuideDrawn(screen, what, boxes, targets);
         Assert.That(Exists("m_imgGuideHand"), Is.EqualTo(line.Hand != null), $"{what}：有没有手指");
         Assert.That(board.Guide.HandShown, Is.EqualTo(line.Hand != null), $"{what}：告知手指已画出");
         if (line.Hand != null)
@@ -114,6 +99,31 @@ public sealed partial class OfflineMergeBoardTests
         }
         if (shot != null)
             yield return CaptureTarget(screen, $"{screen.name}-{shot}");
+    }
+
+    /// <summary>
+    /// 现在画着的引导：高亮框数对，对话整体在这一档画面内、不盖任何目标。返回界面相机、对话各部分和目标在屏幕上的矩形。
+    /// </summary>
+    private static (Camera Camera, Rect[] Parts, Rect[] Nodes) AssertGuideDrawn(RenderTexture screen, string what, int boxes,
+        params GameObject[] targets)
+    {
+        Assert.That(IntroBoard().Guide.Boxes.Count, Is.EqualTo(boxes), $"{what}：高亮框数");
+        var dialogue = Find("m_btnGuideDialogue");
+        var camera = dialogue.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Assert.That(camera.targetTexture, Is.SameAs(screen), $"{what}：界面画在这一档的纹理上");
+        var area = ScreenRect(dialogue, camera);
+        Assert.That(area.width, Is.EqualTo(screen.width).Within(1f), $"{what}：对话框与这一档同宽");
+        float unit = area.width / 1080f;
+        var parts = s_guideDialogueParts.Select(part =>
+            new Rect(area.x + part.x * unit, area.yMax - part.yMax * unit, part.width * unit, part.height * unit)).ToArray();
+        var nodes = targets.Select(node => ScreenRect(node, camera)).ToArray();
+        foreach (var part in parts)
+        {
+            Assert.That(Contains(new Rect(0, 0, screen.width, screen.height), part), Is.True, $"{what}：对话 {part} 在画面内");
+            foreach (var node in nodes)
+                Assert.That(part.Overlaps(node), Is.False, $"{what}：对话 {part} 不盖目标 {node}");
+        }
+        return (camera, parts, nodes);
     }
 
     /// <summary>点气泡只收起对话，高亮还在；同一句再传不恢复，换一句重新出现。点对话框的透明处时下面的棋子被选中。</summary>

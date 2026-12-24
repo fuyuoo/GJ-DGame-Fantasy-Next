@@ -103,6 +103,8 @@ namespace GameLogic
         private MergeRules m_rules;
         private MergeBoardViewData m_data;
         private readonly TimedTip m_firstOrder = new();
+        // 交第一单时选中的格子，没有为 -1；策划版交付时取消选中，这里保留，所以不算玩家又去选了别的。
+        private int m_firstOrderSelected;
         private readonly TimedTip m_newBag = new();
         // 新包袋的落点，提示在时才有意义。
         private int m_newBagCell;
@@ -127,6 +129,7 @@ namespace GameLogic
         // 现在给出的手指提示，没有时为空；以及给出它时的那一句。
         private MergeGuideTarget? m_hand;
         private MergeGuideLine m_handOn;
+        private bool m_enabled = true;
 
         public MergeGuideWatch(MergeGuideParameters parameters, MergeGuideRecords records, IMergeBoardTexts texts)
         {
@@ -137,6 +140,19 @@ namespace GameLogic
 
         /// <summary>这个账号的本机记录。</summary>
         public MergeGuideRecords Records { get; }
+
+        /// <summary>GM 开关：关着时什么都不说、也不限制，做过的事照样记下。切换立即生效。</summary>
+        public bool Enabled
+        {
+            get => m_enabled;
+            set
+            {
+                if (m_enabled == value)
+                    return;
+                m_enabled = value;
+                Rejudge();
+            }
+        }
 
         /// <summary>按最新状态该说的一句，含手指提示；没有时为空。不管现在能不能显示。</summary>
         public MergeGuideLine Line { get; private set; }
@@ -160,7 +176,7 @@ namespace GameLogic
             m_data = data;
             Opening = m_upgrade = null;
             m_fullDue &= !HasSpace;
-            m_said = Choose();
+            m_said = m_enabled ? Choose() : null;
             m_handEmitter = FindHandEmitter();
             m_handDepot = HandsOpen && HasSpace && data.DepotCount > 0 && LeavesHandTo(new MergeGuideTarget(MergeGuideTargetKind.Depot));
             if (m_handEmitter < 0)
@@ -209,7 +225,10 @@ namespace GameLogic
             {
                 case MergeCommandType.DeliverOrder:
                     if (after.Day == FIRST_DAY && after.OrderDone.Count(done => done) == 1)
+                    {
                         m_firstOrder.Start(m_parameters.FirstOrderTipSeconds);
+                        m_firstOrderSelected = m_data.Selected;
+                    }
                     break;
                 case MergeCommandType.StoreToBag:
                     Mark(MergeGuideFact.UsedBag);
@@ -261,9 +280,10 @@ namespace GameLogic
             m_rest = 0;
             m_touching = true;
             Point();
-            if (!m_newBag.Landed)
+            if (m_newBag.Landed)
+                m_newBag.End();
+            else if (!m_firstOrder.Active)
                 return;
-            m_newBag.End();
             Rejudge();
         }
 
@@ -293,6 +313,7 @@ namespace GameLogic
         {
             if (synced)
                 m_unsynced = 0;
+            bool released = m_touching && !touching;
             m_touching = touching;
             m_depotVisible = depotVisible;
             if (m_now == null)
@@ -301,6 +322,7 @@ namespace GameLogic
             float before = m_rest;
             m_rest = settled && clear && !touching ? m_rest + deltaSeconds : 0;
             bool due = before < m_parameters.BoardFullIdleSeconds && m_rest >= m_parameters.BoardFullIdleSeconds;
+            due |= released && m_firstOrder.Active;
             due |= m_firstOrder.Advance(deltaSeconds, settled);
             due |= m_newBag.Advance(deltaSeconds, settled);
             if (due)
@@ -366,10 +388,10 @@ namespace GameLogic
                 : SayBoardFull() ?? SayFirstOrder() ?? SayHats() ?? SaySuitcase() ??
                   SayDoubleSuitcase() ?? SayUpgrade() ?? SayDepot());
 
-        // G1：第 1 天，还能合成开局三步的棋子。
+        // G1：第 1 天，还能合成开局三步的棋子。合出手提衣箱就算做完，之后再凑出这些棋子也不重来（策划版 openingPair）。
         private MergeGuideLine SayOpening()
         {
-            if (m_now.Day != FIRST_DAY)
+            if (m_now.Day != FIRST_DAY || Owns(m_parameters.SuitcaseId))
                 return null;
 
             var pieces = m_parameters.OpeningPieceIds;
@@ -492,9 +514,10 @@ namespace GameLogic
                 : null;
         }
 
-        // G7：第 1 天刚交完第一单。
+        // G7：第 1 天刚交完第一单。玩家按着，或交付后又选中了别的棋子时让开（策划版 onboarding.js:94）。
         private MergeGuideLine SayFirstOrder() =>
-            m_firstOrder.Active && m_now.Day == FIRST_DAY && m_now.OrderDone.Count(done => done) == 1
+            m_firstOrder.Active && m_now.Day == FIRST_DAY && m_now.OrderDone.Count(done => done) == 1 &&
+            !m_touching && (m_data.Selected < 0 || m_data.Selected == m_firstOrderSelected)
                 ? Say("G7", TEXT_FIRST_ORDER_LEAD, TEXT_FIRST_ORDER, cheer: true, arrow: false,
                     new MergeGuideTarget(MergeGuideTargetKind.ProgressCard))
                 : null;
@@ -577,7 +600,7 @@ namespace GameLogic
             return -1;
         }
 
-        private bool HandsOpen => m_now.Day <= m_parameters.HandLastDay;
+        private bool HandsOpen => m_enabled && m_now.Day <= m_parameters.HandLastDay;
 
         /// <summary>现在这句让手指指向 <paramref name="target"/>：没有话说，或这句没有自己的手指、教的正是它（点衣箱的 G9、G10，取奖励的 G12）。</summary>
         private bool LeavesHandTo(MergeGuideTarget target) =>

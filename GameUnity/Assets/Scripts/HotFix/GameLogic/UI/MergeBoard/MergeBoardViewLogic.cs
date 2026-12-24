@@ -785,14 +785,14 @@ namespace GameLogic
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
         /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
         /// 返回这次点按是否有效（棋盘可浏览且格子在棋盘内），界面只给有效的点按播点击反馈。
-        /// 开局教学期间只能点教学的两格，先后点选两格就是合成。
+        /// 开局教学期间有棋子的格子只能点教学的两格，先后点选两格就是合成。
         /// </summary>
         public bool Tap(int cell)
         {
             if (!CanBrowse || (uint)cell >= (uint)m_shown.Pieces.Length)
                 return false;
 
-            if (m_guide?.Opening is { } pair)
+            if (m_guide?.Opening is { } pair && m_shown.States[cell] != CellState.Empty)
             {
                 if (cell != pair.From && cell != pair.To)
                 {
@@ -900,8 +900,11 @@ namespace GameLogic
                 Submit(MergeCommand.Undo(), state.UndoCell);
         }
 
-        /// <summary>把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。</summary>
-        public bool StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
+        /// <summary>
+        /// 把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。
+        /// 开局教学期间不入包，也不提示（策划版 input.js:234）。
+        /// </summary>
+        public bool StoreToBag(int cell) => m_guide?.Opening == null && Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
         public void TakeFromBag(int bagIndex) => Submit(MergeCommand.TakeFromBag(bagIndex));
@@ -1174,6 +1177,11 @@ namespace GameLogic
             (m_guide?.Opening?.To == cell || MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell));
 
         /// <summary>
+        /// 拿起这一格时棋子跟着手指走。开局教学第三步的半遮罩格不跟手：棋子留在原位，只认拖到源格上的手势（策划版 input.js:224-227）。
+        /// </summary>
+        public bool Floats(int cell) => m_shown.States[cell] != CellState.HalfMask;
+
+        /// <summary>
         /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
         /// （半遮罩格可作目标，链顶、气泡目标、遮罩不合成）。拖动中的合成提示与松手提交用同一个判定。
         /// 拖动时每次移动都问，核心判定按目标格记住：逻辑状态换了、逻辑时间走到新的一秒或换了源格才重判；可操作与锁格每次看当前值。
@@ -1205,12 +1213,17 @@ namespace GameLogic
 
         /// <summary>
         /// 提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。
-        /// 开局教学的一对反向拖时按正向提交。
+        /// 开局教学的一对反向拖时按正向提交；没有拖到别的格子时只是放回，不提示。
         /// </summary>
         public bool Drag(int source, int target)
         {
-            if (m_guide?.Opening is { } pair && (target, source) == pair)
-                (source, target) = pair;
+            if (m_guide?.Opening is { } pair)
+            {
+                if (target < 0 || target == source)
+                    return false;
+                if ((target, source) == pair)
+                    (source, target) = pair;
+            }
             return Submit(MergeCommand.Drag(source, target), source, target);
         }
 

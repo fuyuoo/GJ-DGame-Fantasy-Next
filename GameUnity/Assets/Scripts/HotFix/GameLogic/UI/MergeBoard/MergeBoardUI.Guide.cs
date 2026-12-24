@@ -1,0 +1,82 @@
+using DGame;
+using UnityEngine;
+
+namespace GameLogic
+{
+    // 棋盘引导的接线：配置与本机记录交给判断（MergeGuideWatch），棋盘上有没有盖着东西告诉界面逻辑，得到的“当前这句”交给画面部件。
+    public partial class MergeBoardUI
+    {
+        // 引导的判断，不启用引导的棋盘为空。
+        private MergeGuideWatch m_guideWatch;
+        private BoardGuideSaveData m_guideSave;
+        // 引导画面，第一次有引导时才创建。
+        private MergeBoardGuide m_guide;
+        // 交给画面的最近一句。
+        private MergeGuideLine m_guideLine;
+
+        /// <summary>启用棋盘引导并记下玩家做过的事；性能记录的临时棋盘不启用。</summary>
+        protected virtual bool Guided => true;
+
+        /// <summary>引导画面；还没有显示过引导时为空。</summary>
+        internal MergeBoardGuide Guide => m_guide;
+
+        private MergeGuideWatch CreateGuideWatch(IMergeBoardSession session)
+        {
+            if (!Guided)
+                return null;
+
+            m_guideSave = BoardGuideSaveData.Get;
+            var records = session is OfflineMergeBoardSession
+                ? MergeGuideRecords.Offline(m_guideSave)
+                : MergeGuideRecords.Online(m_guideSave, LoginDataMgr.Instance.CurServerInfo.ServerID, DataCenterSys.Instance.CurRoleID);
+            var config = BoardGuideConfigMgr.Instance.Config;
+            return m_guideWatch = new MergeGuideWatch(new MergeGuideParameters
+            {
+                OpeningPieceIds = config.OpeningPieceIds, HatPieceIds = config.HatPieceIds, SuitcaseId = config.SuitcaseId,
+                DoubleSuitcaseId = config.DoubleSuitcaseId, FirstBagId = config.FirstBagId, BrushPieceIds = config.BrushPieceIds,
+                MakeupPouchId = config.MakeupPouchId, FirstOrderTipSeconds = config.FirstOrderTipSeconds,
+                NewBagTipSeconds = config.NewBagTipSeconds, BoardFullIdleSeconds = config.BoardFullIdleSeconds,
+                HandLastDay = config.HandLastDay, EmitterHandWaitSeconds = config.EmitterHandWaitSeconds,
+                DepotHandIdleSeconds = config.DepotHandIdleSeconds
+            }, records, new MergeBoardTexts()) { Enabled = m_guideSave.GuideOn };
+        }
+
+        /// <summary>
+        /// 棋盘上面盖着挡住引导的东西：同层或上层开着别的窗口（弹窗、全屏窗口、GM 面板、开场视频、新一天弹窗），拍摄预告开着，
+        /// 或日程入口还在入场。提示条和登录等待在提示层，不算。
+        /// </summary>
+        private bool GuideCovered => GameModule.UIModule.GetTopWindow(WindowLayer) != WindowFullName ||
+                                     GameModule.UIModule.GetTopWindow((int)UILayer.Top).Length > 0 ||
+                                     m_goDiaryPreview.activeSelf || m_diaryEntryTween != null;
+
+        /// <summary>每帧在界面逻辑推进之后调用。</summary>
+        private void UpdateGuide(float deltaSeconds)
+        {
+            // 没有新的一句时不碰画面部件：引导关着或没有启用时从不创建它。
+            if (m_viewLogic.GuideLine != m_guideLine)
+                ShowGuide(m_guideLine = m_viewLogic.GuideLine);
+            m_guide?.Tick(deltaSeconds, m_grid.LiftedCell);
+        }
+
+        /// <summary>显示引导的“当前这句”，为空时收起；可以每帧调用。</summary>
+        internal void ShowGuide(MergeGuideLine line)
+        {
+            if (m_guide == null)
+            {
+                if (line == null)
+                    return;
+                m_guide = CreateWidgetByPath<MergeBoardGuide>(m_rectDesign, nameof(MergeBoardGuide));
+                m_guide.Initialize(m_rectDesign, m_tfFly, GuideNode);
+            }
+            m_guide.Show(line);
+        }
+
+        private RectTransform GuideNode(MergeGuideTarget target) => target.Kind switch
+        {
+            MergeGuideTargetKind.Cell => target.Id < m_grid.CellCount ? m_grid.Cell(target.Id).rectTransform : null,
+            MergeGuideTargetKind.Bag => (RectTransform)m_btnBag.transform,
+            MergeGuideTargetKind.Schedule => (RectTransform)m_btnStarEntry.transform,
+            _ => m_orderBar.GuideNode(target)
+        };
+    }
+}

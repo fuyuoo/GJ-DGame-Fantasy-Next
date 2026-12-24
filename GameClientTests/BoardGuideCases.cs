@@ -13,6 +13,7 @@ internal static class BoardGuideCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(BoardGuideOpeningOnlyAcceptsTheTaughtPair), BoardGuideOpeningOnlyAcceptsTheTaughtPair),
+        (nameof(BoardGuideSwitchTurnsEverythingOff), BoardGuideSwitchTurnsEverythingOff),
         (nameof(BoardGuideOpeningRestrictsWhileAnimationsPlay), BoardGuideOpeningRestrictsWhileAnimationsPlay),
         (nameof(BoardGuideOpeningAcceptsTapsAndReversedDrags), BoardGuideOpeningAcceptsTapsAndReversedDrags),
         (nameof(BoardGuideGesturesAreUnchangedAfterTheFirstDay), BoardGuideGesturesAreUnchangedAfterTheFirstDay),
@@ -183,9 +184,18 @@ internal static class BoardGuideCases
         Check.Sequence([text], board.View.Tips.Skip(tips), $"{what}后重新强调当前对白");
     }
 
+    /// <summary>做一次操作：不能提交任何指令，也不提示。</summary>
+    private static void AssertIgnored(Board board, string what, Action action)
+    {
+        int submitted = board.Session.Submitted.Count, tips = board.View.Tips.Count;
+        action();
+        Check.Equal(submitted, board.Session.Submitted.Count, $"{what}不提交指令");
+        Check.Equal(tips, board.View.Tips.Count, $"{what}不提示");
+    }
+
     /// <summary>
-    /// 三步依次出现；每一步里拖别的棋子、反常地拖教学的棋子、入包、点别的格子、点订单、取临时奖励仓都不提交指令并重新强调，
-    /// 选中不变；顶栏买体力和扩容照常。三步做完后不再限制。
+    /// 三步依次出现；每一步里拖别的棋子、反常地拖教学的棋子、点别的棋子、点订单、取临时奖励仓都不提交指令并重新强调；
+    /// 入包、放回原处、松手在棋盘外只是不生效，点空格取消选中。顶栏买体力照常。三步做完后不再限制，再凑出能合的开局棋子也不重来。
     /// </summary>
     private static void BoardGuideOpeningOnlyAcceptsTheTaughtPair()
     {
@@ -198,9 +208,13 @@ internal static class BoardGuideCases
         {
             AssertBlocked(board, text, "拖别的棋子", () => Check.True(!board.Logic.Drag(5, 9), "拖别的棋子不生效"));
             AssertBlocked(board, text, "把教学的棋子拖到空格", () => Check.True(!board.Logic.Drag(from, 9), "移开不生效"));
-            AssertBlocked(board, text, "入包", () => Check.True(!board.Logic.StoreToBag(5), "入包不生效"));
-            AssertBlocked(board, text, "点别的格子", () => Check.True(!board.Logic.Tap(5), "点别的格子无效"));
-            AssertBlocked(board, text, "点空格", () => Check.True(!board.Logic.Tap(9), "点空格无效"));
+            AssertIgnored(board, "入包", () => Check.True(!board.Logic.StoreToBag(5), "入包不生效"));
+            AssertIgnored(board, "放回原处", () => Check.True(!board.Logic.Drag(from, from), "放回原处不算移动"));
+            AssertIgnored(board, "松手在棋盘外", () => Check.True(!board.Logic.Drag(from, -1), "棋盘外没有落点"));
+            AssertBlocked(board, text, "点别的棋子", () => Check.True(!board.Logic.Tap(5), "点别的棋子无效"));
+            board.Logic.Tap(from);
+            AssertIgnored(board, "点空格", () => board.Logic.Tap(9));
+            Check.Equal(-1, board.View.Data.Selected, "点空格取消选中");
             AssertBlocked(board, text, "交付已备齐的订单", () => board.Logic.DeliverOrder(0));
             AssertBlocked(board, text, "点订单需求", () => board.Logic.OpenDetail(8, MergeDetailContext.Order));
             Check.True(board.View.Data.Detail == null, "点订单不打开详情");
@@ -225,6 +239,33 @@ internal static class BoardGuideCases
         AssertSays(board, "G5", 51000511, 51000512, "三步做完后",
             new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, FirstOrder));
         Check.True(board.Logic.Drag(5, 9), "三步做完后别的棋子可以移动");
+        Put(board, 0, Low);
+        Put(board, 1, Low);
+        Check.True(!board.Logic.GuideLine.Key.StartsWith("G1"), "再凑出开局棋子不重来");
+        Check.True(board.Logic.Drag(9, 5), "也不再限制");
+    }
+
+    /// <summary>GM 开关：关着时没有对白、限制和手指，合成吸引照常轮播，做过的事照样记下；开关都立即生效。</summary>
+    private static void BoardGuideSwitchTurnsEverythingOff()
+    {
+        var storage = new FakeStorage();
+        var guide = Guide(Parameters(), storage);
+        guide.Enabled = false;
+        var board = new Board(Rules(OpeningCells), guide: guide) { AttractInterval = 1 };
+        board.Tick(40, Step);
+        AssertSilent(board, "关着");
+        Check.True(board.Logic.Drag(5, 9), "关着时不限制");
+        Check.True(board.Logic.StoreToBag(9), "关着时可以入包");
+        board.View.CompleteAll();
+        Check.True(MergeGuideRecords.Offline(storage).Has(MergeGuideFact.UsedBag), "关着时照样记下");
+
+        guide.Enabled = true;
+        board.Tick();
+        AssertSays(board, "G1", 51000481, 51000482, "打开后立即显示", Cell(0), Cell(1));
+        AssertBlocked(board, "#51000482", "打开后限制生效", () => board.Logic.Tap(3));
+        guide.Enabled = false;
+        AssertSilent(board, "再关掉");
+        Check.True(board.Logic.Drag(0, 9), "再关掉后不限制");
     }
 
     /// <summary>限制只看还能不能合：合成表现播放中、上面开着弹窗时对话不显示，限制照样有效；教学的格子还在播放时不能抢先合。</summary>
@@ -235,7 +276,7 @@ internal static class BoardGuideCases
         board.Tick();
         AssertSilent(board, "合成表现播放中");
         AssertBlocked(board, "#51000484", "表现播放中拖别的棋子", () => board.Logic.Drag(5, 9));
-        AssertBlocked(board, "#51000484", "表现播放中入包", () => board.Logic.StoreToBag(5));
+        AssertIgnored(board, "表现播放中入包", () => board.Logic.StoreToBag(5));
         int submitted = board.Session.Submitted.Count;
         Check.True(!board.Logic.Drag(1, 2), "教学的格子还在播放，不能合");
         Check.Equal(submitted, board.Session.Submitted.Count, "还在播放时不提交");
@@ -247,7 +288,7 @@ internal static class BoardGuideCases
         AssertBlocked(board, "#51000484", "弹窗开着时拖别的棋子", () => board.Logic.Drag(5, 9));
     }
 
-    /// <summary>先后点选两格（两种顺序）、从目标格往源格拖都提交正向指令；第三步的半遮罩格也能拿起，别的格子不因此能合。</summary>
+    /// <summary>先后点选两格（两种顺序）、从目标格往源格拖都提交正向指令；第三步的半遮罩格也能这样拖，只是棋子不跟手。</summary>
     private static void BoardGuideOpeningAcceptsTapsAndReversedDrags()
     {
         MergeCommand Last(Board board) => board.Session.Submitted[^1].Command;
@@ -269,6 +310,7 @@ internal static class BoardGuideCases
             var pointer = new MergeBoardPointer(reversed.Logic);
             pointer.Down(1, to, 0, 0, 10);
             Check.Equal(MergePointerStep.Lifted, pointer.Move(1, 20, 0), $"目标格 {to} 能拿起");
+            Check.Equal(to != 3, reversed.Logic.Floats(to), $"目标格 {to} 的棋子是否跟手");
             Check.True(reversed.Logic.CanMerge(to, from), $"拖到源格 {from} 上提示合成");
             Check.Equal(MergePointerStep.Dropped, pointer.Up(1), "放下");
             Check.True(reversed.Logic.Drag(to, from), "反向拖被接受");
@@ -418,6 +460,23 @@ internal static class BoardGuideCases
             AssertSilent(board, $"{seconds} 秒：到时间");
         }
 
+        // 按着时让开，松手恢复；选中了别的棋子就让开，取消选中恢复。
+        var touched = Open(Rules("6N 7N 0E 0E 0E"), 10);
+        touched.Logic.DeliverOrder(0);
+        touched.View.CompleteAll();
+        touched.Tick(2, Step);
+        var card = new MergeGuideTarget(MergeGuideTargetKind.ProgressCard);
+        AssertSays(touched, "G7", 51000515, 51000516, "没碰棋盘", card);
+        touched.Logic.OnCellPressed();
+        AssertSilent(touched, "按着");
+        touched.Logic.OnGestureEnded();
+        touched.Tick();
+        AssertSays(touched, "G7", 51000515, 51000516, "松手", card);
+        touched.Logic.Tap(1);
+        AssertSilent(touched, "选中了棋子");
+        touched.Logic.Tap(2);
+        AssertSays(touched, "G7", 51000515, 51000516, "取消选中", card);
+
         var restored = Open("6N 0E 0E 0E 0E");
         restored.Logic.DeliverOrder(0);
         restored.View.CompleteAll();
@@ -526,7 +585,7 @@ internal static class BoardGuideCases
     private static void BoardGuideAttractsOnlyTheTaughtPairOrNothing()
     {
         const float interval = 2;
-        var board = Open("61N 61N 65N 65N 0E 5N 5N 0E 0E 0E");
+        var board = Open("61N 61N 13H 13N 0E 5N 5N 0E 0E 0E");
         board.AttractInterval = interval;
         board.Tick((int)(interval / Step) - 1, Step);
         Check.Equal(0, board.View.Attracts.Count, "不满一个间隔不播");

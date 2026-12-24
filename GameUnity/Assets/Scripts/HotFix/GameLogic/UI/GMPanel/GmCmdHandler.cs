@@ -6,6 +6,9 @@ namespace GameLogic
 {
     public class GmCmdHandler
     {
+        private const int TEXT_GUIDE_ON = 51000532;
+        private const int TEXT_GUIDE_OFF = 51000533;
+
         public void Init()
         {
             RegisterGmCmd("gc", Gc);
@@ -17,6 +20,7 @@ namespace GameLogic
             RegisterGmCmd("merge_store", StoreMergeReward);
             RegisterGmCmd("merge_put_orders", PutOrderPieces);
             RegisterGmCmd("perf_record", _ => PerfRecordUI.Open());
+            RegisterGmCmd("board_guide", SwitchBoardGuide);
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)
@@ -41,6 +45,15 @@ namespace GameLogic
             var save = LoginSaveData.Get;
             save.OpeningVideoPlayed = 0;
             save.Save();
+        }
+
+        /// <summary>board_guide：开关棋盘引导，存本机；开着的棋盘下一帧生效。</summary>
+        private static void SwitchBoardGuide(List<string> parameters)
+        {
+            var save = BoardGuideSaveData.Get;
+            save.GuideOn = !save.GuideOn;
+            save.Save();
+            GameModule.UIModule.ShowTipsUI(G.R(save.GuideOn ? TEXT_GUIDE_ON : TEXT_GUIDE_OFF));
         }
 
         /// <summary>
