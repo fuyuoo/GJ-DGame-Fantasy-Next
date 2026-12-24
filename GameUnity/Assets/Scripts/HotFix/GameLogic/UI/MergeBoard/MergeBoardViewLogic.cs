@@ -885,10 +885,14 @@ namespace GameLogic
         /// <summary>详情页入口可响应：有状态，不在换天或气泡确认模态，不在恢复中。</summary>
         private bool CanOpenDetail => CanBrowse && m_session.Status != EMergeSessionStatus.Recovering;
 
-        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开，道具棋子没有合成链、不打开。</summary>
+        /// <summary>这种棋子有详情页；道具棋子没有合成链，信息栏和背包都不显示它的详情按钮。</summary>
+        public bool HasDetail(int pieceId) =>
+            m_session.Rules.Pieces.TryGetValue(pieceId, out var piece) && piece.Kind != PieceKind.Tool;
+
+        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应或没有详情页时不打开。</summary>
         public void OpenDetail(int pieceId, MergeDetailContext context)
         {
-            if (!CanOpenDetail || !m_session.Rules.Pieces.TryGetValue(pieceId, out var piece) || piece.Kind == PieceKind.Tool)
+            if (!CanOpenDetail || !HasDetail(pieceId))
                 return;
 
             m_detail.Open(pieceId, context);
@@ -1296,7 +1300,7 @@ namespace GameLogic
                 default:
                     int piece = m_shown.Pieces[selected];
                     data.Title = m_texts.PieceName(piece);
-                    data.DetailPiece = m_session.Rules.Pieces[piece].Kind == PieceKind.Tool ? 0 : piece;
+                    data.DetailPiece = HasDetail(piece) ? piece : 0;
                     data.Description = state == CellState.Bubble
                         ? m_texts.Text(TEXT_BUBBLE, m_session.Rules.Settings.BubblePopGold)
                         : m_texts.PieceDescription(piece);

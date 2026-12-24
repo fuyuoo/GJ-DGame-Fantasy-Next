@@ -26,7 +26,7 @@ internal static class DetailCases
         (nameof(ToolPieceHasNoDetail), ToolPieceHasNoDetail)
     ];
 
-    /// <summary>道具棋子选中后只有名称和说明，没有详情按钮和满级标；从背包入口也打不开详情页。</summary>
+    /// <summary>道具棋子选中后只有名称和说明，没有详情按钮和满级标；背包据 HasDetail 不显示它的感叹号，从背包入口也打不开详情页。</summary>
     private static void ToolPieceHasNoDetail()
     {
         var board = new Board(Build(3, $"{Tool}N 1N 0E"));
@@ -34,6 +34,7 @@ internal static class DetailCases
         board.Logic.Tap(0);
         Check.Equal(($"name{Tool}", $"desc{Tool}", 0), (data.Title, data.Description, data.DetailPiece), "道具的信息栏");
         Check.Equal(MergeMaxLevelMark.None, data.Cells[0].MaxLevelMark, "没有满级标");
+        Check.Equal((false, true), (board.Logic.HasDetail(Tool), board.Logic.HasDetail(Produced)), "背包感叹号：道具没有，产品有");
         board.Logic.OpenDetail(Tool, MergeDetailContext.Backpack);
         ExpectClosed(board, "从背包点道具");
         Open(board, Produced, MergeDetailContext.Backpack);

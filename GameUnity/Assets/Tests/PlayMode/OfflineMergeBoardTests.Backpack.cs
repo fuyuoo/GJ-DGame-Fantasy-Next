@@ -79,10 +79,10 @@ public sealed partial class OfflineMergeBoardTests
             slot.Init(false, () => session.TrySubmit(MergeCommand.TakeFromBag(0), out _), null, null);
             var body = Find(slot.gameObject, "m_btnPiece");
             var icon = body.GetComponent<Image>();
-            slot.Show(true, true, previous, false, 0, default);
+            slot.Show(true, true, previous, true, false, 0, default);
             yield return WaitFor(() => icon.sprite?.name == TbMergePieceConfig.DataMap[previous].Icon, "旧棋子已显示");
             // 取消和失败都不会回调 SetSprite，复用格子后不能露出旧图或丢失取出触区。
-            slot.Show(true, true, current, false, 0, new System.Threading.CancellationToken(true));
+            slot.Show(true, true, current, true, false, 0, new System.Threading.CancellationToken(true));
             yield return null;
             yield return ClickDetailButton(body);
             Assert.That(session.State.Backpack, Is.Empty);
@@ -93,6 +93,36 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             slot.Destroy();
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+        }
+    }
+
+    /// <summary>背包里的道具棋子没有感叹号，原来感叹号的位置也归取出按钮；旁边的普通棋子照常有。</summary>
+    [UnityTest]
+    public IEnumerator BackpackToolPieceHasNoDetailButton() => Run(OnPointerBoard(CheckBagToolPiece, ArrangeBag));
+
+    private static IEnumerator CheckBagToolPiece(IMergeBoardSession session)
+    {
+        int tool = session.Rules.Pieces.Values.First(piece => piece.Kind == PieceKind.Tool).Id;
+        int cell = Enumerable.Range(0, session.State.Cells.Count).First(i => session.State.States[i] == CellState.Empty);
+        Submit(session, MergeCommand.GmPutPiece(cell, tool, 0), "GM 放道具");
+        Submit(session, MergeCommand.StoreToBag(cell), "道具入包");
+        Submit(session, MergeCommand.StoreToBag(0), "普通棋子入包");
+        yield return WaitForPresentation(session);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        try
+        {
+            yield return WaitFor(() => Exists("MergeBagSlot1"), "打开背包");
+            yield return WaitForIcons(session);
+            Assert.That(Exists(Find("MergeBagSlot0"), "m_btnBagInfo"), Is.False, "道具没有感叹号");
+            Assert.That(Exists(Find("MergeBagSlot1"), "m_btnBagInfo"), Is.True, "普通棋子有感叹号");
+            var piece = BagSlot(0, "m_btnPiece");
+            var corner = ScreenCenter(piece) + ScreenCenter(BagSlot(1, "m_btnBagInfo")) - ScreenCenter(BagSlot(1, "m_btnPiece"));
+            Assert.That(RaycastTop(corner), Is.EqualTo(piece), "感叹号的位置可以点按取出");
+            yield return CaptureSettled("backpack-tool");
+        }
+        finally
+        {
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
         }
     }
