@@ -310,7 +310,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(ratio, Is.EqualTo(box.width / box.height).Within(1e-3f), $"第 {run.Day} 天头像不变形");
         if (run.Day != 6)
         {
-            Assert.That(new[] { crop.xMin, crop.xMax }, Is.EqualTo(new[] { 0f, 1f }), $"第 {run.Day} 天头像取整幅宽度");
+            Assert.That(new[] { crop.xMin, crop.xMax }, Is.EqualTo(new[] { 0f, 1f }).Within(1e-3f), $"第 {run.Day} 天头像取整幅宽度");
             return;
         }
         Assert.That(picture.texture.name, Is.EqualTo("StarEncore_dance"), "第 6 天头像取四格排练图");

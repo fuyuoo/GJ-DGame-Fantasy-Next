@@ -69,7 +69,7 @@ namespace GameLogic
             m_pad.Areas = StarSigningPrint.Areas(m_row.InkAreas);
             m_pad.Tones = m_row.InkTones.Select(tone => (Color32)StarPhotoComposer.Hue(tone)).ToArray();
             m_pad.Widths = m_row.InkWidths;
-            m_pad.Smooth = IsFanMeeting;
+            m_pad.Smooth = m_pad.LiftsPen = IsFanMeeting;
             m_pad.Guide = guide;
             m_pad.OutsideText = outsideText;
             m_pad.Changed = IsFanMeeting ? CardSigned : SignatureChanged;

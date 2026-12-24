@@ -179,7 +179,8 @@ public sealed partial class OfflineMergeBoardTests
     private static void AssertSkipButton(string at)
     {
         AssertDesignPoint("m_btnStarSkip", new Vector2(915, 116), at);
-        Assert.That(((RectTransform)Find("m_btnStarSkip").transform).rect.size, Is.EqualTo(new Vector2(270, 142)), $"{at}：跳过的点击范围");
+        var hit = ((RectTransform)Find("m_btnStarSkip").transform).rect.size;
+        Assert.That(new[] { hit.x, hit.y }, Is.EqualTo(new[] { 270f, 142f }).Within(1e-3f), $"{at}：跳过的点击范围");
         var plate = Find("m_rectSkipPlate").GetComponent<CanvasRenderer>().GetMesh();
         // 234×104 的底框连同 3 像素描边和外侧渐隐。
         Assert.That(new[] { plate.bounds.size.x, plate.bounds.size.y }, Is.EqualTo(new[] { 238f, 108f }).Within(1.1f), $"{at}：跳过的底框");

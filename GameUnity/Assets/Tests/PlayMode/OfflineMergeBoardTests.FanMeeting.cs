@@ -25,8 +25,7 @@ public sealed partial class OfflineMergeBoardTests
         var session = run.Session;
         yield return WaitFor(() => Exists("m_imgCast"), "递卡镜头");
         yield return CoversScreen(run, "welcome", true);
-        var picture = ScreenRect(Find("m_imgCast"), Find("m_imgCast").GetComponentInParent<GraphicRaycaster>().eventCamera);
-        Assert.That(picture.xMin <= .5f && picture.xMax >= run.Target.width - .5f, Is.True, $"{run.Target.name}：递卡画面 {picture} 盖住左右屏边");
+        SpansScreen(run, "m_imgCast");
         if (!run.Full)
         {
             yield return Linger(3.4f);
@@ -70,7 +69,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_btnShutter"), "带手写签名取景");
             first = SignedImage("m_rimgSelfie");
-            yield return AssertInkOnCard(run);
+            AssertInkOnCard(run);
             yield return PressStar("m_btnStarAlt");
             AssertSigned("取景点重新签名，原笔迹还在");
             yield return PressStar("m_btnStarAlt");
@@ -90,7 +89,7 @@ public sealed partial class OfflineMergeBoardTests
         if (run.Full)
         {
             Assert.That(preview, Is.Not.EqualTo(first), "不同的笔迹得到不同的照片");
-            yield return AssertInkOnCard(run);
+            AssertInkOnCard(run);
             yield return ReenterSchedule("取景时");
             yield return WaitFor(() => Exists("m_btnShutter"), "重开回到取景");
             Assert.That(SignedImage("m_rimgSelfie"), Is.EqualTo(preview), "重开后合影不变");
@@ -140,7 +139,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>取景的合影与没签名的底片逐像素比：不同的地方都在卡片落点内，且确实有笔迹。</summary>
-    private static IEnumerator AssertInkOnCard(ScheduleRun run)
+    private static void AssertInkOnCard(ScheduleRun run)
     {
         var plate = GameModule.ResourceModule.LoadAsset<Sprite>(run.Row.Photo);
         var blank = StarPhotoComposer.ReadPlate(plate, 1254, 1254);
@@ -168,7 +167,59 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(tones[1], Is.GreaterThan(tones[2]), "金色比高光宽");
         Assert.That(tones[2], Is.Positive, "有高光");
         Assert.That(outside, Is.Zero, "笔迹都在卡片范围内");
-        yield return null;
+    }
+
+    /// <summary>写出卡片就断笔，没抬手回到框内也不接着写，要重新按下（策划版 performance.js，#562 评审 c4）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleCardPenLiftsOutside() => Run(OnSignPage(PenLiftSteps));
+
+    private static IEnumerator PenLiftSteps(IMergeBoardSession session)
+    {
+        // 从中间写到右边界外（卡片右沿 945），在外面往下，再回到框内。
+        yield return DrawStroke(new(500, 900), new(1010, 900), new(1010, 1250), new(500, 1250));
+        AssertSigned("写出卡片");
+        yield return DrawStroke(new(300, 1250), new(500, 1250));
+        yield return TakeSigned();
+        var strokes = session.State.Photos.Last().Ink.Unpack();
+        Assert.That(strokes, Has.Count.EqualTo(2), "回到框内没抬手不算新的一笔，重新按下才算");
+        Assert.That(strokes[0].Points.Select(point => point.Y).Distinct().Count(), Is.EqualTo(1), "出框后的移动没有留下痕迹");
+    }
+
+    /// <summary>写满笔迹上限时留下已写的部分再提示，照样能合影（#562 评审 c5）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleCardKeepsInkWhenFull() => Run(OnSignPage(FullInkSteps));
+
+    private static IEnumerator FullInkSteps(IMergeBoardSession session)
+    {
+        // 来回横扫，取样点比上限多。
+        yield return DrawStroke(Enumerable.Range(0, 48).Select(i => new Vector2((i + 1) / 2 % 2 == 0 ? 200 : 880, 860 + i / 2 * 18)).ToArray());
+        Assert.That(Shown("m_textSceneCaption"), Is.EqualTo(G.R(51000679)), "提示写满了");
+        AssertSigned("写满");
+        yield return TakeSigned();
+        var stroke = session.State.Photos.Last().Ink.Unpack().Single();
+        Assert.That(stroke.Points, Has.Count.EqualTo(ScheduleInk.MaxPoints), "已写的部分都在");
+    }
+
+    private static IEnumerator TakeSigned()
+    {
+        yield return PressStar("m_btnStarAction");
+        yield return PressStar("m_btnShutter");
+    }
+
+    /// <summary>第 5 天的 GM 离线棋盘，已跳过递卡停在签名页。</summary>
+    private static IEnumerator OnSignPage(System.Func<IMergeBoardSession, IEnumerator> steps)
+    {
+        yield return LoadLogin();
+        yield return OnStarBoard(null, session => FastForwardTo(session, 5, ForwardStop.AllOrders), Sign);
+
+        IEnumerator Sign(IMergeBoardSession session)
+        {
+            yield return PressStar("m_btnStarEntry");
+            yield return PressStar("m_btnStarSkip");
+            yield return WaitFor(() => Exists("m_rectSigning"), "跳过到纪念卡");
+            yield return null;
+            yield return steps(session);
+        }
     }
 
     /// <summary>在签名板上按设计坐标写一笔。</summary>

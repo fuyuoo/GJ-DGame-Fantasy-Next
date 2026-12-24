@@ -31,6 +31,8 @@ namespace GameLogic
         internal IReadOnlyList<float> Widths;
         internal Color32 Guide = Color.white;
         internal int OutsideText;
+        /// <summary>写出签名区就断笔、要重新按下，写满上限时留下已写的部分；关着时笔迹贴着边走，写满时这一笔作废。</summary>
+        internal bool LiftsPen;
         internal Action<ScheduleInk> Changed;
         internal Action<int> Hint;
         internal Action PenSound;
@@ -92,6 +94,7 @@ namespace GameLogic
         void Sample(Vector2 p)
         {
             var area = Areas[m_pen.Side];
+            if (LiftsPen && !area.Contains(p)) { FinishPen(); return; }
             int x = Mathf.Clamp(Mathf.RoundToInt((p.x-area.x) * ScheduleInk.Width / area.width), 9, 391);
             int y = Mathf.Clamp(Mathf.RoundToInt((p.y-area.y) * ScheduleInk.Height / area.height), 12, 248);
             var points = m_pen.Points;
@@ -103,7 +106,8 @@ namespace GameLogic
             }
             if (m_points + points.Count >= ScheduleInk.MaxPoints)
             {
-                CancelPen();
+                if (LiftsPen) FinishPen();
+                else CancelPen();
                 Hint(TEXT_INK_FULL);
                 return;
             }
@@ -115,7 +119,12 @@ namespace GameLogic
         {
             if (m_pen == null || m_pointer != data.pointerId) return;
             Sample(Position(data));
-            if (m_pen == null) return;
+            if (m_pen != null) FinishPen();
+        }
+
+        // 收成一笔；不足两个点的不算落笔。
+        void FinishPen()
+        {
             if (m_pen.Points.Count < 2) { CancelPen(); Hint(TEXT_SIGN_FIRST); return; }
             m_points += m_pen.Points.Count;
             m_strokes.Add(m_pen);
