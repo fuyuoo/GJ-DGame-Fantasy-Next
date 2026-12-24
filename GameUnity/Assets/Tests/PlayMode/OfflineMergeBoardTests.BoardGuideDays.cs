@@ -48,7 +48,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 三档屏幕上的第 2 天：取出收纳盒 → 合收纳盒 → 合衣箱 → 点双层衣箱 → 看到新包袋和它的订单。
-    /// 三档共约 30 秒，都是合成、产出与淡入的真实时间。
+    /// 三档共约 12 秒，都是合成、产出与淡入的真实时间。
     /// </summary>
     [UnityTest]
     public IEnumerator BoardGuideSecondDayFitsEveryScreen() => Run(GuideDayScreens("board-guide-day2", SecondDayScreen));
@@ -94,7 +94,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 三档屏幕上的第 4 天：滑到化妆品订单 → 取刷子 → 再取一把 → 合刷子 → 从背包取刷子 → 点化妆包。除合刷子外都带手指。
-    /// 三档共约 40 秒，都是合成、手指轻点与淡入的真实时间。
+    /// 三档共约 23 秒，都是合成、手指轻点与淡入的真实时间。
     /// </summary>
     [UnityTest]
     public IEnumerator BoardGuideMakeupDayFitsEveryScreen() => Run(GuideDayScreens("board-guide-day4", MakeupDayScreen));
