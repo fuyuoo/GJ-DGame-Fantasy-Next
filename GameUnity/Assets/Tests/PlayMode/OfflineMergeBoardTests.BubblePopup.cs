@@ -303,7 +303,7 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.LocalizationModule.SetLanguage(locale);
                 var icon = CellNode(cell, "m_imgPiece").GetComponent<Image>().sprite;
                 Assert.That(icon, Is.Not.Null);
-                MergeBubblePopupUI.Open(icon, icon, 1, _ => Assert.Fail("取消时不能确认"),() => cancelled++);
+                MergeBubblePopupUI.Open(icon, icon, 1, _ => Assert.Fail("取消时不能确认"), () => cancelled++);
                 yield return WaitFor(() => Exists("m_btnCancelBubble"), "弹出气泡确认");
                 yield return CaptureSettled($"bubble-popup-{locale}");
 

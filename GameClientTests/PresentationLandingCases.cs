@@ -3,7 +3,7 @@ using static ControlledRules;
 
 /// <summary>
 /// 表现兑现、锁格与跳到终态（原 PlayMode <c>PresentationLandsGainsLocksCellsAndSkipsToLatestOnClose</c>、
-/// <c>PoppedBubbleClearsTheCellWhenThePopLands</c>）。逻辑在提交时立即结算，界面在每条表现落地时才显示它的结果。
+/// <c>PoppedBubbleShowsItsReplacementWhenThePopLands</c>）。逻辑在提交时立即结算，界面在每条表现落地时才显示它的结果。
 /// </summary>
 internal static class PresentationLandingCases
 {

@@ -115,7 +115,7 @@ internal static class DayClaimCases
     private const int MaskA = 1, MaskB = 2, LaterMask = 3, LeftoverPlain = 8, EmptyCell = 4;
 
     /// <summary>
-    /// 4×3：5 在格 0、8，9 在格 9。第 1 天一单要 5×1、给 3 金币；日奖励 4 钻石、棋子 7×2、6 体力（三条收益）。
+    /// 4×3：5 在格 0、8，9 在格 9。第 1 天一单要 5×1，按等级算得 1 金币；日奖励 4 钻石、棋子 7×2、6 体力（三条收益）。
     /// 第 2 天（最后一个配置日）一单要 5×1。开局体力 50，日奖励的体力不碰上限。还没交付。
     /// </summary>
     private static Board FirstDay(MergeSchedule[]? schedules = null) =>

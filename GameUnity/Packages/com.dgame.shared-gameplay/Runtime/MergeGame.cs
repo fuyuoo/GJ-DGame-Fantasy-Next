@@ -895,7 +895,7 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>发奖：资源直接入账，棋子一律进临时奖励仓。<paramref name="source"/> 是来源格，没有为 -1。</summary>
-        private static void Grant(MergeState state, IEnumerable<RewardEntry> rewards, int source, List<MergeEvent> events)
+        private static void Grant(MergeState state, IReadOnlyList<RewardEntry> rewards, int source, List<MergeEvent> events)
         {
             foreach (var reward in rewards)
             {

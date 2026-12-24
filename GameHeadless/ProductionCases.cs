@@ -180,7 +180,7 @@ internal static class ProductionCases
     private static FixedCase StaminaRecover()
     {
         var script = new Script(Rules(5, "24N 11N" + Empties(18),
-            Settings(staminaMax: 10, initialStamina: 10)),cells: [], anchor: true);
+            Settings(staminaMax: 10, initialStamina: 10)), cells: [], anchor: true);
         var tap = MergeCommand.TapEmitter(0);
         script.Do(1000, tap);
         script.Project(1119);
@@ -381,7 +381,7 @@ internal static class ProductionCases
     private static Script OfflineScript()
     {
         var script = new Script(Rules(4, "20N 1N 1N 0E" + Empties(8),
-            Settings(staminaMax: 10, initialStamina: 10)),anchor: true);
+            Settings(staminaMax: 10, initialStamina: 10)), anchor: true);
         script.Open();
         script.Do(1000, MergeCommand.Drag(1, 2));
         script.Setup(1000, MergeCommand.TapEmitter(0), 6);
