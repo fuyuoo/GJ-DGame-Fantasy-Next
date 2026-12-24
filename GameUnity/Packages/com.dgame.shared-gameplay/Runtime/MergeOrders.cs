@@ -97,6 +97,17 @@ namespace DGame.SharedGameplay
             return checked((int)(units * rules.Settings.OrderGoldPerLevelOne));
         }
 
+        /// <summary>交付订单得到的全部奖励，按发放顺序：先是 <see cref="Gold"/>（为 0 时没有），再是订单表的额外奖励。</summary>
+        public static IReadOnlyList<RewardEntry> Rewards(MergeRules rules, IMergeQuery state, int orderId)
+        {
+            var rewards = new List<RewardEntry>();
+            int gold = Gold(rules, state, orderId);
+            if (gold > 0)
+                rewards.Add(new RewardEntry(RewardType.Gold, 0, gold));
+            rewards.AddRange(rules.Orders[orderId].Rewards);
+            return rewards;
+        }
+
         /// <summary>
         /// 订单保留：按在场订单、需求、逐件的顺序分配，每件先取棋盘上可交付的格子（按 X、再按 Y），再取背包（下标从小到大），
         /// 同一件只分一次；都没有时记为缺件。

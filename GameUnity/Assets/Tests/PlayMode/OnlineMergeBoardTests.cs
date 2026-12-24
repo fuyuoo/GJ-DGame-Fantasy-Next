@@ -2461,7 +2461,10 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(server.RewardDepot, Is.EqualTo(local.RewardDepot), because);
         Assert.That(server.Backpack, Is.EqualTo(local.Backpack), because);
         Assert.That(server.OrderDone, Is.EqualTo(local.OrderDone), because);
+        Assert.That(server.OrderFirstNeeds, Is.EqualTo(local.OrderFirstNeeds), because);
         Assert.That(server.DayRewardReady, Is.EqualTo(local.DayRewardReady), because);
+        Assert.That(server.AllDaysCompleted, Is.EqualTo(local.AllDaysCompleted), because);
+        Assert.That(server.FirstEmissionUsed, Is.EqualTo(local.FirstEmissionUsed), because);
         Assert.That(server.Photos, Is.EqualTo(local.Photos), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,

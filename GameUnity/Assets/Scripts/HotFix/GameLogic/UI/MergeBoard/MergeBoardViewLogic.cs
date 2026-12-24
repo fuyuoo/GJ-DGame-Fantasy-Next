@@ -620,11 +620,6 @@ namespace GameLogic
                             data.OrderBadges[cell] = badge;
                     }
                 }
-                var rewards = new List<RewardEntry>();
-                int gold = MergeOrders.Gold(rules, now, order.Id);
-                if (gold > 0)
-                    rewards.Add(new RewardEntry(RewardType.Gold, 0, gold));
-                rewards.AddRange(order.Rewards);
                 data.Orders.Add(new MergeOrderViewData
                 {
                     Index = index,
@@ -632,7 +627,7 @@ namespace GameLogic
                     Requirements = needs,
                     Owned = owned,
                     ShopBadges = new bool[needs.Count],
-                    Rewards = rewards,
+                    Rewards = MergeOrders.Rewards(rules, now, order.Id),
                     Entering = m_barOrders != null && !m_barOrders.Contains(order.Id),
                     Deliverable = deliverable,
                     BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),

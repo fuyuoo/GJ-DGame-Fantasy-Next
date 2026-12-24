@@ -1671,14 +1671,9 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>订单此刻应有的内容：当前需求，以及先金币（按等级算，为 0 时没有）再订单表额外奖励的奖励列表。</summary>
-    private static MergeOrder CurrentOrder(IMergeBoardSession session, int orderId)
-    {
-        var rules = session.Rules;
-        int gold = MergeOrders.Gold(rules, session.State, orderId);
-        var rewards = gold > 0 ? new[] { new RewardEntry(RewardType.Gold, 0, gold) } : Array.Empty<RewardEntry>();
-        return new MergeOrder(orderId, MergeOrders.Needs(rules, session.State, orderId), rewards.Concat(rules.Orders[orderId].Rewards).ToArray());
-    }
+    /// <summary>订单此刻应有的内容：当前需求和交付得到的全部奖励。</summary>
+    private static MergeOrder CurrentOrder(IMergeBoardSession session, int orderId) => new MergeOrder(orderId,
+        MergeOrders.Needs(session.Rules, session.State, orderId), MergeOrders.Rewards(session.Rules, session.State, orderId));
 
     /// <summary>不经过订单卡，直接交付当天的全部订单，等进度卡变为可领取后点它，停在奖励弹窗打开的时刻。</summary>
     private static IEnumerator DeliverDayAndOpenRewardPopup(IMergeBoardSession session)

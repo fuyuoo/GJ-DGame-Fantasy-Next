@@ -160,7 +160,7 @@ internal static class OrderRuleCases
 
     /// <summary>
     /// 41 是 3 级 ×2 加 1 级 ×1：2×4 + 1 = 9；42 是 2 级 ×1：2。单价 1 时给 9、2，单价 7 时给 63、14，单价 0 时没有金币事件。
-    /// 42 在订单表里的 3 钻石随后发。
+    /// 42 在订单表里的 3 钻石随后发。少一个 3 时 41 交付被拒，不得金币。
     /// </summary>
     private static FixedCase GoldByLevel()
     {
@@ -171,9 +171,11 @@ internal static class OrderRuleCases
             script.Do(MergeCommand.DeliverOrder(42));
             return script;
         }
+        var lacking = new Script(Rules(2, "3N 0E 1N 2N", [[41, 42], [11]]));
+        lacking.Do(MergeCommand.DeliverOrder(41));
         const string first = "Deliver 3 from 0 to #41; Deliver 3 from 1 to #41; Deliver 1 from 2 to #41; Order #41 done at 0";
         const string second = "Deliver 2 from 3 to #42; Order #42 done at 1";
-        return Play(1).Case("order-gold-by-level", [Play(7), Play(0)],
+        return Play(1).Case("order-gold-by-level", [Play(7), Play(0), lacking],
             $"None [0E 0E 0E 2N] 100/109/100 depot[] bag[] day1 orders[10] {first}; Res Gold+9 from -1",
             $"None [0E 0E 0E 0E] 100/111/103 depot[] bag[] day1 orders[11] ready {second}; " +
             "Res Gold+2 from -1; Res Diamond+3 from -1; DayReady 1",
@@ -181,7 +183,8 @@ internal static class OrderRuleCases
             $"None [0E 0E 0E 0E] 100/177/103 depot[] bag[] day1 orders[11] ready {second}; " +
             "Res Gold+14 from -1; Res Diamond+3 from -1; DayReady 1",
             $"None [0E 0E 0E 2N] 100/100/100 depot[] bag[] day1 orders[10] {first}",
-            $"None [0E 0E 0E 0E] 100/100/103 depot[] bag[] day1 orders[11] ready {second}; Res Diamond+3 from -1; DayReady 1");
+            $"None [0E 0E 0E 0E] 100/100/103 depot[] bag[] day1 orders[11] ready {second}; Res Diamond+3 from -1; DayReady 1",
+            "NotEnoughPieces [3N 0E 1N 2N] 100/100/100 depot[] bag[] day1 orders[00]");
     }
 
     /// <summary>
