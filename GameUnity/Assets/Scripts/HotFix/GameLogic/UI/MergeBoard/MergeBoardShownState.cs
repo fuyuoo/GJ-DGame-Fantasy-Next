@@ -21,6 +21,8 @@ namespace GameLogic
         public bool[] Done { get; private set; } = Array.Empty<bool>();
         /// <summary>“可领取日奖励”已经落地。</summary>
         public bool DayRewardReady { get; private set; }
+        /// <summary>“全部完成”已经落地（最后一个配置日的奖励已领取、表现播完）。</summary>
+        public bool AllDaysCompleted { get; private set; }
         /// <summary>领取日奖励后整条领取表现还没播完（换天还没生效）：整个棋盘不可操作。</summary>
         public bool Modal { get; set; }
         /// <summary>新一天的订单刚装入，下一次刷新播放入场。</summary>
@@ -48,6 +50,7 @@ namespace GameLogic
             Day = state.Day;
             Done = state.OrderDone.ToArray();
             DayRewardReady = state.DayRewardReady;
+            AllDaysCompleted = state.AllDaysCompleted;
         }
 
         /// <summary>
@@ -67,7 +70,7 @@ namespace GameLogic
             }
         }
 
-        /// <summary>一条事件落地后显示它的结果：格子（<paramref name="spawnedLater"/> 见 <see cref="ShowCells"/>）、订单完成、可领取和换天。</summary>
+        /// <summary>一条事件落地后显示它的结果：格子（<paramref name="spawnedLater"/> 见 <see cref="ShowCells"/>）、订单完成、可领取、换天和全部完成。</summary>
         public void Land(IMergeQuery after, MergeEvent item, MergeRules rules, IReadOnlyCollection<int> spawnedLater)
         {
             ShowCells(after, item, spawnedLater);
@@ -83,6 +86,13 @@ namespace GameLogic
                 DayRewardReady = false;
                 Modal = false;
                 OrdersEntering = true;
+            }
+            else if (item.Kind == MergeEventKind.AllDaysCompleted)
+            {
+                // 经营日和订单栏不变，棋盘恢复操作。
+                AllDaysCompleted = true;
+                DayRewardReady = false;
+                Modal = false;
             }
         }
     }

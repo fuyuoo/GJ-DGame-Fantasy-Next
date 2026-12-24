@@ -57,7 +57,7 @@ namespace DGame.SharedGameplay
         OrderCompleted,
         /// <summary>棋盘上可交付的格子加背包凑不齐订单需求。</summary>
         NotEnoughPieces,
-        /// <summary>日奖励还不能领取：当天订单没有全部完成，或已是最后一个配置日。</summary>
+        /// <summary>日奖励还不能领取：当天订单没有全部完成，有明星日程时还没拍照，或已经全部完成（见 <see cref="IMergeQuery.AllDaysCompleted"/>）。</summary>
         DayRewardNotReady,
         /// <summary>自动补位一件都没产出：没有可补位的自动发射器（邻格满、次数用尽、格子不可激活）或体力不够第一件。</summary>
         NothingToEmit,
@@ -268,7 +268,7 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。
-        /// 有明星日程的经营日要先拍下当天照片，照片随换天转为收藏。
+        /// 有明星日程的经营日要先拍下当天照片，照片随领取转为收藏。最后一个配置日只发日奖励并标记全部完成，不换天。
         /// </summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
 
@@ -279,7 +279,7 @@ namespace DGame.SharedGameplay
         public static MergeCommand RecordSchedulePhoto(int day, int choice, ScheduleInk ink = null) =>
             Create(MergeCommandType.RecordSchedulePhoto, day, choice, 0, ink?.Copy());
 
-        /// <summary>这条指令会换天（领取日奖励）。</summary>
+        /// <summary>这条指令领取日奖励：换天，最后一个配置日为全部完成。</summary>
         public bool AdvancesDay => Kind == MergeCommandType.ClaimDayReward;
 
         /// <summary>
@@ -374,7 +374,9 @@ namespace DGame.SharedGameplay
         /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
         ShelfRefreshed = 23,
         /// <summary>拍下第 Source 个经营日的日程照片，Value 是选项；日奖励可领取事件紧随其后。</summary>
-        SchedulePhotoRecorded = 24
+        SchedulePhotoRecorded = 24,
+        /// <summary>领取了最后一个配置日（第 Source 个经营日）的日奖励，全部完成，经营日仍为 Value；日奖励的事件紧随其后，不发换天事件。</summary>
+        AllDaysCompleted = 25
     }
 
     /// <summary>
@@ -413,7 +415,7 @@ namespace DGame.SharedGameplay
         public int OrderIndex => Value;
         /// <summary>日奖励可领：完成的经营日；换天：新的经营日。</summary>
         public int Day => Value;
-        /// <summary>换天：领取日奖励的经营日。</summary>
+        /// <summary>换天、全部完成：领取日奖励的经营日。</summary>
         public int FinishedDay => Source;
         /// <summary>货架刷新：新的货架版本。</summary>
         public int ShelfRevision => Value;

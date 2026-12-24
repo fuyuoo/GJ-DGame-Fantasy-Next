@@ -252,7 +252,7 @@ namespace GameLogic
                     }
                     break;
                 }
-                case MergeEventKind.DayAdvanced:
+                case MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted:
                 {
                     // 日程日的日奖励在日程窗口的结算里领，不再弹奖励弹窗。
                     if (m_session.Rules.Schedules.ContainsKey(item.FinishedDay))

@@ -911,7 +911,6 @@ namespace DGame.SharedGameplay
 
             if (schedules == null)
                 Add(MergeRuleProblemKind.MissingTable, ScheduleTable, string.Empty);
-            // 日程不能配在最后一个配置日：那天的日奖励领不了，照片无法转为收藏。
             var scheduleIds = new HashSet<int>();
             var scheduledDays = new HashSet<int>();
             foreach (var schedule in schedules ?? Array.Empty<MergeSchedule>())
@@ -920,7 +919,7 @@ namespace DGame.SharedGameplay
                 Require(schedule.Id > 0, ScheduleTable, row + nameof(schedule.Id));
                 if (!scheduleIds.Add(schedule.Id))
                     Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Id)}={schedule.Id}");
-                Require(schedule.Day > 0 && schedule.Day < days?.Count, ScheduleTable, row + nameof(schedule.Day));
+                Require(schedule.Day > 0 && schedule.Day <= days?.Count, ScheduleTable, row + nameof(schedule.Day));
                 if (!scheduledDays.Add(schedule.Day))
                     Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Day)}={schedule.Day}");
                 var choices = schedule.Choices;

@@ -4,7 +4,7 @@ using static CaseFixture;
 /// <summary>
 /// 订单与经营日规则的固定用例（交付订单、领取日奖励）：受控配置，预期逐条按 spec #5「共享玩法」手工推导。
 /// 格子写法同 <see cref="RuleCases"/>。每行状态为「棋盘 体力/金币/钻石 depot[临时奖励仓] bag[背包] day经营日 orders[当天各单是否完成]」，
-/// 日奖励可领取时末尾加 ready。开局时间 1000，第 n 条指令的序号为 n、逻辑时间为 1000+n。
+/// 日奖励可领取时末尾加 ready，全部完成后加 completed。开局时间 1000，第 n 条指令的序号为 n、逻辑时间为 1000+n。
 /// 受控棋子表：1→2 一条链，3、5 各是链顶。背包 4 格。受控订单表：
 /// 101 要 1×2；102 要 2×1 和 3×1，给棋子 5；103 要 1×1；104 要 1×3；105 要 3×1 和 2×1；106 要 1×1 和 1×2；
 /// 107 要 1×1 和 1×1；201 要 3×1。金币按等级算、单价 1：棋子 2 是 2 级值 2，其余 1 级值 1。
@@ -155,7 +155,10 @@ internal static class OrderCases
             "Day 2>3; Res Gold+9 from -1; State 4=HalfMask by -1");
     }
 
-    /// <summary>最后一个配置日的订单全部完成后不标记可领取，领取被拒绝；它的日奖励不发放。</summary>
+    /// <summary>
+    /// 倒数第二天领取照常换天；最后一个配置日领取发它的日奖励，经营日不变、标记全部完成，再领取被拒绝。
+    /// 不在最后一个配置日却标记全部完成的存档被拒绝。领取后的其余操作见 <see cref="FinalDayCases"/>。
+    /// </summary>
     private static FixedCase LastDay()
     {
         var script = new Script(Rules(2, "1N 1N",
@@ -164,16 +167,23 @@ internal static class OrderCases
             new(2, [new RewardEntry(RewardType.Gold, 0, 50)], [103])
         ]));
         script.Do(MergeCommand.DeliverOrder(103));
+        var ready = script.Game.State;
+        var early = Changed(Changed(script.Game.SaveState(), ready, SavedField.DayRewardReady, 0), ready,
+            SavedField.AllDaysCompleted, 1);
+        script.Note("completed before the last day " + Restored(script.Game.Rules, early));
         script.Do(MergeCommand.ClaimDayReward());
         script.Do(MergeCommand.DeliverOrder(103));
+        script.Do(MergeCommand.ClaimDayReward());
         script.Do(MergeCommand.ClaimDayReward());
         return script.Case("day-last",
             "None [0E 1N] 100/101/100 depot[] bag[] day1 orders[1] ready " +
             "Deliver 1 from 0 to #103; Order #103 done at 0; Res Gold+1 from -1; DayReady 1",
+            "completed before the last day rejected",
             "None [0E 1N] 100/104/100 depot[] bag[] day2 orders[0] Day 1>2; Res Gold+3 from -1",
-            "None [0E 0E] 100/105/100 depot[] bag[] day2 orders[1] " +
-            "Deliver 1 from 1 to #103; Order #103 done at 0; Res Gold+1 from -1",
-            "DayRewardNotReady [0E 0E] 100/105/100 depot[] bag[] day2 orders[1]");
+            "None [0E 0E] 100/105/100 depot[] bag[] day2 orders[1] ready " +
+            "Deliver 1 from 1 to #103; Order #103 done at 0; Res Gold+1 from -1; DayReady 2",
+            "None [0E 0E] 100/155/100 depot[] bag[] day2 orders[1] completed AllDays 2; Res Gold+50 from -1",
+            "DayRewardNotReady [0E 0E] 100/155/100 depot[] bag[] day2 orders[1] completed");
     }
 
     /// <summary>
@@ -260,7 +270,16 @@ internal static class OrderCases
             return $"[{string.Join(" ", cells)}] {state.Stamina}/{state.Gold}/{state.Diamond} " +
                 $"depot[{string.Join(",", state.RewardDepot)}] bag[{string.Join(",", state.Backpack)}] day{state.Day} " +
                 $"orders[{string.Concat(state.OrderDone.Select(done => done ? '1' : '0'))}]" +
-                (state.DayRewardReady ? " ready" : "");
+                (state.DayRewardReady ? " ready" : "") + (state.AllDaysCompleted ? " completed" : "");
+        }
+
+        /// <summary>存档读回后换成读回的一局：存档字节与状态摘要都不变为 same。</summary>
+        public void RoundTrip()
+        {
+            var saved = Game.SaveState();
+            string digest = Game.ComputeStateDigest(0);
+            Load(saved);
+            Note($"roundtrip {(Game.SaveState().SequenceEqual(saved) && Game.ComputeStateDigest(0) == digest ? "same" : "changed")}");
         }
     }
 

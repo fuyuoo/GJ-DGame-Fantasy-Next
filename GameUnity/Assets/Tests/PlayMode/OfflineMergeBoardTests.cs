@@ -1692,7 +1692,9 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitFor(ProgressClaimable, "订单动画全部结束后进度卡变为可领取", 30);
         yield return Click(Find("m_btnProgressGift"));
-        Assert.That(session.State.Day, Is.EqualTo(day + 1), "领取时逻辑立即换天");
+        bool final = day == session.Rules.Days.Count;
+        Assert.That((session.State.Day, session.State.AllDaysCompleted), Is.EqualTo((final ? day : day + 1, final)),
+            "领取时逻辑立即换天，最后一个配置日为全部完成");
         yield return WaitFor(() => Exists(nameof(MergeRewardPopupUI)), "弹出奖励弹窗");
     }
 

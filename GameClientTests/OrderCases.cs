@@ -15,7 +15,7 @@ internal static class OrderCases
         (nameof(ProgressCardCountsFinishedOrders), ProgressCardCountsFinishedOrders),
         (nameof(ProgressCardBecomesClaimableAfterTheLastOrderLands), ProgressCardBecomesClaimableAfterTheLastOrderLands),
         (nameof(ProgressCardShowsTheNextDayOnceReleased), ProgressCardShowsTheNextDayOnceReleased),
-        (nameof(LastConfiguredDayNeverBecomesClaimable), LastConfiguredDayNeverBecomesClaimable),
+        (nameof(LastConfiguredDayFinishesAfterTheClaim), LastConfiguredDayFinishesAfterTheClaim),
         (nameof(DeliveringTheSelectedPieceClearsTheSelectionOnLanding), DeliveringTheSelectedPieceClearsTheSelectionOnLanding),
         (nameof(OrderCardStaysUntilItsCompletionLands), OrderCardStaysUntilItsCompletionLands),
         (nameof(OrderViewDataFollowsTheSessionRules), OrderViewDataFollowsTheSessionRules),
@@ -169,23 +169,26 @@ internal static class OrderCases
     }
 
     /// <summary>
-    /// 最后一个配置日（只配了 1 天）：进行中与做完后进度弹窗都没有说明和奖励；做完后满进度的已完结，不会可领取，
-    /// 点进度卡打开进度弹窗、不提交。
+    /// 最后一个配置日（只配了 1 天）：领取前进度弹窗照常显示说明和奖励，做完后可领取；领取表现播完后是满进度的已完结，
+    /// 进度弹窗没有说明和奖励，点进度卡打开进度弹窗、不提交。
     /// </summary>
-    private static void LastConfiguredDayNeverBecomesClaimable()
+    private static void LastConfiguredDayFinishesAfterTheClaim()
     {
         const int order = 301;
         var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
             orders: [new(order, [new(Plain, 1)], [Gold(1)])], days: [new(1, [Gold(9)], [order])]));
         var data = board.View.Data;
         board.AssertProgress(MergeProgressCard.InProgress, 0, 1, "开局");
-        Check.True(data.ProgressPopup is { Day: 1, Done: 0, Total: 1, ShowsReward: false, Rewards.Count: 0 },
-            "进行中：进度弹窗没有说明和奖励");
+        Check.True(data.ProgressPopup is { Day: 1, Done: 0, Total: 1, ShowsReward: true, Rewards.Count: 1 },
+            "进行中：进度弹窗显示说明和奖励");
 
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();
-        Check.True(!board.Session.State.DayRewardReady, "逻辑上不可领取");
-        board.AssertProgress(MergeProgressCard.Finished, 1, 1, "做完后已完结");
+        board.AssertProgress(MergeProgressCard.Claimable, 1, 1, "做完后可领取");
+        Check.True(data.ProgressPopup.ShowsReward, "可领取：进度弹窗仍显示说明和奖励");
+        board.Logic.TapProgressCard();
+        board.View.CompleteAll();
+        board.AssertProgress(MergeProgressCard.Finished, 1, 1, "领取后已完结");
         Check.True(data.ProgressPopup is { Day: 1, Done: 1, Total: 1, ShowsReward: false, Rewards.Count: 0 },
             "已完结：进度弹窗没有说明和奖励");
 

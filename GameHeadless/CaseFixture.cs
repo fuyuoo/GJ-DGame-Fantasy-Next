@@ -107,7 +107,7 @@ internal static class CaseFixture
     /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单用 <paramref name="index"/> 选第几个。
     /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
     /// 末尾往回：货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
-    /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、可领取 1、各单各 5（是否完成 1、可变需求棋子 4）、订单数 4、扣回金币 4、
+    /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、首件固定已用 1、全部完成 1、可领取 1、各单各 5（是否完成 1、可变需求棋子 4）、订单数 4、扣回金币 4、
     /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日与刷新点是 8 字节整数，其余整数 4 字节。
     /// 货架格用 <paramref name="index"/> 选第几格。
     /// </summary>
@@ -115,7 +115,7 @@ internal static class CaseFixture
     {
         int at = Offset(saved, state, field, index);
         var bytes = (byte[])saved.Clone();
-        if (field is SavedField.OrderDone or SavedField.DayRewardReady)
+        if (field is SavedField.OrderDone or SavedField.DayRewardReady or SavedField.AllDaysCompleted or SavedField.FirstEmissionUsed)
             bytes[at] = (byte)value;
         else if (field is SavedField.StaminaPriceDay or SavedField.ShelfRefreshPoint)
             BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(at), value);
@@ -160,7 +160,7 @@ internal static class CaseFixture
         int revision = refreshPoint - 4;
         int priceDay = revision - 8;
         int freeUsed = priceDay - 8;
-        int ready = freeUsed - 1;
+        int ready = freeUsed - 3;
         int orderCount = ready - 5 * state.OrderDone.Count - 4;
         int undoPiece = orderCount - 12;
         int backpack = undoPiece - 4 * state.Backpack.Count;
@@ -177,6 +177,8 @@ internal static class CaseFixture
             SavedField.OrderDone => orderCount + 4 + 5 * index,
             SavedField.OrderFirstNeed => orderCount + 4 + 5 * index + 1,
             SavedField.DayRewardReady => ready,
+            SavedField.AllDaysCompleted => ready + 1,
+            SavedField.FirstEmissionUsed => ready + 2,
             SavedField.StaminaFreeUsed => freeUsed,
             SavedField.StaminaPriceTier => freeUsed + 4,
             SavedField.StaminaPriceDay => priceDay,
@@ -192,13 +194,13 @@ internal static class CaseFixture
 }
 
 /// <summary>
-/// 固定用例会改的存档字段。完成情况和可领取标记是 1 字节的真假值（传 0 或 1），体力阶梯所属业务日与货架所属刷新点是 8 字节整数，
+/// 固定用例会改的存档字段。完成情况、可领取、全部完成和首件固定标记是 1 字节的真假值（传 0 或 1），体力阶梯所属业务日与货架所属刷新点是 8 字节整数，
 /// 其余是 4 字节整数。
 /// </summary>
 internal enum SavedField
 {
     Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, OrderFirstNeed, DayRewardReady,
-    StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
+    AllDaysCompleted, FirstEmissionUsed, StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
     ShelfRemaining, ShelfFirstDiscount
 }
 

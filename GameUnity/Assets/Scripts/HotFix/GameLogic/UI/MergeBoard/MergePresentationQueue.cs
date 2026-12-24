@@ -251,7 +251,7 @@ namespace GameLogic
                 return;
             }
 
-            if (task.Events[index].Kind == MergeEventKind.DayAdvanced)
+            if (task.Events[index].Kind is MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted)
             {
                 PlayDayAdvance(task, index);
                 return;
@@ -278,6 +278,7 @@ namespace GameLogic
         /// 再在同一次调用里按事件顺序起播其余全部事件，各自落地；刷新出错也照样起播。
         /// 换天和其余事件全部播完（谁先谁后都一样）后请求界面播放新一天弹窗，界面回报完成才落地换天并结束任务；
         /// 只认第一次回报，任务结束或 <see cref="Skip"/> 之后的回报一律忽略。表现出错时按 <see cref="PlayEvent"/> 直接落地，不请求新一天弹窗。
+        /// 全部完成（最后一个配置日的领取）走同样的放行与兑现，没有下一天，播完直接落地、不请求新一天弹窗。
         /// </summary>
         private void PlayDayAdvance(PresentationTask task, int index)
         {
@@ -315,14 +316,19 @@ namespace GameLogic
                     return;
                 var item = task.Events[index];
                 bool completed = false;
-                m_view.PlayNewDay(item.FinishedDay, item.Day, () =>
+                void End()
                 {
                     if (completed || !Running(task))
                         return;
                     completed = true;
                     LandOrAbort(task, index, () => LandOnce(task, index));
                     Finish(task);
-                }, task.Token);
+                }
+
+                if (item.Kind == MergeEventKind.AllDaysCompleted)
+                    End();
+                else
+                    m_view.PlayNewDay(item.FinishedDay, item.Day, End, task.Token);
             }
 
             PlayEvent(task, index, index, StartRest, Done);
@@ -500,7 +506,7 @@ namespace GameLogic
             // 交付从背包扣的棋子不涉及棋盘格。
             MergeEventKind.PieceDelivered => item.Source < 0 ? Later() : Later(item.Source),
             MergeEventKind.SchedulePhotoRecorded => Now(),
-            MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced => Later(),
+            MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted => Later(),
             MergeEventKind.ResourceChanged => item.Amount < 0
                 ? new EventPresentation(Array.Empty<int>(), immediate: true, cost: true)
                 : new EventPresentation(Array.Empty<int>(), immediate: false, gainType: item.ResourceType,

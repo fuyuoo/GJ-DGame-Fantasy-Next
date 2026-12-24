@@ -54,6 +54,8 @@ namespace DGame.SharedGameplay
         /// <summary>当天各单定下的可变需求棋子，0 为需求固定；与 <see cref="OrderDone"/> 等长同序。</summary>
         public int[] OrderFirstNeeds { get; set; } = Array.Empty<int>();
         public bool DayRewardReady { get; set; }
+        public bool AllDaysCompleted { get; set; }
+        public bool FirstEmissionUsed { get; set; }
         public List<SchedulePhoto> Photos { get; private set; } = new List<SchedulePhoto>();
         IReadOnlyList<SchedulePhoto> IMergeQuery.Photos => Photos;
         public int StaminaFreeUsed { get; set; }
@@ -148,6 +150,8 @@ namespace DGame.SharedGameplay
                 OrderDone = (bool[])OrderDone.Clone(),
                 OrderFirstNeeds = (int[])OrderFirstNeeds.Clone(),
                 DayRewardReady = DayRewardReady,
+                AllDaysCompleted = AllDaysCompleted,
+                FirstEmissionUsed = FirstEmissionUsed,
                 Photos = new List<SchedulePhoto>(Photos),
                 StaminaFreeUsed = StaminaFreeUsed,
                 StaminaPriceTier = StaminaPriceTier,
@@ -235,6 +239,8 @@ namespace DGame.SharedGameplay
                     writer.Write(OrderFirstNeeds[i]);
                 }
                 writer.Write(DayRewardReady);
+                writer.Write(AllDaysCompleted);
+                writer.Write(FirstEmissionUsed);
                 writer.Write(StaminaFreeUsed);
                 writer.Write(StaminaPriceTier);
                 writer.Write(StaminaPriceDay);
@@ -330,6 +336,8 @@ namespace DGame.SharedGameplay
                 state.OrderFirstNeeds[i] = reader.ReadInt32();
             }
             state.DayRewardReady = reader.ReadBoolean();
+            state.AllDaysCompleted = reader.ReadBoolean();
+            state.FirstEmissionUsed = reader.ReadBoolean();
             state.StaminaFreeUsed = reader.ReadInt32();
             state.StaminaPriceTier = reader.ReadInt32();
             state.StaminaPriceDay = reader.ReadInt64();

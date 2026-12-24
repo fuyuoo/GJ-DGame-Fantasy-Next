@@ -636,7 +636,7 @@ namespace GameLogic
 
         /// <summary>
         /// 进度卡状态，按显示状态给出：领取后整盘模态期间以放行为界分领取中与已放行；否则可领取已经落地、
-        /// 没有订单的表现还在播时可领取（各单并行播放，要等最慢的一单）；最后一个配置日的订单全部落地为已完结；其余为进行中。
+        /// 没有订单的表现还在播时可领取（各单并行播放，要等最慢的一单）；最后一个配置日的奖励领取后为已完结（放行即切，没有新一天可显示）；其余为进行中。
         /// </summary>
         private MergeProgressCard ProgressCard
         {
@@ -644,22 +644,22 @@ namespace GameLogic
             {
                 if (m_session.State == null)
                     return MergeProgressCard.Hidden;
+                if (m_shown.Modal && !m_queue.DayReleased)
+                    return MergeProgressCard.Claiming;
                 if (m_shown.Modal)
-                    return m_queue.DayReleased ? MergeProgressCard.Released : MergeProgressCard.Claiming;
+                    return m_session.State.AllDaysCompleted ? MergeProgressCard.Finished : MergeProgressCard.Released;
                 if (!m_queue.PlaysOrder && m_shown.Day == m_session.State.Day &&
                     MergeGame.SchedulePrepared(m_session.Rules, m_session.State) && Array.TrueForAll(m_shown.Done, d => d))
                     return MergeProgressCard.Schedule;
                 if (m_shown.DayRewardReady && !m_queue.PlaysOrder)
                     return MergeProgressCard.Claimable;
-                return m_shown.Day == m_session.Rules.Days.Count && Array.TrueForAll(m_shown.Done, done => done)
-                    ? MergeProgressCard.Finished
-                    : MergeProgressCard.InProgress;
+                return m_shown.AllDaysCompleted ? MergeProgressCard.Finished : MergeProgressCard.InProgress;
             }
         }
 
         /// <summary>
         /// 今日进度按落地的订单完成计数；放行后进度卡已是新一天（逻辑经营日）的 0 / N，订单栏与经营日仍是旧值。
-        /// 进度弹窗跟订单栏显示的经营日，最后一个配置日不显示说明与奖励。
+        /// 进度弹窗跟订单栏显示的经营日，全部完成后不显示说明与奖励。
         /// </summary>
         private void ShowProgress(MergeBoardViewData data)
         {
@@ -671,7 +671,7 @@ namespace GameLogic
             popup.Day = m_shown.Day;
             popup.Done = done;
             popup.Total = m_shown.Done.Length;
-            popup.ShowsReward = m_shown.Day < days.Count;
+            popup.ShowsReward = !m_shown.AllDaysCompleted;
             if (popup.ShowsReward)
                 popup.Rewards = days[m_shown.Day - 1].Rewards;
 
@@ -1137,7 +1137,9 @@ namespace GameLogic
                 PendingBubble = null;
 
             if (commit.Command.Kind == MergeCommandType.Drag)
-                m_shown.Selected = commit.Command.B;
+                // 开局教学合成反着拖时按正向结算，合成结果不在指令的目标格。
+                m_shown.Selected = Array.Find(commit.Events, item => item.Kind == MergeEventKind.PiecesMerged) is
+                    { Kind: MergeEventKind.PiecesMerged } merged ? merged.Target : commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
                      or MergeCommandType.Delete or MergeCommandType.StoreToBag)
                 m_shown.Selected = -1;

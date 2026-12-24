@@ -412,15 +412,15 @@ internal static class ConfigurationCases
                     ("ShelfDiscounts", tables => tables.Shop =
                         Shop(shelfDiscounts: [new(3000, 11), new(4000, 20), new(5000, 30), new(6000, 40)])),
                     ("ShopDiamondPrice", tables => tables.Pieces = [Piece(1, mergeResultId: 2), Piece(2, shopDiamondPrice: 5)]))),
-            // 明星日程表（spec #434「规则与存档」）：漏配报缺表；以下各报到具体行。经营日表 3 天，日程只能配在第 1、2 天。
+            // 明星日程表（spec #434「规则与存档」）：漏配报缺表；以下各报到具体行。经营日表 3 天，日程可以配在最后一天，不能超出天数。
             Case("config-schedule-missing-table", ["MissingTable TbMergeScheduleConfig"],
                 Assemble(tables => tables.Schedules = null)),
             Case("config-schedule-duplicate-id", ["Duplicate TbMergeScheduleConfig[81].Id=81"],
                 Schedules(new MergeSchedule(81, 1, [1]), new MergeSchedule(81, 2, [1]))),
             Case("config-schedule-day-range",
                 ["MissingField TbMergeScheduleConfig[81].Day", "MissingField TbMergeScheduleConfig[81].Day", Accepted],
-                Schedules(new MergeSchedule(81, 0, [1])), Schedules(new MergeSchedule(81, 3, [1])),
-                Schedules(new MergeSchedule(81, 2, [1]))),
+                Schedules(new MergeSchedule(81, 0, [1])), Schedules(new MergeSchedule(81, 4, [1])),
+                Schedules(new MergeSchedule(81, 3, [1]))),
             Case("config-schedule-duplicate-day", ["Duplicate TbMergeScheduleConfig[82].Day=1"],
                 Schedules(new MergeSchedule(81, 1, [1]), new MergeSchedule(82, 1, [1]))),
             Case("config-schedule-empty-choices", ["MissingField TbMergeScheduleConfig[81].Choices"],

@@ -128,7 +128,7 @@ internal static class ShelfCases
         return covered.Case("shop-shelf-fallback-when-no-gap", done,
             "None r1 pt0 paid0 [58x1 56x2 51x2 52x3 54x3 53x3] t1001 Shelf r1 settle",
             "all from pool True",
-            "None r0 pt0 paid0 [0x0 0x0 0x0 0x0 0x0 0x0] t1001 Deliver 13 from 0 to #301; Order #301 done at 0; Res Gold+4 from -1",
+            "None r0 pt0 paid0 [0x0 0x0 0x0 0x0 0x0 0x0] t1001 Deliver 13 from 0 to #301; Order #301 done at 0; Res Gold+4 from -1; DayReady 1",
             "None r1 pt0 paid0 [54x1 51x2 53x2 58x3 52x3 55x3] t1002 Shelf r1 settle",
             "all from pool True");
     }

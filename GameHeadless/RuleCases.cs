@@ -330,6 +330,7 @@ internal static class RuleCases
         MergeEventKind.SchedulePhotoRecorded => $"Photo day{item.Source} choice{item.Value}",
         MergeEventKind.DayRewardReady => $"DayReady {item.Day}",
         MergeEventKind.DayAdvanced => $"Day {item.FinishedDay}>{item.Day}",
+        MergeEventKind.AllDaysCompleted => $"AllDays {item.FinishedDay}",
         MergeEventKind.ShelfRefreshed => $"Shelf r{item.ShelfRevision} {(item.PaidRefresh ? "paid" : "settle")}",
         _ => item.Kind.ToString()
     };

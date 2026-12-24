@@ -24,8 +24,66 @@ internal static class DayClaimCases
         (nameof(SkippingMidClaimShowsTheNextDay), SkippingMidClaimShowsTheNextDay),
         (nameof(RestoringMidClaimShowsTheRestoredDay), RestoringMidClaimShowsTheRestoredDay),
         (nameof(TappingTheProgressCardDependsOnItsState), TappingTheProgressCardDependsOnItsState),
-        (nameof(RestoringBeforeTheClaimShowsClaimableAgain), RestoringBeforeTheClaimShowsClaimableAgain)
+        (nameof(RestoringBeforeTheClaimShowsClaimableAgain), RestoringBeforeTheClaimShowsClaimableAgain),
+        (nameof(FinalDayClaimEndsWithoutANewDay), FinalDayClaimEndsWithoutANewDay)
     ];
+
+    /// <summary>
+    /// 最后一个配置日，没有日程和有日程各一组：领取后先只播“全部完成”、整盘不可操作；放行即显示已完结，两条奖励各自落地时到账；
+    /// 播完不请求新一天弹窗，经营日不变、棋盘可操作，进度卡是已完结而不是日程入口，点它打开进度弹窗。
+    /// 领取表现中途恢复到同一状态的快照，直接显示已完结。
+    /// </summary>
+    private static void FinalDayClaimEndsWithoutANewDay()
+    {
+        foreach (bool scheduled in new[] { false, true })
+        {
+            string what = scheduled ? "有日程" : "没有日程";
+            foreach (bool restored in new[] { false, true })
+            {
+                var board = new Board(Build(3, "5N 5N 0E 0E 0E 0E", orders: [new(DayOrder, [new(Plain, 1)], [])],
+                    days: [new(1, [new(RewardType.Diamond, 0, DayDiamond), Gold(9)], [DayOrder])],
+                    schedules: scheduled ? [new MergeSchedule(82, 1, [2, 4])] : []));
+                var data = board.View.Data;
+                board.Logic.DeliverOrder(0);
+                board.View.CompleteAll();
+                if (scheduled)
+                {
+                    Check.Equal(MergeProgressCard.Schedule, data.ProgressCard, $"{what}：做完后是日程入口");
+                    Check.True(board.Logic.Photograph(1, 4), $"{what}：拍照");
+                    board.View.CompleteAll();
+                    Check.True(board.Logic.ClaimSchedule(), $"{what}：领取");
+                }
+                else
+                {
+                    board.Logic.TapProgressCard();
+                }
+                Check.True(board.Session.State.AllDaysCompleted, $"{what}：逻辑立即全部完成");
+                Check.Sequence([MergeEventKind.AllDaysCompleted], board.View.Pending.Select(play => play.Event.Kind),
+                    $"{what}：领取后只有全部完成在播");
+                Check.Equal(MergeProgressCard.Claiming, data.ProgressCard, $"{what}：放行前领取中");
+                Check.True(!data.CanInteract, $"{what}：放行前整盘不可操作");
+
+                int diamond = data.Diamond, gold = data.Gold;
+                board.View.Pending.Single().Land();
+                Check.Equal(MergeProgressCard.Finished, data.ProgressCard, $"{what}：放行即已完结");
+                Check.True(!data.CanInteract && data.Diamond == diamond && data.Gold == gold, $"{what}：奖励落地前没有到账");
+                GainPlay(board, RewardType.Diamond).Land();
+                Check.True(data.Diamond == diamond + DayDiamond && data.Gold == gold, $"{what}：钻石落地时到账，金币还没有");
+                if (restored)
+                    board.Session.Restore(board.Session.Game.Clone());
+                else
+                    board.View.CompleteAll();
+
+                Check.Equal(0, board.View.NewDays.Count, $"{what}：不请求新一天弹窗");
+                board.AssertShows(board.Session.State, $"{what}：播完");
+                board.AssertProgress(MergeProgressCard.Finished, 1, 1, $"{what}：播完");
+                Check.True(data.Day == 1 && data.CanInteract && board.Logic.Idle, $"{what}：经营日不变，棋盘可操作");
+                board.Logic.TapProgressCard();
+                Check.True(board.View.ProgressPopups == 1 && board.View.SchedulesOpened == 0, $"{what}：点进度卡打开进度弹窗");
+                Check.True(board.Logic.Drag(1, 2), $"{what}：拖拽被接受");
+            }
+        }
+    }
 
     private static void ScheduleRequiresPhotoConfirmation()
     {
@@ -514,7 +572,10 @@ internal static class DayClaimCases
         Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "换天生效后新一天进行中");
         board.Logic.DeliverOrder(0);
         view.CompleteAll();
-        Check.Equal(MergeProgressCard.Finished, data.ProgressCard, "最后一个配置日做完后已完结");
+        Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, "最后一个配置日做完后可领取");
+        board.Logic.TapProgressCard();
+        view.CompleteAll();
+        Check.Equal(MergeProgressCard.Finished, data.ProgressCard, "最后一个配置日领取后已完结");
         submitted = board.Session.Submitted.Count;
         board.Session.CanSubmit = false;
         board.Logic.TapProgressCard();

@@ -155,7 +155,7 @@ namespace GameLogic
         Claiming,
         /// <summary>已放行、换天还没生效：显示新一天的 0 / N；点击无效。</summary>
         Released,
-        /// <summary>最后一个配置日全部完成：满进度，礼盒静止，不会可领取；点击打开进度弹窗。</summary>
+        /// <summary>全部完成（最后一个配置日的奖励已领取）：满进度，礼盒静止；点击打开进度弹窗。</summary>
         Finished,
         Schedule
     }
@@ -166,7 +166,7 @@ namespace GameLogic
         public int Day;
         public int Done;
         public int Total;
-        /// <summary>显示目标说明、奖励区和礼包按钮；最后一个配置日不发日奖励，为 false。</summary>
+        /// <summary>显示目标说明、奖励区和礼包按钮；全部完成后为 false。</summary>
         public bool ShowsReward;
         /// <summary>当天的日奖励（与奖励弹窗同一来源）；<see cref="RewardType.Piece"/> 的是棋子奖励。不显示奖励时为空。</summary>
         public IReadOnlyList<RewardEntry> Rewards = Array.Empty<RewardEntry>();
