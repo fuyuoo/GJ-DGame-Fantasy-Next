@@ -341,7 +341,10 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>开一局 GM 离线棋盘（<paramref name="rules"/> 为空时用正式规则），开页前先跑 <paramref name="prepare"/>。</summary>
     private static IEnumerator OnStarBoard(MergeRules rules, Action<IMergeBoardSession> prepare,
-        Func<IMergeBoardSession, IEnumerator> steps)
+        Func<IMergeBoardSession, IEnumerator> steps) => OnStarRun(rules, prepare, run => steps(run.Session));
+
+    /// <summary>同 <see cref="OnStarBoard"/>，交给 <paramref name="steps"/> 的一局带存档目录，可以 <see cref="ReloadSchedule"/>。</summary>
+    private static IEnumerator OnStarRun(MergeRules rules, Action<IMergeBoardSession> prepare, Func<ScheduleRun, IEnumerator> steps)
     {
         var previous = s_sessionField.GetValue(null);
         string saves = Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}");
@@ -352,7 +355,7 @@ public sealed partial class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            yield return steps(session);
+            yield return steps(new ScheduleRun { Session = session, SaveDirectory = saves });
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");

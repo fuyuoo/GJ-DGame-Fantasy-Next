@@ -2,12 +2,16 @@ using Preferences = DGame.Utility.PlayerPrefsUtil;
 using GameProto;
 using DGame.SharedGameplay;
 using System;
+using System.Collections.Generic;
 
 namespace GameLogic
 {
     /// <summary>仅保留拍照之前的选色和稳定节点。联机按区服与角色隔离，离线只随本次棋盘保留。</summary>
     internal sealed class StarScheduleDraft
     {
+        /// <summary>用例运行时本机存储被隔离、写入丢弃；用例给一份字典代替它，重登后还能读到草稿。</summary>
+        internal static Dictionary<string, object> StoreForTests;
+
         string m_key;
         int m_selection;
         internal ScheduleInk Ink { get; private set; }
@@ -23,13 +27,11 @@ namespace GameLogic
             if (m_key == key) return;
             m_key = key;
             Ink = null;
-            AtBottle = !IsLocal && row.Template == MergeScheduleTemplate.Campaign && Preferences.HasKey(key + ".bottle") &&
-                Preferences.GetInt(key + ".bottle") == 1;
-            AtWings = !IsLocal && row.Template == MergeScheduleTemplate.EncoreConcert && Preferences.HasKey(key + ".wings") &&
-                Preferences.GetInt(key + ".wings") == 1;
-            if (row.RequiresInk && !IsLocal && Preferences.HasKey(key + ".ink"))
+            AtBottle = !IsLocal && row.Template == MergeScheduleTemplate.Campaign && Has(key + ".bottle") && Number(key + ".bottle") == 1;
+            AtWings = !IsLocal && row.Template == MergeScheduleTemplate.EncoreConcert && Has(key + ".wings") && Number(key + ".wings") == 1;
+            if (row.RequiresInk && !IsLocal && Has(key + ".ink"))
             {
-                string encoded = Preferences.GetString(key + ".ink");
+                string encoded = StoreForTests != null ? (string)StoreForTests[key + ".ink"] : Preferences.GetString(key + ".ink");
                 var bytes = new byte[ScheduleInk.MaxBytes];
                 if (encoded.Length <= (ScheduleInk.MaxBytes + 2) / 3 * 4 &&
                     Convert.TryFromBase64String(encoded, bytes, out int count))
@@ -39,10 +41,25 @@ namespace GameLogic
                 }
             }
             // 存储被隔离时 GetInt 返回 -1，正好也是第一色的取景草稿。仅在键存在时解释带符号色号。
-            m_selection = !IsLocal && Preferences.HasKey(key) ? Preferences.GetInt(key) : 0;
+            m_selection = !IsLocal && Has(key) ? Number(key) : 0;
         }
 
         bool IsLocal => m_key.StartsWith("StarDraft.local.", System.StringComparison.Ordinal);
+
+        static bool Has(string key) => StoreForTests?.ContainsKey(key) ?? Preferences.HasKey(key);
+        static int Number(string key) => StoreForTests != null ? (int)StoreForTests[key] : Preferences.GetInt(key);
+
+        static void Save(string key, int value)
+        {
+            if (StoreForTests != null) StoreForTests[key] = value;
+            else Preferences.SetInt(key, value);
+        }
+
+        static void Drop(string key)
+        {
+            if (StoreForTests != null) StoreForTests.Remove(key);
+            else Preferences.DeleteKey(key);
+        }
 
         public bool Resume(MergeScheduleConfig row, out int index, out bool camera)
         {
@@ -57,7 +74,7 @@ namespace GameLogic
         public void Remember(int choice, bool camera)
         {
             m_selection = camera ? -choice : choice;
-            if (!IsLocal) Preferences.SetInt(m_key, m_selection);
+            if (!IsLocal) Save(m_key, m_selection);
         }
 
         internal void RememberInk(int choice, ScheduleInk ink, bool camera)
@@ -65,8 +82,10 @@ namespace GameLogic
             Ink = ink;
             if (!IsLocal)
             {
-                if (ink == null) Preferences.DeleteKey(m_key + ".ink");
-                else Preferences.SetString(m_key + ".ink", Convert.ToBase64String(ink.Copy()));
+                string encoded = ink == null ? null : Convert.ToBase64String(ink.Copy());
+                if (ink == null) Drop(m_key + ".ink");
+                else if (StoreForTests != null) StoreForTests[m_key + ".ink"] = encoded;
+                else Preferences.SetString(m_key + ".ink", encoded);
             }
             Remember(choice, camera);
         }
@@ -76,8 +95,8 @@ namespace GameLogic
             AtBottle = stage == MergeShotStage.Bottle;
             if (!IsLocal)
             {
-                if (AtBottle) Preferences.SetInt(m_key + ".bottle", 1);
-                else Preferences.DeleteKey(m_key + ".bottle");
+                if (AtBottle) Save(m_key + ".bottle", 1);
+                else Drop(m_key + ".bottle");
             }
             Remember(choice, stage == MergeShotStage.Campaign);
         }
@@ -86,7 +105,7 @@ namespace GameLogic
         internal void RememberWings(int choice, bool camera)
         {
             AtWings = true;
-            if (!IsLocal) Preferences.SetInt(m_key + ".wings", 1);
+            if (!IsLocal) Save(m_key + ".wings", 1);
             Remember(choice, camera);
         }
 
@@ -98,10 +117,10 @@ namespace GameLogic
             Ink = null;
             if (!IsLocal)
             {
-                Preferences.DeleteKey(m_key);
-                Preferences.DeleteKey(m_key + ".bottle");
-                Preferences.DeleteKey(m_key + ".wings");
-                Preferences.DeleteKey(m_key + ".ink");
+                Drop(m_key);
+                Drop(m_key + ".bottle");
+                Drop(m_key + ".wings");
+                Drop(m_key + ".ink");
             }
             m_key = null;
         }

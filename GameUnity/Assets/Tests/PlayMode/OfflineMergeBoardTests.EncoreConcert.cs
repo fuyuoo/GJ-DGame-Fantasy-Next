@@ -296,7 +296,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_btnStarSkip"), Is.EqualTo(done < 3), "三拍后不用再跳过");
     }
 
-    private static void AssertNoColor(string at)
+    internal static void AssertNoColor(string at)
     {
         Assert.That(Exists("m_btnTone0") && Exists("m_imgCast"), Is.True, $"{at}：在侧台");
         Assert.That(Exists("m_btnStarAction") || Exists("m_btnStarSkip"), Is.False, $"{at}：没选颜色不能点亮，也不能跳过");
@@ -317,7 +317,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    // 六天照片都在，第 6 格是演唱会合影。
+    // 六天照片都在，第 6 格是演唱会合影；经营日停在第 6 天，这张照片仍带贴纸。
     private static IEnumerator EncoreClaimed(ScheduleRun run)
     {
         yield return OpenAlbum();
@@ -326,7 +326,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnAlbumSlot5");
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo("NO.006"));
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是同一张");
-        yield return AssertLargeCard(run.Day, false);
+        yield return AssertLargeCard(run.Day, true);
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
         yield return PressStar("m_btnStarAction");
         Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的是同一张");

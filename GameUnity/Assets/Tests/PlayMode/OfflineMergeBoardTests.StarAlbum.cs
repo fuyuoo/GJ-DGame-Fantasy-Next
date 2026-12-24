@@ -114,7 +114,8 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 六天收齐后的相册照策划版 game.css 的 .album-*（#600）：相纸比例和圆角、停放角度、印章位置和文字、编号颜色；
-    /// 当天照片才带入册贴纸，领取换天后都不带。三档屏幕各开一局，1080×2400 那档逐张看大图并领取。
+    /// 当天照片才带入册贴纸、往另一侧歪，编号处待领取时写预览。最后一天领取后经营日不变，这张照片仍带贴纸，只把预览换成编号
+    /// （策划版“六日相册实机预览.png”）。三档屏幕各开一局，1080×2400 那档逐张看大图并领取。
     /// </summary>
     [UnityTest]
     public IEnumerator StarAlbumCardsFollowThePlanner() => Run(AlbumCards());
@@ -133,7 +134,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForSettlement();
         yield return PressStar("m_btnStarAlt");
-        yield return AssertAlbumGrid(session, 6);
+        yield return AssertAlbumGrid(session, true);
         yield return Linger(1);
         yield return CaptureSettled($"{target.name}-grid", target: target);
         bool full = target.width == 1080 && target.height == 2400;
@@ -154,15 +155,19 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后日程窗口关闭");
         yield return SkipForwardedPresentation();
         yield return OpenAlbum();
-        yield return AssertAlbumGrid(session, 0);
+        yield return AssertAlbumGrid(session, false);
         yield return PressStar("m_btnAlbumSlot5");
-        yield return AssertLargeCard(6, false);
+        yield return AssertLargeCard(6, true);
     }
 
-    /// <summary>第一页六张照片都合成出来，再逐张核对外观；<paramref name="today"/> 为当天照片的经营日，没有时为 0。</summary>
-    private static IEnumerator AssertAlbumGrid(IMergeBoardSession session, int today)
+    /// <summary>
+    /// 第 6 天的网格：六张照片都合成出来，再逐张核对外观和已收录数；<paramref name="pending"/> 为第 6 天的照片还没领取。
+    /// </summary>
+    private static IEnumerator AssertAlbumGrid(IMergeBoardSession session, bool pending)
     {
+        const int today = 6;
         yield return WaitFor(() => Enumerable.Range(0, 6).All(slot => Exists($"m_rimgThumb{slot}")), "六张照片都合成出来");
+        Assert.That(Shown("m_textSceneCaption"), Does.EndWith($"   {(pending ? 5 : 6)} / 6"), "已收录数不含待领取的");
         for (int slot = 0; slot < 6; slot++)
         {
             int day = slot + 1;
@@ -173,7 +178,7 @@ public sealed partial class OfflineMergeBoardTests
             AssertPaper($"m_rectAlbumSheet{slot}", at);
             AssertStamp($"m_textAlbumStamp{slot}", card, 375f / 900, day, row, at);
             Assert.That(Shown($"m_textAlbumTitle{slot}"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
-            Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo(day == today ? G.R(51000641) : $"NO.{day:000}"), $"{at}：编号");
+            Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo(pending && day == today ? G.R(51000641) : $"NO.{day:000}"), $"{at}：编号");
             Assert.That(Hex(Find($"m_textAlbumDay{slot}").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");
             Assert.That(Exists($"m_imgAlbumSticker{slot}"), Is.EqualTo(day == today), $"{at}：只有当天带贴纸");
         }

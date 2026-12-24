@@ -52,6 +52,12 @@ namespace GameLogic
         /// </summary>
         void PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token);
 
+        /// <summary>
+        /// 最后一个配置日的领取表现全部播完、棋盘已经可以操作后请求一次：<paramref name="finishedDay"/> 有明星日程时打开收齐的相册。
+        /// 表现被打断（切后台、快照恢复、关页）或出错时不请求。
+        /// </summary>
+        void ShowFinale(int finishedDay);
+
         /// <summary>把正在播放的补间直接完成。</summary>
         void CompleteAnimations();
 

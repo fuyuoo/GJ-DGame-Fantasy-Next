@@ -361,7 +361,7 @@ namespace GameLogic
         /// 再在同一次调用里按事件顺序起播其余全部事件，各自落地；刷新出错也照样起播。
         /// 换天和其余事件全部播完（谁先谁后都一样）后请求界面播放新一天弹窗，界面回报完成才落地换天并结束任务；
         /// 只认第一次回报，任务结束或 <see cref="Skip"/> 之后的回报一律忽略。表现出错时按 <see cref="PlayEvent"/> 直接落地，不请求新一天弹窗。
-        /// 全部完成（最后一个配置日的领取）走同样的放行与兑现，没有下一天，播完直接落地、不请求新一天弹窗。
+        /// 全部完成（最后一个配置日的领取）走同样的放行与兑现，没有下一天，播完直接落地、不请求新一天弹窗，任务结束后请求界面收尾。
         /// </summary>
         private void PlayDayAdvance(PresentationTask task, int index)
         {
@@ -409,7 +409,10 @@ namespace GameLogic
                 }
 
                 if (item.Kind == MergeEventKind.AllDaysCompleted)
+                {
                     End();
+                    m_view.ShowFinale(item.FinishedDay);
+                }
                 else
                     m_view.PlayNewDay(item.FinishedDay, item.Day, End, task.Token);
             }

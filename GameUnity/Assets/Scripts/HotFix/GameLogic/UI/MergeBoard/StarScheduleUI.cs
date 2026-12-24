@@ -524,6 +524,8 @@ namespace GameLogic
                 }
                 m_textStarAction.text = G.R(Pending ? TEXT_SYNCING : m_row.CollectTextId);
             }
+            // 最后一天领完自动打开相册时，领取可能还没被服务器确认；确认后保存按钮要能点。
+            if (InAlbum) m_btnStarAction.interactable = m_photo != null && !Pending;
             var current = m_current;
             if (current.Duration > 0 && m_seconds * 1000 >= current.Duration)
             {
