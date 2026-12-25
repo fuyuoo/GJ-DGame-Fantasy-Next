@@ -36,8 +36,12 @@ public sealed partial class OfflineMergeBoardTests
         return DrawStroke(mark);
     }
 
-    internal static byte[] SignedImage(string name = "m_rimgPhotograph") =>
-        ((Texture2D)Find(name).GetComponent<RawImage>().texture).EncodeToPNG();
+    /// <summary>节点上画在显存里的图。整张比较用 <see cref="ImageBytes"/>，看单个像素用 <see cref="ReadTarget"/> 读回。</summary>
+    internal static RenderTexture PaintedImage(GameObject node) => (RenderTexture)node.GetComponent<RawImage>().texture;
+
+    internal static byte[] ImageBytes(GameObject node) => StarPhotoComposer.Encode(PaintedImage(node));
+
+    internal static byte[] SignedImage(string name = "m_rimgPhotograph") => ImageBytes(Find(name));
 
     /// <summary>手写签名（第 3 天）：街区 → 跳过到签名板 → 签名 → 合影取景 → 快门。</summary>
     [UnityTest]

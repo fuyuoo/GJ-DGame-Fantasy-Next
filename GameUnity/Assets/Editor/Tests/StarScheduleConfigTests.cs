@@ -359,23 +359,36 @@ namespace DGame.Tests
             across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
             var down = new ScheduleInk.Stroke(0);
             down.Points.AddRange(new ScheduleInk.Point[] { new(200, 130), new(200, 240) });
-            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            var pixels = InkOnWhite(row, across, down);
+            Color32 red = Color.red, blue = Color.blue;
+            Color32 At(int x, int y) => pixels[(299 - y) * 440 + x];
+            int Column(Color32 color) => Enumerable.Range(0, 300).Count(y => At(100, y).Equals(color));
+            int Line(Color32 color) => Enumerable.Range(0, 440).Count(x => At(x, 200).Equals(color));
+            // 笔尖盖住圆心像素和两侧各半个粗细。
+            Assert.That(new[] { Column(red) + Column(blue), Column(blue) }, Is.EqualTo(new[] { (int)outerY + 1, (int)innerY + 1 }), "横笔");
+            Assert.That(new[] { Line(red) + Line(blue), Line(blue) }, Is.EqualTo(new[] { (int)outerX + 1, (int)innerX + 1 }), "竖笔");
+        }
+
+        // 在 440×300 的白底上画笔迹，读回像素，首行在下。
+        private static Color32[] InkOnWhite(MergeScheduleConfig row, params ScheduleInk.Stroke[] strokes)
+        {
+            var art = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/BundleAssets/Materials/StarPhoto.mat");
+            var brush = new Material(art);
+            var mesh = new Mesh();
+            var image = new RenderTexture(440, 300, 0, RenderTextureFormat.ARGB32);
+            var copy = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
             try
             {
-                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
-                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across, down }), row);
-                var pixels = photo.GetPixels32();
-                Color32 red = Color.red, blue = Color.blue;
-                Color32 At(int x, int y) => pixels[(299 - y) * 440 + x];
-                int Column(Color32 color) => Enumerable.Range(0, 300).Count(y => At(100, y).Equals(color));
-                int Line(Color32 color) => Enumerable.Range(0, 440).Count(x => At(x, 200).Equals(color));
-                // 笔尖盖住圆心像素和两侧各半个粗细。
-                Assert.That(new[] { Column(red) + Column(blue), Column(blue) }, Is.EqualTo(new[] { (int)outerY + 1, (int)innerY + 1 }), "横笔");
-                Assert.That(new[] { Line(red) + Line(blue), Line(blue) }, Is.EqualTo(new[] { (int)outerX + 1, (int)innerX + 1 }), "竖笔");
+                StarSigningPrint.Paint(brush, mesh, Texture2D.whiteTexture, image, ScheduleInk.Create(strokes), row);
+                RenderTexture.active = image;
+                copy.ReadPixels(new Rect(0, 0, 440, 300), 0, 0);
+                return copy.GetPixels32();
             }
             finally
             {
-                Object.DestroyImmediate(photo);
+                RenderTexture.active = previous;
+                foreach (var made in new Object[] { brush, mesh, image, copy }) Object.DestroyImmediate(made);
             }
         }
 
@@ -390,22 +403,25 @@ namespace DGame.Tests
             row.InkPrintWidths = new List<Vector2> { new(9, outer), new(3, inner) };
             var across = new ScheduleInk.Stroke(0);
             across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
-            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
-            try
+            var pixels = InkOnWhite(row, across);
+            var column = Enumerable.Range(0, 300).Select(y => pixels[y * 440 + 200]).ToArray();
+            // 白底盖红、再盖蓝：绿色少掉的是外层，红色少掉的是内层。
+            Assert.That(column.Sum(color => 1 - color.g / 255f), Is.EqualTo(outer).Within(.05f), "外层粗细");
+            Assert.That(column.Sum(color => 1 - color.r / 255f), Is.EqualTo(inner).Within(.05f), "内层粗细");
+            Assert.That(column.Any(color => color.g is > 0 and < 255), Is.True, "边缘有过渡色");
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsTooManyInkLayers()
+        {
+            var (schedules, shots) = Controlled();
+            while (schedules[2].InkPrintTones.Count <= StarSigningPrint.MAX_LAYERS)
             {
-                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
-                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across }), row);
-                var pixels = photo.GetPixels32();
-                var column = Enumerable.Range(0, 300).Select(y => pixels[y * 440 + 200]).ToArray();
-                // 白底盖红、再盖蓝：绿色少掉的是外层，红色少掉的是内层。
-                Assert.That(column.Sum(color => 1 - color.g / 255f), Is.EqualTo(outer).Within(.05f), "外层粗细");
-                Assert.That(column.Sum(color => 1 - color.r / 255f), Is.EqualTo(inner).Within(.05f), "内层粗细");
-                Assert.That(column.Any(color => color.g is > 0 and < 255), Is.True, "边缘有过渡色");
+                schedules[2].InkPrintTones.Add("FFFFFF");
+                schedules[2].InkPrintWidths.Add(Vector2.one);
             }
-            finally
-            {
-                Object.DestroyImmediate(photo);
-            }
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+                { "TbMergeScheduleConfig 第 3 行（Id=13） InkPrintTones 有 5 项，照片上的笔迹至多 4 层" }));
         }
 
         private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
@@ -455,6 +471,8 @@ namespace DGame.Tests
                 InkPair("InkAreas", row.InkAreas.Count, "InkPrintAreas", row.InkPrintAreas.Count);
                 InkPair("InkTones", row.InkTones.Count, "InkWidths", row.InkWidths.Count);
                 InkPair("InkPrintTones", row.InkPrintTones.Count, "InkPrintWidths", row.InkPrintWidths.Count);
+                if (row.InkPrintTones.Count > StarSigningPrint.MAX_LAYERS)
+                    errors.Add($"{at} InkPrintTones 有 {row.InkPrintTones.Count} 项，照片上的笔迹至多 {StarSigningPrint.MAX_LAYERS} 层");
 
                 var stages = shots.Where(shot => shot.ScheduleId == row.Id).Select(shot => shot.Stage).ToHashSet();
                 if (!stages.Contains(MergeShotStage.Result))

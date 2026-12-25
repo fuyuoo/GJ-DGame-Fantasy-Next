@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using GameProto;
 using UnityEngine;
@@ -13,13 +12,12 @@ namespace GameLogic
         private const int SOUND_MIST = 1100376;
         // 转场里响起片名的提示音；对白快完时翻到试色；喷洒后水雾散开。都从各自镜头开始算起。
         private const float SHOP_CHIME = .61f, FITTING_FLIP = 3.59f, MIST_AT = .68f;
-        // 试妆图的大小，和图里嘴唇所在的范围：左上角为原点的像素。
-        private const int MIRROR_WIDTH = 887, MIRROR_HEIGHT = 1774;
-        static readonly RectInt s_lipArea = new(425, 742, 165, 100);
+        private const int MIRROR_WIDTH = StarLipColor.MIRROR_WIDTH, MIRROR_HEIGHT = StarLipColor.MIRROR_HEIGHT;
 
         bool IsCampaign => m_row.Template == MergeScheduleTemplate.Campaign;
-        // 每种颜色涂好的试妆图，各算一次，留到结算。
-        Texture[] m_lips;
+        // 涂好的试妆图和它的色号，换色时画在同一张上，留到结算。
+        RenderTexture m_lips;
+        int m_lipShade;
         Color[] m_shadeTops, m_shadeMiddles, m_shadeBottoms;
         float m_colorTime = -1;
 
@@ -66,7 +64,7 @@ namespace GameLogic
                     var backdrop = m_assets.Get(m_row.BlurBackdrop);
                     if (plate == null || backdrop == null) { MissingArt(); return; }
                     m_imgScene.sprite = m_imgStarCover.sprite = backdrop;
-                    m_preview = StarPhotoComposer.Compose(plate, m_row, m_row.Choices[m_choice], null);
+                    m_preview = m_composer.Compose(plate, m_row, m_row.Choices[m_choice], null);
                     m_rimgSelfie.texture = m_preview;
                     m_rimgSelfie.rectTransform.anchoredPosition = Vector2.up * (1200 - StarLights.PHOTO_Y);
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
@@ -199,9 +197,7 @@ namespace GameLogic
 
             // 换色先回到没涂的原唇，再从左往右抹上新颜色。
             float since = m_clock - m_colorTime;
-            PaintLips(-1, m_choice, style.Wipe.Out(since));
-            // 其余颜色在画面还没显出来时每帧算一种，点的时候只换图。
-            if (t > 0 && Array.FindIndex(m_lips, lips => lips == null) is >= 0 and var next) Lips(next);
+            PaintLips(m_choice, style.Wipe.Out(since));
 
             float pixel = size.y / MIRROR_HEIGHT * zoom, stroke = style.Stroke.Linear(since);
             frame.Brush = new Vector2(540 + (433 + 145 * stroke - MIRROR_WIDTH * .5f) * pixel, 1200 + (796 - 22 * stroke - MIRROR_HEIGHT * .5f) * pixel);
@@ -219,38 +215,31 @@ namespace GameLogic
             }
         }
 
-        /// <summary>
-        /// 更新镜中的唇色：<paramref name="to"/> 从左往右抹在 <paramref name="from"/> 上，<paramref name="progress"/> 从 0 到 1。
-        /// 色号是下标，-1 是没涂的原唇。唇色着色只从这里调用。
-        /// </summary>
-        void PaintLips(int from, int to, float progress)
+        /// <summary>更新镜中的唇色：<paramref name="shade"/> 从左往右抹在没涂的原唇上，<paramref name="progress"/> 从 0 到 1。</summary>
+        void PaintLips(int shade, float progress)
         {
-            m_rimgMirror.texture = from < 0 ? m_assets.Get(m_current.Image).texture : Lips(from);
-            m_rimgLip.texture = Lips(to);
+            var bare = m_assets.Get(m_current.Image);
+            if (m_lips == null || m_lipShade != shade)
+            {
+                m_lips = m_composer.Mirror(bare, m_row, shade, shade, 1, m_lips);
+                m_lipShade = shade;
+            }
+            m_rimgMirror.texture = bare.texture;
+            m_rimgLip.texture = m_lips;
             m_rimgLip.gameObject.SetActive(progress > 0);
-            float left = (float)s_lipArea.xMin / MIRROR_WIDTH, width = (float)s_lipArea.width / MIRROR_WIDTH * progress;
-            float bottom = 1 - (float)s_lipArea.yMax / MIRROR_HEIGHT, height = (float)s_lipArea.height / MIRROR_HEIGHT;
+            var area = StarLipColor.MirrorArea;
+            float left = (float)area.xMin / MIRROR_WIDTH, width = (float)area.width / MIRROR_WIDTH * progress;
+            float bottom = 1 - (float)area.yMax / MIRROR_HEIGHT, height = (float)area.height / MIRROR_HEIGHT;
             m_rimgLip.uvRect = new Rect(left, bottom, width, height);
             m_rimgLip.rectTransform.anchorMin = new Vector2(left, bottom);
             m_rimgLip.rectTransform.anchorMax = new Vector2(left + width, bottom + height);
-        }
-
-        // 这种颜色涂好的试妆图，第一次用时算。
-        Texture Lips(int shade)
-        {
-            m_lips ??= new Texture[m_row.Choices.Count];
-            if (m_lips[shade] != null) return m_lips[shade];
-            var image = StarPhotoComposer.ReadPlate(m_assets.Get(m_current.Image), MIRROR_WIDTH, MIRROR_HEIGHT);
-            StarLipColor.Apply(image, m_row, shade, true);
-            image.Apply(false, true);
-            return m_lips[shade] = image;
         }
 
         void ReleaseLips()
         {
             if (m_lips == null) return;
             m_rimgMirror.texture = m_rimgLip.texture = null;
-            foreach (var image in m_lips) UnityEngine.Object.Destroy(image);
+            m_composer.Release(m_lips);
             m_lips = null;
         }
     }

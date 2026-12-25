@@ -54,7 +54,10 @@ namespace GameLogic
         AudioSourceAgent m_music, m_sound, m_tune;
         readonly List<AudioSourceAgent> m_overlays = new();
         int m_musicId;
-        Texture2D m_photo;
+        // 照片、试妆镜和水晶星都由它画，图也归它释放。
+        Material m_photoArt;
+        StarPhotoComposer m_composer;
+        RenderTexture m_photo;
         int m_choice, m_albumSchedule;
         // 资源缺失时置空，窗口停在当前画面。
         Stage? m_stage;
@@ -86,6 +89,9 @@ namespace GameLogic
             m_data = (StarScheduleData)UserData;
             if (m_data.Life.IsCancellationRequested) { Close(); return; }
             m_show = GameModule.ResourceModule.LoadAsset<StarShowSettings>(nameof(StarShowSettings));
+            m_photoArt = GameModule.ResourceModule.LoadAsset<Material>(StarPhotoComposer.ART);
+            m_composer = new StarPhotoComposer(m_photoArt);
+            m_prints = new StarPrints(m_composer);
             m_actionSize = ((RectTransform)m_btnStarAction.transform).sizeDelta;
             rectTransform.anchorMin = Vector2.zero;
             rectTransform.anchorMax = Vector2.one;
@@ -491,6 +497,7 @@ namespace GameLogic
                 Close();
                 return;
             }
+            m_composer.Restore();
             if (m_stage == null) return;
             if (m_windowSize != rectTransform.rect.size)
             {
@@ -534,16 +541,16 @@ namespace GameLogic
         private partial void OnClickTone2Btn() => Choose(2);
         private partial void OnClickCrystalBtn() => StartShow();
         private partial void OnClickShutterBtn() => Snap();
-        readonly StarPrints m_prints = new();
+        StarPrints m_prints;
         StarAlbumPage m_album;
 
-        Texture2D GetPrint(SchedulePhoto record, MergeScheduleConfig row)
+        RenderTexture GetPrint(SchedulePhoto record, MergeScheduleConfig row)
         {
             var image = m_prints.Of(record);
             if (image != null) return image;
             var plate = m_assets.Get(row.Photo);
             if (plate == null) return null;
-            image = StarPhotoComposer.Compose(plate, row, record);
+            image = m_composer.Compose(plate, row, record);
             m_prints.Add(record, image);
             return image;
         }
@@ -746,7 +753,7 @@ namespace GameLogic
                 string directory = ExportDirectoryForTests ?? Path.Combine(Application.persistentDataPath, "StarAlbum");
                 Directory.CreateDirectory(directory);
                 string file = $"NO.{m_row.Day:000}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}.png";
-                File.WriteAllBytes(Path.Combine(directory, file), m_photo.EncodeToPNG());
+                File.WriteAllBytes(Path.Combine(directory, file), StarPhotoComposer.Encode(m_photo));
                 m_textSceneNote.text = G.R(TEXT_SAVED);
                 Debug.Log("StarAlbum: " + Path.Combine(directory, file));
             }
@@ -763,13 +770,11 @@ namespace GameLogic
             m_closed = true;
             ReleaseBoardShot();
             if (m_show != null) GameModule.ResourceModule.UnloadAsset(m_show);
-            ReleaseSelfie();
-            ReleaseLips();
-            m_jewel?.Dispose();
             m_music?.Stop();
             m_sound?.Stop();
             StopOverlays();
-            m_prints.Dispose();
+            m_composer?.Dispose();
+            if (m_photoArt != null) GameModule.ResourceModule.UnloadAsset(m_photoArt);
             m_assets.Dispose();
         }
     }

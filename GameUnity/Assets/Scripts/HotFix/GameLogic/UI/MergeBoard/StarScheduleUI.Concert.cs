@@ -75,7 +75,7 @@ namespace GameLogic
         // 星星按当前颜色着色，贴在后台原画上，跟着原画缩放。
         void PaintJewel()
         {
-            m_jewel ??= new StarJewel(m_imgScene.sprite, m_tones.Length);
+            m_jewel ??= new StarJewel(m_composer, m_imgScene.sprite, m_tones.Length);
             var rect = m_rimgJewel.rectTransform;
             rect.anchorMin = m_jewel.Anchor.min;
             rect.anchorMax = m_jewel.Anchor.max;

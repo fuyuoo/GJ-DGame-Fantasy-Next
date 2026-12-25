@@ -30,8 +30,7 @@ public sealed partial class OfflineMergeBoardTests
         Exists("m_goStarGrid") && days.All(day => AlbumNode(day, "m_rimgSlotThumb").activeInHierarchy);
 
     /// <summary>第 <paramref name="day"/> 天缩略图用的成片。</summary>
-    internal static byte[] AlbumImage(int day) =>
-        ((Texture2D)AlbumNode(day, "m_rimgSlotThumb").GetComponent<RawImage>().texture).EncodeToPNG();
+    internal static byte[] AlbumImage(int day) => ImageBytes(AlbumNode(day, "m_rimgSlotThumb"));
 
     /// <summary>点第 <paramref name="day"/> 天那一格的中心，格子要在视口里。空位也能点，点了没有反应。</summary>
     internal static IEnumerator PressAlbum(int day)
@@ -646,11 +645,125 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(prints.Left, Is.Zero, "关窗后成片都已释放");
     }
 
-    /// <summary>逐帧数新出现的成片：合成出来的纹理没有名字、边长 1254，底片是带名字的资源。</summary>
+    /// <summary>
+    /// 显存里的图可能被系统收走（#642）：第 1 天的水晶星和结算相纸、第 4 天的试妆镜和取景、相册的缩略图和大图，
+    /// 显示着的时候释放，下一帧都照原样画回来；切后台再回来，结算还是那张照片；关窗后没有遗留。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarPhotosComeBackWhenLost() => Run(OnEveryScreen1080(LostSteps));
+
+    private static IEnumerator LostSteps(RenderTexture target)
+    {
+        yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), _ => LostInConcert(target));
+        yield return OnStarBoard(null, session => FastForwardTo(session, 4, ForwardStop.AllOrders), _ => LostInCampaign(target));
+        yield return WaitRealtime(.2f);
+        yield return AlbumBoard(ALBUM_PHOTOS, Array.Empty<MergeSchedule>(), () => LostInAlbum(target));
+    }
+
+    private static IEnumerator LostInConcert(RenderTexture target)
+    {
+        yield return WaitForIdle();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_btnTone1"), "选色");
+        yield return PressStar("m_btnTone1");
+        yield return ComesBack(target, "jewel", Find("m_rimgJewel"));
+        yield return PressStar("m_btnStarAction");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_btnShutter"), "取景");
+        yield return PressStar("m_btnShutter");
+        yield return WaitForSettlement();
+        yield return ComesBack(target, "result", Find("m_rimgPhotograph"));
+
+        // 真切后台时棋盘页会关掉日程窗口，回来后重开到结算、重新合成。
+        var photo = SignedImage();
+        var released = PaintedImage(Find("m_rimgPhotograph"));
+        SimulatePause(true);
+        SimulatePause(false);
+        yield return WaitFor(() => released == null, "切后台时释放成片");
+        yield return WaitForSettlement();
+        Assert.That(SignedImage(), Is.EqualTo(photo), "回到前台，结算还是那张照片");
+        yield return CaptureTarget(target, "lost-result-4-resumed");
+        yield return NothingLeft("第 1 天");
+    }
+
+    private static IEnumerator LostInCampaign(RenderTexture target)
+    {
+        yield return WaitForIdle();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_btnTone2"), "试色");
+        yield return PressStar("m_btnTone2");
+        yield return ComesBack(target, "mirror", Find("m_rimgLip"));
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => Exists("m_btnPump"), "试香台");
+        yield return PressStar("m_btnPump");
+        yield return WaitFor(() => Exists("m_btnShutter"), "取景");
+        yield return ComesBack(target, "selfie", Find("m_rimgSelfie"));
+        yield return NothingLeft("第 4 天");
+    }
+
+    private static IEnumerator LostInAlbum(RenderTexture target)
+    {
+        yield return AlbumEntry();
+        TapStar("m_btnStarAlbum");
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4), "四张照片");
+        yield return ComesBack(target, "album", Enumerable.Range(1, ALBUM_PHOTOS).Select(day => AlbumNode(day, "m_rimgSlotThumb")).ToArray());
+        yield return PressAlbum(3);
+        yield return ComesBack(target, "large", Find("m_rimgPhotograph"));
+        yield return NothingLeft("相册");
+    }
+
+    private static IEnumerator NothingLeft(string where)
+    {
+        GameModule.UIModule.CloseWindow<StarScheduleUI>();
+        yield return null;
+        yield return null;
+        Assert.That(PaintedAlive(), Is.Empty, $"{where}：关窗后不留");
+    }
+
+    // 取图时存丢失前、丢失时、恢复后的画面，和恢复后的图本身。
+    private static IEnumerator ComesBack(RenderTexture target, string what, params GameObject[] nodes)
+    {
+        yield return Linger(1);
+        yield return CaptureTarget(target, $"lost-{what}-1-before");
+        var images = nodes.Select(PaintedImage).ToArray();
+        var before = nodes.Select(ImageBytes).ToArray();
+        if (Shooting)
+        {
+            foreach (var image in images)
+                image.Release();
+            foreach (var camera in Camera.allCameras.OrderBy(camera => camera.depth))
+                camera.Render();
+            var lost = ReadTarget(target);
+            File.WriteAllBytes($"{SCREENSHOT_DIRECTORY}/lost-{what}-2-lost.png", lost.EncodeToPNG());
+            UnityEngine.Object.Destroy(lost);
+        }
+        foreach (var image in images)
+            image.Release();
+        Assert.That(images.Select(image => image.IsCreated()), Has.All.False, $"{what}：已释放");
+        yield return null;
+        Assert.That(images.Select(image => image.IsCreated()), Has.All.True, $"{what}：重新画过");
+        Assert.That(nodes.Select(PaintedImage), Is.EqualTo(images), $"{what}：还是原来的图");
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            var after = ImageBytes(nodes[i]);
+            Assert.That(after, Is.EqualTo(before[i]), $"{what} 第 {i + 1} 张：照原样画回来");
+            if (Shooting)
+                File.WriteAllBytes($"{SCREENSHOT_DIRECTORY}/lost-{what}-image{i + 1}.png", after);
+        }
+        yield return CaptureTarget(target, $"lost-{what}-3-after");
+    }
+
+    // 日程窗口画的图没有名字：照片、试妆镜、水晶星。底片是带名字的资源，临时的由引擎起名。
+    private static RenderTexture[] PaintedAlive() => Resources.FindObjectsOfTypeAll<RenderTexture>()
+        .Where(texture => texture.name.Length == 0 && texture.width is 1254 or StarLipColor.MIRROR_WIDTH or 242).ToArray();
+
+    /// <summary>逐帧数新出现的成片：合成出来的图没有名字、边长 1254。</summary>
     private sealed class PrintWatch
     {
-        private readonly HashSet<Texture2D> m_before = Alive();
-        private readonly HashSet<Texture2D> m_seen = new();
+        private readonly HashSet<RenderTexture> m_before = Alive();
+        private readonly HashSet<RenderTexture> m_seen = new();
 
         public int Total => m_seen.Count;
         public int MostPerFrame { get; private set; }
@@ -663,7 +776,6 @@ public sealed partial class OfflineMergeBoardTests
             MostPerFrame = Mathf.Max(MostPerFrame, m_seen.Count - before);
         }
 
-        private static HashSet<Texture2D> Alive() => new(Resources.FindObjectsOfTypeAll<Texture2D>()
-            .Where(texture => texture.width == 1254 && texture.height == 1254 && texture.name.Length == 0));
+        private static HashSet<RenderTexture> Alive() => new(PaintedAlive().Where(texture => texture.width == 1254));
     }
 }
