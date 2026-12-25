@@ -89,6 +89,38 @@ public partial class TbBoardGuideConfig
     /// 半月化妆包：第 4 天教生产
     /// </summary>
      public static int MakeupPouchId => Instance._data.MakeupPouchId;
+    /// <summary>
+    /// 道具说明时长（秒，正数）：每种道具第一次到手的说明，累计显示满此时间后进入示范
+    /// </summary>
+     public static float ToolNoticeSeconds => Instance._data.ToolNoticeSeconds;
+    /// <summary>
+    /// 道具示范时长（秒，正数）：累计显示满此时间后算教完
+    /// </summary>
+     public static float ToolDemoSeconds => Instance._data.ToolDemoSeconds;
+    /// <summary>
+    /// 磁铁示范的理想距离（格，非负）：其余条件相同时，选直线格距与它差得最少的目标
+    /// </summary>
+     public static float MagnetDemoDistance => Instance._data.MagnetDemoDistance;
+    /// <summary>
+    /// 造型机示范选点，能补上在场订单缺的整件时加的分
+    /// </summary>
+     public static int StylerDemoReadyWeight => Instance._data.StylerDemoReadyWeight;
+    /// <summary>
+    /// 造型机示范选点，产出总价值每 1 点加的分
+    /// </summary>
+     public static int StylerDemoValueWeight => Instance._data.StylerDemoValueWeight;
+    /// <summary>
+    /// 造型机示范选点，直线格距加分的上限（格，非负）
+    /// </summary>
+     public static float StylerDemoDistanceCap => Instance._data.StylerDemoDistanceCap;
+    /// <summary>
+    /// 应援解锁演出全长（秒，正数），播完进入三句话
+    /// </summary>
+     public static float AssistRevealSeconds => Instance._data.AssistRevealSeconds;
+    /// <summary>
+    /// 应援教学每句话出现后多久才接受点击（秒，非负）
+    /// </summary>
+     public static float AssistTapDelaySeconds => Instance._data.AssistTapDelaySeconds;
     
     public void ResolveRef(Tables tables)
     {

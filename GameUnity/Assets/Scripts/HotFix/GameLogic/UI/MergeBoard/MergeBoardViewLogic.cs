@@ -263,7 +263,7 @@ namespace GameLogic
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
             (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
 
-        /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 board.js:664）；不用换时为空。</summary>
+        /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 bottom）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
 
         /// <summary>信息栏整条换成的一句：拿着道具瞄准时是它的提示，否则是引导的短句（<see cref="GuideNote"/>）；没有时为空。</summary>
@@ -1087,7 +1087,7 @@ namespace GameLogic
 
         /// <summary>
         /// 把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。
-        /// 开局教学期间不入包，也不提示（策划版 input.js:234）。
+        /// 开局教学期间不入包，也不提示（策划版 canvas.onpointerup）。
         /// </summary>
         public bool StoreToBag(int cell) => m_guide?.Opening == null && Submit(MergeCommand.StoreToBag(cell), cell);
 
@@ -1378,7 +1378,7 @@ namespace GameLogic
             (m_guide?.Opening?.To == cell || MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell));
 
         /// <summary>
-        /// 拿起这一格时棋子跟着手指走。开局教学第三步的半遮罩格不跟手：棋子留在原位，只认拖到源格上的手势（策划版 input.js:224-227）。
+        /// 拿起这一格时棋子跟着手指走。开局教学第三步的半遮罩格不跟手：棋子留在原位，只认拖到源格上的手势（策划版 canvas.onpointerup）。
         /// </summary>
         public bool Floats(int cell) => m_shown.States[cell] != CellState.HalfMask;
 

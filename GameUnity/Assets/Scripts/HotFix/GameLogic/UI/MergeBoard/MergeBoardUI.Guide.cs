@@ -29,6 +29,9 @@ namespace GameLogic
         /// <summary>引导画面；还没有显示过引导时为空。</summary>
         internal MergeBoardGuide Guide => m_guide;
 
+        /// <summary>GM 重看引导：清掉这个棋盘的引导记录，下一帧按没有记录显示。</summary>
+        internal void ReplayGuide() => m_guideWatch?.Replay();
+
         private MergeGuideWatch CreateGuideWatch(IMergeBoardSession session)
         {
             if (!Guided)

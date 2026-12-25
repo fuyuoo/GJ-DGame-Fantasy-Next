@@ -244,15 +244,75 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>从棋盘页打开 GM 面板，点“棋盘引导开关”，等提示 <paramref name="tip"/> 出现再关掉它。</summary>
     private static IEnumerator SwitchGuide(int tip)
     {
-        string label = TbGmConfig.DataList.Single(row => row.GmOrder == "board_guide").GmDesc;
-        yield return Click(Find("m_btnBoardGm"));
-        yield return WaitFor(() => Exists(nameof(GMPanel)), "打开 GM 面板");
-        ClickButton(Find(nameof(GMPanel)).GetComponentsInChildren<Button>()
-            .Single(button => button.GetComponentInChildren<Text>()?.text == label));
+        yield return ClickGmShortcut("board_guide");
         yield return WaitFor(() => TipText() == G.R(tip), $"提示 {G.R(tip)}", 3);
         GameModule.UIModule.CloseWindow<TipsUI>();
         yield return WaitFor(() => !Exists(nameof(GMPanel)), "点完面板关闭");
         yield return null;
+    }
+
+    /// <summary>从棋盘页打开 GM 面板，点命令是 <paramref name="order"/> 的快捷项。</summary>
+    private static IEnumerator ClickGmShortcut(string order)
+    {
+        string label = TbGmConfig.DataList.Single(row => row.GmOrder == order).GmDesc;
+        yield return Click(Find("m_btnBoardGm"));
+        yield return WaitFor(() => Exists(nameof(GMPanel)), "打开 GM 面板");
+        ClickButton(Find(nameof(GMPanel)).GetComponentsInChildren<Button>()
+            .Single(button => button.GetComponentInChildren<Text>()?.text == label));
+    }
+
+    /// <summary>
+    /// 从 GM 面板点“重看棋盘引导”：离线棋盘的记录清空，棋盘和别的账号不变，用过双层衣箱后不再说的那句重新出现；
+    /// 开关关着时照样清，手上的道具仍算教完。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator GuideReplayClearsTheRecords() => Run(OnPointerBoard(ReplaySteps, ArrangeEmptyGuideBoard));
+
+    private static IEnumerator ReplaySteps(IMergeBoardSession session)
+    {
+        const int suitcase = 30, tool = 38;
+        const MergeGuideFact used = MergeGuideFact.UsedDoubleSuitcase, taught = MergeGuideFact.TaughtStyler;
+        bool Has(MergeGuideFact fact) => MergeGuideRecords.Offline(BoardGuideSaveData.Get).Has(fact);
+        IEnumerator Replay()
+        {
+            yield return ClickGmShortcut("board_guide_replay");
+            yield return WaitFor(() => !Exists(nameof(GMPanel)), "点完面板关闭");
+        }
+
+        var account = MergeGuideRecords.Online(BoardGuideSaveData.Get, 1, 7);
+        account.Mark(used);
+        try
+        {
+            yield return OpenOnDay(session, 2);
+            PutGuidePiece(session, suitcase, GUIDE_DOUBLE_ID);
+            yield return WaitForIdle();
+            BoardGuideSaveData.Get.GuideOn = true;
+            yield return WaitSays(SAY_DOUBLE, "没用过双层衣箱");
+            Submit(session, MergeCommand.TapEmitter(suitcase), "用双层衣箱");
+            yield return WaitForIdle();
+            Assert.That(Has(used), Is.True, "记下用过");
+            yield return WaitFor(() => !Says(SAY_DOUBLE), "用过之后不再说");
+
+            int[] cells = session.State.Cells.ToArray();
+            yield return Replay();
+            Assert.That(Has(used) || Has(MergeGuideFact.MadeFirstBag), Is.False, "离线棋盘的记录清空");
+            Assert.That(session.State.Cells, Is.EqualTo(cells), "不改棋盘");
+            Assert.That(MergeGuideRecords.Online(BoardGuideSaveData.Get, 1, 7).Has(used), Is.True, "别的账号不变");
+            yield return WaitSays(SAY_DOUBLE, "重看后重新出现");
+
+            BoardGuideSaveData.Get.GuideOn = false;
+            PutGuidePiece(session, tool, session.Rules.Tools.StylerPieceId);
+            Submit(session, MergeCommand.TapEmitter(suitcase), "关着时再用双层衣箱");
+            yield return WaitForIdle();
+            Assert.That(Has(used), Is.True, "关着时照样记");
+            yield return Replay();
+            Assert.That(Has(used), Is.False, "关着时也清");
+            Assert.That(Has(taught) && !Has(MergeGuideFact.TaughtMagnet), Is.True, "手上的造型机仍算教完，没有的磁铁不算");
+        }
+        finally
+        {
+            account.Clear();
+        }
     }
 
     /// <summary>弹窗、GM 面板、开场视频、开局入场、表现、换天期间都收起，结束后恢复。</summary>

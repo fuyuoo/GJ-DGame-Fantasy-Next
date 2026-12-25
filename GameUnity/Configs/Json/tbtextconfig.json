@@ -6193,5 +6193,373 @@
       "没有匹配的订单材料，已保留道具",
       "No matching order items. Tool kept"
     ]
+  },
+  {
+    "ID": 51000890,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援已解锁",
+      "Fan Support Unlocked"
+    ]
+  },
+  {
+    "ID": 51000891,
+    "ArgNum": 0,
+    "Content": [
+      "完成带星委托，集星领礼盒",
+      "Complete starred requests for fan gifts"
+    ]
+  },
+  {
+    "ID": 51000892,
+    "ArgNum": 0,
+    "Content": [
+      "看看吧",
+      "Take a look"
+    ]
+  },
+  {
+    "ID": 51000893,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援已解锁！",
+      "Fan Support unlocked!"
+    ]
+  },
+  {
+    "ID": 51000894,
+    "ArgNum": 1,
+    "Content": [
+      "集满 {0} 颗星，领应援礼盒",
+      "Collect {0} stars for a fan gift"
+    ]
+  },
+  {
+    "ID": 51000895,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝送来了应援礼盒！",
+      "Your fans sent a gift box!"
+    ]
+  },
+  {
+    "ID": 51000896,
+    "ArgNum": 0,
+    "Content": [
+      "点一下，看看怎么拿星星。",
+      "Tap to see how to earn stars."
+    ]
+  },
+  {
+    "ID": 51000897,
+    "ArgNum": 0,
+    "Content": [
+      "每完成一份带星委托，",
+      "Each starred request you finish"
+    ]
+  },
+  {
+    "ID": 51000898,
+    "ArgNum": 0,
+    "Content": [
+      "就能收下 1 颗星！",
+      "earns you 1 star!"
+    ]
+  },
+  {
+    "ID": 51000899,
+    "ArgNum": 1,
+    "Content": [
+      "再交 {0} 单就能领礼盒！",
+      "{0} more to go for the gift!"
+    ]
+  },
+  {
+    "ID": 51000900,
+    "ArgNum": 0,
+    "Content": [
+      "点礼盒看看进度吧！",
+      "Tap the gift to see progress!"
+    ]
+  },
+  {
+    "ID": 51000901,
+    "ArgNum": 0,
+    "Content": [
+      "收到新道具啦！",
+      "You got a new tool!"
+    ]
+  },
+  {
+    "ID": 51000902,
+    "ArgNum": 0,
+    "Content": [
+      "造型机能帮你补齐委托！",
+      "The Styler helps fill requests!"
+    ]
+  },
+  {
+    "ID": 51000903,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶能帮你补齐委托！",
+      "Butterflies help fill requests!"
+    ]
+  },
+  {
+    "ID": 51000904,
+    "ArgNum": 0,
+    "Content": [
+      "磁铁能自动合成同款！",
+      "Magnets merge matches for you!"
+    ]
+  },
+  {
+    "ID": 51000905,
+    "ArgNum": 0,
+    "Content": [
+      "造型机在临时仓里。",
+      "The Styler is in storage."
+    ]
+  },
+  {
+    "ID": 51000906,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶发夹在临时仓里。",
+      "The Butterfly Clip is in storage."
+    ]
+  },
+  {
+    "ID": 51000907,
+    "ArgNum": 0,
+    "Content": [
+      "爱心磁铁在临时仓里。",
+      "The Heart Magnet is in storage."
+    ]
+  },
+  {
+    "ID": 51000908,
+    "ArgNum": 0,
+    "Content": [
+      "腾出空格后，点这里取出。",
+      "Free a space, then tap here."
+    ]
+  },
+  {
+    "ID": 51000909,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶已经找到材料了！",
+      "The butterfly found an item!"
+    ]
+  },
+  {
+    "ID": 51000910,
+    "ArgNum": 0,
+    "Content": [
+      "点蝴蝶，升级亮格里的单品。",
+      "Tap it to upgrade the lit item."
+    ]
+  },
+  {
+    "ID": 51000911,
+    "ArgNum": 0,
+    "Content": [
+      "看，亮格里有同款！",
+      "Look! The lit items match!"
+    ]
+  },
+  {
+    "ID": 51000912,
+    "ArgNum": 0,
+    "Content": [
+      "把磁铁拖到亮格上吧！",
+      "Drag the magnet onto the lit one!"
+    ]
+  },
+  {
+    "ID": 51000913,
+    "ArgNum": 0,
+    "Content": [
+      "点一下亮格就能合成。",
+      "Tap the lit item to merge."
+    ]
+  },
+  {
+    "ID": 51000914,
+    "ArgNum": 0,
+    "Content": [
+      "把造型机拖到亮格上，",
+      "Drag the Styler to the lit spot,"
+    ]
+  },
+  {
+    "ID": 51000915,
+    "ArgNum": 0,
+    "Content": [
+      "松手就能转换闲置单品！",
+      "then drop to convert spares!"
+    ]
+  },
+  {
+    "ID": 51000916,
+    "ArgNum": 0,
+    "Content": [
+      "松手，升级这件单品",
+      "Release to upgrade this item"
+    ]
+  },
+  {
+    "ID": 51000917,
+    "ArgNum": 0,
+    "Content": [
+      "松手，合成同款单品",
+      "Release to merge matching items"
+    ]
+  },
+  {
+    "ID": 51000918,
+    "ArgNum": 0,
+    "Content": [
+      "松手，转换框内闲置单品",
+      "Release to convert spares in the frame"
+    ]
+  },
+  {
+    "ID": 51000919,
+    "ArgNum": 0,
+    "Content": [
+      "移到有闲置单品的地方",
+      "Move to where there are spare items"
+    ]
+  },
+  {
+    "ID": 51000920,
+    "ArgNum": 0,
+    "Content": [
+      "委托已备齐，先留着吧",
+      "Requests are all set. Save it for later"
+    ]
+  },
+  {
+    "ID": 51000921,
+    "ArgNum": 0,
+    "Content": [
+      "取到棋盘后即可使用",
+      "Take it onto the board to use it"
+    ]
+  },
+  {
+    "ID": 51000922,
+    "ArgNum": 0,
+    "Content": [
+      "把闲置单品变成委托材料",
+      "Turns spare items into request items"
+    ]
+  },
+  {
+    "ID": 51000923,
+    "ArgNum": 0,
+    "Content": [
+      "优先补齐能完成的高等级委托",
+      "Fills the top request you can finish first"
+    ]
+  },
+  {
+    "ID": 51000924,
+    "ArgNum": 0,
+    "Content": [
+      "拖到有同款的单品上",
+      "Drag it onto an item with a match"
+    ]
+  },
+  {
+    "ID": 51000925,
+    "ArgNum": 0,
+    "Content": [
+      "转换 3×3 内的闲置单品",
+      "Converts spare items in a 3×3 area"
+    ]
+  },
+  {
+    "ID": 51000926,
+    "ArgNum": 2,
+    "Content": [
+      "{0} → {1}",
+      "{0} → {1}"
+    ]
+  },
+  {
+    "ID": 51000927,
+    "ArgNum": 2,
+    "Content": [
+      "{0} × {1}  自动合成",
+      "{0} × {1}  Auto-merge"
+    ]
+  },
+  {
+    "ID": 51000928,
+    "ArgNum": 0,
+    "Content": [
+      "六日拍摄完成，打开相册重温吧",
+      "All six shoots done! Relive them in the album"
+    ]
+  },
+  {
+    "ID": 51000929,
+    "ArgNum": 0,
+    "Content": [
+      "爱心集满，前往今日拍摄",
+      "Hearts are full. Go to today's shoot"
+    ]
+  },
+  {
+    "ID": 51000930,
+    "ArgNum": 1,
+    "Content": [
+      "可交付{0}",
+      "Ready to deliver: {0}"
+    ]
+  },
+  {
+    "ID": 51000931,
+    "ArgNum": 1,
+    "Content": [
+      "点{0}生产单品",
+      "Tap {0} to produce items"
+    ]
+  },
+  {
+    "ID": 51000932,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘已满，合成或收进背包腾出空格",
+      "Board full. Merge or store items to free a space"
+    ]
+  },
+  {
+    "ID": 51000933,
+    "ArgNum": 0,
+    "Content": [
+      "点相机左侧领取奖励棋子",
+      "Tap left of the camera to claim rewards"
+    ]
+  },
+  {
+    "ID": 51000934,
+    "ArgNum": 0,
+    "Content": [
+      "点相机左侧仓库领取奖励棋子",
+      "Tap the storage left of the camera to claim rewards"
+    ]
+  },
+  {
+    "ID": 51000935,
+    "ArgNum": 0,
+    "Content": [
+      "合成同款单品，完成顾客委托",
+      "Merge matching items to finish requests"
+    ]
   }
 ]

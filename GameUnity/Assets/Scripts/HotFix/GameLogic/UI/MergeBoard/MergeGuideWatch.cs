@@ -238,6 +238,32 @@ namespace GameLogic
             m_history.OnRestored(discarded);
         }
 
+        /// <summary>GM 重看：忘掉这个账号的引导记录并重新判断，不改棋盘。引导关着时手上的道具仍算教完，打开后不补教。</summary>
+        public void Replay()
+        {
+            m_history.Clear();
+            m_hand.RestartEmitterWait();
+            if (!m_enabled && m_now != null)
+                MarkHeldTools();
+            Rejudge();
+        }
+
+        // 棋盘上和临时奖励仓里的道具都算教完。
+        private void MarkHeldTools()
+        {
+            var tools = m_rules.Tools;
+            foreach (var (piece, taught) in new[]
+                     {
+                         (tools.StylerPieceId, MergeGuideFact.TaughtStyler),
+                         (tools.Butterfly.PieceId, MergeGuideFact.TaughtButterfly),
+                         (tools.MagnetPieceId, MergeGuideFact.TaughtMagnet)
+                     })
+            {
+                if (m_query.HasUsable(piece) || m_now.RewardDepot.Contains(piece))
+                    Records.Mark(taught);
+            }
+        }
+
         /// <summary>
         /// 会话里还有 <paramref name="pending"/> 条提交没确认。确认按提交的先后来，更早的都已确认，它们记下的事之后不再撤回。
         /// </summary>

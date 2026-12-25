@@ -21,6 +21,7 @@ namespace GameLogic
             RegisterGmCmd("merge_put_orders", PutOrderPieces);
             RegisterGmCmd("perf_record", _ => PerfRecordUI.Open());
             RegisterGmCmd("board_guide", SwitchBoardGuide);
+            RegisterGmCmd("board_guide_replay", ReplayBoardGuide);
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)
@@ -54,6 +55,15 @@ namespace GameLogic
             save.GuideOn = !save.GuideOn;
             save.Save();
             GameModule.UIModule.ShowTipsUI(G.R(save.GuideOn ? TEXT_GUIDE_ON : TEXT_GUIDE_OFF));
+        }
+
+        /// <summary>
+        /// board_guide_replay：清掉当前打开的棋盘的引导记录，让引导重新判断。只动本机记录、不发玩法指令，所以内测在线也能用；没有打开棋盘时不做。
+        /// </summary>
+        private static void ReplayBoardGuide(List<string> parameters)
+        {
+            var ui = GameModule.UIModule;
+            ((ui.GetWindow<GmMergeBoardUI>() ?? ui.GetWindow<MergeBoardUI>()) as MergeBoardUI)?.ReplayGuide();
         }
 
         /// <summary>

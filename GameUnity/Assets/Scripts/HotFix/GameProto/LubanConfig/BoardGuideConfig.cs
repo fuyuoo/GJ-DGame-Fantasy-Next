@@ -38,6 +38,14 @@ public sealed partial class BoardGuideConfig : Luban.BeanBase
         {int n0 = _buf.ReadSize(); BrushPieceIds = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); BrushPieceIds.Add(_e0);}}
         MakeupPouchId = _buf.ReadInt();
         MakeupPouchId_Ref = null;
+        ToolNoticeSeconds = _buf.ReadFloat();
+        ToolDemoSeconds = _buf.ReadFloat();
+        MagnetDemoDistance = _buf.ReadFloat();
+        StylerDemoReadyWeight = _buf.ReadInt();
+        StylerDemoValueWeight = _buf.ReadInt();
+        StylerDemoDistanceCap = _buf.ReadFloat();
+        AssistRevealSeconds = _buf.ReadFloat();
+        AssistTapDelaySeconds = _buf.ReadFloat();
     }
 
     public static BoardGuideConfig DeserializeBoardGuideConfig(ByteBuf _buf)
@@ -104,6 +112,38 @@ public sealed partial class BoardGuideConfig : Luban.BeanBase
     /// </summary>
     public int MakeupPouchId;
     public MergePieceConfig MakeupPouchId_Ref;
+    /// <summary>
+    /// 道具说明时长（秒，正数）：每种道具第一次到手的说明，累计显示满此时间后进入示范
+    /// </summary>
+    public float ToolNoticeSeconds;
+    /// <summary>
+    /// 道具示范时长（秒，正数）：累计显示满此时间后算教完
+    /// </summary>
+    public float ToolDemoSeconds;
+    /// <summary>
+    /// 磁铁示范的理想距离（格，非负）：其余条件相同时，选直线格距与它差得最少的目标
+    /// </summary>
+    public float MagnetDemoDistance;
+    /// <summary>
+    /// 造型机示范选点，能补上在场订单缺的整件时加的分
+    /// </summary>
+    public int StylerDemoReadyWeight;
+    /// <summary>
+    /// 造型机示范选点，产出总价值每 1 点加的分
+    /// </summary>
+    public int StylerDemoValueWeight;
+    /// <summary>
+    /// 造型机示范选点，直线格距加分的上限（格，非负）
+    /// </summary>
+    public float StylerDemoDistanceCap;
+    /// <summary>
+    /// 应援解锁演出全长（秒，正数），播完进入三句话
+    /// </summary>
+    public float AssistRevealSeconds;
+    /// <summary>
+    /// 应援教学每句话出现后多久才接受点击（秒，非负）
+    /// </summary>
+    public float AssistTapDelaySeconds;
 
     public const int __ID__ = -1761325384;
     public override int GetTypeId() => __ID__;
@@ -140,6 +180,14 @@ public sealed partial class BoardGuideConfig : Luban.BeanBase
         other.HatPieceIds = HatPieceIds == null ? null : new System.Collections.Generic.List<int>(HatPieceIds);
         other.BrushPieceIds = BrushPieceIds == null ? null : new System.Collections.Generic.List<int>(BrushPieceIds);
         other.MakeupPouchId = MakeupPouchId;
+        other.ToolNoticeSeconds = ToolNoticeSeconds;
+        other.ToolDemoSeconds = ToolDemoSeconds;
+        other.MagnetDemoDistance = MagnetDemoDistance;
+        other.StylerDemoReadyWeight = StylerDemoReadyWeight;
+        other.StylerDemoValueWeight = StylerDemoValueWeight;
+        other.StylerDemoDistanceCap = StylerDemoDistanceCap;
+        other.AssistRevealSeconds = AssistRevealSeconds;
+        other.AssistTapDelaySeconds = AssistTapDelaySeconds;
     }
 
 
@@ -180,6 +228,14 @@ public sealed partial class BoardGuideConfig : Luban.BeanBase
         + "HatPieceIds:" + Luban.StringUtil.CollectionToString(HatPieceIds) + ","
         + "BrushPieceIds:" + Luban.StringUtil.CollectionToString(BrushPieceIds) + ","
         + "MakeupPouchId:" + MakeupPouchId + ","
+        + "ToolNoticeSeconds:" + ToolNoticeSeconds + ","
+        + "ToolDemoSeconds:" + ToolDemoSeconds + ","
+        + "MagnetDemoDistance:" + MagnetDemoDistance + ","
+        + "StylerDemoReadyWeight:" + StylerDemoReadyWeight + ","
+        + "StylerDemoValueWeight:" + StylerDemoValueWeight + ","
+        + "StylerDemoDistanceCap:" + StylerDemoDistanceCap + ","
+        + "AssistRevealSeconds:" + AssistRevealSeconds + ","
+        + "AssistTapDelaySeconds:" + AssistTapDelaySeconds + ","
         + "}";
     }
 }

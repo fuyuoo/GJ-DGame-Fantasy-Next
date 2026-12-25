@@ -34,7 +34,11 @@ public sealed partial class OfflineMergeBoardTests
             BoardFullIdleSeconds = real.BoardFullIdleSeconds, FirstOrderTipSeconds = real.FirstOrderTipSeconds,
             NewBagTipSeconds = real.NewBagTipSeconds, OpeningPieceIds = real.OpeningPieceIds, SuitcaseId = real.SuitcaseId,
             DoubleSuitcaseId = real.DoubleSuitcaseId, FirstBagId = real.FirstBagId, HatPieceIds = real.HatPieceIds,
-            BrushPieceIds = real.BrushPieceIds, MakeupPouchId = real.MakeupPouchId
+            BrushPieceIds = real.BrushPieceIds, MakeupPouchId = real.MakeupPouchId, ToolNoticeSeconds = real.ToolNoticeSeconds,
+            ToolDemoSeconds = real.ToolDemoSeconds, MagnetDemoDistance = real.MagnetDemoDistance,
+            StylerDemoReadyWeight = real.StylerDemoReadyWeight, StylerDemoValueWeight = real.StylerDemoValueWeight,
+            StylerDemoDistanceCap = real.StylerDemoDistanceCap, AssistRevealSeconds = real.AssistRevealSeconds,
+            AssistTapDelaySeconds = real.AssistTapDelaySeconds
         });
     }
 

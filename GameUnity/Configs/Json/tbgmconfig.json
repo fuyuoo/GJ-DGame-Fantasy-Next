@@ -78,5 +78,15 @@
     "ExecuteDirectly": true,
     "ExecuteClose": true,
     "AssConfig": 0
+  },
+  {
+    "GmID": 13,
+    "GmDesc": "重看棋盘引导",
+    "GmOrder": "board_guide_replay",
+    "OrderID": 0,
+    "Num": 0,
+    "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
   }
 ]
