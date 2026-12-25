@@ -569,9 +569,9 @@ namespace GameLogic
         /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
-            m_infoNote = m_viewLogic.InfoNote;
+            m_guideNote = InfoNote;
             m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
-            bool noted = m_infoNote != null;
+            bool noted = m_guideNote != null;
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
             // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
             m_goActions.SetActive(!noted && (data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
@@ -583,7 +583,7 @@ namespace GameLogic
             m_textFeedback.gameObject.SetActive(!noted);
             m_textFeedback.text = m_guideSelectedNote ?? data.Description;
             m_textGuideNote.gameObject.SetActive(noted);
-            m_textGuideNote.text = m_infoNote;
+            m_textGuideNote.text = m_guideNote;
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
@@ -607,11 +607,14 @@ namespace GameLogic
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
 
         /// <summary>
-        /// 测试给出的受控整段表现，返回 null 时用正式的。
+        /// 测试换上的受控整段表现（<see cref="MergeAsyncStage"/>），优先于正式的；给空时按正式的来。
         /// </summary>
         internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
 
-        // 按指令或事件给出整段表现（MergeAsyncStage）：应援（#588）、升级派对（#595）也接在这里。
+        /// <summary>信息栏整条换成的一句：道具瞄准的提示，或引导的短句。</summary>
+        private string InfoNote => m_viewLogic.InfoNote;
+
+        // 正式的整段表现接在这里：道具（#579）；应援（#588）、升级派对（#595）待接。
         IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit) ?? MergeToolStage.Of(this, commit);
 
         private MergeToolShow m_toolShow;
