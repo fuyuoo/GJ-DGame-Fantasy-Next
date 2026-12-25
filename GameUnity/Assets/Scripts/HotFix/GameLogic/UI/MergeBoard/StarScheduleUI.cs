@@ -537,7 +537,6 @@ namespace GameLogic
         private partial void OnClickTone2Btn() => Choose(2);
         private partial void OnClickCrystalBtn() => StartShow();
         private partial void OnClickShutterBtn() => Snap();
-        internal const int PageSize = 6;
         readonly StarPrints m_prints = new();
         StarAlbumPage m_album;
 

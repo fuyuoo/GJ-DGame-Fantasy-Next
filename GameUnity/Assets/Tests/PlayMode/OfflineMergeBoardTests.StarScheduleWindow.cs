@@ -18,7 +18,7 @@ public sealed partial class OfflineMergeBoardTests
     private const string MISSING_ART = "StarScheduleMissingArt";
 
     /// <summary>
-    /// 前六天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片有，从相册回到结算又没有。
+    /// 前六天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片用自己的返回按钮，也没有。
     /// 素材缺失、演出进行不下去时有，点它能离开。
     /// </summary>
     [UnityTest]
@@ -39,13 +39,13 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return PressStar("m_btnStarAlt");
         yield return WaitFor(() => Exists("m_goStarGrid"), "从结算进相册网格");
-        Assert.That(Exists("m_btnStarExit"), Is.True, "相册网格有返回按钮");
-        yield return PressStar("m_btnAlbumSlot0");
-        Assert.That(Exists("m_btnStarExit"), Is.True, "单张照片有返回按钮");
-        yield return PressStar("m_btnStarAlt");
+        Assert.That(Exists("m_btnStarExit"), Is.False, "相册网格没有“×”");
+        yield return PressAlbum(1);
+        Assert.That(Exists("m_btnStarExit"), Is.False, "单张照片没有“×”");
+        yield return PressStar("m_btnAlbumBack");
         yield return PressStar("m_btnStarAction");
         yield return WaitForSettlement();
-        Assert.That(Exists("m_btnStarExit"), Is.False, "回到结算又没有返回按钮");
+        Assert.That(Exists("m_btnStarExit"), Is.False, "回到结算也没有返回按钮");
         AssertSettlement(session);
     }
 
@@ -547,7 +547,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>第 5、6 天从结算进相册看大图，保存后的提示和“返回相册”不重叠，按钮在 Prefab 的位置；回到结算又是结算的位置（#562 评审 c1）。</summary>
+    /// <summary>第 5、6 天从结算进相册看大图，保存后的提示不压“返回相册”；回到结算，“星光相册”又是结算的位置（#562 评审 c1）。</summary>
     [UnityTest]
     public IEnumerator StarScheduleSavedNoteClearsTheAlbumButton() => Run(SavedNoteSteps());
 
@@ -574,15 +574,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitForSettlement();
             AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2204), $"第 {day} 天结算");
             yield return PressStar("m_btnStarAlt");
-            yield return PressStar($"m_btnAlbumSlot{day - 2}");
+            yield return PressAlbum(day - 1);
             yield return PressStar("m_btnStarAction");
             Assert.That(Directory.GetFiles(export, "*.png"), Has.Length.EqualTo(1), "照片已保存");
             yield return CaptureSettled(target.name, target: target);
-            Rect note = FrameBox("m_textSceneNote"), back = FrameBox("m_textStarAlt");
+            Rect note = FrameBox("m_textSceneNote"), back = FrameBox("m_btnAlbumBack");
             Assert.That(note.height > 0 && back.height > 0, Is.True, "保存提示和返回相册都显示着");
             Assert.That(note.Overlaps(back), Is.False, $"第 {day} 天：保存提示 {note} 不压返回相册 {back}");
-            AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2260), $"第 {day} 天相册大图");
-            yield return PressStar("m_btnStarAlt");
+            yield return PressStar("m_btnAlbumBack");
             yield return PressStar("m_btnStarAction");
             yield return WaitForSettlement();
             AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2204), $"第 {day} 天回到结算");

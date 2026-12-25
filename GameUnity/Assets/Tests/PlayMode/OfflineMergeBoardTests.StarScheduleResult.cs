@@ -37,7 +37,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 前四天拍完照：相纸从屏幕下方升起并显影，扫光、盖章，再缩小让位，标题和奖励淡入；动作播完前领取和相册都点不了。
-    /// 背景是当天的虚化图，副标题写“已入册”，相册里仍写选项名。取图时三档屏幕各拍一组，连同领取后的停留。四天各走一遍演出，约 60 秒。
+    /// 背景是当天的虚化图，副标题写“已入册”，相册里不写。取图时三档屏幕各拍一组，连同领取后的停留。四天各走一遍演出，约 60 秒。
     /// </summary>
     [UnityTest]
     public IEnumerator StarScheduleSettlementRisesAndDevelops() => Run(ResultSteps());
@@ -153,8 +153,8 @@ public sealed partial class OfflineMergeBoardTests
         var link = FrameBox("m_textStarAlt");
         Assert.That(link.center.y, Is.EqualTo(2115).Within(8), $"{at}：相册链接的高度");
         yield return PressStar("m_btnStarAlt");
-        yield return PressStar($"m_btnAlbumSlot{day - 1}");
-        Assert.That(Shown("m_textSceneCaption"), Is.EqualTo(choice), $"第 {day} 天相册里仍写选项名");
+        yield return PressAlbum(day);
+        Assert.That(Shown("m_textSceneCaption"), Is.Empty, $"第 {day} 天相册里不写副标题");
     }
 
     // 每片彩带四个同色顶点，颜色只有五种，画在花瓣和闪星之前；不透明的才算。

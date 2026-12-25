@@ -417,7 +417,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>最后一天的奖励飞完后，不弹新一天弹窗，自动打开相册；点返回棋盘离开。</summary>
     internal static IEnumerator LeaveFinalAlbum()
     {
-        yield return WaitFor(() => Exists("m_btnAlbumSlot0"), "最后一天的奖励飞完后自动打开相册", 30);
+        yield return WaitFor(() => AlbumShows(), "最后一天的奖励飞完后自动打开相册", 30);
         Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "最后一天领取后没有新一天弹窗");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从相册返回棋盘");
@@ -442,7 +442,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return PressStar("m_btnDay");
         yield return PressStar("m_btnStarAlbum");
-        yield return WaitFor(() => Exists("m_btnAlbumSlot0"), "相册网格");
+        yield return WaitFor(() => AlbumShows(), "相册网格");
     }
 
     private static string[] Tones(ScheduleRun run) =>
@@ -507,21 +507,12 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "读档前后成片一致");
     }
 
-    // 相册：已领的第 1 天是同一张成片；未到的日子写明星日程表的标题。
+    // 相册：已领的第 1 天是同一张成片。空位在 StarAlbumScrollsThroughEighteen 核对。
     private static IEnumerator ConcertAlbum(ScheduleRun run)
     {
-        var rules = run.Session.Rules;
         yield return OpenAlbum();
-        AssertInSafeArea(run.Target, "m_btnStarExit");
-        for (int day = 2; day <= rules.Days.Count; day++)
-        {
-            Assert.That(Exists($"m_imgStarLock{day - 1}"), Is.True, $"第 {day} 天未到");
-            Assert.That(Shown($"m_textAlbumDay{day - 1}"),
-                Is.EqualTo(G.R(TbMergeScheduleConfig.DataMap[rules.Schedules[day].Id].TitleTextId)), $"第 {day} 天的预告");
-        }
-        // 翻页和没有日程的日子在 StarAlbumComposingIsInterruptible 用多于一页的受控天数核对。
-        Assert.That(Exists("m_btnStarNext"), Is.EqualTo(rules.Days.Count > StarScheduleUI.PageSize), "天数超过一页才能翻页");
-        yield return PressStar("m_btnAlbumSlot0");
+        AssertInSafeArea(run.Target, "m_btnStarAction");
+        yield return PressAlbum(1);
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "相册里第 1 天是同一张成片");
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
     }
@@ -530,7 +521,7 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator StarScheduleCafeToast() => Run(ScheduleDay(2, ToastSteps, ToastClaimed));
 
-    // 整局那档另核对：退出再进停在碰杯；结算退出后存档重载，从未领取的照片恢复同一张；网格里当天是预览。
+    // 整局那档另核对：退出再进停在碰杯；结算退出后存档重载，从未领取的照片恢复同一张；网格里有当天的照片。
     private static IEnumerator ToastSteps(ScheduleRun run)
     {
         yield return TalkCoversScreen(run, MergeShotStage.Chat, true, "m_imgCast");
@@ -571,7 +562,7 @@ public sealed partial class OfflineMergeBoardTests
         if (!run.Full)
             yield break;
         yield return PressStar("m_btnStarAlt");
-        yield return WaitFor(() => Exists($"m_rimgThumb{run.Day - 1}"), "网格里当天是预览");
+        yield return WaitFor(() => AlbumShows(run.Day), "网格里有当天的照片");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "从网格回到结算");
         yield return CloseSettlement();
@@ -670,7 +661,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return DiaryPreview(2, 0, run.Session.Rules.Days[1].OrderIds.Count, true);
             yield return CaptureSettled($"{target.name}-preview-day2", target: target);
             yield return PressStar("m_btnStarAlbum");
-            yield return PressStar("m_btnAlbumSlot0");
+            yield return PressAlbum(1);
             yield return AssertLargeCard(1, false);
         }
         finally
