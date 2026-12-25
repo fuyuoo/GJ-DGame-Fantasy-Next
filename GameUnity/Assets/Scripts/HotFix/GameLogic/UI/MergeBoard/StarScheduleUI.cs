@@ -290,8 +290,8 @@ namespace GameLogic
             if (OwnsFrame) StopOverlays();
             if (!sounded) Sound(grid ? 1100062 : album ? SOUND_POP : stage switch
             {
-                // 登台、合唱、咖啡馆片名和第 3 天对白、签名页的声音不在镜头开头，见 DrawConcert、DrawPicnic、DrawSigning。
-                Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live or Stage.Cafe or Stage.Fan => 0,
+                // 登台、合唱、咖啡馆片名、第 3 天对白、签名页和第 4 天片名、试色的声音不在镜头开头，见 DrawConcert、DrawPicnic、DrawSigning、DrawCampaign。
+                Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live or Stage.Cafe or Stage.Fan or Stage.Reveal or Stage.Fitting => 0,
                 Stage.Sign when IsSigning => 0,
                 Stage.Choose => SOUND_CHIME,
                 _ => shot.Sound
@@ -453,12 +453,7 @@ namespace GameLogic
             float q = shot.Duration > 0 ? Mathf.SmoothStep(0, 1, t * 1000 / shot.Duration) : Mathf.Clamp01(t / .61f);
             if (!OwnsFrame) m_textSceneLine.color = Color.white;
             if (IsConcert) DrawConcert(t, q);
-            else if (IsCampaign)
-            {
-                m_rig.gameObject.SetActive(false);
-                DrawCampaign(t, q);
-                m_audience.Campaign(stage, m_clock, t, m_choice, m_tones, m_colorTime, Appear);
-            }
+            else if (IsCampaign && stage != Stage.Result) DrawCampaign(t);
             else if (IsFanMeeting) DrawFanMeeting(t);
             else if (IsEncore) DrawEncore(t);
             else if (IsPicnic && stage != Stage.Result) DrawPicnic(t, q);
@@ -466,7 +461,7 @@ namespace GameLogic
             else
             {
                 m_rig.gameObject.SetActive(false);
-                m_audience.Sunlight(stage, m_clock, 1);
+                m_audience.Sunlight(m_clock);
             }
             if (Framed) DrawPrint(m_snapped ? t : float.MaxValue);
             else if (InAlbum) // 第 5、6 天的结算见 DrawPolaroid。
@@ -635,7 +630,11 @@ namespace GameLogic
         }
         private partial void OnClickStarSkipBtn()
         {
-            if (m_stage == Stage.Reveal) Enter(Stage.Fitting, forward: true);
+            if (m_stage == Stage.Reveal)
+            {
+                StopOverlays();
+                Enter(Stage.Fitting, forward: true);
+            }
             else if (m_stage is Stage.Fan or Stage.Welcome)
             {
                 StopOverlays();
@@ -719,7 +718,12 @@ namespace GameLogic
         private partial void OnClickStarAltBtn()
         {
             if (Leaving || Staying || Settling && m_develop) return;
-            if (m_stage is Stage.Bottle or Stage.Campaign) Enter(Stage.Fitting);
+            if (m_stage is Stage.Bottle or Stage.Campaign)
+            {
+                StopOverlays();
+                Enter(Stage.Fitting);
+                Sound(SOUND_RETRY);
+            }
             else if (IsEncore && m_stage == Stage.Selfie)
             {
                 Enter(Stage.SideStage);
@@ -841,7 +845,7 @@ namespace GameLogic
             ReleaseBoardShot();
             if (m_show != null) GameModule.ResourceModule.UnloadAsset(m_show);
             ReleaseSelfie();
-            ReleaseMirror();
+            ReleaseLips();
             m_jewel?.Dispose();
             m_music?.Stop();
             m_sound?.Stop();

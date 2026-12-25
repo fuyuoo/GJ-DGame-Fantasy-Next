@@ -68,8 +68,8 @@ namespace GameLogic
         {
             m_style = OwnsFrame ? null : m_view != StarView.Show ? m_show.Album
                 : m_show.Of(m_row.Template, m_stage == Stage.Sign && m_page != Page.Blank ? Stage.Pen : m_stage.Value);
-            // 花瓣落在杯子后面，其余镜头在人物和照片前面。第 3 天合影的闪星在照片后面、花瓣在前面，两层都给。
-            bool behind = m_stage is Stage.Toast or Stage.Clink or Stage.Cheers;
+            // 花瓣落在杯子后面，第 4 天取景的闪星在照片后面，其余镜头在人物和照片前面。第 3 天合影的闪星在照片后面、花瓣在前面，两层都给。
+            bool behind = m_stage is Stage.Toast or Stage.Clink or Stage.Cheers or Stage.Campaign;
             m_rig.Floats = behind || m_stage == Stage.Selfie ? m_style : null;
             m_audience.Floats = behind ? null : m_style;
             m_rectActionSpark.gameObject.SetActive(m_stage is Stage.Toast or Stage.Clink);
