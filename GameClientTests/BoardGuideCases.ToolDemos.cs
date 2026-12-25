@@ -179,12 +179,14 @@ internal static partial class BoardGuideCases
             Check.Equal(note, board.Logic.InfoNote(null), $"{what}：信息栏");
         }
 
+        // 没有预览时信息栏是常驻提示，拖着时不教合成（#619）。
+        const string Idle = "#51000935";
         var magnet = Demo(Rules(Magnet, Styler), Magnet);
         AssertMagnetDemo(magnet, 0, 3, [2, 3], "拿起之前");
         magnet.Logic.LiftTool(0);
         Check.True(magnet.Logic.ToolAim != null, "拿起磁铁");
         magnet.Logic.SetDragging(true);
-        AssertHidden(magnet, null, "刚拿起，还在原格");
+        AssertHidden(magnet, Idle, "刚拿起，还在原格");
         Aim(magnet, 2);
         AssertFollows(magnet, 51000917, "#51000803(name5,2)", "磁铁到同款上", Cell(2));
         var said = magnet.Logic.GuideLine;
@@ -198,7 +200,7 @@ internal static partial class BoardGuideCases
         AssertHidden(magnet, magnet.Logic.ToolAim.Message, "磁铁到造型机上");
         Check.True(magnet.Logic.InfoNote(null) != null, "组合照常预览");
         Aim(magnet, -1);
-        AssertHidden(magnet, null, "磁铁到背包上");
+        AssertHidden(magnet, Idle, "磁铁到背包上");
         TickFor(magnet, 10);
         magnet.Logic.ReleaseTool();
         magnet.Logic.SetDragging(false);
@@ -237,7 +239,9 @@ internal static partial class BoardGuideCases
         Aim(styler, 7);
         AssertHidden(styler, styler.Logic.ToolAim.Message, "造型机到磁铁上");
         Aim(styler, -1);
-        AssertHidden(styler, null, "造型机到背包上");
+        styler.Logic.SetDragging(true);
+        AssertHidden(styler, Idle, "造型机到背包上");
+        styler.Logic.SetDragging(false);
         styler.Logic.ReleaseTool();
         Check.Equal(demo, styler.Logic.GuideLine.Key, "放回后恢复示范");
 

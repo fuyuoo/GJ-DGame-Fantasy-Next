@@ -313,7 +313,7 @@ public sealed partial class OfflineMergeBoardTests
     private static string NoteOf(int text, params int[] pieces) =>
         G.R(text, pieces.Select(piece => (object)new MergeBoardTexts().PieceName(piece)).ToArray());
 
-    /// <summary>引导显示时信息栏是短句；选中棋子换成它的说明，取消选中换回短句；弹窗盖住、关掉引导时照旧是空的。</summary>
+    /// <summary>引导显示时信息栏是短句；选中棋子换成它的说明，取消选中换回短句；弹窗盖住时换成常驻提示，关掉引导时照旧是空的。</summary>
     [UnityTest]
     public IEnumerator BoardGuideInfoBarFollowsTheLine() => Run(OnPointerBoard(InfoBarSteps, ArrangeOpeningBoard));
 
@@ -334,7 +334,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Click(Find("m_btnShop"));
         yield return WaitFor(() => GameModule.UIModule.GetWindow<MergeShopUI>() != null, "商城打开");
         yield return null;
-        AssertNoNote("", "引导收起");
+        AssertNote(G.R(TIP_DEFAULT), "引导收起，换成常驻提示");
         GameModule.UIModule.CloseWindow<MergeShopUI>();
         yield return WaitSays(SAY_HANGERS, "商城关闭后");
         AssertNote(G.R(NOTE_DEFAULT), "商城关闭后");

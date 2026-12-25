@@ -65,7 +65,12 @@ internal static partial class BoardGuideCases
         (nameof(ToolGuidePicksTheStylerTarget), ToolGuidePicksTheStylerTarget),
         (nameof(ToolGuideFollowsTheDrag), ToolGuideFollowsTheDrag),
         (nameof(ToolGuideDialogueKeepsClearOfPieces), ToolGuideDialogueKeepsClearOfPieces),
-        (nameof(ToolGuideHandSlidesToTheTarget), ToolGuideHandSlidesToTheTarget)
+        (nameof(ToolGuideHandSlidesToTheTarget), ToolGuideHandSlidesToTheTarget),
+        (nameof(BoardTipPicksTheFirstThatApplies), BoardTipPicksTheFirstThatApplies),
+        (nameof(BoardTipGivesWayToOtherText), BoardTipGivesWayToOtherText),
+        (nameof(BoardTipIgnoresHintsWhilePressed), BoardTipIgnoresHintsWhilePressed),
+        (nameof(BoardTipFollowsTheAttractsTurn), BoardTipFollowsTheAttractsTurn),
+        (nameof(BoardTipSearchesOnlyWhenTheBoardChanges), BoardTipSearchesOnlyWhenTheBoardChanges)
     ];
 
     private const int Low = PrerequisiteLow, Middle = PrerequisiteLow + 1, High = PrerequisiteLow + 2;

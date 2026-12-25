@@ -222,8 +222,10 @@ namespace GameLogic
         private (IMergeQuery State, long LogicalTime, int Source) m_judgedKey;
         // 棋盘引导，没有启用时为空。
         private readonly MergeGuideWatch m_guide;
-        // 上一帧宿主没有挡住引导的东西（开局入场、弹窗、全屏窗口、开场视频）。
-        private bool m_hostClear;
+        // 引导启用时信息栏最末位的一句。
+        private readonly MergeBoardTip m_tip;
+        // 上一帧宿主的情况：开局入场已经结束；上面开着弹窗、全屏窗口或开场视频。
+        private bool m_introIdle, m_overlayOpen;
         // 画面任意处有手指按着；订单栏在滑动；临时奖励仓入口完整可见。都由画面告知，只给引导用。
         private bool m_pointerDown, m_railSliding, m_depotVisible;
         // 上次重算时信息栏里的会话状态文字，没有时为空。
@@ -246,6 +248,7 @@ namespace GameLogic
             };
             m_detail = new MergePieceDetail(detailConfig, texts);
             m_attract = new MergeAttractWatch(view, Merges);
+            m_tip = new MergeBoardTip(texts, m_attract);
             m_queue = new MergePresentationQueue(view, (after, item, unsettled) =>
             {
                 m_shown.Land(after, item, m_session.Rules, unsettled);
@@ -279,7 +282,32 @@ namespace GameLogic
         /// 会话状态、选中的棋子和撤销提示优先，新包袋那一句和道具教学只让给会话状态（<see cref="MergeGuideLine.NoteFirst"/>）。
         /// </summary>
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
-            (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
+            (line.NoteFirst || InfoBarFree) ? note : null;
+
+        /// <summary>
+        /// 没有选中棋子，也没有撤销提示要显示。撤销的原格又有了棋子就撤不了，提示让给短句（策划版 bottom）；
+        /// 没有启用引导、没有短句时照旧显示。
+        /// </summary>
+        private bool InfoBarFree => m_data.Selected < 0 &&
+            m_session.State is { } state && (state.UndoPiece == 0 || state.Cells[state.UndoCell] != 0);
+
+        /// <summary>
+        /// 常驻提示（见 <see cref="MergeBoardTip"/>）：引导开着，信息栏没有会话状态、选中的棋子和撤销提示时总有一句，否则为空。
+        /// 开局入场期间，接下来要教开局三步的就先显示它的短句（策划版 bottom 的 guided）。
+        /// </summary>
+        private string BoardTip
+        {
+            get
+            {
+                if (m_guide is not { Enabled: true } || !string.IsNullOrEmpty(m_status) || !InfoBarFree)
+                    return null;
+                if (!m_introIdle && m_guide is { Opening: not null, Line: { Note: { } opening } })
+                    return opening;
+                bool paused = !CanInteract || m_overlayOpen || m_detail.IsOpen || m_dragging || m_pressing || m_pointerDown;
+                int hand = GuideLine is { Text: null, Hand: { Kind: MergeGuideTargetKind.Cell } target } ? target.Id : -1;
+                return m_tip.Text(hand, m_guide.AttractPair, paused);
+            }
+        }
 
         /// <summary>信息栏正显示道具教学的说明，旁边要有“跳过”按钮；点了调 <see cref="SkipToolGuide"/>。</summary>
         public bool CanSkipToolGuide => GuideLine is { Tool: not 0 } && GuideNote != null && ToolAim?.Message == null;
@@ -293,16 +321,19 @@ namespace GameLogic
 
         /// <summary>
         /// 信息栏整条换成的短句，没有时为空：拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），
-        /// 再次是升级派对的 <paramref name="stageNote"/>，最后是 <see cref="GuideNote"/>。
+        /// 再次是升级派对的 <paramref name="stageNote"/>，然后是 <see cref="GuideNote"/>，最后是常驻提示。可以每帧调用。
         /// </summary>
         public string InfoNote(string stageNote) =>
-            ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote : null);
+            ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote ?? BoardTip : null);
 
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 bottom）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
-        private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
+        private bool GuideClear => CanInteract && HostClear && m_foreground && !m_detail.IsOpen;
+
+        // 上一帧宿主没有挡住引导的东西；还没有过一帧时按挡住算。
+        private bool HostClear => m_introIdle && !m_overlayOpen;
 
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
         public void Refresh() => Refresh(bagHintPiece: 0);
@@ -425,6 +456,7 @@ namespace GameLogic
             if (!string.IsNullOrEmpty(m_status))
                 data.Description = m_status;
             m_guide?.Judge(now, state, rules, data);
+            m_tip.Judge(now, rules, data, m_shown.AllDaysCompleted);
             m_view.Render(data);
             m_idleSubmitDue = true;
             if (CanInteract)
@@ -495,7 +527,8 @@ namespace GameLogic
         /// <param name="overlayOpen">棋盘页上面开着弹窗、全屏窗口或开场视频，这期间不显示引导；不影响合成吸引。</param>
         public void Tick(float deltaSeconds, float attractCheckInterval, bool introIdle, bool overlayOpen)
         {
-            m_hostClear = introIdle && !overlayOpen;
+            m_introIdle = introIdle;
+            m_overlayOpen = overlayOpen;
             m_commitShown = false;
             if (m_session.State == null)
             {
@@ -903,7 +936,7 @@ namespace GameLogic
         /// 应援礼盒的待领提醒可以开始计时：上面没有弹窗、全屏窗口或开局入场，也不在换天（策划版 drawReadyGift 的 active、mode、dayIntro）。
         /// 只看上一次 <see cref="Tick"/> 告知的情况。
         /// </summary>
-        public bool AssistAwake => m_hostClear && !m_shown.Modal;
+        public bool AssistAwake => HostClear && !m_shown.Modal;
 
         /// <summary>
         /// 待领气泡现在可以露出来：交单、整段表现、换天播放中，日程入口展开或引导在说话时让开（策划版 drawReadyGift 的 locked、ceremony、focusPlan）。
@@ -947,7 +980,7 @@ namespace GameLogic
                 return;
             m_view.OpenAssistPopup();
             // 这一帧起上面就有弹窗了：待领提醒关掉弹窗后才从头计时。
-            m_hostClear = false;
+            m_overlayOpen = true;
         }
 
         /// <summary>
