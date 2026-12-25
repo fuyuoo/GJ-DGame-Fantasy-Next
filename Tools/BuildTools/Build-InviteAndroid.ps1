@@ -14,7 +14,7 @@
 - -Smoke：应用 ID 加 .smoke 后缀。
 地址与口令由 C# 在 Editor 里从仓库外文件读取，不进生成脚本、输出和日志。构建前干净、构建后出现改动的文件会让脚本失败。
 -PatchEnvironment 构建成功后、还原前，把 BundleAssets/DLL 的 bytes 快照到 <frozenRoot>/<PackageVersion>/（frozenRoot 取环境文件，-Smoke 时须与正式快照根分开），
-供同一底包的补丁固定 AOT 字节；快照记下的应用 ID 就是补丁清单的宿主。
+供同一底包的补丁固定 AOT 字节；快照记下的应用 ID 就是补丁清单的宿主。裁剪后的程序集一起存进 stripped/，补丁预览用它核对热更代码用到的方法。
 
 -AssetBundlesOnly 打同一底包的补丁 AB（发布号即 -PackageVersion；冒烟底包的补丁加 -Smoke），之后交 Publish-AndroidPatch.ps1 预览与上传：
 要求工作区干净；功能参数表按字段名与底包比较，底包已有字段的类型和值须全部相同，只允许多出新字段（只输出字段名）；底包为环境文件的 base，快照取 <frozenRoot>/<base 版本>/。
@@ -406,6 +406,8 @@ function Save-DllSnapshot {
     })
     $missing = @($settings.AotMeta | Where-Object { "$_$($settings.BytesExtension)" -notin $dlls.file })
     if ($missing) { throw "DLL 快照缺 AOT 元数据：$($missing -join '、')" }
+    # BuildPlayer 刚写完的裁剪目录就是 APK 里的那一份；补丁预览拿它核对热更代码用到的方法，不再依赖本工程的 Library。
+    $stripped = @(Save-PatchStripped (Join-Path $project 'Library/HybridCLR/AssembliesPostIl2CppStrip/Android') $snapshot)
     [ordered]@{
         packageVersion = $PackageVersion
         commit = "$(git -C $InviteRoot rev-parse HEAD)"
@@ -418,8 +420,9 @@ function Save-DllSnapshot {
         playVersion = $basePlayVersion
         aotMeta = @($settings.AotMeta)
         dlls = $dlls
+        stripped = $stripped
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $snapshot 'snapshot.json') -Encoding utf8NoBOM
-    "DLL 快照 $snapshot：$($dlls.Count) 份 bytes（AOT 元数据 $($settings.AotMeta.Count) 份），sha256 见 snapshot.json"
+    "DLL 快照 $snapshot：$($dlls.Count) 份 bytes（AOT 元数据 $($settings.AotMeta.Count) 份），裁剪后的程序集 $($stripped.Count) 份，sha256 见 snapshot.json"
 }
 
 # ---------- 构建与还原 ----------

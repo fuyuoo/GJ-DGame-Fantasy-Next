@@ -283,14 +283,17 @@ function Read-PatchSource([string] $Source, [string] $Release, $Settings) {
 }
 
 # 受控模拟构建物（测试与发布演练用）：结构与 YooAsset 输出一致（版本三件套、资源清单与报告、BundleName_HashName 文件），
-# 内容是可辨认的短文本，不是可加载的资源。AOT bytes 只由 $AotSeed 决定，同一底包的补丁共享；其余内容由 $Seed 决定。
-function New-PatchSample($Settings, [string] $BuildRoot, [string] $Release, [string] $Seed = 'a', [string] $AotSeed = 'aot', [string[]] $ExtraDll = @(), [int] $Target = $PatchAndroidTarget) {
+# 内容是可辨认的短文本，不是可加载的资源；给了 $HotDll 时热更 DLL 是这份真的 DLL 后面接上短文本。
+# AOT bytes 只由 $AotSeed 决定，同一底包的补丁共享；其余内容由 $Seed 决定。
+function New-PatchSample($Settings, [string] $BuildRoot, [string] $Release, [string] $Seed = 'a', [string] $AotSeed = 'aot', [string[]] $ExtraDll = @(), [int] $Target = $PatchAndroidTarget,
+    [string] $HotDll = '') {
     $package = $Settings.PackageName
     $dir = Join-Path $BuildRoot "$PatchPlatform/$package/$Release"
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $assets = [Collections.Generic.List[object]]::new(); $bundles = [Collections.Generic.List[object]]::new()
-    function Add([string] $AssetPath, [string] $BundleName, [string] $Content) {
+    function Add([string] $AssetPath, [string] $BundleName, [string] $Content, [string] $Dll = '') {
         $bytes = Get-PatchUtf8 $Content
+        if ($Dll) { $bytes = [byte[]] ([IO.File]::ReadAllBytes($Dll) + $bytes) }
         $md5 = [Convert]::ToHexString([Security.Cryptography.MD5]::HashData($bytes)).ToLowerInvariant()
         $ext = [IO.Path]::GetExtension($BundleName)
         [IO.File]::WriteAllBytes((Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($BundleName) + '_' + $md5 + $ext)), $bytes)
@@ -299,7 +302,7 @@ function New-PatchSample($Settings, [string] $BuildRoot, [string] $Release, [str
     }
     foreach ($entry in @($Settings.HotUpdate) + @($Settings.AotMeta) + $ExtraDll) {
         $aot = $Settings.AotMeta -contains $entry
-        Add "$($Settings.BytesFolder)/$entry$($Settings.BytesExtension)" ("defaultpackage_assets_bundleassets_dll_" + $entry.ToLowerInvariant().Replace('.', '_') + '_bytes.rawfile') "$(if ($aot) { $AotSeed } else { $Seed })|$entry"
+        Add "$($Settings.BytesFolder)/$entry$($Settings.BytesExtension)" ("defaultpackage_assets_bundleassets_dll_" + $entry.ToLowerInvariant().Replace('.', '_') + '_bytes.rawfile') "$(if ($aot) { $AotSeed } else { $Seed })|$entry" $(if ($aot) { '' } else { $HotDll })
     }
     foreach ($table in 'tbgameconfig', 'tbtextconfig') { Add "Assets/BundleAssets/Configs/Binary/$table.bytes" "defaultpackage_assets_bundleassets_configs_binary_$table.bundle" "$Seed|$table" }
     Add 'Assets/BundleAssets/UI/MergeBoardUI.prefab' 'defaultpackage_assets_bundleassets_ui_mergeboardui.bundle' "$Seed|ui"
@@ -421,6 +424,57 @@ function Test-PatchOrigin([string] $File, [string] $Release, [string] $Commit, [
     if ($record['发布号'] -cne $Release) { return "来源记录的发布号是 $($record['发布号'])，不是 $Release" }
     if ($record['提交'] -cne $Commit) { return "来源记录的提交与当前提交 $($Commit.Substring(0, 10)) 不同：切到构建时的提交再预览" }
     if ($record['构建输出'] -ne $Source) { return "来源记录的构建输出是 $($record['构建输出'])，不是 $Source" }
+}
+
+# ---------- 底包方法 ----------
+
+# 出底包时把裁剪后的程序集存进底包快照（stripped/），返回写进 snapshot.json 的清单。
+function Save-PatchStripped([string] $From, [string] $Snapshot) {
+    if (-not (Test-Path -LiteralPath (Join-Path $From 'mscorlib.dll') -PathType Leaf)) { throw "没有裁剪后的程序集：$From" }
+    $to = Join-Path $Snapshot 'stripped'
+    New-Item -ItemType Directory -Path $to -Force | Out-Null
+    foreach ($dll in Get-ChildItem -LiteralPath $From -Filter '*.dll' -File | Sort-Object Name) {
+        Copy-Item -LiteralPath $dll.FullName -Destination $to
+        [ordered]@{ file = $dll.Name; sha256 = Get-PatchFileSha256 $dll.FullName }
+    }
+}
+
+# 底包裁剪后的程序集在哪：先用 -Stripped，再用底包快照里存的，快照没存（b3-a1 及更早）时用环境变量 DGAME_PATCH_STRIPPED。取不到或不全时抛出原因。
+function Get-PatchStripped($Env, $Settings, [string] $Directory = '') {
+    $snapshot = Read-PatchBaseSnapshot $Env
+    if (-not $Directory -and $snapshot -and $snapshot.PSObject.Properties['stripped']) {
+        $Directory = Join-Path $Env.FrozenRoot "$(Split-Path $Env.Base -Leaf)/stripped"
+        foreach ($dll in $snapshot.stripped) {
+            $path = Join-Path $Directory $dll.file
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-PatchFileSha256 $path) -ne $dll.sha256) { throw "底包快照里的裁剪程序集与 snapshot.json 不符：$path" }
+        }
+    }
+    if (-not $Directory) { $Directory = "$env:DGAME_PATCH_STRIPPED" }
+    if (-not $Directory) { throw '底包快照没有存裁剪后的程序集；用 -Stripped 或环境变量 DGAME_PATCH_STRIPPED 指到打这个底包时的 Library/HybridCLR/AssembliesPostIl2CppStrip/Android' }
+    $missing = @($Settings.AotMeta | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Directory $_) -PathType Leaf) })
+    if ($missing) { throw "裁剪后的程序集不全，$Directory 缺 $($missing -join '、')" }
+    $Directory
+}
+
+# 候选里的热更 DLL 用到的引擎和框架方法，底包里都要有（AotCheck.cs）。Problems 为空才算通过，没能核对也算问题。
+function Test-PatchAot($Plan, [string] $Stripped = '') {
+    $result = [pscustomobject]@{ Line = '没能核对'; Problems = @() }
+    try {
+        $hot = @($Plan.Payload.dlls.hotUpdate)
+        if ($hot.Count -ne @($Plan.Settings.HotUpdate).Count) { throw '候选缺热更 DLL' }
+        $directory = Get-PatchStripped $Plan.Env $Plan.Settings $Stripped
+        if (-not ('DGame.PatchTools.AotCheck' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'AotCheck.cs') -IgnoreWarnings -WarningAction SilentlyContinue 3>$null }
+        # pdb 是本工程打这个候选时编译留下的；换过工程或又编译过就对不上，只报方法名。
+        $check = [DGame.PatchTools.AotCheck]::Run($directory, [string[]] @($hot | ForEach-Object { $_.name }),
+            [string[]] @($hot | ForEach-Object { Join-Path $Plan.Source $_.file }), (Join-Path $PatchRepo 'GameUnity/Library/HybridCLR/HotUpdateDlls/Android'))
+        if ($check.Checked -eq 0) { throw '热更 DLL 里没有读到对引擎的调用' }
+        $result.Line = "核对 $($check.Checked) 处引用，缺 $($check.Results.Count) 个（$directory）"
+        $result.Problems = @(foreach ($missing in $check.Results) {
+            $uses = @($missing.Uses | Select-Object -First 5)
+            "底包里没有 $($missing.Name)$(if ($uses) { "，用在 $($uses -join '、')$(if ($missing.Uses.Count -gt 5) { " 等 $($missing.Uses.Count) 处" })" })"
+        })
+    } catch { $result.Problems = @("没能核对底包方法：$($_.Exception.Message)") }
+    $result
 }
 
 # 从现在的版本更新要下载哪些资源包：$Files 是候选清单的文件表，$Have 是玩家已有的文件名（安装包自带的加当前入口版本的）。
