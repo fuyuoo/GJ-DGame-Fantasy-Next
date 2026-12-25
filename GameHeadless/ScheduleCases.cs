@@ -261,7 +261,8 @@ internal static class ScheduleCases
             .ToArray(),
         Schedules = schedules,
         Shop = Shop(),
-        Tools = Tools()
+        Tools = Tools(),
+        Assist = Assist()
     });
 
     private sealed class Script(MergeRules rules) : CaseScript(rules)

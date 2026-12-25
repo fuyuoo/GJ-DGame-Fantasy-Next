@@ -412,7 +412,8 @@ internal static class DisposalCases
             Days = Days(),
             Schedules = [],
             Shop = Shop(),
-            Tools = Tools()
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 }

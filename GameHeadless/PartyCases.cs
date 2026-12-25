@@ -4,13 +4,15 @@ using static CaseFixture;
 /// <summary>
 /// 升级派对的固定用例（spec #595「规则」）。受控配置，预期手工推导。
 /// 受控棋子表：1xx、4xx 是普通产品链，2xx 是发射器链，3xx 是资源棋子链，各 1–10 级，个位和十位是等级（101 是 1 级，110 是 10 级）；
-/// 501→502 是只有两级的产品链；601→602→603 是前置物；701 是道具棋子；806→807 是 6、7 级产品，合出 807 必掉一个不带气泡的 101。
-/// 每天一单：订单 1 要 1 个 401，订单 2 要 2 个 101。
+/// 501→502 是只有两级的产品链；601→602→603 是前置物；701、901 是道具棋子；806→807 是 6、7 级产品，合出 807 必掉一个不带气泡的 101。
+/// 每天一单：订单 1 要 1 个 401，订单 2 要 2 个 101，订单 3 要 1 个 107。
 /// 状态行为「棋盘 day经营日 party[已触发的等级]」；不关心棋盘的用例省掉棋盘。
 /// </summary>
 internal static class PartyCases
 {
-    public static FixedCase[] Run() => [Trigger(), Quiet(), Upgrade(), AfterDrop(), BadSave()];
+    private const int Magnet = 701, Styler = 901;
+
+    public static FixedCase[] Run() => [Trigger(), Quiet(), ToolsQuiet(), Upgrade(), AfterDrop(), BadSave()];
 
     /// <summary>
     /// 触发等级 7 和 4 各跑一遍：合出低一级的不触发；先合出高一级触发，再合出触发等级仍触发（没有可升级的也算）；
@@ -129,6 +131,32 @@ internal static class PartyCases
             "Party 807 at 1 x1; Upgrade 0 101>103 by 1");
     }
 
+    /// <summary>
+    /// 道具合出或换来 7 级不触发派对，也不记为已触发（spec #579「自动合成不触发升级派对」）；之后拖动第一次合出 7 级照常触发，把 101 升到 103。
+    /// 磁铁：格 2 的 106 合进格 1，成为 107；另一对 406 不同款，留给拖动，订单 1 要的 401 不动。
+    /// 造型机：订单 3 缺 107（值 64），卷入三件 405（48），预算 72，至少扣 43，三件全扣；406 超过吸入等级上限，101 在范围外。
+    /// </summary>
+    private static FixedCase ToolsQuiet()
+    {
+        Script Play(int width, string cells, int order, MergeCommand tool, MergeCommand drag)
+        {
+            var script = new Script(Rules(width, cells, Settings(partyUnlockDay: 1), order, Tools(Styler, Magnet)), board: true);
+            script.Do(tool);
+            script.Do(drag);
+            return script;
+        }
+        return Play(7, $"{Magnet}N 106N 106N 406N 406N 101N 401N", 1, MergeCommand.UseMagnet(0, 1), MergeCommand.Drag(3, 4))
+            .Case("party-tools-quiet",
+                Play(3, $"{Styler}N 405N 405N 405N 0E 406N 406N 0E 0E 101N 0E 0E", 3, MergeCommand.UseStyler(0, 4), MergeCommand.Drag(5, 6)),
+                [
+                    $"None [0E 107N 0E 406N 406N 101N 401N] day1 party[] Tool Magnet {Magnet} 0>1; ToolMerge r1 2>1 =107",
+                    "None [0E 107N 0E 0E 407N 103N 401N] day1 party[7] Merge 3>4 =407; Party 407 at 4 x1; Upgrade 5 101>103 by 4",
+                    $"None [0E 107N 0E 0E 0E 406N 406N 0E 0E 101N 0E 0E] day1 party[] Tool Wind {Styler} 0>4; " +
+                    "Sweep 405 from 1; Sweep 405 from 2; Sweep 405 from 3; Produce 0 107>1",
+                    "None [0E 107N 0E 0E 0E 0E 407N 0E 0E 103N 0E 0E] day1 party[7] Merge 5>6 =407; Party 407 at 6 x1; Upgrade 9 101>103 by 6"
+                ]);
+    }
+
     /// <summary>已触发 8、7 级的存档：换成别的合法等级能读回；重复、小于触发等级、超过棋子表最高等级（10）都拒绝。</summary>
     private static FixedCase BadSave()
     {
@@ -154,8 +182,8 @@ internal static class PartyCases
         }
     }
 
-    /// <param name="order">每天的那一单：1 要 1 个 401，2 要 2 个 101。</param>
-    private static MergeRules Rules(int width, string cells, MergeSettings settings, int order)
+    /// <param name="order">每天的那一单：1 要 1 个 401，2 要 2 个 101，3 要 1 个 107。</param>
+    private static MergeRules Rules(int width, string cells, MergeSettings settings, int order, MergeToolSettings? tools = null)
     {
         const int levels = 10;
         var initial = InitialCells(width, cells);
@@ -178,16 +206,18 @@ internal static class PartyCases
                 .. Chain(100, PieceKind.Product, levels), .. Chain(200, PieceKind.Emitter, levels),
                 .. Chain(300, PieceKind.Resource, levels), .. Chain(400, PieceKind.Product, levels),
                 .. Chain(500, PieceKind.Product, 2), .. Chain(600, PieceKind.Prerequisite, 3), .. Chain(700, PieceKind.Tool, 1),
+                .. Chain(900, PieceKind.Tool, 1),
                 Piece(806, PieceKind.Product, 6, 807), Piece(807, PieceKind.Product, 7, 0, new PieceDrop(101, 1, false))
             ],
             CellStates = CellStates(),
             InitialCells = initial,
             BackpackExpansions = [],
-            Orders = [new(1, [new(401, 1)], []), new(2, [new(101, 2)], [])],
+            Orders = [new(1, [new(401, 1)], []), new(2, [new(101, 2)], []), new(3, [new(107, 1)], [])],
             Days = [new(1, [], [order]), new(2, [], [order])],
             Schedules = [],
             Shop = Shop(shelfUnlockDay: 2, shelfFallbackPool: [107, 108, 109, 407, 408, 409]),
-            Tools = Tools()
+            Tools = tools ?? Tools(),
+            Assist = Assist()
         });
     }
 }

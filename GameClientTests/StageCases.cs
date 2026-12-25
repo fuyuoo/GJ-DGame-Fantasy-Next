@@ -4,7 +4,7 @@ using static ControlledRules;
 
 /// <summary>
 /// 整段表现（#577）：一条指令的全部事件由 <see cref="IMergeStage"/> 决定何时起播与落地，可以锁住整盘、推迟可交付反馈。
-/// 正式界面里升级派对（#595）已在用；这里验通用行为，由假界面给出受控的一段（<see cref="TimelineStage"/>）。
+/// 正式界面里领取应援礼盒（#588）、道具（#579）和升级派对（#595）已在用；这里验通用行为，由假界面给出受控的一段（<see cref="TimelineStage"/>）。
 /// </summary>
 internal static class StageCases
 {

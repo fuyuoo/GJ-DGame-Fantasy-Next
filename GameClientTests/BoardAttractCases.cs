@@ -15,7 +15,7 @@ internal static class BoardAttractCases
         (nameof(BoardAttractPairsAnyTwoMergeableCellsOnceInStableOrder), BoardAttractPairsAnyTwoMergeableCellsOnceInStableOrder),
         (nameof(BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells), BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells),
         (nameof(BoardAttractPairsTheSparesOfAnOrderedPiece), BoardAttractPairsTheSparesOfAnOrderedPiece),
-        (nameof(BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),
+        (nameof(BoardAttractHalfMaskPairsNeedExactlyOneHalfMask), BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),
         (nameof(BoardAttractPriorityPairsShutOutNormalPairs), BoardAttractPriorityPairsShutOutNormalPairs),
         (nameof(BoardAttractRotatesWithinTheTierAndReplaysASinglePair), BoardAttractRotatesWithinTheTierAndReplaysASinglePair),
         (nameof(BoardAttractChecksProjectTheStateOnlyOnce), BoardAttractChecksProjectTheStateOnlyOnce),

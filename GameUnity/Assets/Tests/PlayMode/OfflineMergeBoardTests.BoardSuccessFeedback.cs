@@ -471,7 +471,9 @@ public sealed partial class OfflineMergeBoardTests
         var mergeable = pieces.Where(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0).ToArray();
         var p1 = mergeable.First(piece => piece.Level == 1);
         var p14 = mergeable.First(piece => piece.Level == 14);
-        var others = mergeable.Where(piece => piece.Id != p1.Id && piece.Id != p14.Id && piece.AfterMergeDrops.Count == 0).ToArray();
+        // 应援礼盒按等级抽棋子，规则要求每条链这些等级都有，改等级时避开它们。
+        var others = mergeable.Where(piece => piece.Id != p1.Id && piece.Id != p14.Id && piece.AfterMergeDrops.Count == 0 &&
+            production.Assist.LaterLevels.All(level => level.Value != piece.Level)).ToArray();
         var l15 = others[0];
         var l16 = others.First(piece => piece.ChainId != l15.ChainId);
         MergeEmitterRule Uses(MergePiece piece, int uses, int depleted) => new(mode: piece.Emitter.Mode,

@@ -36,7 +36,8 @@ namespace GameLogic
             Schedules = Table("tbmergescheduleconfig", () => TbMergeScheduleConfig.DataList.ConvertAll(MergeRuleRows.Schedule)),
             Days = Table("tbmergedayrewardconfig", () => TbMergeDayRewardConfig.DataList.ConvertAll(MergeRuleRows.Day)),
             Shop = Table("tbmergeshopconfig", () => MergeRuleRows.Shop(TbMergeShopConfig.Instance.Data)),
-            Tools = Table("tbmergetoolconfig", () => MergeRuleRows.Tools(TbMergeToolConfig.Instance.Data))
+            Tools = Table("tbmergetoolconfig", () => MergeRuleRows.Tools(TbMergeToolConfig.Instance.Data)),
+            Assist = Table("tbmergeassistconfig", () => MergeRuleRows.Assist(TbMergeAssistConfig.Instance.Data))
         };
 
         // 资源包里没有这张表即缺表，传 null 交给共享核心统一报告。

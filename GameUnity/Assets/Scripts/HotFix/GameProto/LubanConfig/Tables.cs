@@ -711,6 +711,27 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 应援配置表
+        /// </summary>
+        private TbMergeAssistConfig m_TbMergeAssistConfig;
+        public TbMergeAssistConfig TbMergeAssistConfig 
+        {
+            get
+            {
+                if (m_TbMergeAssistConfig == null)
+                {
+                    m_TbMergeAssistConfig = new TbMergeAssistConfig(m_defaultLoader("tbmergeassistconfig"));
+                    m_TbMergeAssistConfig.ResolveRef(this);
+                }
+                return m_TbMergeAssistConfig;
+            }
+            set
+            {
+                m_TbMergeAssistConfig = value;
+                m_TbMergeAssistConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -814,6 +835,8 @@ namespace GameProto
             m_TbMergePartyShowConfig = null;
             global::GameProto.TbMergeToolConfig.ResetCache();
             m_TbMergeToolConfig = null;
+            global::GameProto.TbMergeAssistConfig.ResetCache();
+            m_TbMergeAssistConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

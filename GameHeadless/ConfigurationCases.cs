@@ -19,12 +19,13 @@ internal static class ConfigurationCases
             Case("config-missing-table",
                 [
                     "MissingTable TbGameConfig", "MissingTable TbMergeBackpackExpandConfig", "MissingTable TbMergeOrderConfig",
-                    "MissingTable TbMergeDayRewardConfig", "MissingTable TbMergeShopConfig", "MissingTable TbMergeScheduleConfig",
-                    "MissingTable TbMergeToolConfig"
+                    "MissingTable TbMergeDayRewardConfig", "MissingTable TbMergeShopConfig", "MissingTable TbMergeAssistConfig",
+                    "MissingTable TbMergeScheduleConfig", "MissingTable TbMergeToolConfig"
                 ],
                 () => MergeRuleTables.Load(new Tables(file =>
                     file is "tbgameconfig" or "tbmergebackpackexpandconfig" or "tbmergeorderconfig" or "tbmergedayrewardconfig"
-                        or "tbmergeshopconfig" or "tbmergescheduleconfig" or "tbmergetoolconfig"
+                        or "tbmergeshopconfig" or "tbmergeassistconfig" or "tbmergescheduleconfig"
+                        or "tbmergetoolconfig"
                         ? throw new FileNotFoundException(file)
                         : loadTable(file)))),
             Case("config-missing-field",
@@ -521,6 +522,77 @@ internal static class ConfigurationCases
                     "ButterflyWindValueWeight changed"
                 ],
                 ToolVersionChanges()),
+            // 应援配置（spec #588）：权重全为 0、件数小于 1、道具不是道具棋子、某条普通产品链缺少能抽中的等级，各自报出字段。
+            Case("config-assist-invalid",
+                [
+                    "MissingField TbMergeAssistConfig.LaterCounts", "MissingField TbMergeAssistConfig.LaterLevels",
+                    "MissingField TbMergeAssistConfig.ToolWeights", "MissingField TbMergeAssistConfig.ToolWeights",
+                    "MissingField TbMergeAssistConfig.LaterCounts[1].Value", "MissingField TbMergeAssistConfig.FirstMaterialCount",
+                    "BadReference TbMergeAssistConfig.FixedTools[0]=1.Kind=Product",
+                    "BadReference TbMergeAssistConfig.FixedTools[1]=99",
+                    "BadReference TbMergeAssistConfig.ToolWeights[1].PieceId=2.Kind=Product",
+                    "BadReference TbMergeAssistConfig.LaterLevels[1].Value=2.ChainId=3"
+                ],
+                AssistRules(OpenAssist(laterCounts: [new(4, 0), new(5, 0)])),
+                AssistRules(OpenAssist(laterLevels: [new(1, 0), new(2, 0)])),
+                AssistRules(OpenAssist(toolWeights: [new(20, 0)])),
+                AssistRules(OpenAssist(toolWeights: [])),
+                AssistRules(OpenAssist(laterCounts: [new(4, 1), new(0, 1)])),
+                AssistRules(OpenAssist(firstMaterialCount: 0)),
+                AssistRules(OpenAssist(fixedTools: [1])),
+                AssistRules(OpenAssist(fixedTools: [20, 99])),
+                AssistRules(OpenAssist(toolWeights: [new(20, 1), new(2, 1)])),
+                AssistRules(OpenAssist(), Piece(5, chainId: 3))),
+            // 其余字段的合法范围；每日上限同一天写两次时取哪条说不清，也报错。
+            Case("config-assist-range",
+                [
+                    "MissingTable TbMergeAssistConfig", "MissingField TbMergeAssistConfig.UnlockDay",
+                    "MissingField TbMergeAssistConfig.FirstTarget", "MissingField TbMergeAssistConfig.LaterTarget",
+                    "MissingField TbMergeAssistConfig.NeedMissingFromDay", "MissingField TbMergeAssistConfig.ToolWeights[1].Weight",
+                    "MissingField TbMergeAssistConfig.LaterCounts[1].Weight", "MissingField TbMergeAssistConfig.LaterLevels[2].Value",
+                    "MissingField TbMergeAssistConfig.DayClaimLimits[0].Day",
+                    "MissingField TbMergeAssistConfig.DayClaimLimits[0].Limit",
+                    "Duplicate TbMergeAssistConfig.DayClaimLimits[1].Day=5"
+                ],
+                Assemble(tables => tables.Assist = null),
+                AssistRules(OpenAssist(unlockDay: 0)), AssistRules(OpenAssist(firstTarget: 0)),
+                AssistRules(OpenAssist(laterTarget: 0)), AssistRules(OpenAssist(needMissingFromDay: 0)),
+                AssistRules(OpenAssist(toolWeights: [new(20, 2), new(20, -1)])),
+                AssistRules(OpenAssist(laterCounts: [new(4, 2), new(5, -1)])),
+                AssistRules(OpenAssist(laterLevels: [new(1, 1), new(2, 1), new(0, 0)])),
+                AssistRules(OpenAssist(dayClaimLimits: [new(0, 1)])),
+                AssistRules(OpenAssist(dayClaimLimits: [new(5, -1)])),
+                AssistRules(OpenAssist(dayClaimLimits: [new(5, 1), new(5, 2)]))),
+            // 都合法：完整的一组；没有固定道具和每日上限；产品链缺的等级权重为 0，抽不中；链上低级是前置棋子；
+            // 解锁经营日大于经营日表天数时走不到，不要求道具权重和链的等级。
+            Case("config-assist-bounds", [Accepted, Accepted, Accepted, Accepted, Accepted],
+                AssistRules(OpenAssist()), AssistRules(OpenAssist(fixedTools: [], dayClaimLimits: [])),
+                AssistRules(OpenAssist(laterLevels: [new(1, 1), new(2, 0)]), Piece(5, chainId: 3)),
+                AssistRules(OpenAssist(), Piece(5, PieceKind.Prerequisite, chainId: 3), Piece(6, chainId: 3, level: 2)),
+                AssistRules(OpenAssist(unlockDay: 2, toolWeights: []), Piece(5, chainId: 3))),
+            // 改任一应援规则字段后配置版本都变；列表分别改值、权重和项数。
+            new FixedCase("config-assist-version",
+                [
+                    "UnlockDay changed", "FirstTarget changed", "LaterTarget changed", "FirstMaterialCount changed",
+                    "FixedTools changed", "ToolWeights.PieceId changed", "ToolWeights.Weight changed", "LaterCounts.Value changed",
+                    "LaterCounts.Weight changed", "LaterCounts.Count changed", "LaterLevels.Value changed",
+                    "LaterLevels.Weight changed", "DayClaimLimits.Day changed", "DayClaimLimits.Limit changed",
+                    "DayClaimLimits.Count changed", "NeedMissingFromDay changed"
+                ],
+                AssistVersionChanges(
+                    ("UnlockDay", OpenAssist(unlockDay: 2)), ("FirstTarget", OpenAssist(firstTarget: 3)),
+                    ("LaterTarget", OpenAssist(laterTarget: 5)), ("FirstMaterialCount", OpenAssist(firstMaterialCount: 6)),
+                    ("FixedTools", OpenAssist(fixedTools: [21])), ("ToolWeights.PieceId", OpenAssist(toolWeights: [new(21, 1)])),
+                    ("ToolWeights.Weight", OpenAssist(toolWeights: [new(20, 2)])),
+                    ("LaterCounts.Value", OpenAssist(laterCounts: [new(3, 1), new(5, 1)])),
+                    ("LaterCounts.Weight", OpenAssist(laterCounts: [new(4, 1), new(5, 2)])),
+                    ("LaterCounts.Count", OpenAssist(laterCounts: [new(4, 1)])),
+                    ("LaterLevels.Value", OpenAssist(laterLevels: [new(2, 1), new(1, 1)])),
+                    ("LaterLevels.Weight", OpenAssist(laterLevels: [new(1, 1), new(2, 2)])),
+                    ("DayClaimLimits.Day", OpenAssist(dayClaimLimits: [new(6, 1)])),
+                    ("DayClaimLimits.Limit", OpenAssist(dayClaimLimits: [new(5, 2)])),
+                    ("DayClaimLimits.Count", OpenAssist(dayClaimLimits: [])),
+                    ("NeedMissingFromDay", OpenAssist(needMissingFromDay: 6)))),
             Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
     }
@@ -645,6 +717,35 @@ internal static class ConfigurationCases
     private static Func<MergeRules> Party(int unlockDay, int triggerLevel, int targetLevel) => Assemble(tables => tables.Settings =
         Settings(backpackMaxSlots: 2, partyUnlockDay: unlockDay, partyTriggerLevel: triggerLevel, partyTargetLevel: targetLevel));
 
+    /// <summary>
+    /// 第 1 天就解锁的应援配置，道具是棋子 20，件数 4、5，等级 1、2；配 <see cref="AssistRules"/> 的棋子表正好合法。
+    /// </summary>
+    private static MergeAssistSettings OpenAssist(int unlockDay = 1, int firstTarget = 2, int laterTarget = 4,
+        int firstMaterialCount = 5, int[]? fixedTools = null, WeightedPiece[]? toolWeights = null,
+        WeightedValue[]? laterCounts = null, WeightedValue[]? laterLevels = null, DayLimit[]? dayClaimLimits = null,
+        int needMissingFromDay = 5) =>
+        Assist(unlockDay, firstTarget, laterTarget, firstMaterialCount, fixedTools ?? [20], toolWeights ?? [new(20, 1)],
+            laterCounts ?? [new(4, 1), new(5, 1)], laterLevels ?? [new(1, 1), new(2, 1)], dayClaimLimits, needMissingFromDay);
+
+    /// <summary>棋子表是一条两级产品链（1→2）、道具棋子 20 和 21，再加 <paramref name="extra"/>；受控经营日表只有 1 天。</summary>
+    private static Func<MergeRules> AssistRules(MergeAssistSettings assist, params MergePiece[] extra) => Assemble(tables =>
+    {
+        tables.Pieces =
+        [
+            Piece(1, mergeResultId: 2), Piece(2, level: 2), Piece(20, PieceKind.Tool, chainId: 20),
+            Piece(21, PieceKind.Tool, chainId: 21), .. extra
+        ];
+        tables.Assist = assist;
+    });
+
+    /// <summary>每组应援配置单独装配一次，逐个与 <see cref="OpenAssist"/> 默认值的配置版本比较。</summary>
+    private static string[] AssistVersionChanges(params (string Field, MergeAssistSettings Assist)[] changes)
+    {
+        string baseline = AssistRules(OpenAssist())().ConfigurationVersion;
+        return changes.Select(change =>
+            $"{change.Field} {(AssistRules(change.Assist)().ConfigurationVersion == baseline ? "unchanged" : "changed")}").ToArray();
+    }
+
     /// <summary>每组改动单独装配一次，逐个与受控表原样装配的配置版本比较。</summary>
     private static string[] VersionChanges(params (string Field, Action<MergeRuleSources> Change)[] changes)
     {
@@ -687,8 +788,8 @@ internal static class ConfigurationCases
     private static MergePiece Piece(int id, PieceKind kind = PieceKind.Product, EmitMode? emitMode = null,
         RewardType? resourceType = null, int mergeResultId = 0, PieceDisposal disposal = PieceDisposal.Delete,
         int resourceValue = 0, PieceDrop[]? drops = null, PieceCount[]? bag = null, int uses = 0, int depletedPieceId = 0,
-        int shopDiamondPrice = 0)
-        => new(id: id, kind: kind, resourceType: resourceType, level: 1, chainId: 1, mergeResultId: mergeResultId,
+        int shopDiamondPrice = 0, int level = 1, int chainId = 1)
+        => new(id: id, kind: kind, resourceType: resourceType, level: level, chainId: chainId, mergeResultId: mergeResultId,
             resourceValue: resourceValue, bubbleReleasePrice: 0, disposal: disposal, sellPrice: 0,
             shopDiamondPrice: shopDiamondPrice, afterMergeDrops: drops ?? [],
             emitter: kind == PieceKind.Emitter
@@ -732,7 +833,7 @@ internal static class ConfigurationCases
         {
             Boards = Board(), Settings = Settings(backpackMaxSlots: 2), Pieces = Pieces(), CellStates = CellStates(),
             InitialCells = Cells(), BackpackExpansions = Expansions(), Orders = Orders(), Days = Days(), Schedules = [],
-            Shop = Shop(), Tools = Tools()
+            Shop = Shop(), Tools = Tools(), Assist = Assist()
         };
         change(tables);
         return MergeRules.FromTables(tables);

@@ -2223,6 +2223,18 @@
    ]
   }
  ],
+ "assist": {
+  "unlockDay": 3,
+  "firstTarget": 2,
+  "target": 4,
+  "firstCount": 5,
+  "firstTools": [1601,1602],
+  "toolWeights": [[1601,1],[1602,1],[1603,1]],
+  "counts": [[4,1],[5,1],[6,1],[7,1]],
+  "levels": [[1,1],[2,6],[3,4],[4,2]],
+  "dayLimits": [[5,1]],
+  "needMissingFromDay": 5
+ },
  "random": [
   {
    "seed": 12345,
@@ -2312,7 +2324,8 @@
      {"id":1002,"state":"done","need":[[305,1]],"gold":16},
      {"id":1003,"state":"done","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[21],"bag":[],"missing":[]}
+    "reserve": {"cells":[21],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1001},
    "accepted": true,
@@ -2340,7 +2353,8 @@
      {"id":1002,"state":"done","need":[[305,1]],"gold":16},
      {"id":1003,"state":"done","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2372,7 +2386,8 @@
      {"id":1002,"state":"done","need":[[305,1]],"gold":16},
      {"id":1003,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[9,0],"bag":[],"missing":[]}
+    "reserve": {"cells":[9,0],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1003},
    "accepted": true,
@@ -2400,7 +2415,8 @@
      {"id":1002,"state":"done","need":[[305,1]],"gold":16},
      {"id":1003,"state":"done","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[9],"bag":[],"missing":[]}
+    "reserve": {"cells":[9],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2432,7 +2448,8 @@
      {"id":1002,"state":"done","need":[[305,1]],"gold":16},
      {"id":1003,"state":"done","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[35],"bag":[],"missing":[]}
+    "reserve": {"cells":[35],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1001},
    "accepted": true,
@@ -2460,7 +2477,8 @@
      {"id":1002,"state":"done","need":[[305,1]],"gold":16},
      {"id":1003,"state":"done","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2492,7 +2510,8 @@
      {"id":1006,"state":"active","need":[[304,1]],"gold":8},
      {"id":1007,"state":"active","need":[[305,1]],"gold":16}
     ],
-    "reserve": {"cells":[50,43],"bag":[],"missing":[[305,1007]]}
+    "reserve": {"cells":[50,43],"bag":[],"missing":[[305,1007]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1005},
    "accepted": true,
@@ -2520,7 +2539,8 @@
      {"id":1006,"state":"active","need":[[304,1]],"gold":8},
      {"id":1007,"state":"active","need":[[305,1]],"gold":16}
     ],
-    "reserve": {"cells":[43],"bag":[],"missing":[[305,1007]]}
+    "reserve": {"cells":[43],"bag":[],"missing":[[305,1007]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2552,7 +2572,8 @@
      {"id":1006,"state":"active","need":[[304,1]],"gold":8},
      {"id":1007,"state":"active","need":[[305,1]],"gold":16}
     ],
-    "reserve": {"cells":[14,21],"bag":[],"missing":[]}
+    "reserve": {"cells":[14,21],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1006},
    "accepted": true,
@@ -2580,7 +2601,8 @@
      {"id":1006,"state":"done","need":[[304,1]],"gold":8},
      {"id":1007,"state":"active","need":[[305,1]],"gold":16}
     ],
-    "reserve": {"cells":[21],"bag":[],"missing":[]}
+    "reserve": {"cells":[21],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2612,7 +2634,8 @@
      {"id":1006,"state":"active","need":[[304,1]],"gold":8},
      {"id":1007,"state":"active","need":[[305,1]],"gold":16}
     ],
-    "reserve": {"cells":[29],"bag":[0],"missing":[]}
+    "reserve": {"cells":[29],"bag":[0],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1007},
    "accepted": true,
@@ -2640,7 +2663,8 @@
      {"id":1006,"state":"active","need":[[304,1]],"gold":8},
      {"id":1007,"state":"done","need":[[305,1]],"gold":16}
     ],
-    "reserve": {"cells":[29],"bag":[],"missing":[]}
+    "reserve": {"cells":[29],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2674,7 +2698,8 @@
      {"id":1009,"state":"active","need":[[904,1]],"gold":8},
      {"id":1008,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[16,2],"bag":[],"missing":[[306,1008]]}
+    "reserve": {"cells":[16,2],"bag":[],"missing":[[306,1008]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1010},
    "accepted": true,
@@ -2704,7 +2729,8 @@
      {"id":1009,"state":"active","need":[[904,1]],"gold":8},
      {"id":1008,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[2],"bag":[],"missing":[[306,1008]]}
+    "reserve": {"cells":[2],"bag":[],"missing":[[306,1008]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2738,7 +2764,8 @@
      {"id":1009,"state":"active","need":[[904,1]],"gold":8},
      {"id":1008,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[45,8,21],"bag":[4],"missing":[]}
+    "reserve": {"cells":[45,8,21],"bag":[4],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1008},
    "accepted": true,
@@ -2768,7 +2795,8 @@
      {"id":1009,"state":"active","need":[[904,1]],"gold":8},
      {"id":1008,"state":"done","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[45,8,21],"bag":[],"missing":[]}
+    "reserve": {"cells":[45,8,21],"bag":[],"missing":[]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2802,7 +2830,8 @@
      {"id":1009,"state":"active","need":[[904,1]],"gold":8},
      {"id":1008,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[3,42,29,18,30],"bag":[],"missing":[]}
+    "reserve": {"cells":[3,42,29,18,30],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":1009},
    "accepted": true,
@@ -2832,7 +2861,8 @@
      {"id":1009,"state":"done","need":[[904,1]],"gold":8},
      {"id":1008,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[3,42,29,30],"bag":[],"missing":[]}
+    "reserve": {"cells":[3,42,29,30],"bag":[],"missing":[]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2868,10 +2898,12 @@
      {"id":30044,"state":"active","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[6,44,56],"bag":[],"missing":[[1003,30043]]}
+    "reserve": {"cells":[6,44,56],"bag":[],"missing":[[1003,30043]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30047},
    "accepted": false,
+   "reason": "还需要订单所示的单品",
    "events": [],
    "after": {
     "day": 4,
@@ -2900,7 +2932,8 @@
      {"id":30044,"state":"active","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[6,44,56],"bag":[],"missing":[[1003,30043]]}
+    "reserve": {"cells":[6,44,56],"bag":[],"missing":[[1003,30043]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -2936,7 +2969,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[50,22,17,57],"bag":[],"missing":[]}
+    "reserve": {"cells":[50,22,17,57],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30042},
    "accepted": true,
@@ -2968,7 +3002,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[50,22,57],"bag":[],"missing":[]}
+    "reserve": {"cells":[50,22,57],"bag":[],"missing":[]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3004,7 +3039,8 @@
      {"id":30044,"state":"active","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[51,23,59,57],"bag":[],"missing":[]}
+    "reserve": {"cells":[51,23,59,57],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30042},
    "accepted": true,
@@ -3036,7 +3072,8 @@
      {"id":30044,"state":"active","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[51,59,57],"bag":[],"missing":[]}
+    "reserve": {"cells":[51,59,57],"bag":[],"missing":[]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3073,7 +3110,8 @@
      {"id":30057,"state":"active","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[30,44,47,60,36,62],"bag":[],"missing":[[303,30055],[902,30056]]}
+    "reserve": {"cells":[30,44,47,60,36,62],"bag":[],"missing":[[303,30055],[902,30056]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30052},
    "accepted": true,
@@ -3106,7 +3144,8 @@
      {"id":30057,"state":"active","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[47,60,36,62],"bag":[],"missing":[[303,30055],[902,30056]]}
+    "reserve": {"cells":[47,60,36,62],"bag":[],"missing":[[303,30055],[902,30056]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3143,7 +3182,8 @@
      {"id":30057,"state":"active","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[38,36,9,37],"bag":[0],"missing":[[303,30054],[308,30057]]}
+    "reserve": {"cells":[38,36,9,37],"bag":[0],"missing":[[303,30054],[308,30057]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30052},
    "accepted": true,
@@ -3176,7 +3216,8 @@
      {"id":30057,"state":"active","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[38,9,37],"bag":[],"missing":[[303,30054],[308,30057]]}
+    "reserve": {"cells":[38,9,37],"bag":[],"missing":[[303,30054],[308,30057]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3213,10 +3254,12 @@
      {"id":30057,"state":"active","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[14,43,52,50,58],"bag":[],"missing":[]}
+    "reserve": {"cells":[14,43,52,50,58],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30058},
    "accepted": false,
+   "reason": "还需要订单所示的单品",
    "events": [],
    "after": {
     "day": 5,
@@ -3246,7 +3289,8 @@
      {"id":30057,"state":"active","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[14,43,52,50,58],"bag":[],"missing":[]}
+    "reserve": {"cells":[14,43,52,50,58],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3284,7 +3328,8 @@
      {"id":30068,"state":"done","need":[[508,1]],"gold":128},
      {"id":30069,"state":"done","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[1,52,29,23],"bag":[],"missing":[]}
+    "reserve": {"cells":[1,52,29,23],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30063},
    "accepted": true,
@@ -3318,7 +3363,8 @@
      {"id":30068,"state":"done","need":[[508,1]],"gold":128},
      {"id":30069,"state":"done","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[29,52],"bag":[],"missing":[]}
+    "reserve": {"cells":[29,52],"bag":[],"missing":[]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3356,7 +3402,8 @@
      {"id":30068,"state":"waiting","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[0,58,32,18,27,43,25],"bag":[],"missing":[[304,30061],[306,30065]]}
+    "reserve": {"cells":[0,58,32,18,27,43,25],"bag":[],"missing":[[304,30061],[306,30065]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30063},
    "accepted": true,
@@ -3390,7 +3437,8 @@
      {"id":30068,"state":"active","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[32,58,27,43,25,38],"bag":[],"missing":[[304,30061],[306,30065]]}
+    "reserve": {"cells":[32,58,27,43,25,38],"bag":[],"missing":[[304,30061],[306,30065]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3428,7 +3476,8 @@
      {"id":30068,"state":"waiting","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[16,23,22,27,54,17,32],"bag":[],"missing":[[303,30063],[503,30066]]}
+    "reserve": {"cells":[16,23,22,27,54,17,32],"bag":[],"missing":[[303,30063],[503,30066]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30064},
    "accepted": true,
@@ -3462,7 +3511,8 @@
      {"id":30068,"state":"active","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[16,54,17,27,32,46],"bag":[],"missing":[[303,30063],[503,30066]]}
+    "reserve": {"cells":[16,54,17,27,32,46],"bag":[],"missing":[[303,30063],[503,30066]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3499,7 +3549,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[40,1,36,48],"bag":[],"missing":[[304,30052],[305,30053],[504,30055],[303,30055]]}
+    "reserve": {"cells":[40,1,36,48],"bag":[],"missing":[[304,30052],[305,30053],[504,30055],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30051},
    "accepted": true,
@@ -3532,7 +3583,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[1,36,48,9],"bag":[],"missing":[[304,30052],[305,30053],[504,30055],[303,30055]]}
+    "reserve": {"cells":[1,36,48,9],"bag":[],"missing":[[304,30052],[305,30053],[504,30055],[303,30055]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3569,7 +3621,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[36,4,56,58],"bag":[0],"missing":[[504,30055],[303,30055],[902,30056]]}
+    "reserve": {"cells":[36,4,56,58],"bag":[0],"missing":[[504,30055],[303,30055],[902,30056]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30054},
    "accepted": true,
@@ -3602,7 +3655,8 @@
      {"id":30057,"state":"active","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[36,4,56],"bag":[],"missing":[[504,30055],[303,30055],[902,30056],[308,30057]]}
+    "reserve": {"cells":[36,4,56],"bag":[],"missing":[[504,30055],[303,30055],[902,30056],[308,30057]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3639,7 +3693,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[18,57,56,61],"bag":[0],"missing":[[304,30052],[305,30053],[303,30055]]}
+    "reserve": {"cells":[18,57,56,61],"bag":[0],"missing":[[304,30052],[305,30053],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30054},
    "accepted": true,
@@ -3672,7 +3727,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[61,57,60],"bag":[0],"missing":[[304,30052],[305,30053],[303,30055]]}
+    "reserve": {"cells":[61,57,60],"bag":[0],"missing":[[304,30052],[305,30053],[303,30055]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3706,7 +3762,8 @@
      {"id":1009,"state":"waiting","need":[[904,1]],"gold":24},
      {"id":1008,"state":"waiting","need":[[306,1]],"gold":96}
     ],
-    "reserve": {"cells":[32,54],"bag":[],"missing":[]}
+    "reserve": {"cells":[32,54],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30032},
    "accepted": true,
@@ -3736,7 +3793,8 @@
      {"id":1009,"state":"waiting","need":[[904,1]],"gold":24},
      {"id":1008,"state":"waiting","need":[[306,1]],"gold":96}
     ],
-    "reserve": {"cells":[32,19],"bag":[],"missing":[]}
+    "reserve": {"cells":[32,19],"bag":[],"missing":[]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3772,10 +3830,12 @@
      {"id":30044,"state":"waiting","need":[[307,1]],"gold":640},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":80}
     ],
-    "reserve": {"cells":[0],"bag":[],"missing":[]}
+    "reserve": {"cells":[0],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30044},
    "accepted": false,
+   "reason": "还需要订单所示的单品",
    "events": [],
    "after": {
     "day": 4,
@@ -3804,7 +3864,8 @@
      {"id":30044,"state":"waiting","need":[[307,1]],"gold":640},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":80}
     ],
-    "reserve": {"cells":[0],"bag":[],"missing":[]}
+    "reserve": {"cells":[0],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3841,10 +3902,12 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":256},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":16}
     ],
-    "reserve": {"cells":[18,31,61],"bag":[4],"missing":[[305,30053]]}
+    "reserve": {"cells":[18,31,61],"bag":[4],"missing":[[305,30053]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30058},
    "accepted": false,
+   "reason": "还需要订单所示的单品",
    "events": [],
    "after": {
     "day": 5,
@@ -3874,7 +3937,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":256},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":16}
     ],
-    "reserve": {"cells":[18,31,61],"bag":[4],"missing":[[305,30053]]}
+    "reserve": {"cells":[18,31,61],"bag":[4],"missing":[[305,30053]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3912,7 +3976,8 @@
      {"id":30068,"state":"waiting","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[30,33,1,13,29,41],"bag":[],"missing":[[502,30062],[303,30063],[502,30064],[306,30065],[503,30066],[304,30067],[302,30067]]}
+    "reserve": {"cells":[30,33,1,13,29,41],"bag":[],"missing":[[502,30062],[303,30063],[502,30064],[306,30065],[503,30066],[304,30067],[302,30067]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30067},
    "accepted": true,
@@ -3946,7 +4011,8 @@
      {"id":30068,"state":"active","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[30,13,1,41,56],"bag":[],"missing":[[502,30062],[303,30063],[304,30064],[502,30064],[306,30065],[302,30065],[503,30066]]}
+    "reserve": {"cells":[30,13,1,41,56],"bag":[],"missing":[[502,30062],[303,30063],[304,30064],[502,30064],[306,30065],[302,30065],[503,30066]]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -3984,7 +4050,8 @@
      {"id":30068,"state":"waiting","need":[[508,1]],"gold":0},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":0}
     ],
-    "reserve": {"cells":[57,29,6],"bag":[],"missing":[]}
+    "reserve": {"cells":[57,29,6],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":30063},
    "accepted": true,
@@ -4018,7 +4085,8 @@
      {"id":30068,"state":"waiting","need":[[508,1]],"gold":0},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":0}
     ],
-    "reserve": {"cells":[57,38,30],"bag":[],"missing":[]}
+    "reserve": {"cells":[57,38,30],"bag":[],"missing":[]},
+    "assist": {"stars":1,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4065,7 +4133,8 @@
      {"id":94,"state":"active","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[42,50,46,21,9,4,6,60],"bag":[],"missing":[[902,94]]}
+    "reserve": {"cells":[42,50,46,21,9,4,6,60],"bag":[],"missing":[[902,94]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":91},
    "accepted": true,
@@ -4095,7 +4164,8 @@
      {"id":94,"state":"active","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[46,21,9,4,48,60,6],"bag":[0],"missing":[[902,94]]}
+    "reserve": {"cells":[46,21,9,4,48,60,6],"bag":[0],"missing":[[902,94]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4142,7 +4212,8 @@
      {"id":94,"state":"waiting","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[50,16,30,18,44],"bag":[],"missing":[[502,93]]}
+    "reserve": {"cells":[50,16,30,18,44],"bag":[],"missing":[[502,93]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":92},
    "accepted": true,
@@ -4181,7 +4252,8 @@
      {"id":94,"state":"active","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[44,45,24],"bag":[],"missing":[[502,93],[902,94]]}
+    "reserve": {"cells":[44,45,24],"bag":[],"missing":[[502,93],[902,94]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4228,7 +4300,8 @@
      {"id":94,"state":"waiting","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[52,42],"bag":[],"missing":[]}
+    "reserve": {"cells":[52,42],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":93},
    "accepted": true,
@@ -4258,7 +4331,8 @@
      {"id":94,"state":"active","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[4],"bag":[1],"missing":[[902,94]]}
+    "reserve": {"cells":[4],"bag":[1],"missing":[[902,94]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4305,7 +4379,8 @@
      {"id":94,"state":"active","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[42,8,54,55,9,36,43],"bag":[2,0],"missing":[]}
+    "reserve": {"cells":[42,8,54,55,9,36,43],"bag":[2,0],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":94},
    "accepted": true,
@@ -4337,7 +4412,8 @@
      {"id":94,"state":"done","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[9,8,54,55],"bag":[2,0],"missing":[]}
+    "reserve": {"cells":[9,8,54,55],"bag":[2,0],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4384,10 +4460,12 @@
      {"id":94,"state":"active","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[25,23,9,44,31],"bag":[],"missing":[]}
+    "reserve": {"cells":[25,23,9,44,31],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":95},
    "accepted": false,
+   "reason": "还需要订单所示的单品",
    "events": [],
    "after": {
     "day": 1,
@@ -4414,7 +4492,8 @@
      {"id":94,"state":"active","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[25,23,9,44,31],"bag":[],"missing":[]}
+    "reserve": {"cells":[25,23,9,44,31],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4461,10 +4540,12 @@
      {"id":94,"state":"waiting","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[23,17,38,45],"bag":[0],"missing":[[502,92]]}
+    "reserve": {"cells":[23,17,38,45],"bag":[0],"missing":[[502,92]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"order","id":94},
    "accepted": false,
+   "reason": "还需要订单所示的单品",
    "events": [],
    "after": {
     "day": 1,
@@ -4491,7 +4572,8 @@
      {"id":94,"state":"waiting","need":[[902,2],[303,1]],"gold":8},
      {"id":95,"state":"waiting","need":[[902,1]],"gold":2}
     ],
-    "reserve": {"cells":[23,17,38,45],"bag":[0],"missing":[[502,92]]}
+    "reserve": {"cells":[23,17,38,45],"bag":[0],"missing":[[502,92]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4527,7 +4609,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"claim"},
    "accepted": true,
@@ -4560,7 +4643,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[62,60],"bag":[],"missing":[[304,30052],[502,30052],[305,30053],[303,30054],[504,30055],[303,30055]]}
+    "reserve": {"cells":[62,60],"bag":[],"missing":[[304,30052],[502,30052],[305,30053],[303,30054],[504,30055],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4596,7 +4680,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"claim"},
    "accepted": true,
@@ -4629,7 +4714,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[62,61],"bag":[],"missing":[[304,30052],[502,30052],[305,30053],[303,30054],[504,30055],[303,30055]]}
+    "reserve": {"cells":[62,61],"bag":[],"missing":[[304,30052],[502,30052],[305,30053],[303,30054],[504,30055],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4665,7 +4751,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"claim"},
    "accepted": true,
@@ -4698,7 +4785,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[61],"bag":[],"missing":[[303,30051],[304,30052],[502,30052],[305,30053],[303,30054],[504,30055],[303,30055]]}
+    "reserve": {"cells":[61],"bag":[],"missing":[[303,30051],[304,30052],[502,30052],[305,30053],[303,30054],[504,30055],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4734,7 +4822,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"claim"},
    "accepted": true,
@@ -4767,7 +4856,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[61],"bag":[1,0],"missing":[[304,30052],[502,30052],[305,30053],[504,30055],[303,30055]]}
+    "reserve": {"cells":[61],"bag":[1,0],"missing":[[304,30052],[502,30052],[305,30053],[504,30055],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4803,7 +4893,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"claim"},
    "accepted": true,
@@ -4836,7 +4927,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[303,30051],[304,30052],[502,30052],[305,30053],[902,30054],[303,30054],[504,30055],[303,30055]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[303,30051],[304,30052],[502,30052],[305,30053],[902,30054],[303,30054],[504,30055],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4872,7 +4964,8 @@
      {"id":30044,"state":"done","need":[[307,1]],"gold":64},
      {"id":30047,"state":"done","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[]}
+    "reserve": {"cells":[],"bag":[],"missing":[]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"claim"},
    "accepted": true,
@@ -4905,7 +4998,8 @@
      {"id":30057,"state":"waiting","need":[[308,1]],"gold":128},
      {"id":30058,"state":"waiting","need":[[504,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[303,30051],[304,30052],[502,30052],[305,30053],[902,30054],[303,30054],[504,30055],[303,30055]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[303,30051],[304,30052],[502,30052],[305,30053],[902,30054],[303,30054],[504,30055],[303,30055]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4937,7 +5031,8 @@
      {"id":1002,"state":"active","need":[[305,1]],"gold":16},
      {"id":1003,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[303,1001],[305,1002],[306,1003]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[303,1001],[305,1002],[306,1003]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"emit","i":24},
    "accepted": true,
@@ -4965,7 +5060,8 @@
      {"id":1002,"state":"active","need":[[305,1]],"gold":16},
      {"id":1003,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[303,1001],[305,1002],[306,1003]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[303,1001],[305,1002],[306,1003]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -4999,7 +5095,8 @@
      {"id":1009,"state":"active","need":[[904,1]],"gold":8},
      {"id":1008,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[302,30031],[902,30032],[305,1010],[904,1009],[306,1008]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[302,30031],[902,30032],[305,1010],[904,1009],[306,1008]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"emit","i":24},
    "accepted": true,
@@ -5029,7 +5126,8 @@
      {"id":1009,"state":"active","need":[[904,1]],"gold":8},
      {"id":1008,"state":"active","need":[[306,1]],"gold":32}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[302,30031],[902,30032],[305,1010],[904,1009],[306,1008]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[302,30031],[902,30032],[305,1010],[904,1009],[306,1008]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -5065,7 +5163,8 @@
      {"id":30044,"state":"waiting","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"emit","i":24},
    "accepted": true,
@@ -5097,7 +5196,8 @@
      {"id":30044,"state":"waiting","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -5133,7 +5233,8 @@
      {"id":30044,"state":"waiting","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"emit","i":24},
    "accepted": true,
@@ -5165,7 +5266,8 @@
      {"id":30044,"state":"waiting","need":[[307,1]],"gold":64},
      {"id":30047,"state":"waiting","need":[[304,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[502,30045],[903,30046],[904,30041],[505,30042],[1003,30043]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   },
   {
@@ -5203,7 +5305,8 @@
      {"id":30068,"state":"waiting","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[303,30061],[304,30061],[502,30062],[303,30063],[503,30063],[304,30064],[502,30064],[306,30065],[302,30065]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[303,30061],[304,30061],[502,30062],[303,30063],[503,30063],[304,30064],[502,30064],[306,30065],[302,30065]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    },
    "operation": {"type":"emit","i":24},
    "accepted": true,
@@ -5237,7 +5340,8 @@
      {"id":30068,"state":"waiting","need":[[508,1]],"gold":128},
      {"id":30069,"state":"waiting","need":[[1004,1]],"gold":8}
     ],
-    "reserve": {"cells":[],"bag":[],"missing":[[303,30061],[304,30061],[502,30062],[303,30063],[503,30063],[304,30064],[502,30064],[306,30065],[302,30065]]}
+    "reserve": {"cells":[],"bag":[],"missing":[[303,30061],[304,30061],[502,30062],[303,30063],[503,30063],[304,30064],[502,30064],[306,30065],[302,30065]]},
+    "assist": {"stars":0,"target":2,"boxes":0,"today":0}
    }
   }
  ]
