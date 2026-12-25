@@ -10,7 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8665344614401445660}
   m_Layer: 5
-  m_Name: m_tfAssistNoticeGlints
+  m_Name: AssistNoticeGlints
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -50,7 +50,7 @@ GameObject:
   - component: {fileID: 5000608543245700394}
   - component: {fileID: 3122516148500699460}
   m_Layer: 5
-  m_Name: AssistNoticeGlint
+  m_Name: m_imgAssistNoticeRibbonGlint
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -200,7 +200,7 @@ GameObject:
   - component: {fileID: 2196275406091643614}
   - component: {fileID: 4206603894414982523}
   m_Layer: 5
-  m_Name: AssistNoticeGlint
+  m_Name: m_imgAssistNoticeGlintRight
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1138,7 +1138,7 @@ GameObject:
   - component: {fileID: 1213939312669293066}
   - component: {fileID: 811288926466812971}
   m_Layer: 5
-  m_Name: AssistStar
+  m_Name: m_imgAssistStar
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1306,7 +1306,9 @@ MonoBehaviour:
   - {fileID: 8652510934898105200}
   - {fileID: 8932254116921271791}
   - {fileID: 8939791735618026819}
-  - {fileID: 8665344614401445660}
+  - {fileID: 4206603894414982523}
+  - {fileID: 5327488612566996731}
+  - {fileID: 3122516148500699460}
   - {fileID: 8666479263633094713}
   - {fileID: 4557951611864128886}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -1375,7 +1377,7 @@ GameObject:
   - component: {fileID: 5610979508290380936}
   - component: {fileID: 5327488612566996731}
   m_Layer: 5
-  m_Name: AssistNoticeGlint
+  m_Name: m_imgAssistNoticeGlintBottom
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1935,8 +1937,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4557951611864128886}
+  - component: {fileID: 9004734517339620527}
   m_Layer: 5
-  m_Name: m_goAssistStarFly
+  m_Name: m_itemAssistStarFly
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1963,6 +1966,28 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &9004734517339620527
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5310048971722795788}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 204304555081813340}
+  - {fileID: 811288926466812971}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeAssistStarFly
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &5318675493802919504
 GameObject:
   m_ObjectHideFlags: 0
@@ -1975,7 +2000,7 @@ GameObject:
   - component: {fileID: 3779496890601482493}
   - component: {fileID: 204304555081813340}
   m_Layer: 5
-  m_Name: AssistStarGlow
+  m_Name: m_imgAssistStarGlow
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

@@ -84,11 +84,11 @@ public sealed partial class OfflineMergeBoardTests
         var deliver = Find(Find($"MergeOrder{first}"), "m_btnDeliver");
         ScreenPointer.Press(ScreenCenter(deliver), deliver).Release();
         Assert.That(session.State.AssistStars, Is.EqualTo(1), "逻辑立即加星");
-        yield return WaitFor(() => Exists("m_goAssistStarFly(Clone)"), "星星起飞");
+        yield return WaitFor(() => Exists("m_itemAssistStarFly(Clone)"), "星星起飞");
         Assert.That(AssistCount(), Is.EqualTo($"0/{goal}"), "星星落地前进度不变");
         if (Shooting)
             yield return CaptureSequence($"{name}-fly", 7, 1f, target);
-        yield return WaitFor(() => !Exists("m_goAssistStarFly(Clone)"), "星星落地");
+        yield return WaitFor(() => !Exists("m_itemAssistStarFly(Clone)"), "星星落地");
         Assert.That(AssistCount(), Is.EqualTo($"1/{goal}"), "落地后加 1");
         Time.timeScale = 1;
         yield return WaitForIdle();

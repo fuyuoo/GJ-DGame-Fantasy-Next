@@ -42,7 +42,7 @@ namespace GameLogic
         private int m_day;
         // 待领了多久，负数为还没开始计时。
         private float m_readyAge = -1f;
-        private Image[] m_sparks, m_glints, m_noticeGlints;
+        private Image[] m_sparks, m_glints;
         private Vector2 m_rest, m_readyGiftRest, m_noticeRest;
         private bool m_folded;
         private MergeAssistCover m_cover;
@@ -55,11 +55,10 @@ namespace GameLogic
             m_settings = GameModule.ResourceModule.LoadAsset<MergeAssistTweenSettings>(nameof(MergeAssistTweenSettings));
             m_sparks = m_tfAssistSparks.GetComponentsInChildren<Image>(true);
             m_glints = m_tfAssistGlints.GetComponentsInChildren<Image>(true);
-            m_noticeGlints = m_tfAssistNoticeGlints.GetComponentsInChildren<Image>(true);
             m_rest = rectTransform.anchoredPosition;
             m_readyGiftRest = m_rectAssistReadyGift.anchoredPosition;
             m_noticeRest = ((RectTransform)m_canvasGroupAssistNotice.transform).anchoredPosition;
-            m_goAssistStarFly.SetActive(false);
+            m_itemAssistStarFly.SetActive(false);
             Render(default, 0);
         }
 
@@ -191,12 +190,12 @@ namespace GameLogic
             notice.anchoredPosition = m_noticeRest + Vector2.right * (NOTICE_TIP * (1f - scale));
             notice.gameObject.SetActive(true);
             float shine = Mathf.Sin(age * 4f);
-            ShowGlint(m_noticeGlints[0], 13f + 3f * shine, 1f);
-            ShowGlint(m_noticeGlints[1], 10f - 3f * shine, 1f);
+            ShowGlint(m_imgAssistNoticeGlintRight, 13f + 3f * shine, 1f);
+            ShowGlint(m_imgAssistNoticeGlintBottom, 10f - 3f * shine, 1f);
             // 缎带上的闪光只在弹出后亮一次。
             float ribbon = m_settings.RibbonGlintDelay;
             float glint = Mathf.Sin(Mathf.PI * Step(ribbon, ribbon + m_settings.RibbonGlintSeconds, age));
-            ShowGlint(m_noticeGlints[2], 14f * glint, glint);
+            ShowGlint(m_imgAssistNoticeRibbonGlint, 14f * glint, glint);
         }
 
         private void HideNotice() => m_canvasGroupAssistNotice.gameObject.SetActive(false);
@@ -242,9 +241,8 @@ namespace GameLogic
             if (token.IsCancellationRequested)
                 return;
 
-            var star = UnityEngine.Object.Instantiate(m_goAssistStarFly, layer, false);
-            var parts = star.GetComponentsInChildren<Image>(true);
-            parts[0].gameObject.SetActive(last);
+            var star = CreateWidgetByPrefab<MergeAssistStarFly>(m_itemAssistStarFly, layer);
+            star.ShowGlow(last);
             var start = layer.InverseTransformPoint(from);
             float grow = last ? m_settings.LastStarGrow : m_settings.StarGrow;
             float rise = m_settings.StarRise, size = m_settings.StarSize;
@@ -252,12 +250,10 @@ namespace GameLogic
             {
                 var end = layer.InverseTransformPoint(rectTransform.position) + Vector3.down * STAR_TARGET_DROP;
                 float arc = Mathf.Sin(Mathf.PI * t);
-                star.transform.localPosition = new Vector3(Mathf.Lerp(start.x, end.x, t * (2f - t)),
-                    Mathf.Lerp(start.y, end.y, t) + rise * arc);
-                parts[1].transform.localScale = Vector3.one * (Mathf.Lerp(fromScale, 1f, t) * (size + grow * arc) / size);
+                star.Place(new Vector2(Mathf.Lerp(start.x, end.x, OutQuad(t)), Mathf.Lerp(start.y, end.y, t) + rise * arc),
+                    Mathf.Lerp(fromScale, 1f, t) * (size + grow * arc) / size);
             }
 
-            star.SetActive(true);
             Move(0f);
             var arrived = new UniTaskCompletionSource();
             var tween = DOVirtual.Float(0f, 1f, m_settings.StarSeconds, Move).SetEase(Ease.Linear).SetTarget(star).SetLink(gameObject)
@@ -269,7 +265,7 @@ namespace GameLogic
             }
             finally
             {
-                UnityEngine.Object.Destroy(star);
+                star.Destroy();
             }
         }
 

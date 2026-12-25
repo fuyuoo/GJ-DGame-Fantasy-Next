@@ -30,9 +30,11 @@ namespace GameLogic
 		private Button m_btnAssistReady;
 		private CanvasGroup m_canvasGroupAssistNotice;
 		private Text m_textAssistNotice;
-		private Transform m_tfAssistNoticeGlints;
+		private Image m_imgAssistNoticeGlintRight;
+		private Image m_imgAssistNoticeGlintBottom;
+		private Image m_imgAssistNoticeRibbonGlint;
 		private Button m_btnAssistNotice;
-		private GameObject m_goAssistStarFly;
+		private GameObject m_itemAssistStarFly;
 
 		protected override void ScriptGenerator()
 		{
@@ -52,9 +54,11 @@ namespace GameLogic
 			m_btnAssistReady = m_bindComponent.GetComponent<Button>(12);
 			m_canvasGroupAssistNotice = m_bindComponent.GetComponent<CanvasGroup>(13);
 			m_textAssistNotice = m_bindComponent.GetComponent<Text>(14);
-			m_tfAssistNoticeGlints = m_bindComponent.GetComponent<Transform>(15);
-			m_btnAssistNotice = m_bindComponent.GetComponent<Button>(16);
-			m_goAssistStarFly = m_bindComponent.GetComponent<RectTransform>(17).gameObject;
+			m_imgAssistNoticeGlintRight = m_bindComponent.GetComponent<Image>(15);
+			m_imgAssistNoticeGlintBottom = m_bindComponent.GetComponent<Image>(16);
+			m_imgAssistNoticeRibbonGlint = m_bindComponent.GetComponent<Image>(17);
+			m_btnAssistNotice = m_bindComponent.GetComponent<Button>(18);
+			m_itemAssistStarFly = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
 			m_btnAssistIdle.onClick.AddListener(OnClickAssistIdleBtn);
 			m_btnAssistReady.onClick.AddListener(OnClickAssistReadyBtn);
 			m_btnAssistNotice.onClick.AddListener(OnClickAssistNoticeBtn);
