@@ -50,7 +50,8 @@ internal static class PresentationQueueCases
     }
 
     /// <summary>
-    /// 道具的五种事件：用掉的道具、卷入的棋子锁所在的格，合成锁两格，产物锁落点格，只作落点的格不锁；进临时奖励仓的产物记一件未落地。
+    /// 道具的六种事件：用掉的道具、卷入的棋子锁所在的格，合成锁两格，产物和蝴蝶补件锁落点格，只作落点或来源的格不锁；
+    /// 进临时奖励仓的各记一件未落地。
     /// </summary>
     private static void ToolEventsLockTheirCellsAndCountTheDepot()
     {
@@ -60,9 +61,11 @@ internal static class PresentationQueueCases
             new MergeEvent(MergeEventKind.ToolMerged, 2, 3, 7, 1),
             new MergeEvent(MergeEventKind.PieceSwept, 4, 4, 5, 1),
             new MergeEvent(MergeEventKind.ToolProduced, -1, 5, 7, 0),
-            new MergeEvent(MergeEventKind.ToolProduced, -1, -1, 7, 1));
-        Check.Sequence([0, 1, 2, 3, 4, 5], Enumerable.Range(0, 9).Where(probe.Queue.IsLocked), "播放中锁定的格子");
-        Check.Equal(1, probe.Queue.PendingDepot, "落地前未落地临时奖励仓件数");
+            new MergeEvent(MergeEventKind.ToolProduced, -1, -1, 7, 1),
+            new MergeEvent(MergeEventKind.ButterflyFilled, 8, 6, 7, 101),
+            new MergeEvent(MergeEventKind.ButterflyFilled, 8, -1, 7, 101));
+        Check.Sequence([0, 1, 2, 3, 4, 5, 6], Enumerable.Range(0, 9).Where(probe.Queue.IsLocked), "播放中锁定的格子");
+        Check.Equal(2, probe.Queue.PendingDepot, "落地前未落地临时奖励仓件数");
         probe.View.Plays.Single().Complete(faulted: true);
         Check.True(probe.Queue.Idle, "任务结束");
         Check.Equal(0, probe.Queue.PendingDepot, "落地后未落地临时奖励仓件数");

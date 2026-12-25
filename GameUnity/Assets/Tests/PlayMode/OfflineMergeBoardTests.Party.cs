@@ -262,7 +262,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 第 0 单要升级出来的 503，第 1 单要合成出来的 307，第 2 单要的 304 开局就有。派对中前两单没有绿勾、特效，也不往前排；
-    /// 格子底板在棋子显示出来后就变成已凑齐。结束后两单各播一次反馈。
+    /// 格子底板在棋子显示出来后就垫上；升级出三件 503，只有留给第 0 单的那件（列在前）垫底，多出来的两件不垫。结束后两单各播一次反馈。
     /// </summary>
     [UnityTest]
     public IEnumerator PartyDelaysDeliverableFeedback() =>
@@ -270,7 +270,8 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator PartyDeliverableSteps(IMergeBoardSession session)
     {
-        const int upgraded = 46, ready = 3;
+        const int upgraded = 15, ready = 3;
+        int[] spares = { 5, 46 };
         yield return WaitForPlacement();
         var cards = Enumerable.Range(0, 3).Select(index => Find($"MergeOrder{index}")).ToArray();
         string[] InOrder() => cards.OrderBy(card => ((RectTransform)card.transform).anchoredPosition.x).Select(card => card.name).ToArray();
@@ -279,9 +280,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForBadges((ready, BADGE_READY));
 
         var board = StartParty(session);
-        Assert.That(session.State.Cells[upgraded], Is.EqualTo(503), "逻辑已经升级");
+        Assert.That(spares.Append(upgraded).Select(cell => session.State.Cells[cell]), Is.All.EqualTo(503), "逻辑已经升级");
         float mergedShown = -1, upgradedShown = -1;
         bool mergedReady = false, upgradedReady = false;
+        int shots = 0;
         while (!board.Idle)
         {
             for (int index = 0; index < 2; index++)
@@ -296,8 +298,11 @@ public sealed partial class OfflineMergeBoardTests
                 upgradedShown = Time.time;
             var badges = ShownBadges();
             Assert.That(upgradedShown >= 0 || badges.All(badge => badge.Item1 != upgraded), Is.True, "升级前这一格没有底板");
+            Assert.That(badges.Any(badge => spares.Contains(badge.Item1)), Is.False, "多出来的同款不垫底");
             mergedReady |= mergedShown >= 0 && badges.Contains((PARTY_AT, BADGE_READY));
             upgradedReady |= upgradedShown >= 0 && badges.Contains((upgraded, BADGE_READY));
+            if (Shooting && shots < (mergedReady ? 1 : 0) + (upgradedReady ? 1 : 0))
+                yield return Capture($"order-badge-party-{++shots}");
             yield return null;
         }
         Assert.That(mergedReady && upgradedReady, Is.True, "派对中，合成与升级出来的棋子显示后底板就是已凑齐");

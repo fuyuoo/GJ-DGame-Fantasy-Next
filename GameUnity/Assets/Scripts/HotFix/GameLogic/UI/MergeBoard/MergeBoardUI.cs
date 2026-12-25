@@ -104,7 +104,7 @@ namespace GameLogic
             };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig(),
                 CreateGuideWatch(session));
-            // 链卡同步取订单底图。先缓存两种共用底图，避免同帧棋盘格的异步 SetSprite 尚未完成时重复注册。
+            // 链卡同步取订单底图，先缓存两种。
             m_icons.Get(MergeOrderBar.ORDER_PARTIAL);
             m_icons.Get(MergeOrderBar.ORDER_READY);
             m_detailPage = new MergePieceDetailPage
@@ -126,8 +126,8 @@ namespace GameLogic
             var bag = new MergeBagButton((RectTransform)m_btnBag.transform, m_imgBagDoor, m_icons.Get(MergeBagButton.DOOR_OPEN),
                 m_goBagDropReady, m_goBagStore);
             m_backpackData = new MergeBackpackData { ViewLogic = m_viewLogic, BagButton = bag.Rect, Opened = bag.SetBackpackOpen };
-            m_grid = new MergeBoardGrid(this, m_rectBoard, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
-                m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
+            m_grid = new MergeBoardGrid(this, m_rectBoard, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_orderBar.OrderAt,
+                m_viewLogic, m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
             var resourceTargets = new Dictionary<RewardType, Transform>
             {
                 [RewardType.Stamina] = m_tfEnergyImg,
@@ -147,7 +147,10 @@ namespace GameLogic
                 new[] { (RectTransform)m_btnDay.transform, (RectTransform)m_btnBoardGm.transform, m_assist.rectTransform }, () => m_viewData);
             InitializeDiary();
             if (Rules.Tools.StylerPieceId != 0)
-                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, gameObject.GetCancellationTokenOnDestroy()).Forget();
+            {
+                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, Rules.Tools.Butterfly.PieceId,
+                    gameObject.GetCancellationTokenOnDestroy()).Forget();
+            }
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -635,6 +638,12 @@ namespace GameLogic
         }
 
         internal MergeRules Rules => m_viewLogic.Session.Rules;
+
+        /// <summary>订单栏，整段表现聚焦目标订单时用。</summary>
+        internal MergeOrderBar OrderBar => m_orderBar;
+
+        /// <summary>这一格现在显示的棋子，没有为 0。</summary>
+        internal int ShownPiece(int cell) => m_viewData.Cells[cell].Piece;
 
         // 正式的整段表现接在这里：道具（#579）、领取应援礼盒（#588）、升级派对（#595）；一条指令至多命中一种。
         IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) =>

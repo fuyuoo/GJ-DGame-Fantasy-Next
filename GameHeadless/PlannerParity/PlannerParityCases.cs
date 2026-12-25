@@ -10,7 +10,8 @@ internal static class PlannerParityCases
     public static FixedCase[] Run()
     {
         var order = PlannerParity.Load("order.json");
-        return [Stream(order), Orders(order), CellChanges(order), Tools(PlannerParity.Load("tool.json")),
+        return [Stream(order), Orders(order), CellChanges(order), Tools("tool-planner-parity", PlannerParity.Load("tool.json")),
+            Tools("tool-butterfly-parity", PlannerParity.Load("butterfly.json")),
             Party(PlannerParity.Load("party.json")), Assist(PlannerParity.Load("assist.json"))];
     }
 
@@ -102,14 +103,18 @@ internal static class PlannerParityCases
         });
 
     /// <summary>
-    /// 道具用在随机棋盘上：五种效果各 20 个成功的局面，另有几个拒绝的。局面名列出它覆盖到的情况，含义见 <c>tool-scenes.mjs</c>。
-    /// 除局面本身，还比对逐轮配对和卷入、扣掉、飞回、产物落点的先后，以及预览与执行是否一致。
+    /// 道具用在随机棋盘上：每种用法 20 个成功的局面，另有几个拒绝的。局面名列出它覆盖到的情况，含义见 <c>tool-scenes.mjs</c>、
+    /// <c>butterfly-scenes.mjs</c>。除局面本身，还比对逐轮配对、蝴蝶补件和卷入、扣掉、飞回、产物落点的先后，以及预览与执行是否一致。
     /// </summary>
-    private static FixedCase Tools(PlannerParity data) => Case("tool-planner-parity", data.Scenes.Select(scene =>
+    private static FixedCase Tools(string name, PlannerParity data) => Case(name, data.Scenes.Select(scene =>
         (scene.Name, string.Join("；", data.Differences(scene, ToolCommand, (planned, events, report) =>
         {
-            string wanted = string.Join("; ", planned.SelectMany(item =>
-                item.GetProperty("type").GetString() == "magnet" ? PlannedMagnet(item) : PlannedWind(item)));
+            string wanted = string.Join("; ", planned.SelectMany(item => item.GetProperty("type").GetString() switch
+            {
+                "magnet" => PlannedMagnet(item),
+                "butterfly" => PlannedButterfly(item),
+                _ => PlannedWind(item)
+            }));
             string got = string.Join("; ", events.Select(RuleCases.EventText));
             if (wanted != got)
                 report($"事件 策划版 {wanted} 工程 {got}");
@@ -120,10 +125,49 @@ internal static class PlannerParityCases
         "wind" => MergeCommand.UseStyler(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32(),
             operation.TryGetProperty("other", out var other) ? other.GetInt32() : MergeCommand.NoOtherStyler),
         "magnet" => MergeCommand.UseMagnet(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32()),
+        "butterfly" => MergeCommand.UseButterfly(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32(),
+            operation.TryGetProperty("order", out var order) ? order.GetInt32() : MergeCommand.AnyOrder),
         var type => throw new JsonException($"对照数据里有未知的道具操作 {type}")
     };
 
     private static int Number(JsonElement item, string name) => item.GetProperty(name).GetInt32();
+
+    /// <summary>策划版的一条蝴蝶事件，写成工程依次发出的事件。</summary>
+    private static IEnumerable<string> PlannedButterfly(JsonElement butterfly)
+    {
+        int target = Number(butterfly, "j");
+        var tools = butterfly.GetProperty("tools");
+        string variant = butterfly.GetProperty("variant").GetString()!;
+        string effect = variant switch
+        {
+            "single" => "Butterfly", "double" => "TwinButterfly", "wind" => "ButterflyWind", "magnet" => "ButterflyMagnet",
+            _ => throw new JsonException($"对照数据里有未知的蝴蝶效果 {variant}")
+        };
+        yield return $"Tool {effect} {tools[0]} {Number(butterfly, "i")}>{target}";
+        if (variant != "single")
+            yield return $"Tool2 {tools[1]} {target}>{target}";
+        if (variant == "magnet")
+        {
+            // 四合二、二合一：第 4 件并入第 1 件，第 3 件并入第 2 件，第 2 件并入第 1 件；steps 是材料和两次合成的结果。
+            var (source, steps) = (butterfly.GetProperty("source"), butterfly.GetProperty("steps"));
+            yield return $"ToolMerge r1 {source[3]}>{source[0]} ={steps[1]}";
+            yield return $"ToolMerge r1 {source[2]}>{source[1]} ={steps[1]}";
+            yield return $"ToolMerge r2 {source[1]}>{source[0]} ={steps[2]}";
+        }
+        int? center = null;
+        if (variant == "wind")
+        {
+            var wind = butterfly.GetProperty("wind");
+            center = Number(wind, "center");
+            foreach (string item in PlannedSweep(wind))
+                yield return item;
+        }
+        foreach (var item in butterfly.GetProperty("results").EnumerateArray())
+        {
+            int landing = Number(item, "i");
+            yield return $"Fill {Number(item, "id")} {center ?? landing}>{(landing < 0 ? "depot" : landing)} #{Number(item, "order")}";
+        }
+    }
 
     /// <summary>策划版的一条磁铁事件，写成工程依次发出的事件。</summary>
     private static IEnumerable<string> PlannedMagnet(JsonElement magnet)
@@ -162,12 +206,18 @@ internal static class PlannerParityCases
     /// <summary>策划版事件里造型机结算的部分：卷入和产物。</summary>
     private static IEnumerable<string> PlannedConversion(JsonElement wind)
     {
-        var back = wind.GetProperty("back").EnumerateArray().Select(item => Number(item, "i")).ToHashSet();
-        foreach (var item in wind.GetProperty("list").EnumerateArray())
-            yield return $"Sweep {Number(item, "from")} from {Number(item, "i")}{(back.Contains(Number(item, "i")) ? " back" : "")}";
+        foreach (string item in PlannedSweep(wind))
+            yield return item;
         int index = 0;
         foreach (var item in wind.GetProperty("goods").EnumerateArray())
             yield return $"Produce {index++} {Number(item, "id")}>{(Number(item, "i") < 0 ? "depot" : Number(item, "i"))}";
+    }
+
+    private static IEnumerable<string> PlannedSweep(JsonElement wind)
+    {
+        var back = wind.GetProperty("back").EnumerateArray().Select(item => Number(item, "i")).ToHashSet();
+        foreach (var item in wind.GetProperty("list").EnumerateArray())
+            yield return $"Sweep {Number(item, "from")} from {Number(item, "i")}{(back.Contains(Number(item, "i")) ? " back" : "")}";
     }
 
     /// <summary>

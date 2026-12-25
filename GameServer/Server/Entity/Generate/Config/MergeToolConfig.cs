@@ -31,6 +31,16 @@ public sealed partial class MergeToolConfig : Luban.BeanBase
         SweepMaxLevel = _buf.ReadInt();
         ValueNumerator = _buf.ReadInt();
         ValueDenominator = _buf.ReadInt();
+        ButterflyPieceId = _buf.ReadInt();
+        ButterflyPieceId_Ref = null;
+        {int n0 = _buf.ReadSize(); ButterflyLevelGaps = new System.Collections.Generic.List<MergeToolLevelGap>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeToolLevelGap _e0;  _e0 = global::GameProto.MergeToolLevelGap.DeserializeMergeToolLevelGap(_buf); ButterflyLevelGaps.Add(_e0);}}
+        ButterflyTwinFills = _buf.ReadInt();
+        {int n0 = _buf.ReadSize(); ButterflyTwinAnchors = new System.Collections.Generic.List<MergeBoardPoint>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeBoardPoint _e0;  _e0 = global::GameProto.MergeBoardPoint.DeserializeMergeBoardPoint(_buf); ButterflyTwinAnchors.Add(_e0);}}
+        ButterflySpreadDistance = _buf.ReadInt();
+        ButterflySpreadWeight = _buf.ReadInt();
+        ButterflyWindFillWeight = _buf.ReadInt();
+        ButterflyWindSweptWeight = _buf.ReadInt();
+        ButterflyWindValueWeight = _buf.ReadInt();
     }
 
     public static MergeToolConfig DeserializeMergeToolConfig(ByteBuf _buf)
@@ -72,6 +82,43 @@ public sealed partial class MergeToolConfig : Luban.BeanBase
     /// 价值系数的分母
     /// </summary>
     public int ValueDenominator;
+    /// <summary>
+    /// 蝴蝶发夹的棋子 ID（道具棋子），与造型机、磁铁不同
+    /// </summary>
+    public int ButterflyPieceId;
+    public MergePieceConfig ButterflyPieceId_Ref;
+    /// <summary>
+    /// 蝴蝶的跨级上限：目标等级下限,最多跨几级；按下限从大到小排，取第一条符合的，最后一条下限为 1
+    /// </summary>
+    public System.Collections.Generic.List<MergeToolLevelGap> ButterflyLevelGaps;
+    /// <summary>
+    /// 双蝶最多补几件
+    /// </summary>
+    public int ButterflyTwinFills;
+    /// <summary>
+    /// 双蝶落点参考格（列,行，从 0 起）：第 n 件材料优先选离第 n 个近的；不少于双蝶件数，都在棋盘内
+    /// </summary>
+    public System.Collections.Generic.List<MergeBoardPoint> ButterflyTwinAnchors;
+    /// <summary>
+    /// 双蝶落点分散距离（格）：离已选材料不到这么远时扣分，格距为列差加行差
+    /// </summary>
+    public int ButterflySpreadDistance;
+    /// <summary>
+    /// 双蝶落点分散权重：比分散距离每近一格，等于离参考格远这么多格
+    /// </summary>
+    public int ButterflySpreadWeight;
+    /// <summary>
+    /// 蝶加造型机的区域评分：每补一件的分
+    /// </summary>
+    public int ButterflyWindFillWeight;
+    /// <summary>
+    /// 蝶加造型机的区域评分：每卷入一件的分
+    /// </summary>
+    public int ButterflyWindSweptWeight;
+    /// <summary>
+    /// 蝶加造型机的区域评分：卷入的总价值每 1 点的分
+    /// </summary>
+    public int ButterflyWindValueWeight;
 
     public const int __ID__ = 1991874866;
     public override int GetTypeId() => __ID__;
@@ -80,6 +127,9 @@ public sealed partial class MergeToolConfig : Luban.BeanBase
     {
         StylerPieceId_Ref = tables.TbMergePieceConfig.GetOrDefaultNoStatic(StylerPieceId);
         MagnetPieceId_Ref = tables.TbMergePieceConfig.GetOrDefaultNoStatic(MagnetPieceId);
+        ButterflyPieceId_Ref = tables.TbMergePieceConfig.GetOrDefaultNoStatic(ButterflyPieceId);
+        foreach (var _e in ButterflyLevelGaps) { _e?.ResolveRef(tables); }
+        foreach (var _e in ButterflyTwinAnchors) { _e?.ResolveRef(tables); }
     }
 
     private void CopyToBase(MergeToolConfig other)
@@ -92,6 +142,15 @@ public sealed partial class MergeToolConfig : Luban.BeanBase
         other.SweepMaxLevel = SweepMaxLevel;
         other.ValueNumerator = ValueNumerator;
         other.ValueDenominator = ValueDenominator;
+        other.ButterflyPieceId = ButterflyPieceId;
+        other.ButterflyLevelGaps = ButterflyLevelGaps == null ? null : new System.Collections.Generic.List<MergeToolLevelGap>(); if (ButterflyLevelGaps != null) foreach (var _e in ButterflyLevelGaps) { other.ButterflyLevelGaps.Add(_e == null ? null : (MergeToolLevelGap)_e.DeepCopyObject()); }
+        other.ButterflyTwinFills = ButterflyTwinFills;
+        other.ButterflyTwinAnchors = ButterflyTwinAnchors == null ? null : new System.Collections.Generic.List<MergeBoardPoint>(); if (ButterflyTwinAnchors != null) foreach (var _e in ButterflyTwinAnchors) { other.ButterflyTwinAnchors.Add(_e == null ? null : (MergeBoardPoint)_e.DeepCopyObject()); }
+        other.ButterflySpreadDistance = ButterflySpreadDistance;
+        other.ButterflySpreadWeight = ButterflySpreadWeight;
+        other.ButterflyWindFillWeight = ButterflyWindFillWeight;
+        other.ButterflyWindSweptWeight = ButterflyWindSweptWeight;
+        other.ButterflyWindValueWeight = ButterflyWindValueWeight;
     }
 
 
@@ -127,6 +186,15 @@ public sealed partial class MergeToolConfig : Luban.BeanBase
         + "SweepMaxLevel:" + SweepMaxLevel + ","
         + "ValueNumerator:" + ValueNumerator + ","
         + "ValueDenominator:" + ValueDenominator + ","
+        + "ButterflyPieceId:" + ButterflyPieceId + ","
+        + "ButterflyLevelGaps:" + Luban.StringUtil.CollectionToString(ButterflyLevelGaps) + ","
+        + "ButterflyTwinFills:" + ButterflyTwinFills + ","
+        + "ButterflyTwinAnchors:" + Luban.StringUtil.CollectionToString(ButterflyTwinAnchors) + ","
+        + "ButterflySpreadDistance:" + ButterflySpreadDistance + ","
+        + "ButterflySpreadWeight:" + ButterflySpreadWeight + ","
+        + "ButterflyWindFillWeight:" + ButterflyWindFillWeight + ","
+        + "ButterflyWindSweptWeight:" + ButterflyWindSweptWeight + ","
+        + "ButterflyWindValueWeight:" + ButterflyWindValueWeight + ","
         + "}";
     }
 }

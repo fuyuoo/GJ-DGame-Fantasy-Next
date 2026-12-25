@@ -74,9 +74,45 @@ public partial class TbMergeToolConfig
     /// </summary>
      public static float StackHoldSeconds => Instance._data.StackHoldSeconds;
     /// <summary>
-    /// 道具表现的动画速度（倍，正数）：只作用于单风、双风，以及磁力龙卷起风之后；单磁铁、双磁铁和龙卷起风前的吸合不受影响
+    /// 道具表现的动画速度（倍，正数）：只作用于单风、双风，磁力龙卷起风之后，以及蝶舞旋风（蝶加造型机）旋风出现之后；单磁铁、双磁铁、龙卷起风前的吸合和其他蝴蝶用法不受影响
     /// </summary>
      public static float ShowSpeed => Instance._data.ShowSpeed;
+    /// <summary>
+    /// 蝴蝶发夹的棋子 ID（道具棋子），与造型机、磁铁不同
+    /// </summary>
+     public static int ButterflyPieceId => Instance._data.ButterflyPieceId;
+    /// <summary>
+    /// 蝴蝶的跨级上限：目标等级下限,最多跨几级；按下限从大到小排，取第一条符合的，最后一条下限为 1
+    /// </summary>
+     public static System.Collections.Generic.List<MergeToolLevelGap> ButterflyLevelGaps => Instance._data.ButterflyLevelGaps;
+    /// <summary>
+    /// 双蝶最多补几件
+    /// </summary>
+     public static int ButterflyTwinFills => Instance._data.ButterflyTwinFills;
+    /// <summary>
+    /// 双蝶落点参考格（列,行，从 0 起）：第 n 件材料优先选离第 n 个近的；不少于双蝶件数，都在棋盘内
+    /// </summary>
+     public static System.Collections.Generic.List<MergeBoardPoint> ButterflyTwinAnchors => Instance._data.ButterflyTwinAnchors;
+    /// <summary>
+    /// 双蝶落点分散距离（格）：离已选材料不到这么远时扣分，格距为列差加行差
+    /// </summary>
+     public static int ButterflySpreadDistance => Instance._data.ButterflySpreadDistance;
+    /// <summary>
+    /// 双蝶落点分散权重：比分散距离每近一格，等于离参考格远这么多格
+    /// </summary>
+     public static int ButterflySpreadWeight => Instance._data.ButterflySpreadWeight;
+    /// <summary>
+    /// 蝶加造型机的区域评分：每补一件的分
+    /// </summary>
+     public static int ButterflyWindFillWeight => Instance._data.ButterflyWindFillWeight;
+    /// <summary>
+    /// 蝶加造型机的区域评分：每卷入一件的分
+    /// </summary>
+     public static int ButterflyWindSweptWeight => Instance._data.ButterflyWindSweptWeight;
+    /// <summary>
+    /// 蝶加造型机的区域评分：卷入的总价值每 1 点的分
+    /// </summary>
+     public static int ButterflyWindValueWeight => Instance._data.ButterflyWindValueWeight;
     
     public void ResolveRef(Tables tables)
     {

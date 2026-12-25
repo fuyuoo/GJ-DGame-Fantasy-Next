@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 
 namespace GameLogic
@@ -13,7 +14,7 @@ namespace GameLogic
     {
         // 整段缩到看不见：不能缩到 0，否则遮罩为空，风柱不会真的画，着色器仍留到第一次使用时才准备。
         private const float WARM_SCALE = 1e-4f;
-        // 满盘的双风和磁力龙卷各走一遍，每帧一步。
+        // 满盘的双风、磁力龙卷、双蝶和蝶加造型机各走一遍，每帧一步。
         private const int WARM_FRAMES = 30;
 
         // 要提前载入的音效；命中音和破空声各占连着的几个编号，与 PlayCues 的取法一致。
@@ -22,7 +23,8 @@ namespace GameLogic
                 SOUND_WIND, SOUND_TWIN_WIND, SOUND_CHARGE, SOUND_CHIME, SOUND_STORM_SPIN, SOUND_STORM_BLAST, SOUND_STORM_TICK
             }
             .Concat(Enumerable.Range(SOUND_HIT, MergeToolMagnetPlan.HIT_PITCHES))
-            .Concat(Enumerable.Range(SOUND_SWISH, MergeToolMagnetPlan.SWISH_LENGTHS)).ToArray();
+            .Concat(Enumerable.Range(SOUND_SWISH, MergeToolMagnetPlan.SWISH_LENGTHS))
+            .Concat(Enumerable.Range(SOUND_BUTTERFLY_START, SOUND_BUTTERFLY_COUNT)).ToArray();
 
         private readonly List<AudioClip> m_clips = new();
         private Vector3 m_stageScale;
@@ -33,7 +35,8 @@ namespace GameLogic
         /// </summary>
         /// <param name="styler">造型机的棋子编号，占住全部格子当作卷入的棋子。</param>
         /// <param name="magnet">磁铁的棋子编号，没有登记时为 0，不走龙卷。</param>
-        internal async UniTask Warm(int styler, int magnet, CancellationToken token)
+        /// <param name="butterfly">蝴蝶发夹的棋子编号，没有登记时为 0，不走蝴蝶。</param>
+        internal async UniTask Warm(int styler, int magnet, int butterfly, CancellationToken token)
         {
             var pieces = Enumerable.Range(0, m_columns * m_rows).Select(cell => new MergeToolPiece(cell, styler)).ToArray();
             m_wind = MergeToolWindPlan.Create(m_columns, new MergeToolArea(m_columns, m_rows, pieces.Length / 2, m_columns, m_rows),
@@ -52,6 +55,25 @@ namespace GameLogic
                 PrepareMagnet(MergeToolMagnetPlan.Create(pieces.Length / 2, true, new[] { pairs }, new MergeToolSweep(pieces, pieces, pieces.Length)),
                     magnet, magnet, styler);
                 await Walk(m_magnet.Seconds, DrawMagnet);
+            }
+            if (m_warming && butterfly != 0)
+            {
+                // 双蝶补三件：三只蝴蝶、三句飘字；飘字的字形也在这里进字体图集。
+                var events = new List<MergeEvent>
+                {
+                    new(MergeEventKind.ToolUsed, 0, 1, butterfly, (int)MergeToolEffect.TwinButterfly),
+                    new(MergeEventKind.SecondToolUsed, 1, 1, butterfly, 0)
+                };
+                for (int row = 1; row <= 3; row++)
+                    events.Add(new MergeEvent(MergeEventKind.ButterflyFilled, row * 2 * m_columns, row * 2 * m_columns, styler, 0));
+                PrepareButterfly(MergeToolButterflyPlan.Of(m_columns, m_rows, events, _ => styler, _ => styler, TbMergeToolConfig.ShowSpeed),
+                    butterfly);
+                await Walk(m_butterfly.Seconds, DrawButterfly);
+            }
+            if (m_warming && butterfly != 0)
+            {
+                PrepareButterfly(WarmCyclone(styler, butterfly), butterfly);
+                await Walk(m_butterfly.Seconds, DrawButterfly);
             }
             if (m_warming)
                 Stop();
@@ -74,6 +96,8 @@ namespace GameLogic
                 // 都设为后台解码，不占主线程。
                 clip.LoadAudioData();
             }
+            // 播放的路径也走一遍：同一帧就停，听不到。
+            SoundConfigMgr.Instance.Play(SOUND_BUTTERFLY_START, DGame.AudioType.UISound, false)?.Stop();
 
             async UniTask Walk(float seconds, Action<float> draw)
             {

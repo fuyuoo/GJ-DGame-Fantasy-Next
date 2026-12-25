@@ -16,7 +16,15 @@ namespace DGame.SharedGameplay
         /// <summary>双磁铁：两枚磁铁叠放。</summary>
         TwinMagnet = 4,
         /// <summary>磁力龙卷：磁铁与造型机叠放。</summary>
-        MagnetStorm = 5
+        MagnetStorm = 5,
+        /// <summary>单蝶：一只蝴蝶发夹。</summary>
+        Butterfly = 6,
+        /// <summary>双蝶：两只蝴蝶发夹叠放。</summary>
+        TwinButterfly = 7,
+        /// <summary>蝶加造型机。</summary>
+        ButterflyWind = 8,
+        /// <summary>蝶加磁铁。</summary>
+        ButterflyMagnet = 9
     }
 
     /// <summary>道具棋子配置表（单行）的规则字段。距离单位为格；表现字段只在客户端，不进共享核心。</summary>
@@ -37,10 +45,12 @@ namespace DGame.SharedGameplay
         /// <summary>价值系数的分子：产出预算 = 吸入总价值 × 分子 / 分母，整场只向上取整一次。</summary>
         public int ValueNumerator { get; }
         public int ValueDenominator { get; }
+        public MergeButterflySettings Butterfly { get; }
 
         public MergeToolSettings(int stylerPieceId, int magnetPieceId, int windRadius, int twinWindColumns, int twinWindRows,
-            int sweepMaxLevel, int valueNumerator, int valueDenominator)
+            int sweepMaxLevel, int valueNumerator, int valueDenominator, MergeButterflySettings butterfly)
         {
+            Butterfly = butterfly;
             StylerPieceId = stylerPieceId;
             MagnetPieceId = magnetPieceId;
             WindRadius = windRadius;
@@ -128,18 +138,22 @@ namespace DGame.SharedGameplay
         public bool Effective => Rejection == MergeRejection.None;
         /// <summary>
         /// 磁铁逐轮吸合的各对，同一轮同时合成，按合成目标离落点由近到远排列；没有可配对的或不是磁铁时为空。
-        /// 第一轮各对的格子就是当前棋盘上被吸合的棋子。
+        /// 第一轮各对的格子就是当前棋盘上被吸合的棋子。蝶加磁铁是两轮共三对，最后一对的结果再由 <see cref="Fills"/> 升一级。
         /// </summary>
         public IReadOnlyList<IReadOnlyList<MergeToolPair>> Rounds { get; }
         /// <summary>
-        /// 造型机结算的结果，磁力龙卷的是吸合之后的结算；单磁铁、双磁铁，以及格子不对（越界、格上不是要用的道具）时为 null。
+        /// 造型机结算的结果，磁力龙卷的是吸合之后的结算；其他效果、没有合适区域的蝶加造型机，以及格子不对（越界、格上不是要用的道具）时为 null。
         /// 磁力龙卷只要有吸合就有效，此时这里的 <see cref="MergeWindPlan.Effective"/> 可能为 false，结算照样执行。
+        /// 蝶加造型机的产物就是 <see cref="Fills"/> 的各件，落点和订单在那里。
         /// </summary>
         public MergeWindPlan Wind { get; }
+        /// <summary>蝴蝶补上的各件，按补上的先后；没有效果或不是蝴蝶时为空。</summary>
+        public IReadOnlyList<MergeToolFill> Fills { get; }
 
         internal MergeToolPlan(MergeToolEffect effect, MergeRejection rejection, MergeWindPlan wind,
-            IReadOnlyList<IReadOnlyList<MergeToolPair>> rounds = null)
+            IReadOnlyList<IReadOnlyList<MergeToolPair>> rounds = null, IReadOnlyList<MergeToolFill> fills = null)
         {
+            Fills = fills ?? Array.Empty<MergeToolFill>();
             Effect = effect;
             Rejection = rejection;
             Wind = wind;
@@ -148,7 +162,7 @@ namespace DGame.SharedGameplay
     }
 
     /// <summary>道具棋子的规则：只读的预览查询，以及用同一份结果执行的指令。只有普通格上的道具能用，只有普通格上的普通产品受影响。</summary>
-    public static class MergeTools
+    public static partial class MergeTools
     {
         /// <summary>
         /// 预览造型机，参数同 <see cref="MergeCommand.UseStyler"/>；只读，拖动时可以反复调用。
@@ -242,18 +256,24 @@ namespace DGame.SharedGameplay
                 events.Add(new MergeEvent(MergeEventKind.SecondToolUsed, target, target, state.Pieces[target], 0));
                 state.Put(target, 0, CellState.Empty);
             }
-            for (int round = 0; round < plan.Rounds.Count; round++)
+            ApplyRounds(state, plan.Rounds, events);
+            if (plan.Wind != null)
+                ApplyWind(state, plan.Wind, events);
+            return MergeRejection.None;
+        }
+
+        /// <summary>逐轮落实道具合成，每对一条事件。道具的格子须已清空。</summary>
+        private static void ApplyRounds(MergeState state, IReadOnlyList<IReadOnlyList<MergeToolPair>> rounds, List<MergeEvent> events)
+        {
+            for (int round = 0; round < rounds.Count; round++)
             {
-                foreach (var pair in plan.Rounds[round])
+                foreach (var pair in rounds[round])
                 {
                     state.Put(pair.Source, 0, CellState.Empty);
                     state.Put(pair.Target, pair.Result, CellState.Normal);
                     events.Add(new MergeEvent(MergeEventKind.ToolMerged, pair.Source, pair.Target, pair.Result, round + 1));
                 }
             }
-            if (plan.Wind != null)
-                ApplyWind(state, plan.Wind, events);
-            return MergeRejection.None;
         }
 
         /// <summary>
@@ -376,7 +396,30 @@ namespace DGame.SharedGameplay
             var tools = rules.Tools;
             var area = WindArea(rules, center, twin);
             var reservation = MergeOrders.Reserve(rules, state, cells, states, cellOrder);
+            var sweep = Sweep(rules, state.Width, cells, states, area, reservation.Cells);
+            var products = Produce(rules, reservation.Missing, Budget(tools, sweep.Total), out long cost);
+            return SettleWind(tools, area, sweep, products, cost, cells);
+        }
 
+        /// <summary>范围内卷入的格子（下标升序）、各自的价值和总价值。</summary>
+        private readonly struct WindSweep
+        {
+            public readonly List<int> Cells;
+            public readonly List<int> Values;
+            public readonly int Total;
+
+            public WindSweep(List<int> cells, List<int> values, int total)
+            {
+                Cells = cells;
+                Values = values;
+                Total = total;
+            }
+        }
+
+        /// <summary>找出范围内能卷入的棋子：普通格上没留给订单、等级不超过吸入上限的普通产品。</summary>
+        private static WindSweep Sweep(MergeRules rules, int width, IReadOnlyList<int> cells, IReadOnlyList<CellState> states,
+            MergeToolArea area, IReadOnlyList<int> reserved)
+        {
             var swept = new List<int>();
             var values = new List<int>();
             int total = 0;
@@ -384,11 +427,11 @@ namespace DGame.SharedGameplay
             {
                 for (int x = area.Left; x <= area.Right; x++)
                 {
-                    int cell = y * state.Width + x;
+                    int cell = y * width + x;
                     if (states[cell] != CellState.Normal)
                         continue;
                     var piece = rules.Pieces[cells[cell]];
-                    if (piece.Kind != PieceKind.Product || piece.Level > tools.SweepMaxLevel || reservation.Cells.Contains(cell))
+                    if (piece.Kind != PieceKind.Product || piece.Level > rules.Tools.SweepMaxLevel || reserved.Contains(cell))
                         continue;
                     int value = checked((int)Value(piece.Level));
                     swept.Add(cell);
@@ -396,11 +439,15 @@ namespace DGame.SharedGameplay
                     total = checked(total + value);
                 }
             }
+            return new WindSweep(swept, values, total);
+        }
 
-            long budget = Budget(tools, total);
-            var products = Produce(rules, reservation.Missing, budget, out long cost);
-            var spent = Spend(tools, swept, values, total, cost);
-            return new MergeWindPlan(area, swept, spent, products, cost, IsChange(products, spent, cells));
+        /// <summary>产物定下后选要扣的格子，得出整场结算。<paramref name="cost"/> 是产物的总价值，不能超过预算。</summary>
+        private static MergeWindPlan SettleWind(MergeToolSettings tools, MergeToolArea area, WindSweep sweep, List<int> products,
+            long cost, IReadOnlyList<int> cells)
+        {
+            var spent = Spend(tools, sweep.Cells, sweep.Values, sweep.Total, cost);
+            return new MergeWindPlan(area, sweep.Cells, spent, products, cost, IsChange(products, spent, cells));
         }
 
         /// <summary>
@@ -408,6 +455,27 @@ namespace DGame.SharedGameplay
         /// 道具的格子须已清空。<paramref name="state"/> 的棋盘须与算 <paramref name="plan"/> 时的棋盘相同（道具的格子除外）。
         /// </summary>
         internal static void ApplyWind(MergeState state, MergeWindPlan plan, List<MergeEvent> events)
+        {
+            ApplySweep(state, plan, events);
+            for (int i = 0; i < plan.Products.Count; i++)
+            {
+                int target = i < plan.SpentCells.Count ? plan.SpentCells[i] : MergeCellAccess.FirstEmpty(state);
+                PutProduct(state, target, plan.Products[i]);
+                events.Add(new MergeEvent(MergeEventKind.ToolProduced, -1, target, plan.Products[i], i));
+            }
+        }
+
+        /// <summary>产物放到 <paramref name="target"/>，-1 为进临时奖励仓。</summary>
+        private static void PutProduct(MergeState state, int target, int pieceId)
+        {
+            if (target >= 0)
+                state.Put(target, pieceId, CellState.Normal);
+            else
+                state.RewardDepot.Add(pieceId);
+        }
+
+        /// <summary>落实卷入：每格一条事件，清空被扣的格子。</summary>
+        private static void ApplySweep(MergeState state, MergeWindPlan plan, List<MergeEvent> events)
         {
             int spent = 0;
             foreach (int cell in plan.SweptCells)
@@ -418,15 +486,6 @@ namespace DGame.SharedGameplay
                     continue;
                 state.Put(cell, 0, CellState.Empty);
                 spent++;
-            }
-            for (int i = 0; i < plan.Products.Count; i++)
-            {
-                int target = i < plan.SpentCells.Count ? plan.SpentCells[i] : MergeCellAccess.FirstEmpty(state);
-                if (target >= 0)
-                    state.Put(target, plan.Products[i], CellState.Normal);
-                else
-                    state.RewardDepot.Add(plan.Products[i]);
-                events.Add(new MergeEvent(MergeEventKind.ToolProduced, -1, target, plan.Products[i], i));
             }
         }
 

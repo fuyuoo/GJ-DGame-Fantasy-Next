@@ -16,6 +16,9 @@ namespace GameLogic
         private const float RING_FILL = 0.88f;
         private const float CELL = MergeToolWindPlan.CELL;
 
+        // 白色和奶油色的粒子不转金。粒子的颜色读不回来（见 Emit），发射时给它们这一点纵深作记号，画面上看不出。
+        private const float KEEP_COLOR_Z = 0.01f;
+
         private static readonly Color32 s_cream = new(255, 251, 226, 255);
 
         [SerializeField] private ParticleSystem m_glow;
@@ -45,15 +48,19 @@ namespace GameLogic
             }
         }
 
-        /// <summary>在一点迸发：柔光、两圈光环和向外飞的星、短线、纸片。<paramref name="big"/> 是撞击用的大号，<paramref name="speed"/> 是动画速度。</summary>
-        internal void Burst(float x, float y, Color32 color, bool big, int seed, float speed = 1)
+        /// <summary>在一点迸发：柔光、两圈光环和向外飞的星、短线、纸片。<paramref name="big"/> 是撞击用的大号，<paramref name="speed"/> 是动画速度；
+        /// 粒子的光环线宽不会变细，要变细的由调用方自己画，<paramref name="rings"/> 给 false。</summary>
+        internal void Burst(float x, float y, Color32 color, bool big, int seed, float speed = 1, bool rings = true)
         {
             float scale = big ? 1.95f : 1f, unit = scale * CELL, seconds = BURST_SECONDS / speed;
             var center = new Vector2(x, y);
             Emit(m_glow, center, default, 2 * 1.34f * unit, 0, color, seconds);
             Emit(m_flash, center, default, 2 * 0.8f * unit, 0, s_white, seconds / 3.5f);
-            Emit(m_ring, center, default, 2 * 0.92f * unit / RING_FILL, 0, color, seconds * 0.6f);
-            Emit(m_innerRing, center, default, 2 * 0.89f * unit / RING_FILL, 0, s_white, seconds * 0.6f);
+            if (rings)
+            {
+                Emit(m_ring, center, default, 2 * 0.92f * unit / RING_FILL, 0, color, seconds * 0.6f);
+                Emit(m_innerRing, center, default, 2 * 0.89f * unit / RING_FILL, 0, s_white, seconds * 0.6f);
+            }
             int count = big ? 26 : 10;
             for (int i = 0; i < count; i++)
             {
@@ -99,14 +106,11 @@ namespace GameLogic
                 int count = system.GetParticles(m_particles);
                 for (int i = 0; i < count; i++)
                 {
-                    var color = m_particles[i].startColor;
-                    if (!Same(color, s_white) && !Same(color, s_cream))
+                    if (m_particles[i].position.z == 0)
                         m_particles[i].startColor = s_gold;
                 }
                 system.SetParticles(m_particles, count);
             }
-
-            static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
         }
 
         /// <summary>停下并清掉全部粒子。</summary>
@@ -117,20 +121,27 @@ namespace GameLogic
         }
 
         // 位移按 1 − (1 − t)³ 走完：初速是平均速度，速度倍率曲线在各系统的 Velocity over Lifetime 上。
+        // 安装包 b3-a1 裁掉了 EmitParams 的全部赋值、Particle.rotation 和读 startColor，所以自己填好整颗粒子，用旧的 Emit(Particle) 发。
         private static void Emit(ParticleSystem system, Vector2 position, Vector2 travel, float size, float angle, Color32 color, float seconds)
         {
-            var parameters = new ParticleSystem.EmitParams
+            bool keepColor = Same(color, s_white) || Same(color, s_cream);
+            var particle = new ParticleSystem.Particle
             {
-                position = new Vector3(position.x, -position.y),
+                position = new Vector3(position.x, -position.y, keepColor ? KEEP_COLOR_Z : 0),
                 velocity = new Vector3(travel.x, -travel.y) / seconds,
                 startLifetime = seconds,
+                remainingLifetime = seconds,
                 startSize = size,
-                rotation = angle * Mathf.Rad2Deg,
+                rotation3D = new Vector3(0, 0, angle * Mathf.Rad2Deg),
                 startColor = color
             };
-            system.Emit(parameters, 1);
+#pragma warning disable CS0618
+            system.Emit(particle);
+#pragma warning restore CS0618
             // 粒子由 UIParticle 每帧推进；发射会让系统自己也播起来，不停下就多走一帧，连着迸发时越走越快。
             system.Pause(false);
+
+            static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
         }
     }
 }

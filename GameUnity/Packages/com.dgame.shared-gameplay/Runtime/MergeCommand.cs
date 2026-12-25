@@ -81,6 +81,14 @@ namespace DGame.SharedGameplay
         ToolNotMovable,
         /// <summary>道具用在这里没有效果：道具保留，状态不变。</summary>
         ToolNoEffect,
+        /// <summary>蝴蝶：在场订单没有缺件。以下四种都保留道具，状态不变。</summary>
+        ToolNoMissing,
+        /// <summary>蝶加磁铁：没有够 4 件的低三级同款。</summary>
+        ToolNoMergeMaterial,
+        /// <summary>蝶加造型机：没有能补齐订单的区域。</summary>
+        ToolNoWindArea,
+        /// <summary>蝴蝶：没有匹配的材料，包括目标是空格、指定的订单在候场或已备齐。</summary>
+        ToolNoMaterial,
         /// <summary>粉丝应援未解锁，或已经全部完成（见 <see cref="MergeAssist.IsUnlocked"/>）。</summary>
         AssistLocked,
         /// <summary>今天领取的应援礼盒已到每日上限。</summary>
@@ -123,7 +131,8 @@ namespace DGame.SharedGameplay
         UseStyler = 24,
         UseMagnet = 25,
         ClaimAssistBox = 26,
-        GmAddAssistStars = 28
+        GmAddAssistStars = 28,
+        UseButterfly = 29
     }
 
     /// <summary>
@@ -137,6 +146,8 @@ namespace DGame.SharedGameplay
         public const int FirstEmptyCell = -1;
         /// <summary><see cref="UseStyler"/> 只用一台造型机时，另一台所在格取这个值。</summary>
         public const int NoOtherStyler = -1;
+        /// <summary><see cref="UseButterfly"/> 不指定订单时，订单 ID 取这个值。</summary>
+        public const int AnyOrder = 0;
 
         public MergeCommandType Kind { get; }
         public int A { get; }
@@ -190,6 +201,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.UseMagnet:
                     return 2;
                 case MergeCommandType.UseStyler:
+                case MergeCommandType.UseButterfly:
                 case MergeCommandType.GmPutPiece:
                     return 3;
                 default:
@@ -352,6 +364,15 @@ namespace DGame.SharedGameplay
         public static MergeCommand UseMagnet(int source, int target) => Create(MergeCommandType.UseMagnet, source, target);
 
         /// <summary>
+        /// 使用蝴蝶发夹，把低级材料升成在场订单缺的那件。<paramref name="target"/> 等于 <paramref name="source"/> 时自动选材料，
+        /// 是普通棋子时只用那一件，是另一件道具时叠放（两格里至少一格是发夹，谁叠谁都行）。
+        /// <paramref name="orderId"/> 指定补哪张订单，此时 <paramref name="target"/> 须等于 <paramref name="source"/>；
+        /// 不指定时为 <see cref="AnyOrder"/>。
+        /// </summary>
+        public static MergeCommand UseButterfly(int source, int target, int orderId = AnyOrder) =>
+            Create(MergeCommandType.UseButterfly, source, target, orderId);
+
+        /// <summary>
         /// 领取应援礼盒：材料和一件道具依次放行优先第一个空格，放不下的进临时奖励仓；星数清零。
         /// 能不能领、为什么不能见 <see cref="MergeAssist.CheckClaim"/>。
         /// </summary>
@@ -431,6 +452,11 @@ namespace DGame.SharedGameplay
         PieceSwept = 43,
         /// <summary>道具产出棋子 Piece 到 Target，进临时奖励仓时 Target 为 -1；Value 是序号。入仓只发这一条，不另发 <see cref="RewardStored"/>。</summary>
         ToolProduced = 44,
+        /// <summary>
+        /// 蝴蝶补件：Source 的材料变成订单 Value 缺的棋子 Piece，落在 Target。
+        /// 蝶加造型机时 Source 是区域中心格，进临时奖励仓时 Target 为 -1，不另发 <see cref="ToolProduced"/>、<see cref="RewardStored"/>。
+        /// </summary>
+        ButterflyFilled = 70,
         /// <summary>升级派对：Source 是触发的格子，Piece 是合成结果，Value 是升级件数（可以为 0）；每件的升级事件紧随其后。</summary>
         PartyStarted = 60,
         /// <summary>升级派对把 Target 的棋子 Value 换成 Piece；Source 是触发的格子。</summary>
@@ -491,6 +517,8 @@ namespace DGame.SharedGameplay
         public bool SweptAway => Value == 1;
         /// <summary>道具产物：序号。</summary>
         public int ProductIndex => Value;
+        /// <summary>蝴蝶补件：补的是哪张订单。</summary>
+        public int FilledOrderId => Value;
         /// <summary>升级派对：升级件数。</summary>
         public int UpgradeCount => Value;
         /// <summary>派对升级一件：升级前的棋子。</summary>

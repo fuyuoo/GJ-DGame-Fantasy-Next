@@ -205,6 +205,8 @@ internal sealed class FakeView : IMergeBoardView
     public List<string> Tips { get; } = [];
     /// <summary>每次 Render 收到的“刚变为可交付”订单卡的订单 ID，按收到的顺序累积；用例可清空后再看某一步。</summary>
     public List<int> BecameDeliverable { get; } = [];
+    /// <summary>每次 Render 收到的“排到前面”订单卡的订单 ID，按收到的顺序累积；订单栏据此滑回最前。</summary>
+    public List<int> ComesForward { get; } = [];
     /// <summary>每次 Render 收到的“交付刚被接受”订单卡的订单 ID，按收到的顺序累积。</summary>
     public List<int> DeliveryAccepted { get; } = [];
     /// <summary>每次 Render 收到的“刚进入订单栏”订单卡的订单 ID，按收到的顺序累积。</summary>
@@ -227,6 +229,7 @@ internal sealed class FakeView : IMergeBoardView
         if (data.BagHintPiece != 0)
             BagHints.Add(data.BagHintPiece);
         BecameDeliverable.AddRange(data.Orders.Where(order => order.BecameDeliverable).Select(order => order.OrderId));
+        ComesForward.AddRange(data.Orders.Where(order => order.ComesForward).Select(order => order.OrderId));
         DeliveryAccepted.AddRange(data.Orders.Where(order => order.DeliveryAccepted).Select(order => order.OrderId));
     }
 

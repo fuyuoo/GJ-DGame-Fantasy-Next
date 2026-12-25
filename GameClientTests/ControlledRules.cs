@@ -39,9 +39,13 @@ internal static class ControlledRules
     public const int StageProductChain = 21;
     public const int StageProduct = 70;
     public const int StageProductTop = 71;
-    /// <summary>道具棋子爱心磁铁、星风造型机，各自成链。</summary>
+    /// <summary>道具棋子爱心磁铁、星风造型机、蝴蝶发夹，各自成链。</summary>
     public const int Magnet = 80;
     public const int Styler = 81;
+    public const int Butterfly = 82;
+    /// <summary>四级的链 83→84→85→86，合成不掉落：蝶加磁铁要低三级的同款。</summary>
+    public const int DeepLow = 83;
+    public const int DeepTop = DeepLow + 3;
     public const string GoldResourceText = "detail13";
     /// <summary>货架棋子 45 在链 15 的第 2 级；第 1 级 46 不可售（商城价 0），不在兜底池里。</summary>
     public const int ShelfChainTop = 45;
@@ -210,7 +214,9 @@ internal static class ControlledRules
                 StageEmitter(ProducingEmitter, 5, TopStageEmitter, StageProductTop, Plain, StageProduct, StageProductTop),
                 StageEmitter(TopStageEmitter, 6, 0, StageProduct),
                 Product(StageProduct, StageProductChain, 1, StageProductTop), Product(StageProductTop, StageProductChain, 2, 0),
-                ToolPiece(Magnet, 22), ToolPiece(Styler, 23)
+                ToolPiece(Magnet, 22), ToolPiece(Styler, 23), ToolPiece(Butterfly, 24),
+                Product(DeepLow, 25, 1, DeepLow + 1), Product(DeepLow + 1, 25, 2, DeepLow + 2),
+                Product(DeepLow + 2, 25, 3, DeepTop), Product(DeepTop, 25, 4, 0)
             ],
             // 开关与正式格子状态表相同。列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
             CellStates =
@@ -230,7 +236,10 @@ internal static class ControlledRules
             Schedules = schedules ?? [],
             Shop = shop ?? Shop(),
             Tools = new MergeToolSettings(stylerPieceId: Styler, magnetPieceId: Magnet, windRadius: 1, twinWindColumns: 3,
-                twinWindRows: 4, sweepMaxLevel: 5, valueNumerator: 3, valueDenominator: 2),
+                twinWindRows: 4, sweepMaxLevel: 5, valueNumerator: 3, valueDenominator: 2,
+                butterfly: new MergeButterflySettings(pieceId: Butterfly, levelGaps: [new(8, 1), new(6, 2), new(1, 3)], twinFills: 3,
+                    twinAnchors: [new(0, 0), new(0, 0), new(0, 0)], spreadDistance: 3, spreadWeight: 5, windFillWeight: 10000,
+                    windSweptWeight: 100, windValueWeight: 1)),
             Assist = assist ?? Assist()
         });
     }

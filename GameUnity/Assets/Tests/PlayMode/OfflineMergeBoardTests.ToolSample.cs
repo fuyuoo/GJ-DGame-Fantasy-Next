@@ -23,8 +23,8 @@ public sealed partial class OfflineMergeBoardTests
     private const int TOOL_SAMPLE_FPS = 60;
     private const int MAGNET_FILLER = 301;
 
-    // 起播前后各留半秒静止画面，与策划版的录法相同。
-    private const float TOOL_SAMPLE_PAUSE = 0.5f;
+    // 起播前留半秒静止画面，播完后多录一段，看得到订单栏滑回最前后的反馈；与策划版的录法相同。
+    private const float TOOL_SAMPLE_PAUSE = 0.5f, TOOL_SAMPLE_TAIL = 2.5f;
 
     /// <summary>
     /// 规则在样片局面上算出的卷入与产物就是策划版取样的那一份；播完后整盘解锁，表现节点全部收起、没有残留粒子，棋盘停在最终状态。
@@ -92,17 +92,22 @@ public sealed partial class OfflineMergeBoardTests
     /// <param name="target">放在 <see cref="MergeToolSampleData.Target"/> 格的棋子。</param>
     /// <param name="use">用掉道具，表现随之起播。</param>
     /// <param name="fill">其余各格都放这种棋子，0 为样片的棋盘。</param>
-    private static IEnumerator ToolSample(string name, int source, int target, Action<IMergeBoardSession> use, int fill = 0)
+    private static IEnumerator ToolSample(string name, int source, int target, Action<IMergeBoardSession> use, int fill = 0) =>
+        ToolSample(name, production => ToolSampleRules(production, source, target, fill), use);
+
+    /// <param name="rules">由正式规则换成样片局面的规则。</param>
+    /// <param name="use">用掉道具，表现随之起播。</param>
+    private static IEnumerator ToolSample(string name, Func<MergeRules, MergeRules> rules, Action<IMergeBoardSession> use)
     {
         yield return LoadLogin();
         if (!Directory.Exists(TOOL_SAMPLE_DIRECTORY))
         {
-            yield return OnToolSampleBoard(name, source, target, fill, (session, _) => Quick(session));
+            yield return OnToolSampleBoard(name, rules, (session, _) => Quick(session));
             yield break;
         }
         foreach (string pass in new[] { "first", "again" })
-            yield return OnToolSampleBoard(name, source, target, fill, (session, _) => MeasureToolSample(session, $"{name}-{pass}", use));
-        yield return OnToolSampleBoard(name, source, target, fill, (session, screen) =>
+            yield return OnToolSampleBoard(name, rules, (session, _) => MeasureToolSample(session, $"{name}-{pass}", use));
+        yield return OnToolSampleBoard(name, rules, (session, screen) =>
             RecordToolSample(session, screen, Path.Combine(TOOL_SAMPLE_DIRECTORY, name), use));
 
         IEnumerator Quick(IMergeBoardSession session)
@@ -113,6 +118,10 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     private static IEnumerator OnToolSampleBoard(string name, int source, int target, int fill,
+        Func<IMergeBoardSession, RenderTexture, IEnumerator> steps) =>
+        OnToolSampleBoard(name, production => ToolSampleRules(production, source, target, fill), steps);
+
+    private static IEnumerator OnToolSampleBoard(string name, Func<MergeRules, MergeRules> rules,
         Func<IMergeBoardSession, RenderTexture, IEnumerator> steps)
     {
         var screen = new RenderTexture(1080, 2400, 24) { name = $"tool-{name}" };
@@ -125,7 +134,7 @@ public sealed partial class OfflineMergeBoardTests
                 camera.targetTexture = screen;
             yield return null;
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, ToolSampleRules(production, source, target, fill));
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules(production));
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -168,10 +177,10 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>道具规则和第 1 天的订单换成策划版取样时的，不随正式表调数变化。</summary>
-    private static void ArrangeSampleDay(MergeRuleSources tables)
+    private static void ArrangeSampleDay(MergeRuleSources tables, MergeOrder[] orders = null)
     {
         tables.Tools = MergeToolSampleData.Tools;
-        tables.Orders = MergeToolSampleData.Orders;
+        tables.Orders = orders ?? MergeToolSampleData.Orders;
         tables.Days = new[] { new MergeDay(1, new[] { new RewardEntry(RewardType.Diamond, 0, 1) }, tables.Orders.Select(order => order.Id).ToArray()) };
     }
 
@@ -264,11 +273,11 @@ public sealed partial class OfflineMergeBoardTests
                 var bytes = samples.Reinterpret<byte>(sizeof(float)).ToArray();
                 sound.Write(bytes, 0, bytes.Length);
             };
-            yield return Still();
+            yield return Still(TOOL_SAMPLE_PAUSE);
             Debug.Log($"[ToolSample] 起播前已录 {number} 帧");
             File.WriteAllText(folder + ".start", number.ToString());
             yield return PlayToolSample(session, use, null);
-            yield return Still();
+            yield return Still(TOOL_SAMPLE_TAIL);
             host.OnFrame = null;
             File.WriteAllText(folder + ".audio", $"{AudioSettings.outputSampleRate} {channels}");
         }
@@ -280,9 +289,9 @@ public sealed partial class OfflineMergeBoardTests
             Object.Destroy(pixels);
         }
 
-        static IEnumerator Still()
+        static IEnumerator Still(float seconds)
         {
-            for (int i = 0; i < TOOL_SAMPLE_PAUSE * TOOL_SAMPLE_FPS; i++)
+            for (int i = 0; i < seconds * TOOL_SAMPLE_FPS; i++)
                 yield return null;
         }
     }

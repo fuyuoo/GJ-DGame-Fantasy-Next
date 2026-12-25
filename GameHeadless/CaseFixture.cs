@@ -59,11 +59,19 @@ internal static class CaseFixture
                 discountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
                 discounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
-    /// <summary>道具棋子配置表，默认值取 spec #579 的数值；两种道具默认都没有（0），用到时由用例给出自己棋子表里的道具棋子。</summary>
+    /// <summary>道具棋子配置表，默认值取 spec #579 的数值；几种道具默认都没有（0），用到时由用例给出自己棋子表里的道具棋子。</summary>
     public static MergeToolSettings Tools(int stylerPieceId = 0, int magnetPieceId = 0, int windRadius = 1,
-        int twinWindColumns = 3, int twinWindRows = 4, int sweepMaxLevel = 5, int valueNumerator = 3, int valueDenominator = 2) =>
+        int twinWindColumns = 3, int twinWindRows = 4, int sweepMaxLevel = 5, int valueNumerator = 3, int valueDenominator = 2,
+        MergeButterflySettings? butterfly = null) =>
         new(stylerPieceId, magnetPieceId, windRadius, twinWindColumns, twinWindRows, sweepMaxLevel, valueNumerator,
-            valueDenominator);
+            valueDenominator, butterfly ?? Butterfly());
+
+    /// <summary>道具棋子配置表的蝴蝶字段，默认值取 spec #607 的数值；只有参考格默认都是左上角，多小的棋盘都放得下。</summary>
+    public static MergeButterflySettings Butterfly(int pieceId = 0, ToolLevelGap[]? levelGaps = null, int twinFills = 3,
+        BoardPoint[]? twinAnchors = null, int spreadDistance = 3, int spreadWeight = 5, int windFillWeight = 10000,
+        int windSweptWeight = 100, int windValueWeight = 1) =>
+        new(pieceId, levelGaps ?? [new(8, 1), new(6, 2), new(1, 3)], twinFills, twinAnchors ?? [new(0, 0), new(0, 0), new(0, 0)],
+            spreadDistance, spreadWeight, windFillWeight, windSweptWeight, windValueWeight);
 
     /// <summary>默认应援解锁经营日：大于任何自建夹具的经营日数，攒不到星，道具可以留空、产品链不必凑齐等级。</summary>
     public const int AssistLockedDay = 99;

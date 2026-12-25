@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.UI;
 using static GameLogic.MergeToolWindPlan;
 using AudioType = DGame.AudioType;
 
@@ -107,7 +109,7 @@ namespace GameLogic
             float t = plan.At(seconds);
             AdvanceSteps(t);
             if (!m_warming)
-                PlayCues(t);
+                PlayCues(plan.Cues, t);
             BeginFrame();
 
             foreach (var round in plan.Rounds)
@@ -182,11 +184,11 @@ namespace GameLogic
 
         private void DrawShade(float alpha) => m_under.Panel(0, 0, m_columns * CELL, m_rows * CELL, 0.24f * CELL, s_shade, alpha);
 
-        private void PlayCues(float t)
+        private void PlayCues(IReadOnlyList<MergeToolCue> cues, float t)
         {
-            while (m_nextCue < m_magnet.Cues.Count && m_magnet.Cues[m_nextCue].Time <= t)
+            while (m_nextCue < cues.Count && cues[m_nextCue].Time <= t)
             {
-                var cue = m_magnet.Cues[m_nextCue++];
+                var cue = cues[m_nextCue++];
                 int id = cue.Sound switch
                 {
                     MergeToolSound.Charge => SOUND_CHARGE,
@@ -195,6 +197,14 @@ namespace GameLogic
                     MergeToolSound.StormSpin => SOUND_STORM_SPIN,
                     MergeToolSound.StormBlast => SOUND_STORM_BLAST,
                     MergeToolSound.StormTick => SOUND_STORM_TICK,
+                    MergeToolSound.ButterflyStart => SOUND_BUTTERFLY_START,
+                    MergeToolSound.ButterflyTakeOff => SOUND_BUTTERFLY_TAKE_OFF,
+                    MergeToolSound.ButterflyAim => SOUND_BUTTERFLY_AIM + cue.Index,
+                    MergeToolSound.ButterflyDive => SOUND_BUTTERFLY_DIVE,
+                    MergeToolSound.ButterflyFill => SOUND_BUTTERFLY_FILL + cue.Index,
+                    MergeToolSound.ButterflyWind => SOUND_BUTTERFLY_WIND,
+                    MergeToolSound.ButterflyWindBlast => SOUND_BUTTERFLY_WIND_BLAST,
+                    MergeToolSound.ButterflyWindFill => SOUND_BUTTERFLY_WIND_FILL + cue.Index,
                     _ => SOUND_CHIME
                 };
                 var agent = SoundConfigMgr.Instance.Play(id, AudioType.UISound, false);
@@ -204,10 +214,10 @@ namespace GameLogic
                     agent.Volume *= cue.Volume;
                 if (cue.Sound == MergeToolSound.StormTick)
                     agent.Pitch *= cue.Pitch;
-                // 只有卷起的风声较长，中途打断时要停；散开时它已放完，声道可能给了别的声音。
-                if (cue.Sound == MergeToolSound.StormSpin)
+                // 只有卷起的风声较长，中途打断时要停；龙卷散开、旋风的第一件命中时它已放完，声道可能给了别的声音。
+                if (cue.Sound is MergeToolSound.StormSpin or MergeToolSound.ButterflyWind)
                     m_sound = agent;
-                else if (cue.Sound == MergeToolSound.StormBlast)
+                else if (cue.Sound is MergeToolSound.StormBlast or MergeToolSound.ButterflyWindFill)
                     m_sound = null;
             }
         }
@@ -431,24 +441,30 @@ namespace GameLogic
         // 弹出后往上飘、淡出的一句，<paramref name="size"/> 是策划版的字号（格）。
         private void DrawLabel(int textId, int count, float age, Vector2 place, float size, Color32 line)
         {
-            bool shown = count > 0 && age <= COMBO_SECONDS;
-            if (m_textToolCombo.gameObject.activeSelf != shown)
-                m_textToolCombo.gameObject.SetActive(shown);
-            if (!shown)
-                return;
-            if (m_combo != count)
+            if (count > 0 && m_combo != count)
             {
                 m_combo = count;
                 m_textToolCombo.text = G.R(textId, count);
                 m_labelLine.effectColor = line;
             }
+            FloatLabel(m_textToolCombo, count > 0 ? age : -1, place, size);
+        }
+
+        // 一句飘字此刻的样子，没开始（小于 0）或已飘完时收起。
+        private static void FloatLabel(Text label, float age, Vector2 place, float size)
+        {
+            bool shown = age is >= 0 and <= COMBO_SECONDS;
+            if (label.gameObject.activeSelf != shown)
+                label.gameObject.SetActive(shown);
+            if (!shown)
+                return;
             float u = age / COMBO_SECONDS;
-            var rect = m_textToolCombo.rectTransform;
+            var rect = label.rectTransform;
             rect.anchoredPosition = new Vector2(place.x, -(place.y - 0.49f - u * 0.52f)) * CELL;
             // 模板字号按双磁铁的大小。
             rect.localScale = Vector3.one * (size / 0.61f * Mathf.Min(1, u * 12) * (1 + 0.19f * Mathf.Sin(Mathf.Min(1, u * 3) * Mathf.PI)));
             // 描边是叠了好几层的字，按立方淡出才不会最后剩一团底色。
-            m_textToolCombo.canvasRenderer.SetAlpha(Mathf.Pow(1 - Step(0.57f, 1, u), 3));
+            label.canvasRenderer.SetAlpha(Mathf.Pow(1 - Step(0.57f, 1, u), 3));
         }
     }
 }

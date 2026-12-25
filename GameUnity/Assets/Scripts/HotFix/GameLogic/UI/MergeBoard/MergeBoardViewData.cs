@@ -77,8 +77,13 @@ namespace GameLogic
         public int ProgressTotal;
         /// <summary>进度弹窗的显示参数（弹窗开着时随每次整体重算刷新）。</summary>
         public MergeProgressPopupViewData ProgressPopup { get; } = new();
-        /// <summary>每格的订单底板；订单栏变化时单独比较。</summary>
+        /// <summary>每格的订单标记（底板或绿勾）；订单栏变化时单独比较。</summary>
         public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
+
+        /// <summary>这一格现在画出来的订单标记：拿起中的原格（<paramref name="lifted"/>，没有时为 -1）底和勾都不画，其余照数据。</summary>
+        public static MergeOrderBadge BadgeWhileLifting(MergeOrderBadge[] badges, int cell, int lifted) =>
+            cell == lifted ? MergeOrderBadge.None : badges[cell];
+
         /// <summary>体力商品（商城体力格与体力不足弹窗共用）：每次购买得到的体力。</summary>
         public int StaminaPerPurchase;
         /// <summary>还有免费次数：显示“免费”，不显示价格、钻石图标和划线原价。</summary>
@@ -274,13 +279,13 @@ namespace GameLogic
         StarAndStamina
     }
 
-    /// <summary>棋盘格的订单底板，按优先级从低到高：一格被多张订单需要时显示最高的。</summary>
+    /// <summary>棋盘格的订单标记：只标留给在场订单的格子，多出来的同款不标。</summary>
     internal enum MergeOrderBadge
     {
         None,
-        /// <summary>被订单需要。</summary>
-        Needed,
-        /// <summary>所在订单已经凑齐。</summary>
+        /// <summary>勾：订单一共要两件、只齐了这一件，不垫底，棋子右下角画绿勾。</summary>
+        Tick,
+        /// <summary>底：其余留给订单的棋子，格子垫底板。</summary>
         Ready
     }
 
@@ -312,6 +317,13 @@ namespace GameLogic
         /// 打开页面时、跳到终态（含快照恢复）后仍可交付的不标，不补播。
         /// </summary>
         public bool BecameDeliverable;
+        /// <summary>
+        /// 刚变为可交付并排到前面，只在这一次重算为真，订单栏据此滑回最前。整段表现途中放行凑齐的订单
+        /// （<see cref="IMergeStageRun.ReleaseOrder"/>）先标 <see cref="BecameDeliverable"/>，结束后重新排序时才标这一项。
+        /// </summary>
+        public bool ComesForward;
+        /// <summary>整段表现正在给它补件，或途中放行凑齐、整段还没结束：订单栏让这张卡停在聚焦的样子，亮起时不抖、交付按钮不跳。</summary>
+        public bool Focused;
         /// <summary>
         /// 交付刚被本地接受：这张卡在这次重算里第一次锁定（完成动画排队或在播），只在这一次重算为真，订单栏据此让顾客角色从头再笑一次。
         /// 被拒绝、重复点击、打开页面和跳到终态都不标。

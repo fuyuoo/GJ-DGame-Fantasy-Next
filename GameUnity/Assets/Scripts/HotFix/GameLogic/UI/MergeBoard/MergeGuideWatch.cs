@@ -388,7 +388,7 @@ namespace GameLogic
                 or MergeCommandType.ReleaseBubble or MergeCommandType.PopBubble or MergeCommandType.Sell
                 or MergeCommandType.Delete or MergeCommandType.Undo or MergeCommandType.StoreToBag
                 or MergeCommandType.TakeFromBag or MergeCommandType.ClaimReward or MergeCommandType.DeliverOrder
-                or MergeCommandType.UseStyler or MergeCommandType.UseMagnet => true,
+                or MergeCommandType.UseStyler or MergeCommandType.UseMagnet or MergeCommandType.UseButterfly => true,
             _ => false
         };
 
@@ -527,7 +527,7 @@ namespace GameLogic
                 new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, order.OrderId)));
         }
 
-        // 指着订单时，选中的棋子有订单底板就说明它已备齐（策划版 bottom）。
+        // 指着订单时，选中的棋子有订单标记（底板或绿勾）就说明它已备齐（策划版 bottom）。
         private MergeGuideLine MarkReserved(MergeGuideLine line)
         {
             if (m_data.Selected >= 0 && m_data.OrderBadges[m_data.Selected] != MergeOrderBadge.None)
@@ -541,7 +541,7 @@ namespace GameLogic
             if (m_query.HasSpace || m_now.Backpack.Count >= m_now.BackpackCapacity || Records.Has(MergeGuideFact.UsedBag))
                 return null;
 
-            // 要收起来的一件：有订单底板的不选，优先没有同款可合的。
+            // 要收起来的一件：有订单标记的不选，优先没有同款可合的。
             int spare = -1;
             bool spareMerges = false, anyMerges = false;
             for (int cell = 0; cell < m_now.Cells.Count; cell++)
@@ -549,7 +549,7 @@ namespace GameLogic
                 if (m_data.OrderBadges[cell] != MergeOrderBadge.None)
                     continue;
                 bool merges = m_query.CanMergeFrom(cell);
-                anyMerges |= merges;
+                anyMerges |= merges && m_query.CanMergeFrom(cell, m_data.OrderBadges);
                 if (m_rules.Pieces[m_now.Cells[cell]].Kind != PieceKind.Product ||
                     !MergeCellAccess.Allows(m_rules, m_now.States[cell], CellAction.Store) ||
                     !(spare < 0 || spareMerges && !merges))

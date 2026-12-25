@@ -22,8 +22,211 @@ internal static class ToolShowCases
         (nameof(ToolShowSingleMagnetFollowsThePlannerSchedule), ToolShowSingleMagnetFollowsThePlannerSchedule),
         (nameof(ToolShowStormFollowsThePlannerSchedule), ToolShowStormFollowsThePlannerSchedule),
         (nameof(ToolShowStormWithoutMergesStartsAfterTheIntro), ToolShowStormWithoutMergesStartsAfterTheIntro),
-        (nameof(ToolShowRoundsComeFromTheEvents), ToolShowRoundsComeFromTheEvents)
+        (nameof(ToolShowRoundsComeFromTheEvents), ToolShowRoundsComeFromTheEvents),
+        (nameof(ToolShowTwinButterflyFollowsThePlannerSchedule), ToolShowTwinButterflyFollowsThePlannerSchedule),
+        (nameof(ToolShowButterflyMagnetFollowsThePlannerSchedule), ToolShowButterflyMagnetFollowsThePlannerSchedule),
+        (nameof(ToolShowSingleButterflyFollowsThePlannerSchedule), ToolShowSingleButterflyFollowsThePlannerSchedule),
+        (nameof(ToolShowButterflyCaptionsStayApart), ToolShowButterflyCaptionsStayApart),
+        (nameof(ToolShowButterflyWindFillingOneFollowsThePlannerSchedule), ToolShowButterflyWindFillingOneFollowsThePlannerSchedule),
+        (nameof(ToolShowButterflyWindFillingThreeFollowsThePlannerSchedule), ToolShowButterflyWindFillingThreeFollowsThePlannerSchedule),
+        (nameof(ToolShowButterflyWindIntoTheDepotFollowsThePlannerSchedule), ToolShowButterflyWindIntoTheDepotFollowsThePlannerSchedule),
+        (nameof(ToolShowButterflyWindSpendingEverythingFollowsThePlannerSchedule), ToolShowButterflyWindSpendingEverythingFollowsThePlannerSchedule),
+        (nameof(ToolShowRevealsTheNearestTargetOrder), ToolShowRevealsTheNearestTargetOrder)
     ];
+
+    /// <summary>
+    /// 视口 1080、卡宽 341、间距 19、第一张在 200，共 8 张：目标都没完整露出时滑到最近的一张，刚好露出；
+    /// 已有一张完整露出就不滑，不管别的目标在哪；滑到头为止。
+    /// </summary>
+    private static void ToolShowRevealsTheNearestTargetOrder()
+    {
+        const float first = 200, pitch = 360, viewport = 1080, card = 341, margin = 9.5f, width = first + 8 * pitch;
+        float? Target(float content, params int[] cards) =>
+            MergeOrderReveal.Target(cards.Select(index => first + index * pitch), content, width, viewport, card, margin);
+
+        Check.Equal(null, Target(0, 0), "第 1 张完整露出");
+        Check.Equal(null, Target(0, 1, 7), "有一张完整露出，另一张在屏幕外");
+        Check.Equal(null, Target(0), "目标不在栏里");
+        // 第 3 张左边在 920，右边露到 1261：左移到右边距。
+        Near(viewport - card - margin - 920, Target(0, 2)!.Value, "右边只露一截");
+        Near(viewport - card - margin - 920, Target(0, 2, 5)!.Value, "两张都没露全，滑到近的");
+        // 第 1 张左边在 -200：右移到左边距。
+        Near(margin - first, Target(-400, 0)!.Value, "左边只露一截");
+        Near(margin - first, Target(-400, 0, 7)!.Value, "左边的更近");
+        // 已滑过 1000：左右各有一张差 300。
+        float[] both = [1000 + margin - 300, 1000 + viewport - card - margin + 300];
+        Near(-700, MergeOrderReveal.Target(both, -1000, 9000, viewport, card, margin)!.Value, "一样近取前一张");
+        Near(viewport - 3000, MergeOrderReveal.Target([first + 7 * pitch], 0, 3000, viewport, card, margin)!.Value, "最后一张滑到头");
+        Check.Equal(null, MergeOrderReveal.Target([0], 0, viewport, viewport, card, margin), "已经在头上，滑不动");
+    }
+
+    /// <summary>双蝶补三件：每只错开起飞、停靠和命中，各补各的材料；预期是策划版 <c>butterfly.flights</c>、<c>prod</c> 的取样。</summary>
+    private static void ToolShowTwinButterflyFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.ButterflyPlan(MergeToolSampleData.TwinButterflyEvents);
+        Near(0.72f, plan.Launch, "起飞");
+        Near([0.72f, 0.776f, 0.832f], plan.Flights.Select(flight => flight.Begin), "离开合体处");
+        Near([1.36f, 1.445f, 1.53f], plan.Flights.Select(flight => flight.Scan), "停在订单前");
+        Near([2.12f, 2.345f, 2.57f], plan.Flights.Select(flight => flight.End), "落到材料上");
+        Near([2.12f, 2.345f, 2.57f], plan.Fills.Select(fill => fill.When), "命中");
+        Check.Sequence(MergeToolSampleData.TwinButterflyFills, plan.Fills.Select(fill => (fill.Cell, fill.From, fill.Piece, fill.OrderId)), "补的件");
+        Near([0.43f, 2.12f, 2.345f, 2.57f], plan.Impacts.Select(impact => impact.Time), "撞击");
+        Near([0.91f, 1.04f, 1.16f, 1.28f], plan.Impacts.Select(impact => impact.Power), "力度");
+        Near([1.5f, 1.5f, 2.5f, 6.5f, 4.5f, 1.5f], plan.Fills.SelectMany(fill => new[] { fill.CaptionX, fill.CaptionY }), "飘字位置");
+        Near([0, 0.43f, 0.62f, 1.24f, 1.325f, 1.41f, 1.51f, 1.595f, 1.68f, 2, 2.12f, 2.225f, 2.345f, 2.45f, 2.57f, 3.13f],
+            plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Check.Sequence([0, 1, 2], plan.Cues.Where(cue => cue.Sound == MergeToolSound.ButterflyFill).Select(cue => cue.Index), "每件一条补件声");
+        Near(3.13f, plan.Finish, "收尾");
+        Near(3.8f, plan.Seconds, "整段秒数");
+        Check.True(float.IsPositiveInfinity(plan.PullStart), "没有吸合");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (1.22f, MergeToolButterflyPlan.Step.Locked), (3.13f, MergeToolButterflyPlan.Step.Filled));
+    }
+
+    // 信息栏分步说明的预期取自 spec #607 的时刻表。
+    private static void Notes(MergeToolButterflyPlan plan, params (float Time, MergeToolButterflyPlan.Step Step)[] expected)
+    {
+        Check.Sequence(expected.Select(note => note.Step), plan.Notes.Select(note => note.Step), "分步说明");
+        Near(expected.Select(note => note.Time).ToArray(), plan.Notes.Select(note => note.Time), "分步说明的时刻");
+    }
+
+    /// <summary>蝶加磁铁：四合二、二合一，再由蝴蝶升一级；只有一只蝴蝶，停在第一件材料上方。</summary>
+    private static void ToolShowButterflyMagnetFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.ButterflyPlan(MergeToolSampleData.ButterflyMagnetEvents);
+        Near(2.12f, plan.PullStart, "开始吸合");
+        Near([2.2f, 2.34f, 2.98f], plan.Pulls.Select(pull => pull.Begin), "吸合起飞");
+        Near([2.69f, 2.83f, 3.47f], plan.Pulls.Select(pull => pull.End), "吸合命中");
+        Check.Sequence([(8, 46, 302, 303), (35, 26, 302, 303), (26, 46, 303, 304)],
+            plan.Pulls.Select(pull => (pull.Pair.Source, pull.Pair.Target, pull.Pair.Piece, pull.Pair.Result)), "吸合的各对");
+        Check.Sequence([(46, 304, 305, 30053)], plan.Fills.Select(fill => (fill.Cell, fill.From, fill.Piece, fill.OrderId)), "补的件");
+        Near([1.36f, 2.12f], [plan.Flights[0].Scan, plan.Flights[0].End], "停靠和到达");
+        Near(4.04f, plan.Fills[0].When, "补件命中");
+        Near([0, 0.43f, 0.62f, 1.24f, 1.51f, 2.31f, 2.45f, 2.69f, 2.83f, 3.09f, 3.47f, 3.59f, 4.04f, 4.6f], plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Near(5.27f, plan.Seconds, "整段秒数");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (1.22f, MergeToolButterflyPlan.Step.Locked), (2.12f, MergeToolButterflyPlan.Step.Pulled),
+            (3.59f, MergeToolButterflyPlan.Step.Dive), (4.6f, MergeToolButterflyPlan.Step.Filled));
+    }
+
+    /// <summary>单蝶没有合体，比叠放早 0.28 秒起飞；时刻取自 spec #607 的时长表。</summary>
+    private static void ToolShowSingleButterflyFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.ButterflyPlan(
+        [
+            new MergeEvent(MergeEventKind.ToolUsed, 31, 31, MergeToolSampleData.Butterfly, (int)MergeToolEffect.Butterfly),
+            new MergeEvent(MergeEventKind.ButterflyFilled, 8, 8, 305, 30053)
+        ]);
+        Check.Equal(false, plan.Joined, "没有合体");
+        Near(0.44f, plan.Launch, "起飞");
+        Near(1.84f, plan.Fills[0].When, "补上第一件");
+        Near(3.07f, plan.Seconds, "整段秒数");
+        Near([0, 0.34f, 0.96f, 1.23f, 1.72f, 1.84f, 2.4f], plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (0.94f, MergeToolButterflyPlan.Step.Locked), (2.4f, MergeToolButterflyPlan.Step.Filled));
+    }
+
+    /// <summary>飘字挤在一起时换到棋子下方，仍放不下就不飘；最上面一行写在下方。</summary>
+    private static void ToolShowButterflyCaptionsStayApart()
+    {
+        MergeEvent Fill(int cell) => new(MergeEventKind.ButterflyFilled, cell, cell, 305, 30053);
+        var plan = MergeToolSampleData.ButterflyPlan(
+        [
+            new MergeEvent(MergeEventKind.ToolUsed, 32, 31, MergeToolSampleData.Butterfly, (int)MergeToolEffect.TwinButterfly),
+            new MergeEvent(MergeEventKind.SecondToolUsed, 31, 31, MergeToolSampleData.Butterfly, 0), Fill(15), Fill(16), Fill(14), Fill(1)
+        ]);
+        Check.Sequence([true, true, false, true], plan.Fills.Select(fill => fill.Captioned), "飘不飘");
+        Near([2.5f, 4.32f], plan.Fills.Take(2).Select(fill => fill.CaptionY), "上方、下方");
+        Near(2.32f, plan.Fills[3].CaptionY, "第一行写在下方");
+
+        // 同一格补两件，第二句只能写在下方：第 3 行在五行的棋盘上放得下，在四行的棋盘上会飘出下边。
+        foreach (var (rows, captioned) in new[] { (5, true), (4, false) })
+        {
+            plan = MergeToolButterflyPlan.Of(7, rows,
+            [
+                new MergeEvent(MergeEventKind.ToolUsed, 0, 1, MergeToolSampleData.Butterfly, (int)MergeToolEffect.TwinButterfly),
+                new MergeEvent(MergeEventKind.SecondToolUsed, 1, 1, MergeToolSampleData.Butterfly, 0), Fill(16), Fill(16)
+            ], _ => 302, piece => piece - 1, 1);
+            Check.Equal(captioned, plan.Fills[1].Captioned, $"{rows} 行的棋盘");
+        }
+    }
+
+    /// <summary>
+    /// 蝶加造型机补一件：扣四件，五件飞回原格。预期是策划版 <c>butterfly</c>、<c>drawWind</c> 各时刻的取样，
+    /// 按 <c>toolAge</c> 换成起播后的真实秒数（旋风出现后 1.2 倍速）；下面三条相同。
+    /// </summary>
+    private static void ToolShowButterflyWindFillingOneFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.ButterflyPlan(MergeToolSampleData.ButterflyWindOneEvents);
+        var wind = plan.Wind;
+        Near(0.72f, plan.Launch, "起飞");
+        Check.Sequence([18], plan.Flights.Select(flight => flight.Cell), "只有一只蝴蝶，飞到风心");
+        Near([0.72f, 1.36f, 2.12f], [plan.Flights[0].Begin, plan.Flights[0].Scan, plan.Flights[0].End], "起飞、停靠、到达");
+        Near([2.12f, 2.4117f], [wind.Begin, wind.Grown], "旋风出现、长到最大");
+        Near([1.71f, 2.1367f, 2.8283f, 3.12f], [wind.FrameBegin, wind.FrameShown, wind.FrameFade, wind.FrameEnd], "范围框");
+        Near([2.9617f, 3.1117f], [wind.FoldBegin, wind.FoldEnd], "旋风收掉");
+        Near([3.1033f, 3.4783f], [wind.BackBegin, wind.BackEnd], "飞回原格");
+        Near([2.12f, 2.1425f, 2.165f, 2.1875f, 2.21f, 2.2325f, 2.255f, 2.2775f, 2.3f], wind.Items.Select(item => item.TakeBegin), "离格");
+        Near([2.77f, 2.7925f, 2.815f, 2.8375f, 2.86f, 2.8825f, 2.905f, 2.9275f, 2.95f], wind.Items.Select(item => item.TakeEnd), "卷到风心");
+        Check.Sequence([(10, 903, true), (11, 502, true), (12, 303, true), (17, 1001, true), (18, 303, false), (19, 1002, false),
+            (24, 301, false), (25, 903, false), (26, 302, false)], wind.Items.Select(item => (item.Cell, item.Piece, item.Spent)), "卷入的件");
+        Near([3.045f, 3.4283f], [wind.Products[0].Send, wind.Products[0].Land], "产物起飞、落地");
+        Check.Sequence([(10, 0, 305, 30053)], plan.Fills.Select(fill => (fill.Cell, fill.From, fill.Piece, fill.OrderId)), "补的件");
+        Near([3.4283f, 3.495f, 3.8617f], [plan.Fills[0].When, plan.Fills[0].ReceiptBegin, plan.Fills[0].ReceiptEnd], "命中、星光飞出、到达");
+        Near([3.5f, 1.5f], [plan.Fills[0].CaptionX, plan.Fills[0].CaptionY], "飘字位置");
+        Near([0.43f, 3.0283f, 3.4283f], plan.Impacts.Select(impact => impact.Time), "撞击");
+        Near([0.91f, 1.47f, 1.04f], plan.Impacts.Select(impact => impact.Power), "力度");
+        Check.Sequence([(31, -1), (18, -1), (10, 0)], plan.Impacts.Select(impact => (impact.Cell, impact.Fill)), "撞在哪");
+        Near([0, 0.43f, 0.62f, 1.24f, 1.51f, 2.12f, 3.0283f, 3.4283f, 3.895f], plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Check.Sequence([MergeToolSound.ButterflyStart, MergeToolSound.Hit, MergeToolSound.ButterflyTakeOff, MergeToolSound.ButterflyAim,
+            MergeToolSound.Swish, MergeToolSound.ButterflyWind, MergeToolSound.ButterflyWindBlast, MergeToolSound.ButterflyWindFill,
+            MergeToolSound.Chime], plan.Cues.Select(cue => cue.Sound), "声音");
+        Near(3.895f, plan.Finish, "收尾");
+        Near(4.4533f, plan.Seconds, "整段秒数");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (1.22f, MergeToolButterflyPlan.Step.Locked), (2.12f, MergeToolButterflyPlan.Step.Swept),
+            (3.895f, MergeToolButterflyPlan.Step.Filled));
+    }
+
+    /// <summary>补三件：逐件隔 0.142 秒，中间一件的飘字让到下方；两件飞回原格。</summary>
+    private static void ToolShowButterflyWindFillingThreeFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.ButterflyPlan(MergeToolSampleData.ButterflyWindThreeEvents);
+        Check.Equal(1, plan.Flights.Count, "蝴蝶只数");
+        Check.Sequence([24, 26], plan.Wind.Items.Where(item => !item.Spent).Select(item => item.Cell), "飞回的格子");
+        Near([3.045f, 3.1867f, 3.3283f], plan.Wind.Products.Select(product => product.Send), "产物起飞");
+        Near([3.4283f, 3.57f, 3.7117f], plan.Fills.Select(fill => fill.When), "命中");
+        Near([3.8617f, 4.0033f, 4.145f], plan.Fills.Select(fill => fill.ReceiptEnd), "星光到达");
+        Check.Sequence(MergeToolSampleData.ButterflyWindThreeFills, plan.Fills.Select(fill => (fill.Cell, fill.Piece, fill.OrderId)), "补的件");
+        Near([3.5f, 1.5f, 4.5f, 3.32f, 5.5f, 1.5f], plan.Fills.SelectMany(fill => new[] { fill.CaptionX, fill.CaptionY }), "飘字位置");
+        Near([0.91f, 1.47f, 1.04f, 1.16f, 1.28f], plan.Impacts.Select(impact => impact.Power), "力度");
+        Near([0, 0.43f, 0.62f, 1.24f, 1.51f, 2.12f, 3.0283f, 3.4283f, 3.57f, 3.7117f, 4.1783f], plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Near(4.7367f, plan.Seconds, "整段秒数");
+    }
+
+    /// <summary>
+    /// 满盘扣一件换四件：最后一件进临时奖励仓，照样起飞、落地、出声，不占格子、不飘字。
+    /// 策划版没有处理入仓，会在棋盘角上飘字，这里按票的要求不飘。
+    /// </summary>
+    private static void ToolShowButterflyWindIntoTheDepotFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.ButterflyPlan(MergeToolSampleData.ButterflyWindDepotEvents);
+        Check.Sequence([24], plan.Wind.Items.Where(item => item.Spent).Select(item => item.Cell), "被扣的格子");
+        Check.Sequence([24, 31, 32, -1], plan.Fills.Select(fill => fill.Cell), "落点");
+        Near([3.47f, 3.8533f], [plan.Wind.Products[3].Send, plan.Wind.Products[3].Land], "入仓的起飞、落地");
+        Near([3.92f, 4.2867f], [plan.Fills[3].ReceiptBegin, plan.Fills[3].ReceiptEnd], "入仓的星光");
+        Check.Sequence([true, true, true, false], plan.Fills.Select(fill => fill.Captioned), "飘不飘");
+        Near([3.5f, 3.5f, 3.5f, 4.5f, 4.5f, 6.32f], plan.Fills.Take(3).SelectMany(fill => new[] { fill.CaptionX, fill.CaptionY }), "飘字位置");
+        Check.Sequence([0, 1, 2, 2], plan.Cues.Where(cue => cue.Sound == MergeToolSound.ButterflyWindFill).Select(cue => cue.Index), "第四件用第三条声音");
+        Near(4.32f, plan.Finish, "收尾");
+        Near(4.8783f, plan.Seconds, "整段秒数");
+    }
+
+    /// <summary>补四件：九件全扣，没有飞回的。</summary>
+    private static void ToolShowButterflyWindSpendingEverythingFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.ButterflyPlan(MergeToolSampleData.ButterflyWindFourEvents);
+        Check.True(plan.Wind.Items.All(item => item.Spent), "全部被扣");
+        Near([3.4283f, 3.57f, 3.7117f, 3.8533f], plan.Fills.Select(fill => fill.When), "命中");
+        Near([3.5f, 1.5f, 4.5f, 3.32f, 5.5f, 1.5f, 3.5f, 4.32f], plan.Fills.SelectMany(fill => new[] { fill.CaptionX, fill.CaptionY }), "飘字位置");
+        Near(4.8783f, plan.Seconds, "整段秒数");
+    }
 
     private static void ToolShowTwinWindFollowsThePlannerSchedule()
     {

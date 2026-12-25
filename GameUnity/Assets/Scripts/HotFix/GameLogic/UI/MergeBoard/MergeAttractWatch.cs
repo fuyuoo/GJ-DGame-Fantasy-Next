@@ -8,7 +8,7 @@ namespace GameLogic
     /// 合成吸引的选对与计时：什么时候检查、播哪一对、什么时候停，变化时才通知界面（<see cref="IMergeBoardView.PlayAttract"/>、
     /// <see cref="IMergeBoardView.StopAttract"/>）。能不能播（可操作、前台、手势、入场）由界面逻辑判断，不能播时调 <see cref="Interrupt"/>。
     /// “会不会合成”（含格子有没有被表现队列锁定）只用构造时给的判定，与拖动合成提示、松手提交是同一个；
-    /// 状态投影和订单底板由界面逻辑查好传入。
+    /// 状态投影和订单标记由界面逻辑查好传入。
     /// </summary>
     internal sealed class MergeAttractWatch
     {
@@ -68,7 +68,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 一次检查：按同一个投影找出全部一对（两格任一方向会合成，无向，显示订单底板的格子不参与），
+        /// 一次检查：按同一个投影找出全部一对（两格任一方向会合成，无向，有订单标记的格子不参与），
         /// 按（小格下标，大格下标）升序排列；任一枚在半遮罩格或是发射器的是优先组合，有优先组合时只播优先组合。
         /// 在要播的那一级里取游标所指的一对通知界面播放，游标加一；没有可播的一对时游标归零，并停掉还在播的一对。
         /// </summary>
@@ -126,7 +126,7 @@ namespace GameLogic
                 Stop(false);
         }
 
-        // 两格都有棋子且不显示订单底板，任一方向会合成。
+        // 两格都有棋子且没有订单标记（底板或绿勾），任一方向会合成。
         private bool IsPair(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges, int first, int second) =>
             Attractable(now, badges, first) && Attractable(now, badges, second) && Merges(now, first, second);
 

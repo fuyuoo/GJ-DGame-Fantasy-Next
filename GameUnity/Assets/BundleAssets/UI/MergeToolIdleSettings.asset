@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c306bcacdb148854e9b971a1593ef649, type: 3}
+  m_Name: MergeToolIdleSettings
+  m_EditorClassIdentifier: 
+  m_ringSpeed: 2
+  m_flapSpeed: 0.48
+  m_flapAmount: 0.38
+  m_wingSway: 0.065
+  m_wingSwaySpeed: 4
+  m_wingStarSpeed: 6
+  m_magnetBreath: 0.04
+  m_magnetBreathSpeed: 5
+  m_magnetSway: 0.05
+  m_magnetSwaySpeed: 4
+  m_magnetStarOrbit: 0.93
+  m_magnetStarSpeed: 7
+  m_stylerSpeed: 5
+  m_stylerLift: 6
+  m_stylerSway: 0.1
+  m_stylerStarReach: 62
+  m_stylerStarSpin: 2
