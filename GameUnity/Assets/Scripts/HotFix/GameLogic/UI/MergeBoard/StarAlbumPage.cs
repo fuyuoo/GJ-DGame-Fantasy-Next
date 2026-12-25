@@ -15,7 +15,7 @@ namespace GameLogic
         public MergeIconCache Icons;
         public StarPrints Prints;
         /// <summary>取成片，没有就当场合成；素材缺失为空。</summary>
-        public Func<SchedulePhoto, MergeScheduleConfig, Texture2D> Compose;
+        public Func<SchedulePhoto, MergeScheduleConfig, RenderTexture> Compose;
         /// <summary>点开某张照片，参数是它在照片列表里的序号。</summary>
         public Action<int> Open;
         /// <summary>从大图回网格。</summary>

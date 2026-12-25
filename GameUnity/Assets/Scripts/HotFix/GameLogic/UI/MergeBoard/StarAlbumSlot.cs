@@ -51,7 +51,7 @@ namespace GameLogic
         }
 
         /// <summary>没有成片时藏起缩略图，露出空相框。</summary>
-        internal void ShowPrint(Texture2D print)
+        internal void ShowPrint(Texture print)
         {
             m_rimgSlotThumb.texture = print;
             m_rimgSlotThumb.gameObject.SetActive(print != null);

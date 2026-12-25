@@ -24,7 +24,7 @@ namespace GameLogic
         bool IsSigning => m_row.Template == MergeScheduleTemplate.Signing;
         ScheduleInk m_ink;
         StarSigningPad m_pad;
-        Texture2D m_preview;
+        RenderTexture m_preview;
         float m_hintExpires;
         Page m_page;
 
@@ -106,7 +106,7 @@ namespace GameLogic
             }
             if (IsEncore) m_data.Draft.RememberWings(m_row.Choices[m_choice], true);
             else m_data.Draft.RememberInk(m_row.Choices[m_choice], m_ink, true);
-            m_preview = StarPhotoComposer.Compose(plate, m_row, m_row.Choices[m_choice], m_ink);
+            m_preview = m_composer.Compose(plate, m_row, m_row.Choices[m_choice], m_ink);
             m_rimgSelfie.texture = m_preview;
             m_btnShutter.gameObject.SetActive(true);
             m_btnStarAction.gameObject.SetActive(true);
@@ -287,7 +287,7 @@ namespace GameLogic
         {
             if (m_preview == null) return;
             m_rimgSelfie.texture = null;
-            UnityEngine.Object.Destroy(m_preview);
+            m_composer.Release(m_preview);
             m_preview = null;
         }
     }

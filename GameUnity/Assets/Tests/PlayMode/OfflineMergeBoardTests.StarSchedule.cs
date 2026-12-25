@@ -503,7 +503,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(run.Session.State.Photos.Last().Choice, Is.EqualTo(run.Choice(color)), "照片记下所选的应援色");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "成片");
         run.Print = SignedImage();
-        var photo = (Texture2D)Find("m_rimgPhotograph").GetComponent<RawImage>().texture;
+        var photo = ReadTarget(PaintedImage(Find("m_rimgPhotograph")));
         foreach (var (x, y, tones) in s_crystalTones)
         {
             var block = photo.GetPixels(x - 8, 1254 - y - 8, 16, 16);
@@ -511,6 +511,7 @@ public sealed partial class OfflineMergeBoardTests
             ColorUtility.TryParseHtmlString("#" + tones[color], out var expected);
             Assert.That(Vector4.Distance(seen, expected), Is.LessThan(.03f), $"照片里的星棒是第 {color} 种颜色，({x}, {y})：{seen}");
         }
+        UnityEngine.Object.Destroy(photo);
         if (!run.Full)
             yield break;
         yield return CloseSettlement();

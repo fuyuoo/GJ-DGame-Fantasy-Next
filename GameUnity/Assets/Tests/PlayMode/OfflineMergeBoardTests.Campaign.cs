@@ -20,8 +20,10 @@ public sealed partial class OfflineMergeBoardTests
 
     private static Color32 MirrorLip()
     {
-        var mirror = (Texture2D)Find("m_rimgMirror").GetComponent<RawImage>().texture;
-        return mirror.GetPixel(s_lipSample.x, mirror.height - 1 - s_lipSample.y);
+        var mirror = ReadTarget(PaintedImage(Find("m_rimgMirror")));
+        var lip = mirror.GetPixel(s_lipSample.x, mirror.height - 1 - s_lipSample.y);
+        Object.Destroy(mirror);
+        return lip;
     }
 
     // 整局那档：三个色号的镜中唇色各不相同；试香后回去改色必须重新喷；退出再进恢复到试香台与取景；

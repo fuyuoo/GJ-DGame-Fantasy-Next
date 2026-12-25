@@ -7,8 +7,7 @@ namespace GameLogic
     public partial class StarScheduleUI
     {
         bool IsCampaign => m_row.Template == MergeScheduleTemplate.Campaign;
-        Texture2D m_mirror;
-        Color[] m_bareLips;
+        RenderTexture m_mirror;
         float m_colorTime = -1;
 
         private partial void OnClickPumpBtn() => Spray();
@@ -35,13 +34,7 @@ namespace GameLogic
             switch (m_stage)
             {
                 case Stage.Fitting:
-                    if (m_mirror == null)
-                    {
-                        var sprite = m_assets.Get(m_current.Image);
-                        if (sprite == null) { MissingArt(); return; }
-                        m_mirror = StarPhotoComposer.ReadPlate(sprite, 887, 1774);
-                        m_rimgMirror.texture = m_mirror;
-                    }
+                    if (m_assets.Get(m_current.Image) == null) { MissingArt(); return; }
                     PaintShade();
                     break;
                 case Stage.Bottle:
@@ -51,7 +44,7 @@ namespace GameLogic
                 case Stage.Campaign:
                     var plate = m_assets.Get(m_row.Photo);
                     if (plate == null) { MissingArt(); return; }
-                    m_preview = StarPhotoComposer.Compose(plate, m_row, m_row.Choices[m_choice], null);
+                    m_preview = m_composer.Compose(plate, m_row, m_row.Choices[m_choice], null);
                     m_rimgSelfie.texture = m_preview;
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
                     m_btnShutter.gameObject.SetActive(true);
@@ -61,8 +54,7 @@ namespace GameLogic
 
         void PaintShade()
         {
-            m_bareLips = StarLipColor.Apply(m_mirror, m_row, m_choice, true, m_bareLips);
-            m_mirror.Apply(false, false);
+            m_rimgMirror.texture = m_mirror = m_composer.Mirror(m_assets.Get(m_current.Image), m_row, m_choice, m_choice, 1, m_mirror);
             var gold = new Color(1,.9f,.56f);
             m_textTone0.color = m_choice == 0 ? gold : Color.white;
             m_textTone1.color = m_choice == 1 ? gold : Color.white;
@@ -114,9 +106,8 @@ namespace GameLogic
         {
             if (m_mirror == null) return;
             m_rimgMirror.texture = null;
-            UnityEngine.Object.Destroy(m_mirror);
+            m_composer.Release(m_mirror);
             m_mirror = null;
-            m_bareLips = null;
         }
     }
 }
