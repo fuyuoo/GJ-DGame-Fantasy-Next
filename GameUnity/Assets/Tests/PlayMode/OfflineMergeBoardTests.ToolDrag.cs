@@ -65,8 +65,9 @@ public sealed partial class OfflineMergeBoardTests
                         yield return WaitFor(() => Exists("m_imgTwinPiece"), $"{what}：停够后合为一体", 3);
                     }
                     pointer.MoveTo(CellCenter(cell));
-                    // 棋子平滑追上指针。
-                    yield return new WaitForSecondsRealtime(0.4f);
+                    // 一帧更新预览，再一帧排好文字。
+                    yield return null;
+                    yield return null;
 
                     bool wind = effect is MergeToolEffect.Wind or MergeToolEffect.TwinWind;
                     var plan = wind ? MergeTools.PlanStyler(session.Rules, session.State, source, cell, other)
@@ -90,6 +91,9 @@ public sealed partial class OfflineMergeBoardTests
                     if (wind)
                         AssertSameRect(ScreenRectOf("m_rectToolArea"), Union(ScreenRectOf("MergeCell0"),
                             ScreenRectOf($"MergeCell{before.Cells.Count - 1}")), $"{what}：范围框的坐标系铺满棋盘格");
+                    // 取图时等棋子平滑追上指针。
+                    if (Shooting)
+                        yield return new WaitForSecondsRealtime(0.4f);
                     yield return CaptureTarget(target, $"{target.name}-{name}-{locale}");
 
                     pointer.MoveTo(OffBoard());

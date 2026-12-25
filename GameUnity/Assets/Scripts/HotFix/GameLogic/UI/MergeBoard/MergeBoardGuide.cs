@@ -107,8 +107,11 @@ namespace GameLogic
             m_actor.Speak(line.Cheer);
         }
 
+        /// <summary>对话正显示着，没有被收起。</summary>
+        internal bool DialogueShown => m_btnGuideDialogue.gameObject.activeInHierarchy;
+
         /// <summary>对话显示着，屏幕上的这一点落在它的头像、名字条或气泡上。</summary>
-        internal bool DialogueAt(Vector2 screenPoint, Camera camera) => m_btnGuideDialogue.gameObject.activeInHierarchy &&
+        internal bool DialogueAt(Vector2 screenPoint, Camera camera) => DialogueShown &&
             m_btnGuideDialogue.GetComponent<MergeBoardGuideHit>().IsRaycastLocationValid(screenPoint, camera);
 
         /// <summary>每帧更新画面。</summary>

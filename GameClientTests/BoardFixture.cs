@@ -159,14 +159,9 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
             var commit = new MergeCommitted(command, outcome.Events, Game.State);
             Committed.Add(commit);
             Logic.OnCommitted(this, commit);
-            BeforeChanged?.Invoke();
-            Logic.OnBoardChanged(this);
         }
         return true;
     }
-
-    /// <summary>提交回调之后、紧跟的变化通知之前执行，用来摆出这期间会话状态变了的情形。</summary>
-    public Action? BeforeChanged { get; set; }
 
     /// <summary>提交一条必须被接受的指令但不通知界面逻辑：逻辑状态已变、界面显示的还是之前的值。返回它的事件。</summary>
     public MergeEvent[] SubmitUnseen(MergeCommand command)
@@ -317,6 +312,9 @@ internal sealed class FakeView : IMergeBoardView
     public void CompleteAnimations() => CompletedAnimations++;
 
     public void ShowTip(string text) => Tips.Add(text);
+
+    /// <summary>阿律的对话正显示着，由用例设置。</summary>
+    public bool DialogueShown { get; set; }
 
     /// <summary>收到“打开体力不足弹窗”的次数。</summary>
     public int StaminaPopups { get; private set; }

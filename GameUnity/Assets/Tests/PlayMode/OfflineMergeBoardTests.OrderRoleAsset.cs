@@ -23,7 +23,7 @@ public sealed partial class OfflineMergeBoardTests
 {
     // 订单角色使用直通 alpha 的 SkeletonGraphic 材质，订单卡模板接入后由模板提供。
     private const string ORDER_ROLE_MATERIAL =
-        "Packages/com.esotericsoftware.spine.spine-unity/Runtime/spine-unity/Materials/SkeletonGraphicDefault.mat";
+        "Packages/com.esotericsoftware.spine.spine-unity/Runtime/spine-unity/Materials/UI-StraightAlphaTex/CanvasGroup/SkeletonGraphicDefault-CanvasGroupStraight.mat";
     private const string ASSET_POOL = "Asset Object Pool";
     private const string ORDER_ROLE_CONTEXT = "资源核对";
 

@@ -16,11 +16,13 @@ param(
     [string] $CosEnvFile = '',
     # Preview、Upload：候选 PlayVersion 默认须与底包快照（环境的 <frozenRoot>/<底包版本>/snapshot.json）记下的相同，B2 不改规则；
     # B3 改规则时显式放行。
-    [switch] $AllowRuleChange
+    [switch] $AllowRuleChange,
+    # Preview、Upload：底包裁剪后的程序集目录，用来核对热更代码用到的方法底包里都有。底包快照存了就不用给；b3-a1 没存，也可以用环境变量 DGAME_PATCH_STRIPPED。
+    [string] $Stripped = ''
 )
 
 # Android 整版补丁的签名发布清单（#295）。各步分开执行，每步先说明目标与影响：
-#   Preview  只读：核对构建来源记录（Build-InviteAndroid 写的 build-origin.txt 须核对通过、提交一致）与构建物（AOT 元数据、PlayVersion 与底包相同），组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
+#   Preview  只读：核对构建来源记录（Build-InviteAndroid 写的 build-origin.txt 须核对通过、提交一致）与构建物（AOT 元数据、PlayVersion 与底包相同，热更代码用到的引擎和框架方法底包里都有），组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
 #   Upload   把版本文件写入发布目录的 releases/<发布号>/（不可覆盖，同号异物拒绝），签名清单最后写；不动入口。
 #   Verify   从发布目录（COS 经主地址的公开 HTTPS）回读清单与每个文件：清单由客户端同一份 PatchProtocol.cs 判定，
 #            发布端再核对长度、摘要与缓存策略；通过后写 <stageRoot>/<别名>/<发布号>/verify.json。
@@ -65,6 +67,8 @@ function Get-PublishPlan {
     if (-not $Fault) {
         $origin = Test-PatchOrigin (Get-PatchOriginPath $target $Environment $Release) $Release $plan.Payload.commit $plan.Source
         if ($origin) { $plan.Problems.Add($origin) }
+        $script:aot = Test-PatchAot $plan $Stripped
+        $plan.Problems.AddRange([string[]] @($script:aot.Problems))
     }
     $plan
 }
@@ -119,6 +123,7 @@ switch ($Action) {
         "配置          源表 $($p.config.source.Substring(0, 10))，客户端 Binary $($p.config.clientBinary.Substring(0, 10))（$(@($p.config.files).Count) 张表），服务端 Binary $($p.config.serverBinary.Substring(0, 10))"
         "DLL           热更 $(@($p.dlls.hotUpdate).Count)：$((@($p.dlls.hotUpdate) | ForEach-Object { $_.name }) -join ' → ')"
         "              AOT $(@($p.dlls.aotMeta).Count)：$((@($p.dlls.aotMeta) | ForEach-Object { $_.name }) -join '、')；摘要 $($p.host.client.aotDigest.Substring(0, 16))（$(if ($target.Base) { '与底包比对' } else { '底包未冻结' })）"
+        if (-not $Fault) { "底包方法      $($script:aot.Line)" }
         "资源          $($p.yooasset.bundles) 个包，$($p.yooasset.bundleBytes) 字节，加密 $($p.yooasset.encryption)；上传 $(@($p.files).Count) 个文件 + release.json"
         if ($p.drill) { "故障演练      $($p.drill.fault)（仅 $($target.Channel) 渠道）" }
         "当前入口      $(Get-CurrentText)"

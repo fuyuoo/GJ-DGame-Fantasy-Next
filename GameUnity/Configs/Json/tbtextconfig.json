@@ -3738,7 +3738,7 @@
     "ArgNum": 0,
     "Content": [
       "我已阅读并同意",
-      "I’ve read and agree to the"
+      "I've read and agree to the"
     ]
   },
   {
@@ -4930,7 +4930,7 @@
     "ArgNum": 0,
     "Content": [
       "首演后的午后",
-      "The afternoon after our debut"
+      "After our debut"
     ]
   },
   {
@@ -4938,7 +4938,7 @@
     "ArgNum": 0,
     "Content": [
       "昨晚谢幕时，你哭了吧？",
-      "You cried at curtain call, didn’t you?"
+      "Did you cry at curtain call?"
     ]
   },
   {
@@ -4994,7 +4994,7 @@
     "ArgNum": 0,
     "Content": [
       "今日奖励",
-      "Today’s rewards"
+      "Today's rewards"
     ]
   },
   {
@@ -5066,7 +5066,7 @@
     "ArgNum": 0,
     "Content": [
       "好呀，再送你一颗心。",
-      "Of course! And a heart for you."
+      "Sure! And a heart for you."
     ]
   },
   {
@@ -5114,7 +5114,7 @@
     "ArgNum": 0,
     "Content": [
       "把这份心意也拍下来吧",
-      "Let’s capture this moment"
+      "Let's capture this moment"
     ]
   },
   {
@@ -5130,7 +5130,7 @@
     "ArgNum": 0,
     "Content": [
       "“我会每天背着它的！”",
-      "“I’ll wear it every day!”"
+      "\"I'll wear it every day!\""
     ]
   },
   {
@@ -5394,7 +5394,7 @@
     "ArgNum": 1,
     "Content": [
       "有 {0} 份新委托，看看要准备什么吧！",
-      "You have {0} new requests. Let’s get ready!"
+      "You have {0} new requests. Let's get ready!"
     ]
   },
   {
@@ -5698,7 +5698,7 @@
     "ArgNum": 0,
     "Content": [
       "这张留给今天。",
-      "This one’s for today."
+      "This one's for today."
     ]
   },
   {
@@ -5722,7 +5722,7 @@
     "ArgNum": 0,
     "Content": [
       "明天我们也来！",
-      "We’ll come back tomorrow!"
+      "We'll come back tomorrow!"
     ]
   },
   {
@@ -6939,6 +6939,22 @@
     "Content": [
       "合成同款单品，完成顾客委托",
       "Merge matching items to finish requests"
+    ]
+  },
+  {
+    "ID": 51000936,
+    "ArgNum": 0,
+    "Content": [
+      "暂时不能操作，请看棋盘下方的说明",
+      "Not available right now. See the note below the board"
+    ]
+  },
+  {
+    "ID": 51000937,
+    "ArgNum": 0,
+    "Content": [
+      "暂时不能操作",
+      "Not available right now"
     ]
   },
   {

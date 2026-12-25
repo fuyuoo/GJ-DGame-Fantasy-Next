@@ -33,7 +33,7 @@ namespace GameLogic
         private int m_request;
 
         /// <param name="mount">角色节点的父节点，随卡片缩放、遮罩和移动。</param>
-        /// <param name="material">SkeletonGraphic 材质（直通 alpha 的 SkeletonGraphicDefault），由界面模板提供。</param>
+        /// <param name="material">SkeletonGraphic 材质（直通 alpha、随 CanvasGroup 淡入淡出的 SkeletonGraphicDefault-CanvasGroupStraight），由界面模板提供。</param>
         /// <remarks>订单卡的两者都取自 <c>m_imgRole</c>：它是一个停用、不绘制的 Image，只作挂点和材质载体。</remarks>
         public MergeOrderRoleSpine(RectTransform mount, Material material)
         {
@@ -182,6 +182,10 @@ namespace GameLogic
             graphic.skeletonDataAsset = asset;
             graphic.Animation = node.AddComponent<SkeletonAnimation>();
             node.GetComponent<CanvasRenderer>().cullTransparentMesh = false;
+            // 淡入淡出靠 CanvasGroup：材质按顶点 alpha 预乘，网格就不能再预乘一次，否则半透明时是一个发白的人影。
+            var settings = graphic.MeshSettings;
+            settings.pmaVertexColors = false;
+            graphic.MeshSettings = settings;
             node.SetActive(true);
             return graphic;
         }

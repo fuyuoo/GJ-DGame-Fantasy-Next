@@ -26,10 +26,12 @@ namespace GameLogic
         private const float DEPOT_WIDTH = 160f;
         private const float PROGRESS_WIDTH = 270f;
         private const float CARD_WIDTH = 341f;
+        private const float PITCH = CARD_WIDTH + GAP;
         // 奖励条右缘伸出托盘的宽度：卡片可见范围是托盘加它，内容总宽和进入视口的判定都按可见范围算。
         private const float CARD_OVERHANG = 17f;
         // 滑到完整露出时托盘离屏幕边的距离：策划版按卡宽 360 居中算。
         private const float REVEAL_MARGIN = 9.5f;
+        // 交付后的补位；凑齐后的换位按 MergeOrderReorder。
         private const float SHIFT_SECONDS = 0.25f;
         private const float ENTER_SECONDS = 0.3f;
         private const float ENTER_STAGGER_SECONDS = 0.08f;
@@ -46,6 +48,8 @@ namespace GameLogic
             public MergeOrderBarCell Widget;
             public RectTransform Cell;
             public RectTransform Body;
+            /// <summary>整张卡的不透明度，见 <see cref="FadePassed"/>。</summary>
+            public CanvasGroup Fade;
             /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
             public float X = float.NaN;
             /// <summary>卡片上次显示的内容；订单表的额外奖励不变、金币随需求变，所以比较需求、进度、可交付和货架在售标记。</summary>
@@ -87,6 +91,11 @@ namespace GameLogic
         private MergeBoardViewData m_last;
         // 奖励棋子快飞到临时奖励仓（来源 ShowIncoming）：仓空时入口以空仓外观提前出现，见 ShowDepotIncoming。
         private bool m_depotIncoming;
+        // 换位中正往前走的卡，没有换位时为空；让位的补间以它为目标，见 FadePassed。
+        private readonly List<Card> m_passing = new();
+        // 它们此刻的位置，每帧重填。
+        private readonly List<float> m_passingSlots = new();
+        private static readonly EaseFunction s_reorderEase = (time, duration, _, _) => MergeOrderReorder.Ease(time / duration);
 
         /// <param name="owner">棋盘页窗口：订单栏单元 Widget 挂在它下面。</param>
         /// <param name="template">订单栏单元模板（窗口的 <c>m_itemOrderBarCell</c>）。</param>
@@ -395,6 +404,7 @@ namespace GameLogic
                 card.Widget.StopRoleFeedback();
                 card.Widget.ResetAssistStar();
             }
+            StopPassing();
             m_rendered = false;
             m_depotIncoming = false;
         }
@@ -463,11 +473,15 @@ namespace GameLogic
             }
 
             m_firstCardX = x;
+            // 栏里已有的卡凑齐、换到前面：全部卡和订单栏按同一段时长滑到位，都已在位时为 0；不是换位时为空。
+            float? reorder = fresh && m_rendered ? ReorderSeconds(data.Orders) : null;
+            if (reorder != null)
+                StopPassing();
             int entering = 0;
             bool scrollToFront = false;
             // 这次重算里刚变为可交付或交付刚被接受的卡：排位定下后，本次自动排位途中进入视口的让角色笑一次。
             var smiles = new List<Card>();
-            // 整段表现途中亮起、现在才排到前面的卡。
+            // 滑到位再庆祝的卡：换位时刚凑齐的，上一次换位还没到位的，和整段表现途中亮起、现在才排到前面的。
             var forward = new List<Card>();
             // 提示音跟着光效走，几张一起亮只响一声。
             bool chimes = false;
@@ -485,7 +499,10 @@ namespace GameLogic
                     card.Shown.AssistStarHidden != order.AssistStarHidden)
                     Show(card, order);
                 card.Widget.ShowDeliverable(order.Deliverable, order.Focused);
-                Place(card.Cell, ref card.X, x, !created);
+                if (reorder is { } glide && !created)
+                    Reorder(card, x, glide);
+                else
+                    Place(card.Cell, ref card.X, x, !created);
                 if (created && fresh && order.Entering)
                 {
                     // 新一天的订单、补位和追加单依次弹出。
@@ -493,9 +510,14 @@ namespace GameLogic
                     card.Body.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetDelay(entering++ * ENTER_STAGGER_SECONDS)
                         .SetLink(card.Body.gameObject);
                 }
-                // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。整段表现途中亮起的不抖，
-                // 没露出来的连光效也不播；它们等整段结束、滑到前面再抖一下、笑一次，没播过光效的补上（策划版 prepareOrders）。
-                if (became && !order.Focused)
+                // 刚变为可交付只在这一次重算里为真：不用换位、刚进栏或还在弹出的在这里播一次（弹出中的卡不抖），要换位的等滑到位。
+                // 整段表现途中亮起的不抖，没露出来的连光效也不播；它们等整段结束、滑到前面再抖一下、笑一次，
+                // 没播过光效的补上（策划版 prepareOrders）。
+                bool arrives = reorder != null && !created && !order.Focused && order.Deliverable &&
+                    (became ? reorder > 0f && !DOTween.IsTweening(card.Body) : card.Widget.Arriving);
+                if (arrives)
+                    forward.Add(card);
+                else if (became && !order.Focused)
                 {
                     card.Widget.PlayBecameDeliverable();
                     chimes = true;
@@ -507,7 +529,7 @@ namespace GameLogic
                 }
                 else if (fresh && order.ComesForward)
                     forward.Add(card);
-                if (became || (fresh && order.DeliveryAccepted))
+                if (became && !arrives || fresh && order.DeliveryAccepted)
                     smiles.Add(card);
                 x += CARD_WIDTH + GAP;
             }
@@ -531,8 +553,12 @@ namespace GameLogic
             if (scrollToFront)
             {
                 DOTween.Kill(m_content);
-                m_toFront = m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
+                m_toFront = m_content.DOAnchorPosX(0f, reorder ?? SHIFT_SECONDS).SetLink(m_content.gameObject);
+                if (reorder != null)
+                    m_toFront.SetEase(s_reorderEase);
             }
+            if (reorder is { } passes && m_passing.Count > 0)
+                FadePassed(passes);
             m_rendered = true;
             float contentTarget = scrollToFront ? 0f : m_content.anchoredPosition.x;
             ShowVisibleRoles(contentTarget);
@@ -542,17 +568,86 @@ namespace GameLogic
                 if (InView(card, contentTarget))
                     card.Widget.PlayRoleFeedback();
             }
-            // 到位才补播光效的卡，只让第一张带声。
-            bool late = false;
+            // 到位才播光效的卡，只让第一张带声；刚才已经响过、又不用再等的不重复。
+            bool late = chimes && reorder == 0f;
             foreach (var card in forward)
             {
                 if (!InView(card, contentTarget))
                     continue;
                 bool chime = !late && !card.Widget.Lit;
                 late |= chime;
-                card.Widget.PlayCameForward(SHIFT_SECONDS, chime ? () => MergeSounds.PlayUI(SOUND_ORDER_READY) : null);
+                card.Widget.PlayCameForward(reorder ?? 0f, chime ? () => MergeSounds.PlayUI(SOUND_ORDER_READY) : null);
             }
         }
+
+        /// <summary>
+        /// 栏里已有的卡凑齐、要换到前面时，这次换位的时长，按移动最远的一张卡和订单栏滑回最前的距离算，都已在位时为 0；
+        /// 不是换位时为空，只有刚进栏的卡凑齐也不算，其余卡按补位滑。
+        /// </summary>
+        private float? ReorderSeconds(List<MergeOrderViewData> orders)
+        {
+            bool forward = false;
+            float farthest = Mathf.Abs(m_content.anchoredPosition.x);
+            for (int i = 0; i < orders.Count; i++)
+            {
+                if (!m_cards.TryGetValue(orders[i].OrderId, out var card))
+                    continue;
+                forward |= orders[i].ComesForward;
+                farthest = Mathf.Max(farthest, Mathf.Abs(card.Cell.anchoredPosition.x - (m_firstCardX + i * PITCH)));
+            }
+            return forward ? MergeOrderReorder.Seconds(farthest / PITCH) : null;
+        }
+
+        // 换位：从此刻的位置用 seconds 秒滑到 x，还在滑的重新起步，和其他卡同时到。往前走的画在最上面。
+        private void Reorder(Card card, float x, float seconds)
+        {
+            card.X = x;
+            DOTween.Kill(card.Cell);
+            float from = card.Cell.anchoredPosition.x;
+            if (Mathf.Abs(from - x) < 1f)
+            {
+                card.Cell.anchoredPosition = new Vector2(x, 0f);
+                return;
+            }
+            if (from > x)
+            {
+                m_passing.Add(card);
+                card.Cell.SetAsLastSibling();
+            }
+            card.Cell.DOAnchorPosX(x, seconds).SetEase(s_reorderEase).SetLink(card.Cell.gameObject);
+        }
+
+        // 换位期间每帧按距离让被越过的卡淡出、再淡入，免得两张卡的角色、奖励和绿勾叠在一起。比各卡的滑动晚创建，同一帧里取到的是新位置。
+        private void FadePassed(float seconds)
+        {
+            Fade();
+            DOVirtual.Float(0f, 1f, seconds, _ => Fade()).SetTarget(m_passing).SetLink(m_content.gameObject).OnKill(ShowPassed);
+
+            void Fade()
+            {
+                m_passingSlots.Clear();
+                foreach (var card in m_passing)
+                    m_passingSlots.Add(card.Cell.anchoredPosition.x / PITCH);
+                foreach (var card in m_cards.Values)
+                {
+                    card.Fade.alpha = m_passing.Contains(card) ? 1f
+                        : MergeOrderReorder.Opacity(card.Cell.anchoredPosition.x / PITCH, m_passingSlots);
+                }
+            }
+        }
+
+        // 播完、被下一次换位取代或跳到终态：都恢复成不透明。
+        private void ShowPassed()
+        {
+            m_passing.Clear();
+            foreach (var card in m_cards.Values)
+            {
+                if (card.Fade != null)
+                    card.Fade.alpha = 1f;
+            }
+        }
+
+        private void StopPassing() => DOTween.Kill(m_passing);
 
         /// <summary>
         /// 只为进入订单视口的订单卡加载顾客角色（模板、仓、进度卡和从未进入视口的卡不加载），视口范围见 <see cref="InView"/>。
@@ -642,11 +737,15 @@ namespace GameLogic
             var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH);
             int index = order.Index, orderId = order.OrderId;
             cell.OpenCard(() => m_deliver(index), piece => m_openRequirement(orderId, piece), showHeartReward);
-            return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
+            return new Card
+            {
+                Widget = cell, Cell = cell.rectTransform, Body = cell.Card, Fade = cell.gameObject.AddComponent<CanvasGroup>()
+            };
         }
 
-        private static void DestroyCard(Card card)
+        private void DestroyCard(Card card)
         {
+            m_passing.Remove(card);
             DOTween.Kill(card.Body);
             DOTween.Kill(card.Cell);
             card.Widget.Destroy();

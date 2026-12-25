@@ -332,21 +332,10 @@ namespace GameLogic
             var stop = new Vector2(x + sign * lane * 0.36f, -0.42f + lane * 1.12f);
             // 双蝶同时放出几只，各甩向一边。
             float spread = CarriedTool == 0 && m_butterfly.Joined ? (index - 1) * 2.25f : sign * 1.14f;
-            Vector2 Path(float s)
-            {
-                if (s <= flight.Scan)
-                {
-                    return MergeToolPaint.Curve(from, new Vector2(from.x + spread, from.y - 1.68f), new Vector2(stop.x - sign * 1.12f, stop.y + 1.16f), stop,
-                        Out(Step(flight.Begin, flight.Scan, s) * 0.65f) / Out(0.65f)) * CELL;
-                }
-                float k = Step(flight.Scan, flight.End, s);
-                return MergeToolPaint.Curve(stop, new Vector2(Mathf.Clamp(stop.x - sign * 1.47f, 0.36f, m_columns - 0.4f), stop.y - 0.24f),
-                    new Vector2(Mathf.Clamp(to.x + sign * 2.36f, 0.47f, m_columns - 0.47f), to.y - 1.68f), to, 0.26f * k + 0.74f * k * k) * CELL;
-            }
-
-            var at = Path(t);
-            float bank = MergeToolWindPlan.Clamp(0.5f + (at.x - Path(Mathf.Max(flight.Begin, t - 0.022f)).x) / CELL * 0.98f) * 2 - 1;
-            DrawWingTrail(m_glow, Path, t, flight.Begin, color, 1);
+            var path = new FlightPath(flight, from, stop, to, spread, sign, m_columns);
+            var at = path.At(t);
+            float bank = MergeToolWindPlan.Clamp(0.5f + (at.x - path.At(Mathf.Max(flight.Begin, t - 0.022f)).x) / CELL * 0.98f) * 2 - 1;
+            DrawWingTrail(m_glow, path, t, flight.Begin, color, 1);
             float near = 1 - Mathf.Abs(t - flight.Scan) * 4;
             if (near > 0)
             {
@@ -362,7 +351,7 @@ namespace GameLogic
                 float age = 0.046f * i + 0.025f, rest = 1 - i / 10f;
                 if (t - flight.Begin < age)
                     break;
-                var past = Path(t - age);
+                var past = path.At(t - age);
                 float turn = i * 2.4f + t * 4, reach = (0.14f + 0.32f * (1 - rest)) * CELL;
                 m_glow.Star(past.x + Mathf.Cos(turn) * reach, past.y + Mathf.Sin(turn) * reach,
                     (0.06f + 0.074f * Mathf.Abs(Mathf.Sin(t * 15 + i * 2))) * rest * CELL, i % 2 == 1 ? s_gold : s_white, 0.97f * rest, t * 2);
@@ -380,15 +369,123 @@ namespace GameLogic
         // 订单在右半边时从左侧绕过去，反过来也是。
         private float OrderSide(Vector2 order) => order.x > (m_columns + 1) / 2f ? -1 : 1;
 
+        // 拖尾沿着的一条路，按时刻给出位置。写成结构：每帧要新建，用委托会产生垃圾。
+        private interface ITrailPath
+        {
+            Vector2 At(float s);
+        }
+
+        // 蝴蝶：从合体处到订单前停一下，再到材料。from、stop、to 的单位是格。
+        private readonly struct FlightPath : ITrailPath
+        {
+            private readonly MergeToolButterflyPlan.Flight m_flight;
+            private readonly Vector2 m_from, m_stop, m_to;
+            private readonly float m_spread, m_sign, m_columns;
+
+            public FlightPath(MergeToolButterflyPlan.Flight flight, Vector2 from, Vector2 stop, Vector2 to, float spread, float sign, float columns)
+            {
+                m_flight = flight;
+                m_from = from;
+                m_stop = stop;
+                m_to = to;
+                m_spread = spread;
+                m_sign = sign;
+                m_columns = columns;
+            }
+
+            public Vector2 At(float s)
+            {
+                if (s <= m_flight.Scan)
+                {
+                    return MergeToolPaint.Curve(m_from, new Vector2(m_from.x + m_spread, m_from.y - 1.68f),
+                        new Vector2(m_stop.x - m_sign * 1.12f, m_stop.y + 1.16f), m_stop,
+                        Out(Step(m_flight.Begin, m_flight.Scan, s) * 0.65f) / Out(0.65f)) * CELL;
+                }
+                float k = Step(m_flight.Scan, m_flight.End, s);
+                return MergeToolPaint.Curve(m_stop, new Vector2(Mathf.Clamp(m_stop.x - m_sign * 1.47f, 0.36f, m_columns - 0.4f), m_stop.y - 0.24f),
+                    new Vector2(Mathf.Clamp(m_to.x + m_sign * 2.36f, 0.47f, m_columns - 0.47f), m_to.y - 1.68f), m_to,
+                    0.26f * k + 0.74f * k * k) * CELL;
+            }
+        }
+
+        // 蝶加磁铁：蝴蝶绕着磁铁等吸合，再俯冲到结果上。
+        private readonly struct DivePath : ITrailPath
+        {
+            private readonly Vector2 m_anchor;
+            private readonly float m_start, m_across, m_side;
+
+            /// <param name="start">开始吸合的时刻。</param>
+            public DivePath(Vector2 anchor, float start, float across, float side)
+            {
+                m_anchor = anchor;
+                m_start = start;
+                m_across = across;
+                m_side = side;
+            }
+
+            public float Begin => m_start + MergeToolButterflyPlan.DIVE_BEGIN;
+
+            public Vector2 At(float s)
+            {
+                float f = Step(Begin, m_start + MergeToolButterflyPlan.DIVE_END, s), sway = (s - m_start) * 5, bend = Mathf.Sin(f * Mathf.PI);
+                return m_anchor + new Vector2(m_across * ((1 + 0.25f * Mathf.Sin(sway)) * (1 - f) + bend * 0.8f),
+                    m_side * ((0.84f + 0.36f * Mathf.Cos(sway)) * (1 - f) + 1.18f * bend)) * CELL;
+            }
+        }
+
+        // 蝶加磁铁：被吸的一件先往后一缩，再沿弧线飞向目标。
+        private readonly struct PullPath : ITrailPath
+        {
+            private readonly Vector2 m_from, m_to;
+            private readonly float m_begin, m_end;
+
+            public PullPath(Vector2 from, Vector2 to, float begin, float end)
+            {
+                m_from = from;
+                m_to = to;
+                m_begin = begin;
+                m_end = end;
+            }
+
+            public Vector2 At(float s)
+            {
+                float z = Step(m_begin, m_end, s), f = Mathf.Pow(Step(0.23f, 1, z), 2.15f);
+                return Vector2.LerpUnclamped(m_from, m_to, f - 0.037f * Mathf.Sin(Mathf.PI * Step(0, 0.32f, z))) +
+                    Vector2.down * (0.68f * CELL * Mathf.Sin(f * Mathf.PI));
+            }
+        }
+
+        // 星光从补上的棋子飞回订单卡。
+        private readonly struct ReceiptPath : ITrailPath
+        {
+            private readonly Vector2 m_from, m_to;
+            private readonly float m_begin, m_end;
+
+            public ReceiptPath(Vector2 from, Vector2 to, float begin, float end)
+            {
+                m_from = from;
+                m_to = to;
+                m_begin = begin;
+                m_end = end;
+            }
+
+            public Vector2 At(float s)
+            {
+                float h = Step(m_begin, m_end, s);
+                return Vector2.Lerp(m_from, m_to, h * h) + Vector2.right * (0.5f * CELL * Mathf.Sin(Mathf.PI * h));
+            }
+        }
+
         // 一头粗一头细的光带，沿途撒星。
-        private void DrawWingTrail(MergeToolPaint paint, Func<float, Vector2> path, float t, float start, Color32 color, float width)
+        private void DrawWingTrail<TPath>(MergeToolPaint paint, TPath path, float t, float start, Color32 color, float width)
+            where TPath : struct, ITrailPath
         {
             if (t <= start)
                 return;
             const float step = 0.012f;
             int count = Mathf.Min(TRAIL_STEPS, Mathf.FloorToInt((t - start) / step));
             for (int i = 0; i <= count; i++)
-                m_trailPoints[i] = path(t - i * step);
+                m_trailPoints[i] = path.At(t - i * step);
             Stroke(0.43f, color, 0.2f);
             Stroke(0.198f, color, 0.79f);
             Stroke(0.07f, s_trailCore, 0.96f);
@@ -419,8 +516,10 @@ namespace GameLogic
             if (u < -MergeToolButterflyPlan.GATHER_LEAD || t >= plan.Fills[0].When)
                 return;
             m_held.Clear();
-            foreach (var pull in plan.Pulls)
+            // Pulls 是接口，foreach 每次会分配一个枚举器，下面都按下标取。
+            for (int i = 0; i < plan.Pulls.Count; i++)
             {
+                var pull = plan.Pulls[i];
                 // 后几轮的两格是前面的结果，先出现的才是原来的棋子。
                 m_held.TryAdd(pull.Pair.Source, pull.Pair.Piece);
                 m_held.TryAdd(pull.Pair.Target, pull.Pair.Piece);
@@ -436,8 +535,9 @@ namespace GameLogic
                 }
                 return;
             }
-            foreach (var pull in plan.Pulls)
+            for (int i = 0; i < plan.Pulls.Count; i++)
             {
+                var pull = plan.Pulls[i];
                 if (t < pull.Begin)
                     continue;
                 m_held.Remove(pull.Pair.Source);
@@ -452,8 +552,9 @@ namespace GameLogic
                 if (u < 0.32f && center != anchor)
                     DrawArc(anchor, center, s_pink, Mathf.FloorToInt(t * 28), 0.83f);
                 float hit = -1;
-                foreach (var pull in plan.Pulls)
+                for (int i = 0; i < plan.Pulls.Count; i++)
                 {
+                    var pull = plan.Pulls[i];
                     if (pull.Pair.Target == pair.Key && pull.End < t)
                         hit = pull.End;
                 }
@@ -468,16 +569,10 @@ namespace GameLogic
                 m_glow.Glow(x, y, 1.05f * CELL, s_pink, 1);
                 m_movers.Draw(-1, CarriedTool, x, y, (1 + 0.12f * Mathf.Sin(t * 16)) * (1 - Step(1.34f, 1.66f, u)) * TOOL_ART, 0.2f * Mathf.Sin(t * 11));
             }
-            float across = anchor.x < m_columns * CELL / 2 ? 1 : -1, begin = plan.PullStart + MergeToolButterflyPlan.DIVE_BEGIN;
-            Vector2 Path(float s)
-            {
-                float f = Step(begin, plan.PullStart + MergeToolButterflyPlan.DIVE_END, s), sway = (s - plan.PullStart) * 5, bend = Mathf.Sin(f * Mathf.PI);
-                return anchor + new Vector2(across * ((1 + 0.25f * Mathf.Sin(sway)) * (1 - f) + bend * 0.8f),
-                    side * ((0.84f + 0.36f * Mathf.Cos(sway)) * (1 - f) + 1.18f * bend)) * CELL;
-            }
+            var path = new DivePath(anchor, plan.PullStart, anchor.x < m_columns * CELL / 2 ? 1 : -1, side);
             float z = Step(MergeToolButterflyPlan.DIVE_BEGIN, MergeToolButterflyPlan.DIVE_END, u);
-            DrawWingTrail(m_glow, Path, t, begin, s_pink, 1);
-            var at = Path(t);
+            DrawWingTrail(m_glow, path, t, path.Begin, s_pink, 1);
+            var at = path.At(t);
             m_wings.Draw(at.x, at.y, 1.24f - 0.66f * z * z * z * z, 0.32f * Mathf.Sin(t * 5), t);
         }
 
@@ -485,16 +580,12 @@ namespace GameLogic
         private void DrawPulled(MergeToolButterflyPlan.Pull pull, float t)
         {
             Vector2 a = Center(pull.Pair.Source), b = Center(pull.Pair.Target);
-            Vector2 Path(float s)
-            {
-                float z = Step(pull.Begin, pull.End, s), f = Mathf.Pow(Step(0.23f, 1, z), 2.15f);
-                return Vector2.LerpUnclamped(a, b, f - 0.037f * Mathf.Sin(Mathf.PI * Step(0, 0.32f, z))) + Vector2.down * (0.68f * CELL * Mathf.Sin(f * Mathf.PI));
-            }
+            var path = new PullPath(a, b, pull.Begin, pull.End);
             float k = Step(pull.Begin, pull.End, t);
-            var at = Path(t);
+            var at = path.At(t);
             DrawArc(at, b, s_pink, Mathf.FloorToInt(t * 27) + pull.Pair.Source, 1 - Mathf.Pow(Step(0.23f, 1, k), 2.15f));
             m_glow.Glow(at.x, at.y, 0.7f * CELL, s_pink, 0.8f);
-            DrawWingTrail(m_glow, Path, t, pull.Begin, s_gold, 0.75f);
+            DrawWingTrail(m_glow, path, t, pull.Begin, s_gold, 0.75f);
             // 飞着的盖在停着的上面。
             m_pieces.Draw(m_columns * m_rows + pull.Pair.Source, pull.Pair.Piece, at.x, at.y, 1.04f + 0.14f * Mathf.Sin(k * 3), 0.21f * Mathf.Sin(k * 6));
         }
@@ -529,24 +620,23 @@ namespace GameLogic
                 m_receipted?.Invoke(index);
 
             var center = FillPoint(fill.Cell);
-            float k = Step(0.036f, 0.36f, age);
-            m_halo.Glow(center.x, center.y, 1.1f * CELL, s_gold, 0.92f * (1 - Step(0.1f, 0.76f, age)));
-            m_halo.Ring(center.x, center.y, 0.516f * CELL, 0.044f * CELL, s_gold, 0.95f, age * 4, 5.51f);
-            m_finish.Draw(index, fill.Piece, center.x, center.y, FillSize(fill.Cell) * (1 + Mathf.Sin(k * Mathf.PI) * m_butterflySettings.Bounce),
-                0.14f * Mathf.Sin(k * TAU), 0.63f + 0.37f * Step(0.02f, 0.12f, age));
+            if (!m_butterfly.Replaced(index, t))
+            {
+                float k = Step(0.036f, 0.36f, age);
+                m_halo.Glow(center.x, center.y, 1.1f * CELL, s_gold, 0.92f * (1 - Step(0.1f, 0.76f, age)));
+                m_halo.Ring(center.x, center.y, 0.516f * CELL, 0.044f * CELL, s_gold, 0.95f, age * 4, 5.51f);
+                m_finish.Draw(index, fill.Piece, center.x, center.y, FillSize(fill.Cell) * (1 + Mathf.Sin(k * Mathf.PI) * m_butterflySettings.Bounce),
+                    0.14f * Mathf.Sin(k * TAU), 0.63f + 0.37f * Step(0.02f, 0.12f, age));
+            }
 
             var order = m_orderPoints[index] * CELL;
             // 飞行和拖尾都按动画速度算。
             float now = ButterflyAge(t), begin = ButterflyAge(fill.ReceiptBegin), end = ButterflyAge(fill.ReceiptEnd);
             if (now > begin && now < end)
             {
-                Vector2 Path(float s)
-                {
-                    float h = Step(begin, end, s);
-                    return Vector2.Lerp(center, order, h * h) + Vector2.right * (0.5f * CELL * Mathf.Sin(Mathf.PI * h));
-                }
-                var at = Path(now);
-                DrawWingTrail(m_stars, Path, now, begin, s_gold, 0.59f);
+                var path = new ReceiptPath(center, order, begin, end);
+                var at = path.At(now);
+                DrawWingTrail(m_stars, path, now, begin, s_gold, 0.59f);
                 m_stars.Glow(at.x, at.y, 0.54f * CELL, s_gold, 1);
                 m_stars.Star(at.x, at.y, 0.29f * CELL, s_white, 1, now * 3);
             }

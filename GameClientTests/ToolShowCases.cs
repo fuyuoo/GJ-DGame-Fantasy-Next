@@ -30,9 +30,26 @@ internal static class ToolShowCases
         (nameof(ToolShowButterflyWindFillingOneFollowsThePlannerSchedule), ToolShowButterflyWindFillingOneFollowsThePlannerSchedule),
         (nameof(ToolShowButterflyWindFillingThreeFollowsThePlannerSchedule), ToolShowButterflyWindFillingThreeFollowsThePlannerSchedule),
         (nameof(ToolShowButterflyWindIntoTheDepotFollowsThePlannerSchedule), ToolShowButterflyWindIntoTheDepotFollowsThePlannerSchedule),
+        (nameof(ToolShowButterflyWindKeepsOnlyTheLatestAtTheDepot), ToolShowButterflyWindKeepsOnlyTheLatestAtTheDepot),
         (nameof(ToolShowButterflyWindSpendingEverythingFollowsThePlannerSchedule), ToolShowButterflyWindSpendingEverythingFollowsThePlannerSchedule),
-        (nameof(ToolShowRevealsTheNearestTargetOrder), ToolShowRevealsTheNearestTargetOrder)
+        (nameof(ToolShowRevealsTheNearestTargetOrder), ToolShowRevealsTheNearestTargetOrder),
+        (nameof(OrderReorderFollowsThePlanner), OrderReorderFollowsThePlanner)
     ];
+
+    /// <summary>
+    /// 凑齐的订单换到最前：时长随移动最远的卡位数，最多算 4 个；被越过的卡离前移的卡 0.2 个卡位以内完全透明，0.96 个以外不透明，
+    /// 几张一起前移时按最近的一张。预期是策划版 <c>board.js</c> 算式的取样。
+    /// </summary>
+    private static void OrderReorderFollowsThePlanner()
+    {
+        Near([0, 0.35f, 0.38f, 0.44f, 0.56f, 0.56f], new[] { 0, 0.5f, 1, 2, 4, 7 }.Select(MergeOrderReorder.Seconds), "时长");
+        Near([0, 0.156f, 0.5f, 0.844f, 1], new[] { 0, 0.25f, 0.5f, 0.75f, 1 }.Select(MergeOrderReorder.Ease), "位置缓动");
+        Near([0, 0, 0.156f, 0.5f, 1, 1], new[] { 2, 2.2f, 2.39f, 2.58f, 2.96f, 4 }.Select(slot => MergeOrderReorder.Opacity(slot, [2])),
+            "在前移的卡右边");
+        Near([0, 0.5f, 1], new[] { 1.9f, 1.42f, 1 }.Select(slot => MergeOrderReorder.Opacity(slot, [2])), "在左边一样");
+        Near(0.5f, MergeOrderReorder.Opacity(1, [3, 1.58f]), "按最近的一张");
+        Near(1, MergeOrderReorder.Opacity(1, []), "没有卡前移");
+    }
 
     /// <summary>
     /// 视口 1080、卡宽 341、间距 19、第一张在 200，共 8 张：目标都没完整露出时滑到最近的一张，刚好露出；
@@ -216,6 +233,21 @@ internal static class ToolShowCases
         Check.Sequence([0, 1, 2, 2], plan.Cues.Where(cue => cue.Sound == MergeToolSound.ButterflyWindFill).Select(cue => cue.Index), "第四件用第三条声音");
         Near(4.32f, plan.Finish, "收尾");
         Near(4.8783f, plan.Seconds, "整段秒数");
+        Check.True(!plan.Replaced(3, plan.Seconds), "只有一件入仓，留到结束");
+    }
+
+    /// <summary>两件先后落到临时奖励仓的入口：后一件命中那一刻起只画后一件，落在格子里的不受影响。</summary>
+    private static void ToolShowButterflyWindKeepsOnlyTheLatestAtTheDepot()
+    {
+        MergeEvent Fill(int cell) => new(MergeEventKind.ButterflyFilled, 24, cell, 305, 30053);
+        var plan = MergeToolSampleData.ButterflyPlan(
+        [
+            new MergeEvent(MergeEventKind.ToolUsed, 0, 1, MergeToolSampleData.Butterfly, (int)MergeToolEffect.ButterflyWind),
+            new MergeEvent(MergeEventKind.SecondToolUsed, 1, 1, MergeToolSampleData.Butterfly, 0), Fill(24), Fill(-1), Fill(-1)
+        ]);
+        float second = plan.Fills[2].When;
+        Check.Sequence([false, false, false], Enumerable.Range(0, 3).Select(i => plan.Replaced(i, second - 0.01f)), "后一件命中前");
+        Check.Sequence([false, true, false], Enumerable.Range(0, 3).Select(i => plan.Replaced(i, second)), "后一件命中起");
     }
 
     /// <summary>补四件：九件全扣，没有飞回的。</summary>

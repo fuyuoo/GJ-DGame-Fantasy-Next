@@ -17,8 +17,36 @@ internal static class BoardRejectionFeedbackCases
         (nameof(BoardRejectionFeedbackChargingTapCuesEveryRejection), BoardRejectionFeedbackChargingTapCuesEveryRejection),
         (nameof(BoardRejectionFeedbackBoardFullCuesTheThreeCommands), BoardRejectionFeedbackBoardFullCuesTheThreeCommands),
         (nameof(BoardRejectionFeedbackBagFullCuesAndReturns), BoardRejectionFeedbackBagFullCuesAndReturns),
-        (nameof(BoardRejectionFeedbackNothingElse), BoardRejectionFeedbackNothingElse)
+        (nameof(BoardRejectionFeedbackNothingElse), BoardRejectionFeedbackNothingElse),
+        (nameof(BoardRejectionFeedbackFullStaysQuietWhileTalking), BoardRejectionFeedbackFullStaysQuietWhileTalking)
     ];
+
+    /// <summary>
+    /// 阿律的对话显示着时，满盘点发射器、点临时奖励仓都照样被拒，但不提示、不响（策划版 <c>base.js</c> 的 <c>command</c>）；
+    /// 别的拒绝照常，对话收起后恢复。
+    /// </summary>
+    private static void BoardRejectionFeedbackFullStaysQuietWhileTalking()
+    {
+        var board = new Board(Build(2, "20N 5N 7N 8N"));
+        board.View.CompletesAtOnce = true;
+        Check.True(board.Session.TrySubmit(MergeCommand.GmStoreReward(Plain), out var stored) && stored == MergeRejection.None, "仓里放一件");
+        board.Logic.Tap(0);
+        board.View.DialogueShown = true;
+        foreach (var (what, enter) in new (string, Action)[] { ("发射器", () => board.Logic.Tap(0)), ("临时奖励仓", board.Logic.ClaimReward) })
+        {
+            int submitted = board.Session.Submitted.Count;
+            enter();
+            Check.Equal((submitted + 1, MergeRejection.BoardFull), (board.Session.Submitted.Count, board.Session.Submitted[^1].Rejection), $"{what}：被拒");
+            Check.Equal((0, 0), (board.View.Tips.Count, board.View.Cues.Count), $"{what}：不提示、不响");
+        }
+        Check.True(!board.Logic.StoreToBag(0), "发射器不能入包");
+        Check.Equal(CannotStoreTip, board.View.Tips.Single(), "别的拒绝照常提示");
+
+        board.View.DialogueShown = false;
+        int from = board.View.Cues.Count;
+        board.Logic.ClaimReward();
+        AssertCue(board, from, MergeSoundCause.BoardFullRejected, BoardFullTip, "对话收起后");
+    }
 
     /// <summary>自 <paramref name="from"/> 起收到恰好一条 <paramref name="cause"/>，它前面紧挨着那句原提示，没有新的起飞合成反馈。</summary>
     private static void AssertCue(Board board, int from, MergeSoundCause cause, string tip, string what)
@@ -116,7 +144,7 @@ internal static class BoardRejectionFeedbackCases
 
     /// <summary>
     /// 不加声音的情形：体力不足只开体力不足弹窗；钻石不足跳过充能只有原提示；GM 直接提交的点击发射器满盘；
-    /// 会话不能提交（没提交）与格子在播放（预检拦下）时满包的拖入既不提示也没有声音。
+    /// 会话不能提交（没提交）时满包的拖入只提示不能操作，格子在播放（预检拦下）时不提示，都没有声音。
     /// </summary>
     private static void BoardRejectionFeedbackNothingElse()
     {
@@ -153,7 +181,7 @@ internal static class BoardRejectionFeedbackCases
         int target = bag.Session.Committed[^1].Events.Single(item => item.Kind == MergeEventKind.PieceSpawned).Target;
         Check.True(!bag.Logic.StoreToBag(target), "落点在播放，预检拦下");
         Check.Equal(MergeCommandType.TapEmitter, bag.Session.Submitted[^1].Command.Kind, "两次拖入都没有提交");
-        Check.Equal(0, bag.View.Tips.Count, "没提交与预检拦下都不提示");
+        Check.Sequence([SubmitEntryCases.TextCannotOperate], bag.View.Tips, "会话不能提交时提示一句，预检拦下不提示");
         Check.Equal(0, bag.View.Cues.Count, "没提交与预检拦下都没有声音");
     }
 }
