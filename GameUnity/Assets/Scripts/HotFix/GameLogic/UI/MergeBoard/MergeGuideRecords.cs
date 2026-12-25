@@ -28,7 +28,21 @@ namespace GameLogic
         /// <summary>看过化妆品订单。</summary>
         SawMakeupOrder = 8,
         /// <summary>用过背包。</summary>
-        UsedBag = 16
+        UsedBag = 16,
+        /// <summary>应援教过：看完、跳过，或关着引导时到了该教的时候。</summary>
+        TaughtAssist = 32,
+        /// <summary>造型机说明过，接下来等着示范。</summary>
+        IntroducedStyler = 64,
+        /// <summary>造型机教完：用过、看完示范、跳过，或关着引导时得到。</summary>
+        TaughtStyler = 128,
+        /// <summary>蝴蝶发夹说明过，接下来等着示范。</summary>
+        IntroducedButterfly = 256,
+        /// <summary>蝴蝶发夹教完，情形同造型机。</summary>
+        TaughtButterfly = 512,
+        /// <summary>爱心磁铁说明过，接下来等着示范。</summary>
+        IntroducedMagnet = 1024,
+        /// <summary>爱心磁铁教完，情形同造型机。</summary>
+        TaughtMagnet = 2048
     }
 
     /// <summary>

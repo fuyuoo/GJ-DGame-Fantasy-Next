@@ -22,6 +22,7 @@ namespace GameLogic
 		private Text m_textGuideName;
 		private Text m_textGuideLead;
 		private Text m_textGuideText;
+		private Text m_textGuideNext;
 		private Image m_imgGuideHand;
 
 		protected override void ScriptGenerator()
@@ -34,7 +35,8 @@ namespace GameLogic
 			m_textGuideName = m_bindComponent.GetComponent<Text>(4);
 			m_textGuideLead = m_bindComponent.GetComponent<Text>(5);
 			m_textGuideText = m_bindComponent.GetComponent<Text>(6);
-			m_imgGuideHand = m_bindComponent.GetComponent<Image>(7);
+			m_textGuideNext = m_bindComponent.GetComponent<Text>(7);
+			m_imgGuideHand = m_bindComponent.GetComponent<Image>(8);
 			m_btnGuideDialogue.onClick.AddListener(OnClickGuideDialogueBtn);
 		}
 

@@ -17,7 +17,7 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeOrderBar
     {
-        // 棋盘格与详情页共用的订单状态底板。
+        // 合成链详情页的订单状态底板。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
         // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 373（托盘宽 341、间距 32）。
@@ -28,6 +28,8 @@ namespace GameLogic
         private const float CARD_WIDTH = 341f;
         // 奖励条右缘伸出托盘的宽度：卡片可见范围是托盘加它，内容总宽和进入视口的判定都按可见范围算。
         private const float CARD_OVERHANG = 17f;
+        // 滑到完整露出时托盘离屏幕边的距离：策划版按卡宽 360 居中算。
+        private const float REVEAL_MARGIN = 9.5f;
         private const float SHIFT_SECONDS = 0.25f;
         private const float ENTER_SECONDS = 0.3f;
         private const float ENTER_STAGGER_SECONDS = 0.08f;
@@ -58,6 +60,8 @@ namespace GameLogic
         private readonly Action<int, int> m_openRequirement;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
+        // 临时提到压暗层之上的订单卡，见 Raise。
+        private readonly List<Canvas> m_raised = new();
         private readonly MergeOrderBarCell m_progress;
         // 进度卡上次显示的状态与已完成数：变化时才刷新，并按它判断是否播音效。
         private MergeProgressCard m_progressCard = MergeProgressCard.Hidden;
@@ -74,6 +78,8 @@ namespace GameLogic
         private float m_firstCardX;
         // 滑向引导目标的补间，还没滑过时为空；播完或被中断后再停它无效。
         private Tween m_slide;
+        // 有订单刚变为可交付时，列表滑回最前的补间。
+        private Tween m_toFront;
         private bool m_rendered;
         // 上一次显示的数据，“将到”时按它重新排位。
         private MergeBoardViewData m_last;
@@ -163,8 +169,40 @@ namespace GameLogic
         public bool Contains(Vector2 screenPoint, Camera camera) =>
             RectTransformUtility.RectangleContainsScreenPoint(m_scroll.viewport, screenPoint, camera);
 
-        /// <summary>玩家按住了订单栏：滑向引导目标的就地停下，让给手指。订单刚备齐时回到最前的那种滑动不受影响。</summary>
-        public void StopSlide() => m_slide?.Kill();
+        /// <summary>屏幕上这一点的订单卡的订单 ID，没有为 0；只认卡片在视口里露出的部分。</summary>
+        public int OrderAt(Vector2 screenPoint, Camera camera)
+        {
+            if (!Contains(screenPoint, camera))
+                return 0;
+            foreach (var pair in m_cards)
+            {
+                if (RectTransformUtility.RectangleContainsScreenPoint(pair.Value.Body, screenPoint, camera))
+                    return pair.Key;
+            }
+            return 0;
+        }
+
+        /// <summary>
+        /// 整盘锁定（整段表现播放中）时手指滑不动订单栏，解锁后恢复。只停手指和惯性，程序的滑动照常，滚动部件也照常通知新进入视口的卡。
+        /// </summary>
+        public void Lock(bool locked)
+        {
+            if (m_scroll.horizontal != locked)
+                return;
+            m_scroll.horizontal = !locked;
+            // 停用再启用一次，丢掉正在进行的拖动：否则解锁后手指再动，会按锁定前的起点跳过去。
+            m_scroll.enabled = false;
+            m_scroll.enabled = true;
+        }
+
+        /// <summary>
+        /// 玩家按住了订单栏：滑向引导目标的就地停下，让给手指。整盘锁定时手指滑不动，不停。订单刚备齐时回到最前的那种滑动不受影响。
+        /// </summary>
+        public void StopSlide()
+        {
+            if (m_scroll.horizontal)
+                m_slide?.Kill();
+        }
 
         /// <summary>
         /// 滑到引导目标：订单滑到第一张订单平时的位置，临时奖励仓和进度卡滑回最前（策划版 scrollOrders）。已经在位时不动。
@@ -178,6 +216,83 @@ namespace GameLogic
             DOTween.Kill(m_content);
             m_scroll.StopMovement();
             m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+        }
+
+        /// <summary>立即回到最前，停下正在进行的滑动和惯性（策划版 scrollOrders(0)）。</summary>
+        public void ReturnToFront()
+        {
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            m_content.anchoredPosition = new Vector2(0f, m_content.anchoredPosition.y);
+        }
+
+        /// <summary>
+        /// 这几张订单卡没有一张完整露出时，滑到最近的一张；已有一张完整露出时停在原处（策划版 focusButterflyOrders）。
+        /// 刚变为可交付的订单正让订单栏滑回最前时不打断它。返回滑完后内容节点的位置。
+        /// </summary>
+        public float Reveal(IReadOnlyList<int> orderIds, float seconds, Ease ease)
+        {
+            if (m_toFront.IsActive())
+                return 0f;
+
+            // 惯性和引导的滑动停下，免得露出的卡又滑走。
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            var cards = m_cards.Where(pair => orderIds.Contains(pair.Key)).Select(pair => pair.Value.X).OrderBy(x => x);
+            if (MergeOrderReveal.Target(cards, m_content.anchoredPosition.x, m_content.rect.width, m_scroll.viewport.rect.width, CARD_WIDTH,
+                    REVEAL_MARGIN) is not { } to)
+                return m_content.anchoredPosition.x;
+            m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+            return to;
+        }
+
+        /// <summary>订单卡上这种需求棋子的图标中心，世界坐标；订单或需求不在栏里时为空。</summary>
+        public Vector3? RequirementOf(int orderId, int pieceId)
+        {
+            if (!m_cards.TryGetValue(orderId, out var card) || card.Shown == null)
+                return null;
+            for (int i = 0; i < card.Shown.Requirements.Count; i++)
+            {
+                if (card.Shown.Requirements[i].PieceId != pieceId)
+                    continue;
+                var rect = card.Widget.Requirements[i].rectTransform;
+                return rect.TransformPoint(rect.rect.center);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 把这几张订单卡从 <paramref name="sortingOrder"/> 起各排一层，盖过棋盘页的压暗层，直到 <see cref="Lower"/>。期间卡片不接点击。
+        /// 越靠近视口中间的越在上面：屏幕外的卡亮起时，光不会盖在露出的卡上。返回再往上一层的次序。
+        /// </summary>
+        /// <param name="content">内容节点停下时的位置，见 <see cref="Reveal"/>。</param>
+        public int Raise(IReadOnlyList<int> orderIds, int sortingOrder, float content)
+        {
+            Lower();
+            float middle = (m_scroll.viewport.rect.width - CARD_WIDTH) / 2 - content;
+            foreach (var card in m_cards.Where(pair => orderIds.Contains(pair.Key)).Select(pair => pair.Value)
+                         .OrderByDescending(card => Mathf.Abs(card.X - middle)))
+            {
+                var channels = card.Cell.GetComponentInParent<Canvas>().rootCanvas.additionalShaderChannels;
+                var canvas = card.Cell.gameObject.AddComponent<Canvas>();
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = sortingOrder++;
+                canvas.additionalShaderChannels = channels;
+                m_raised.Add(canvas);
+            }
+            return sortingOrder;
+        }
+
+        /// <summary>提起的订单卡放回原来的层次；没有提起时不变。</summary>
+        public void Lower()
+        {
+            foreach (var canvas in m_raised)
+            {
+                // 立刻去掉：接连用两次时，同一帧里又要给同一张卡加上。
+                if (canvas != null)
+                    UnityEngine.Object.DestroyImmediate(canvas);
+            }
+            m_raised.Clear();
         }
 
         /// <summary>只有订单 <paramref name="orderId"/> 整张卡都能点开详情，为空时都只有需求图标能点。</summary>
@@ -219,6 +334,35 @@ namespace GameLogic
         }
 
         /// <summary>
+        /// 应援星从订单卡上起飞：收起卡上的星标，给出它的世界坐标和相对设计坐标的缩放。卡片不在栏里、没有星标或已经飞走时返回 false。
+        /// </summary>
+        public bool LaunchAssistStar(int orderId, out Vector3 from, out float scale)
+        {
+            from = default;
+            scale = m_content.lossyScale.x / m_owner.rectTransform.lossyScale.x;
+            return m_cards.TryGetValue(orderId, out var card) && card.Widget.LaunchAssistStar(out from);
+        }
+
+        /// <summary>栏里从左数第 <paramref name="index"/> 张订单卡上应援星标的世界坐标；没有这张卡、没有星标或卡片中心在视口外时返回 false。</summary>
+        public bool AssistStarAt(int index, out Vector3 position)
+        {
+            position = default;
+            if (m_last == null || index >= m_last.Orders.Count || !m_cards.TryGetValue(m_last.Orders[index].OrderId, out var card))
+                return false;
+            var view = m_scroll.viewport;
+            float x = view.InverseTransformPoint(card.Body.position).x;
+            return x >= view.rect.xMin && x <= view.rect.xMax && card.Widget.TryGetAssistStar(out position);
+        }
+
+        /// <summary>同 <see cref="AssistStarAt"/>，卡片在视口外也给出；应援解锁演出按星标自己的位置判断离没离屏。</summary>
+        public bool AssistStarSpot(int index, out Vector3 position)
+        {
+            position = default;
+            return m_last != null && index < m_last.Orders.Count && m_cards.TryGetValue(m_last.Orders[index].OrderId, out var card) &&
+                card.Widget.TryGetAssistStar(out position);
+        }
+
+        /// <summary>
         /// 来源 RewardDepot ShowIncoming：奖励棋子快到临时奖励仓时，仓里没有显示的棋子就让入口以空仓外观提前出现
         /// （入口可见、栈顶图标与数量隐藏，按正常布局排位）；仓里已有显示的棋子时外观不变。
         /// 入口显示出棋子（落地后重新显示）或跳到终态时结束。
@@ -247,6 +391,7 @@ namespace GameLogic
                 DOTween.Complete(card.Body);
                 card.Widget.StopDeliverableEffects();
                 card.Widget.StopRoleFeedback();
+                card.Widget.ResetAssistStar();
             }
             m_rendered = false;
             m_depotIncoming = false;
@@ -327,10 +472,11 @@ namespace GameLogic
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order, data.OrderDayHasSchedule);
                 bool became = fresh && order.BecameDeliverable;
-                scrollToFront |= became && m_rendered;
+                scrollToFront |= fresh && order.ComesForward && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
-                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges))
+                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges) || card.Shown.AssistStar != order.AssistStar ||
+                    card.Shown.AssistStarHidden != order.AssistStarHidden)
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
                 if (created && fresh && order.Entering)
@@ -365,7 +511,7 @@ namespace GameLogic
             if (scrollToFront)
             {
                 DOTween.Kill(m_content);
-                m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
+                m_toFront = m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
             }
             m_rendered = true;
             float contentTarget = scrollToFront ? 0f : m_content.anchoredPosition.x;
@@ -480,6 +626,8 @@ namespace GameLogic
         {
             card.Shown = order;
             card.Widget.ShowDeliverable(order.Deliverable);
+            card.Widget.ShowAssistStar(order.AssistStar);
+            card.Widget.HideAssistStar(order.AssistStarHidden);
             var requirements = card.Widget.Requirements;
             for (int i = 0; i < requirements.Count; i++)
             {

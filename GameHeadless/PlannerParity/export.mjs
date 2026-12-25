@@ -91,6 +91,22 @@ const exportPieces = config => [
   }))
 ];
 
+/** 应援参数。每日上限和“必须有缺件”写在策划版每天的配置里，这里收成一份；后者须从某天起一直有。 */
+function exportAssist(assist, days) {
+  const needing = days.filter(day => day.assistNeedsOrder).map(day => day.day);
+  const from = needing[0] ?? days.length + 1;
+  if (days.some(day => day.day >= from !== !!day.assistNeedsOrder)) fail('assistNeedsOrder 不是从某一天起一直有');
+  const weighted = (values, weights) => values.map((value, i) => [value, weights[i]]);
+  return {
+    unlockDay: assist.unlockDay, firstTarget: assist.firstTarget, target: assist.target, firstCount: assist.firstCount,
+    firstTools: assist.firstTools.map(toProject),
+    // 顺序同 model.js 的 tools，抽取按这个顺序累加权重。
+    toolWeights: Object.keys(TOOLS).map(name => [TOOLS[name], assist.toolWeights[name]]),
+    counts: weighted(assist.count, assist.countWeights), levels: weighted(assist.levels, assist.levelWeights),
+    dayLimits: days.filter(day => day.assistLimit != null).map(day => [day.day, day.assistLimit]), needMissingFromDay: from
+  };
+}
+
 /** 「303N 0E …」写法的一行或多行格子 → 策划版的格子。 */
 function parseCells(rows) {
   return rows.join(' ').split(' ').map(token => {
@@ -113,11 +129,12 @@ function snapshot(game, width, extra) {
       need: order.need, gold: order.rewards[0][2]
     })),
     reserve: { cells: [...protectedIds], bag: [...bagSlots], missing: missing.map(item => [toProject(item.id), item.order]) },
+    assist: { stars: S.assist, target: game.assistTarget(), boxes: S.assistHistory.length, today: S.metrics[S.day - 1].assist },
     ...(extra ? { extra: mapped(extra(S)) } : {})
   };
 }
 
-function runScene(planner, scene, extra) {
+function runScene(planner, scene, { extra, quiet } = {}) {
   const { config } = planner;
   const plan = { ...planner.plan, ...scene.plan };
   const days = scene.days ?? config.days;
@@ -130,18 +147,25 @@ function runScene(planner, scene, extra) {
   });
   if (S.cells.length !== config.width * config.height) fail(`${scene.name}：格子数不对`);
   if (scene.day === 5) [S.openingItem, S.day5Bag] = scene.firstNeeds;
+  if (scene.assist) {
+    const { stars, boxes, today = 0 } = scene.assist;
+    S.assist = stars;
+    S.assistHistory = Array.from({ length: boxes }, () => ({}));
+    S.metrics[scene.day - 1].assist = today;
+  }
   scene.prepare?.(S);
 
   const before = snapshot(game, config.width, extra);
   const { type, ...args } = scene.operation;
   // 除道具外，操作参数是格子下标、订单号和数量，与道具编号不会相同。
   const result = game.submit(type, args, scene.time);
-  console.error(`${result.ok ? '通过' : '拒绝'} ${scene.name}${result.ok ? '' : `：${result.reason}`}`);
+  if (!quiet) console.error(`${result.ok ? '通过' : '拒绝'} ${scene.name}${result.ok ? '' : `：${result.reason}`}`);
   return {
     name: scene.name, seed: scene.seed, sequence: scene.sequence, time: scene.time,
-    plan: { orderLimit: plan.orderLimit, orderGoldPerLevelOne: plan.orderGoldPerLevelOne, ...scene.plan },
+    plan: { orderLimit: plan.orderLimit, orderGoldPerLevelOne: plan.orderGoldPerLevelOne, ...scene.plan,
+      ...(scene.plan?.assist ? { assist: exportAssist(plan.assist, days) } : {}) },
     ...(scene.days ? { days: exportDays(scene.days) } : {}),
-    before, operation: { type, ...args }, accepted: result.ok, events: mapped(result.events),
+    before, operation: { type, ...args }, accepted: result.ok, reason: result.reason, events: mapped(result.events),
     after: snapshot(game, config.width, extra)
   };
 }
@@ -170,7 +194,11 @@ async function main(args) {
   const planner = loadPlanner(directory);
   const module = await import(pathToFileURL(resolve(scenesFile)));
   // 局面模块可以改这份配置（只在内存里），改后的内容一并导出。
-  const scenes = module.default({ config: planner.config, plan: planner.plan, stream: projectStream });
+  // attempt 先试跑一个局面并返回导出的样子，供模块挑出满足条件的随机棋盘。
+  const scenes = module.default({
+    config: planner.config, plan: planner.plan, stream: projectStream,
+    attempt: scene => runScene(planner, scene, { quiet: true })
+  });
   if (new Set(scenes.map(scene => scene.name)).size !== scenes.length) fail('局面名重复');
   const { config } = planner;
   const { settings } = config;
@@ -182,12 +210,12 @@ async function main(args) {
       backpackSlots: settings.BackpackInitialSlots
     },
     initial: config.cells.map(cell => ({ unlockDay: cell.day, rewards: rewards(cell.reward) })),
-    pieces: exportPieces(config), days: exportDays(config.days),
+    pieces: exportPieces(config), days: exportDays(config.days), assist: exportAssist(planner.plan.assist, config.days),
     random: (module.random ?? []).map(({ seed, sequence, bound, count }) => {
       const next = projectStream(seed, sequence);
       return { seed, sequence, bound, values: Array.from({ length: count }, () => next(bound)) };
     }),
-    scenes: scenes.map(scene => runScene(planner, scene, module.extra))
+    scenes: scenes.map(scene => runScene(planner, scene, { extra: module.extra }))
   };
   writeFileSync(out, format(data) + '\n');
   console.error(`已写入 ${out}：${scenes.length} 个局面`);

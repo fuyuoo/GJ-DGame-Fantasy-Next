@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace DGame.Tests
 {
-    /// <summary>#571 棋盘引导单例：生成代码逐字段读回受控输入，生产 Binary 与 JSON 一致且在 spec #570 配置节的范围内，测试覆盖按作用域生效。</summary>
+    /// <summary>#571、#618 棋盘引导单例：生成代码逐字段读回受控输入，生产 Binary 与 JSON 一致且在 spec #570、#615 配置节的范围内，测试覆盖按作用域生效。</summary>
     public class BoardGuideConfigTests
     {
         [Serializable]
@@ -30,6 +30,14 @@ namespace DGame.Tests
             public int[] HatPieceIds;
             public int[] BrushPieceIds;
             public int MakeupPouchId;
+            public float ToolNoticeSeconds;
+            public float ToolDemoSeconds;
+            public float MagnetDemoDistance;
+            public int StylerDemoReadyWeight;
+            public int StylerDemoValueWeight;
+            public float StylerDemoDistanceCap;
+            public float AssistRevealSeconds;
+            public float AssistTapDelaySeconds;
         }
 
         [Serializable]
@@ -43,14 +51,18 @@ namespace DGame.Tests
         {
             HandLastDay = 2, EmitterHandWaitSeconds = new[] { 1.5f }, DepotHandIdleSeconds = 0.5f, BoardFullIdleSeconds = 0.25f,
             FirstOrderTipSeconds = 0.75f, NewBagTipSeconds = 3f, OpeningPieceIds = new[] { 11, 12, 13 }, SuitcaseId = 14,
-            DoubleSuitcaseId = 15, FirstBagId = 16, HatPieceIds = new[] { 17, 18 }, BrushPieceIds = new[] { 19, 20, 21 }, MakeupPouchId = 22
+            DoubleSuitcaseId = 15, FirstBagId = 16, HatPieceIds = new[] { 17, 18 }, BrushPieceIds = new[] { 19, 20, 21 }, MakeupPouchId = 22,
+            ToolNoticeSeconds = 5.5f, ToolDemoSeconds = 6.5f, MagnetDemoDistance = 7.5f, StylerDemoReadyWeight = 23,
+            StylerDemoValueWeight = 24, StylerDemoDistanceCap = 8.5f, AssistRevealSeconds = 9.5f, AssistTapDelaySeconds = 10.5f
         };
 
         private static readonly Row ControlledB = new Row
         {
             HandLastDay = 9, EmitterHandWaitSeconds = new[] { 7f, 2.5f, 30f, 12f }, DepotHandIdleSeconds = 6f, BoardFullIdleSeconds = 1.25f,
             FirstOrderTipSeconds = 4.5f, NewBagTipSeconds = 0.125f, OpeningPieceIds = new[] { 53, 52, 51 }, SuitcaseId = 50,
-            DoubleSuitcaseId = 49, FirstBagId = 48, HatPieceIds = new[] { 47, 46 }, BrushPieceIds = new[] { 45, 44, 43 }, MakeupPouchId = 42
+            DoubleSuitcaseId = 49, FirstBagId = 48, HatPieceIds = new[] { 47, 46 }, BrushPieceIds = new[] { 45, 44, 43 }, MakeupPouchId = 42,
+            ToolNoticeSeconds = 18.5f, ToolDemoSeconds = 17.5f, MagnetDemoDistance = 16.5f, StylerDemoReadyWeight = 41,
+            StylerDemoValueWeight = 40, StylerDemoDistanceCap = 15.5f, AssistRevealSeconds = 14.5f, AssistTapDelaySeconds = 13.5f
         };
 
         private static string BinaryPath(string table) => Path.Combine(Application.dataPath, "BundleAssets/Configs/Binary/" + table + ".bytes");
@@ -83,6 +95,14 @@ namespace DGame.Tests
             Assert.That(config.OpeningPieceIds, Has.Count.EqualTo(3), "OpeningPieceIds");
             Assert.That(config.HatPieceIds, Has.Count.EqualTo(2), "HatPieceIds");
             Assert.That(config.BrushPieceIds, Has.Count.EqualTo(3), "BrushPieceIds");
+            Assert.That(config.ToolNoticeSeconds, Is.GreaterThan(0f), "ToolNoticeSeconds");
+            Assert.That(config.ToolDemoSeconds, Is.GreaterThan(0f), "ToolDemoSeconds");
+            Assert.That(config.MagnetDemoDistance, Is.GreaterThanOrEqualTo(0f), "MagnetDemoDistance");
+            Assert.That(config.StylerDemoReadyWeight, Is.GreaterThanOrEqualTo(0), "StylerDemoReadyWeight");
+            Assert.That(config.StylerDemoValueWeight, Is.GreaterThanOrEqualTo(0), "StylerDemoValueWeight");
+            Assert.That(config.StylerDemoDistanceCap, Is.GreaterThanOrEqualTo(0f), "StylerDemoDistanceCap");
+            Assert.That(config.AssistRevealSeconds, Is.GreaterThan(0f), "AssistRevealSeconds");
+            Assert.That(config.AssistTapDelaySeconds, Is.GreaterThanOrEqualTo(0f), "AssistTapDelaySeconds");
         }
 
         // 引导按“合成这一级得到下一级”推出下一步，配置的棋子必须在同一条链上首尾相接。
@@ -145,6 +165,14 @@ namespace DGame.Tests
             WriteIds(buf, row.HatPieceIds);
             WriteIds(buf, row.BrushPieceIds);
             buf.WriteInt(row.MakeupPouchId);
+            buf.WriteFloat(row.ToolNoticeSeconds);
+            buf.WriteFloat(row.ToolDemoSeconds);
+            buf.WriteFloat(row.MagnetDemoDistance);
+            buf.WriteInt(row.StylerDemoReadyWeight);
+            buf.WriteInt(row.StylerDemoValueWeight);
+            buf.WriteFloat(row.StylerDemoDistanceCap);
+            buf.WriteFloat(row.AssistRevealSeconds);
+            buf.WriteFloat(row.AssistTapDelaySeconds);
             var table = new TbBoardGuideConfig(buf);
             Assert.That(buf.Remaining, Is.Zero, "生成代码应读完受控输入的全部字段");
             return table.Data;
@@ -171,6 +199,14 @@ namespace DGame.Tests
             Assert.That(actual.HatPieceIds, Is.EqualTo(expected.HatPieceIds), "HatPieceIds");
             Assert.That(actual.BrushPieceIds, Is.EqualTo(expected.BrushPieceIds), "BrushPieceIds");
             Assert.That(actual.MakeupPouchId, Is.EqualTo(expected.MakeupPouchId), "MakeupPouchId");
+            Assert.That(actual.ToolNoticeSeconds, Is.EqualTo(expected.ToolNoticeSeconds), "ToolNoticeSeconds");
+            Assert.That(actual.ToolDemoSeconds, Is.EqualTo(expected.ToolDemoSeconds), "ToolDemoSeconds");
+            Assert.That(actual.MagnetDemoDistance, Is.EqualTo(expected.MagnetDemoDistance), "MagnetDemoDistance");
+            Assert.That(actual.StylerDemoReadyWeight, Is.EqualTo(expected.StylerDemoReadyWeight), "StylerDemoReadyWeight");
+            Assert.That(actual.StylerDemoValueWeight, Is.EqualTo(expected.StylerDemoValueWeight), "StylerDemoValueWeight");
+            Assert.That(actual.StylerDemoDistanceCap, Is.EqualTo(expected.StylerDemoDistanceCap), "StylerDemoDistanceCap");
+            Assert.That(actual.AssistRevealSeconds, Is.EqualTo(expected.AssistRevealSeconds), "AssistRevealSeconds");
+            Assert.That(actual.AssistTapDelaySeconds, Is.EqualTo(expected.AssistTapDelaySeconds), "AssistTapDelaySeconds");
         }
     }
 }

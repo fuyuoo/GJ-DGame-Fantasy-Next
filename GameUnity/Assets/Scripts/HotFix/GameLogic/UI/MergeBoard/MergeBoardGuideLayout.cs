@@ -52,6 +52,8 @@ namespace GameLogic
         public const float WIDTH = 1080f;
         /// <summary>对话框整组的高度，含投影。</summary>
         public const float DIALOGUE_HEIGHT = 350f;
+        /// <summary>只有下行、没有上行时，下行往上挪这么多，落在气泡中间。</summary>
+        public const float SINGLE_LINE_RAISE = 34f;
         /// <summary>手指图的高宽比，和指尖在图里的位置（从左上算）。</summary>
         public const float HAND_ASPECT = 172f / 156f;
         public const float HAND_TIP_X = 0.09f;
@@ -60,6 +62,9 @@ namespace GameLogic
         // 对话在上方时，整组上沿到目标上沿的距离；在下方时，目标下沿到整组上沿的距离。
         private const float ABOVE = 405f;
         private const float BELOW = 45f;
+        // 对话在左边时。策划版从高亮中心抬高 160，这里的高亮中心比它低 9。
+        private const float LEFT_RAISE = 169f;
+        private const float LEFT_GAP = 20f;
         private const float MARGIN = 8f;
         // 轻点动画会把手指向右下推，靠边时要给它留出来。
         private const float HAND_MARGIN = 12f;
@@ -74,8 +79,18 @@ namespace GameLogic
             MergeGuideTargetKind.Depot => (8f, 10.5f),
             MergeGuideTargetKind.ProgressCard => (0f, 2f),
             MergeGuideTargetKind.Schedule => (12f, 12f),
+            // 从入口的触区（168 × 146）外扩：宽和下沿照策划版的 184 × 203，上沿跟着触区让开商城按钮。
+            MergeGuideTargetKind.AssistEntry => (8f, 19.5f),
             _ => (0f, 0f)
         };
+
+        /// <summary>
+        /// 对话缩小摆在目标左边：整组从画面左缘排到离高亮 <see cref="LEFT_GAP"/> 处，上沿比目标中心高 <see cref="LEFT_RAISE"/>（策划版 guideLayout 的 left）。
+        /// </summary>
+        /// <param name="top">可用区域的上沿（避开刘海）。</param>
+        /// <returns>整组的上沿和缩放。</returns>
+        public static (float Y, float Scale) DialogueLeftOf(MergeGuideBox box, float top) =>
+            (Math.Max(top + MARGIN, box.Y - LEFT_RAISE), (box.Left - LEFT_GAP) / WIDTH);
 
         /// <summary>两格同行或同列紧挨着，合成一个框。</summary>
         public static bool Joined(MergeGuideBox a, MergeGuideBox b)
@@ -98,7 +113,7 @@ namespace GameLogic
             // 本页的计算每帧都来，按下标遍历：对接口 foreach 会分配枚举器。
             for (int i = 0; i < focus.Count; i++)
             {
-                if (focus[i].Kind is not (MergeGuideTargetKind.Cell or MergeGuideTargetKind.Bag))
+                if (focus[i].Kind is not (MergeGuideTargetKind.Cell or MergeGuideTargetKind.Area or MergeGuideTargetKind.Bag))
                     return true;
             }
             return false;
@@ -128,17 +143,64 @@ namespace GameLogic
         }
 
         /// <summary>
+        /// 对话摆在高亮上方时逐行往上移，直到不盖住有能操作的棋子的行；让不开时停在棋盘上沿。在高亮下方时不动（策划版 guideLayout）。
+        /// </summary>
+        /// <param name="y"><see cref="DialogueTop"/> 给出的上沿。</param>
+        /// <param name="highlight">高亮框之一，用来分清对话在哪一侧。</param>
+        /// <param name="corner">棋盘左上角那一格的高亮框。</param>
+        /// <param name="rows">有能操作的棋子的行。</param>
+        public static float KeepClear(float y, MergeGuideBox highlight, MergeGuideBox corner, IReadOnlyList<int> rows)
+        {
+            if (y >= highlight.Top)
+                return y;
+            // 高亮框比格子每边多出一点，格子紧挨着排。
+            float row = corner.Height - 2 * Padding(MergeGuideTargetKind.Cell).Y * corner.Scale, board = corner.Y - row / 2;
+            while (y > board && Covers(y, board, row, rows))
+                y = Math.Max(board, y - row);
+            return y;
+        }
+
+        private static bool Covers(float y, float board, float row, IReadOnlyList<int> rows)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                float top = board + rows[i] * row;
+                if (y < top + row && y + DIALOGUE_HEIGHT > top)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 手指从一格滑到另一格的进度，0～1，每 <paramref name="period"/> 秒一轮：先停在起点，<paramref name="begin"/> 到 <paramref name="end"/>
+        /// 秒之间两头慢中间快地滑过去，再停在终点到这一轮结束。
+        /// </summary>
+        /// <param name="age">手指出现了多少秒。</param>
+        public static float Slide(float age, float period, float begin, float end)
+        {
+            float t = Math.Clamp((age % period - begin) / (end - begin), 0f, 1f);
+            return t * t * (3 - 2 * t);
+        }
+
+        /// <summary>从 <paramref name="from"/> 移到 <paramref name="to"/> 途中的框，大小同终点。</summary>
+        public static MergeGuideBox Between(MergeGuideBox from, MergeGuideBox to, float progress) =>
+            new(from.X + (to.X - from.X) * progress, from.Y + (to.Y - from.Y) * progress, to.Width, to.Height, to.Scale);
+
+        /// <summary>
         /// 手指的指尖与大小：指尖落在目标中心右下，图向右下伸出，不盖目标中心。靠右时缩小，整只手连同轻点动画都留在画面里。
         /// </summary>
         /// <param name="box">手指目标的高亮框。</param>
         /// <param name="alone">没有对话，只有手指提示。</param>
+        /// <param name="hints">等久了才出现的手指提示（<see cref="MergeGuideLine.HandHints"/>）。</param>
         /// <param name="bottom">画面下沿。</param>
-        public static MergeGuideHandPose Hand(MergeGuideTargetKind kind, MergeGuideBox box, bool alone, float bottom)
+        public static MergeGuideHandPose Hand(MergeGuideTargetKind kind, MergeGuideBox box, bool alone, bool hints, float bottom)
         {
             var (dx, dy, width) = kind switch
             {
-                MergeGuideTargetKind.Cell => (14f, 12f, 96f),
+                // 策划版只有发射器提示用小手指（emitterHint），其余是默认大小。
+                MergeGuideTargetKind.Cell => (14f, 12f, hints ? 96f : 129.6f),
                 MergeGuideTargetKind.Order => (27f, 132f, 129.6f),
+                MergeGuideTargetKind.AssistEntry => (16f, 58f, 96f),
                 MergeGuideTargetKind.Depot when alone => (12f, 16f, 112f),
                 // 比策划版小一圈（原为 129.6）：对话紧挨在仓下面，再大会碰到阿律的头顶。
                 MergeGuideTargetKind.Depot => (27f, 14f, 106f),

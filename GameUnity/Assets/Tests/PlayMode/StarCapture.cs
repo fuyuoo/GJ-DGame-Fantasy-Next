@@ -57,7 +57,8 @@ public sealed class StarCapture : MonoBehaviour
         {
             yield return end;
             float now = Time.realtimeSinceStartup;
-            if (now - m_last < .033f) continue;
+            // 略小于 1/30 秒：60 帧时隔一帧取一张，不会因为差几毫秒变成隔两帧。
+            if (now - m_last < .030f) continue;
             m_last = now;
             var old = RenderTexture.active;
             Graphics.Blit(source, m_frame);

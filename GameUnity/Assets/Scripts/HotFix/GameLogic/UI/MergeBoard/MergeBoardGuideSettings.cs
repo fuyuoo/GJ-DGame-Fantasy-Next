@@ -27,6 +27,10 @@ namespace GameLogic
         [SerializeField] private float m_tapSeconds = 1.15f;
         [SerializeField] private float m_tapDistance = 10.8f;
         [SerializeField] private float m_tapScale = 0.92f;
+        [Header("示范时手指滑到目标：一轮多久，从第几秒滑到第几秒")]
+        [SerializeField] private float m_slideSeconds = 2.25f;
+        [SerializeField] private float m_slideFrom = 0.48f;
+        [SerializeField] private float m_slideTo = 1.58f;
         [Header("订单栏滑到目标；玩家滑走后停手多久滑回来")]
         [SerializeField] private float m_railSeconds = 0.24f;
         [SerializeField] private Ease m_railEase = Ease.OutCubic;
@@ -54,6 +58,9 @@ namespace GameLogic
 
         /// <summary>描边呼吸的进度，0～1。</summary>
         public float Pulse(float age) => (1f + Mathf.Sin(age * m_pulseSpeed)) * 0.5f;
+
+        /// <summary>手指从道具滑到目标的进度，0～1。</summary>
+        public float Slide(float age) => MergeBoardGuideLayout.Slide(age, m_slideSeconds, m_slideFrom, m_slideTo);
 
         /// <summary>手指轻点的进度：0 为抬起，1 为按下。</summary>
         public float Tap(float age) => Mathf.SmoothStep(0f, 1f, Mathf.PingPong(age / m_tapSeconds * 2f, 1f));

@@ -2249,7 +2249,7 @@ public sealed partial class OnlineMergeBoardTests
             AssertServerMatchesPrediction(session, ConfirmedState, $"服务器确认{what}后的状态与本地预测相同");
             Assert.That(Restores, Is.Zero, "全程没有快照恢复");
             Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
-            Assert.That(Feedback(), Does.Not.Contain("待同步"));
+            Assert.That(FeedbackIfShown(), Does.Not.Contain("待同步"));
         }
 
         public async FTask ConnectAndObserve()
@@ -2574,7 +2574,10 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(server.DayRewardReady, Is.EqualTo(local.DayRewardReady), because);
         Assert.That(server.AllDaysCompleted, Is.EqualTo(local.AllDaysCompleted), because);
         Assert.That(server.FirstEmissionUsed, Is.EqualTo(local.FirstEmissionUsed), because);
+        Assert.That(server.PartyLevels, Is.EqualTo(local.PartyLevels), because);
         Assert.That(server.Photos, Is.EqualTo(local.Photos), because);
+        Assert.That((server.AssistStars, server.AssistBoxes, server.AssistBoxesToday),
+            Is.EqualTo((local.AssistStars, local.AssistBoxes, local.AssistBoxesToday)), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,
                 server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,
@@ -2584,6 +2587,9 @@ public sealed partial class OnlineMergeBoardTests
                 local.UndoCell, local.UndoGold)), because);
         for (int cell = 0; cell < local.Cells.Count; cell++)
             Assert.That(server.ChargeEndTime(cell), Is.EqualTo(local.ChargeEndTime(cell)), $"{because}：格 {cell} 的充能结束时间");
-        Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.RestoredReplay)), "客户端没有因为数据不一致丢弃本地操作");
+        Assert.That(FeedbackIfShown(), Is.Not.EqualTo(G.R(Texts.RestoredReplay)), "客户端没有因为数据不一致丢弃本地操作");
     }
+
+    /// <summary>信息栏的说明和会话状态；开着引导时没有状态就换成短句，这个节点收起，返回空串。</summary>
+    private static string FeedbackIfShown() => Exists("m_textFeedback") ? Feedback() : "";
 }

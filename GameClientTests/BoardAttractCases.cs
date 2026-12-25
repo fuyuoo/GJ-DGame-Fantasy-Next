@@ -4,7 +4,7 @@ using static ControlledRules;
 
 /// <summary>
 /// 合成吸引选哪一对（spec #495、票 #497）：累计满一个检查间隔检查一次，两个方向都问界面逻辑已有的“会合成”判定，
-/// 无向去重，显示订单底板和被表现队列锁住的格子不参与，优先组合独占，按（小格下标，大格下标）升序用游标轮播。
+/// 无向去重，有订单标记和被表现队列锁住的格子不参与，优先组合独占，按（小格下标，大格下标）升序用游标轮播。
 /// 用例只经界面逻辑和假界面断言“被要求播哪一对”；检查间隔是受控值，棋盘里没有自动发射器、货架没有解锁。
 /// 棋子：1→2→3（合成出 2 掉一个带气泡的资源 11）、5→6、7→8；64→65 是阶段发射器；2 与 5、7 各自一条链。
 /// </summary>
@@ -14,6 +14,7 @@ internal static class BoardAttractCases
     [
         (nameof(BoardAttractPairsAnyTwoMergeableCellsOnceInStableOrder), BoardAttractPairsAnyTwoMergeableCellsOnceInStableOrder),
         (nameof(BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells), BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells),
+        (nameof(BoardAttractPairsTheSparesOfAnOrderedPiece), BoardAttractPairsTheSparesOfAnOrderedPiece),
         (nameof(BoardAttractHalfMaskPairsNeedExactlyOneHalfMask), BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),
         (nameof(BoardAttractPriorityPairsShutOutNormalPairs), BoardAttractPriorityPairsShutOutNormalPairs),
         (nameof(BoardAttractRotatesWithinTheTierAndReplaysASinglePair), BoardAttractRotatesWithinTheTierAndReplaysASinglePair),
@@ -77,7 +78,7 @@ internal static class BoardAttractCases
         Check.Sequence([(0, 1)], frames.View.Attracts, $"累计满 {Interval} 秒播放");
     }
 
-    /// <summary>气泡、三种遮罩、显示订单底板的格（需要与可交付各一例）、被表现队列锁住的格都不成对；表现播完解锁后重新参与。</summary>
+    /// <summary>气泡、三种遮罩、留给订单的格（没凑齐与可交付各一例）、被表现队列锁住的格都不成对；表现播完解锁后重新参与。</summary>
     private static void BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells()
     {
         // 每种情形旁边放一对能播的 7 7，只有它被要求播放。
@@ -95,6 +96,23 @@ internal static class BoardAttractCases
         Check.Sequence([(-1, -1)], Plays(locked, 1), "合成结果的格子被锁住不成对");
         locked.View.CompleteAll();
         Check.Sequence([(1, 2)], Plays(locked, 1), "表现播完解锁后成对");
+    }
+
+    /// <summary>三件同款只留一件时，另外两件成对；正在播的一对有一件变成保留的就停，剩下一件不再成对。</summary>
+    private static void BoardAttractPairsTheSparesOfAnOrderedPiece()
+    {
+        var spares = Open("5N 5N 5N", orders: OrderNeeding(5, 1));
+        Check.Sequence([(1, 2), (1, 2)], Plays(spares, 2), "多出来的两件成对");
+
+        // 在场上限 1：交付 7 后补位的订单要两件 5，多出来的一件变成保留的。
+        var board = new Board(Build(4, "5N 5N 5N 7N", Settings(activeOrderLimit: 1),
+            orders: [new(1, [new(7, 1)], []), new(2, [new(5, 2)], [])], days: [new(1, [], [1, 2])])) { AttractInterval = Interval };
+        Check.Sequence([(0, 1), (0, 2), (1, 2)], Plays(board, 3), "没有订单要时三件都成对");
+        Check.Equal(0, board.View.AttractStops, "还没停过");
+        board.Logic.DeliverOrder(0);
+        Check.Equal(1, board.View.AttractStops, "格 1 变成保留的，正在播的一对停下");
+        board.View.CompleteAll();
+        Check.Sequence([(-1, -1)], Plays(board, 1), "只剩一件多出来的，不成对");
     }
 
     /// <summary>半遮罩格里的棋子只能作目标：两枚都在半遮罩格不成对；恰好一枚在半遮罩格成对，且是优先组合。</summary>

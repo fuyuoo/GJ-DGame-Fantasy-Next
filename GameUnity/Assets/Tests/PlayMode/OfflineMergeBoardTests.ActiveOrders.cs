@@ -223,9 +223,13 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>三种道具棋子放到棋盘上选中：中英文都显示名称和说明，没有等级、满级标、详情入口和处置按钮。</summary>
+    /// <summary>
+    /// 三种道具棋子放到棋盘上单独点：中英文都显示名称和说明，没有等级、满级标、详情入口和处置按钮。
+    /// 棋盘上没有别的棋子，发夹没有可补的订单，点了不会用掉。
+    /// </summary>
     [UnityTest]
-    public IEnumerator ToolPiecesShowNameWithoutLevel() => Run(OnPointerBoard(ToolPieceSteps));
+    public IEnumerator ToolPiecesShowNameWithoutLevel() =>
+        Run(OnPointerBoard(ToolPieceSteps, (production, tables) => ArrangeCells(production, tables, _ => (0, CellState.Empty))));
 
     private static IEnumerator ToolPieceSteps(IMergeBoardSession session)
     {
@@ -244,7 +248,11 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.LocalizationModule.SetLanguage(locale);
                 for (int i = 0; i < tools.Length; i++)
                 {
+                    // 先点空格取消选中：选着另一件道具时再点就是使用。
+                    yield return Tap(session.State.Cells.Count - 1);
+                    Assert.That(Shown("m_textFeedback"), Is.Empty, "取消选中");
                     yield return Tap(cells[i]);
+                    Assert.That(session.State.Cells[cells[i]], Is.EqualTo(tools[i]), "没有用掉");
                     var row = TbMergePieceConfig.DataMap[tools[i]];
                     Assert.That(IconName(cells[i]), Is.EqualTo(row.Icon));
                     Assert.That(Shown("m_textInfoTitle"), Is.EqualTo(G.R(row.NameTextId)), "只有名称");

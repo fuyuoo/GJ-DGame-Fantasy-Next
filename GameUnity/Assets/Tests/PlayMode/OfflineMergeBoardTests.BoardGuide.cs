@@ -57,9 +57,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return CheckGuide(target, "order", GuideLine("order", 51000511, 51000512, orderTarget).WithHand(orderTarget), 1, card);
         var depotTarget = new MergeGuideTarget(MergeGuideTargetKind.Depot);
         yield return CheckGuide(target, "depot", GuideLine("depot", 51000506, 51000505, depotTarget).WithHand(depotTarget), 1, Find("m_btnDepot"));
+        // 四角用句子自带的手指，比等久了才出现的大。
         foreach (int corner in new[] { 0, 6, session.State.Cells.Count - 7, session.State.Cells.Count - 1 })
-            yield return CheckGuide(target, null, GuideLine($"corner{corner}", 51000520, 51000521, GuideCell(corner)).WithHand(GuideCell(corner)),
-                1, CellAt(corner));
+        {
+            var line = GuideLine($"corner{corner}", 51000520, 51000521, GuideCell(corner));
+            line.Hand = GuideCell(corner);
+            yield return CheckGuide(target, null, line, 1, CellAt(corner));
+        }
         IntroBoard().ShowGuide(null);
         yield return null;
         Assert.That(Exists("m_canvasGroupGuide") || Exists("m_imgGuideHand"), Is.False, "没有引导时画面收起");
@@ -126,7 +130,9 @@ public sealed partial class OfflineMergeBoardTests
         var camera = dialogue.GetComponentInParent<GraphicRaycaster>().eventCamera;
         Assert.That(camera.targetTexture, Is.SameAs(screen), $"{what}：界面画在这一档的纹理上");
         var area = ScreenRect(dialogue, camera);
-        Assert.That(area.width, Is.EqualTo(screen.width).Within(1f), $"{what}：对话框与这一档同宽");
+        // 摆在高亮左边的对话整组缩小，从画面左缘排到离高亮 20 设计像素处。
+        float scale = guide.Line.DialogueLeft ? (guide.Boxes[0].Left - 20f) / 1080f : 1f;
+        Assert.That(area.width, Is.EqualTo(screen.width * scale).Within(1f), $"{what}：对话框的宽");
         float unit = area.width / 1080f;
         var parts = s_guideDialogueParts.Select(part =>
             new Rect(area.x + part.x * unit, area.yMax - part.yMax * unit, part.width * unit, part.height * unit)).ToArray();

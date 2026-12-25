@@ -8,14 +8,16 @@ using static ControlledRules;
 /// 对应关系：开局三步 61→62→63，手提衣箱 64（手动发射器，产出 5），帽子 5（合成 6）和 1（合成 2）；
 /// 第 2 天见 <see cref="SecondDayGuide"/>，化妆品见 <see cref="Parameters"/>。
 /// </summary>
-internal static class BoardGuideCases
+internal static partial class BoardGuideCases
 {
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(BoardGuideOpeningOnlyAcceptsTheTaughtPair), BoardGuideOpeningOnlyAcceptsTheTaughtPair),
         (nameof(BoardGuideOpeningBlocksTakingOutAndUndo), BoardGuideOpeningBlocksTakingOutAndUndo),
+        (nameof(BoardGuideOpeningBlocksTools), BoardGuideOpeningBlocksTools),
         (nameof(BoardGuideSwitchTurnsEverythingOff), BoardGuideSwitchTurnsEverythingOff),
         (nameof(BoardGuideOpeningRestrictsWhileAnimationsPlay), BoardGuideOpeningRestrictsWhileAnimationsPlay),
+        (nameof(BoardGuideOpeningBlocksTheButterfly), BoardGuideOpeningBlocksTheButterfly),
         (nameof(BoardGuideOpeningAcceptsTapsAndReversedDrags), BoardGuideOpeningAcceptsTapsAndReversedDrags),
         (nameof(BoardGuideGesturesAreUnchangedAfterTheFirstDay), BoardGuideGesturesAreUnchangedAfterTheFirstDay),
         (nameof(BoardGuideFollowsTheFirstDay), BoardGuideFollowsTheFirstDay),
@@ -34,6 +36,7 @@ internal static class BoardGuideCases
         (nameof(BoardGuideMakeupTakesBrushesFromTheBagFirst), BoardGuideMakeupTakesBrushesFromTheBagFirst),
         (nameof(BoardGuideMakeupSkipsWhatIsDone), BoardGuideMakeupSkipsWhatIsDone),
         (nameof(BoardGuideTeachesTheBagOnceWhenFull), BoardGuideTeachesTheBagOnceWhenFull),
+        (nameof(BoardGuideTreatsSparesOfAnOrderedPieceAsFree), BoardGuideTreatsSparesOfAnOrderedPieceAsFree),
         (nameof(BoardGuideBagWaitsForIdleOrRejection), BoardGuideBagWaitsForIdleOrRejection),
         (nameof(BoardGuideRailSlidesWithoutTakingOver), BoardGuideRailSlidesWithoutTakingOver),
         (nameof(BoardGuideLaterDaysKeepThePriority), BoardGuideLaterDaysKeepThePriority),
@@ -41,6 +44,10 @@ internal static class BoardGuideCases
         (nameof(BoardGuideCountsOnlyTheTaughtOrderAsSeen), BoardGuideCountsOnlyTheTaughtOrderAsSeen),
         (nameof(BoardGuideRemembersOnlyCommittedDeeds), BoardGuideRemembersOnlyCommittedDeeds),
         (nameof(BoardGuideKeepsDeedsOnceConfirmed), BoardGuideKeepsDeedsOnceConfirmed),
+        (nameof(BoardGuideReadsRecordsSavedByEarlierBuilds), BoardGuideReadsRecordsSavedByEarlierBuilds),
+        (nameof(BoardGuideTakesBackOnlyToolUse), BoardGuideTakesBackOnlyToolUse),
+        (nameof(BoardGuideReplayStartsOver), BoardGuideReplayStartsOver),
+        (nameof(BoardGuideReplayWhileOffKeepsHeldToolsTaught), BoardGuideReplayWhileOffKeepsHeldToolsTaught),
         (nameof(BoardGuideEmitterHandWaitsLongerEachTime), BoardGuideEmitterHandWaitsLongerEachTime),
         (nameof(BoardGuideEmitterHandKeepsWaitingThroughOtherMoves), BoardGuideEmitterHandKeepsWaitingThroughOtherMoves),
         (nameof(BoardGuideEmitterHandPicksTheFirstUnfinishedOrder), BoardGuideEmitterHandPicksTheFirstUnfinishedOrder),
@@ -50,7 +57,24 @@ internal static class BoardGuideCases
         (nameof(BoardGuideEmitterHandComesBeforeTheDepot), BoardGuideEmitterHandComesBeforeTheDepot),
         (nameof(BoardGuideHandCountStaysWithTheDayAndAccount), BoardGuideHandCountStaysWithTheDayAndAccount),
         (nameof(BoardGuideHandsTakeTurnsWithAttracts), BoardGuideHandsTakeTurnsWithAttracts),
-        (nameof(BoardGuideInfoBarFollowsTheLine), BoardGuideInfoBarFollowsTheLine)
+        (nameof(BoardGuideInfoBarFollowsTheLine), BoardGuideInfoBarFollowsTheLine),
+        (nameof(ToolGuideIntroducesEachToolOnce), ToolGuideIntroducesEachToolOnce),
+        (nameof(ToolGuideWaitsForARealTarget), ToolGuideWaitsForARealTarget),
+        (nameof(ToolGuideEndsWhenUsedSkippedOrSeen), ToolGuideEndsWhenUsedSkippedOrSeen),
+        (nameof(ToolGuideCountsALongFrameAsAShortOne), ToolGuideCountsALongFrameAsAShortOne),
+        (nameof(ToolGuideKeepsItsPlaceInTheOrder), ToolGuideKeepsItsPlaceInTheOrder),
+        (nameof(ToolGuidePicksTheMagnetTarget), ToolGuidePicksTheMagnetTarget),
+        (nameof(ToolGuidePicksTheStylerTarget), ToolGuidePicksTheStylerTarget),
+        (nameof(ToolGuideFollowsTheDrag), ToolGuideFollowsTheDrag),
+        (nameof(ToolGuideDialogueKeepsClearOfPieces), ToolGuideDialogueKeepsClearOfPieces),
+        (nameof(ToolGuideHandSlidesToTheTarget), ToolGuideHandSlidesToTheTarget),
+        (nameof(BoardTipPicksTheFirstThatApplies), BoardTipPicksTheFirstThatApplies),
+        (nameof(BoardTipGivesWayToOtherText), BoardTipGivesWayToOtherText),
+        (nameof(DepotTakeFliesLikeAGift), DepotTakeFliesLikeAGift),
+        (nameof(DepotTakeKeepsTheGuideQuiet), DepotTakeKeepsTheGuideQuiet),
+        (nameof(BoardTipIgnoresHintsWhilePressed), BoardTipIgnoresHintsWhilePressed),
+        (nameof(BoardTipFollowsTheAttractsTurn), BoardTipFollowsTheAttractsTurn),
+        (nameof(BoardTipSearchesOnlyWhenTheBoardChanges), BoardTipSearchesOnlyWhenTheBoardChanges)
     ];
 
     private const int Low = PrerequisiteLow, Middle = PrerequisiteLow + 1, High = PrerequisiteLow + 2;
@@ -106,13 +130,18 @@ internal static class BoardGuideCases
         return Guide(parameters, storage ?? new FakeStorage());
     }
 
-    /// <summary>四天，每天第一单依次要 8、<paramref name="secondDayNeed"/>、8、6；第 4 天另有一单要两件 8，不是化妆品。</summary>
-    private static MergeRules LaterDays(string cells, int secondDayNeed = StageProductTop, int stamina = StaminaMax) =>
+    /// <summary>
+    /// 四天，每天第一单依次要 8、<paramref name="secondDayNeed"/>（给出 <paramref name="secondDayAlso"/> 时再要一件它）、
+    /// <paramref name="thirdDayNeed"/>、6；第 4 天另有一单要两件 8，不是化妆品。
+    /// </summary>
+    private static MergeRules LaterDays(string cells, int secondDayNeed = StageProductTop, int stamina = StaminaMax,
+        int? secondDayAlso = null, int thirdDayNeed = 8) =>
         Build(5, cells, Settings(initialStamina: stamina),
             orders:
             [
-                new(FirstOrder, [new(8, 1)], []), new(DayTwoOrder, [new(secondDayNeed, 1)], []),
-                new(DayThreeOrder, [new(8, 1)], []), new(SecondOrder, [new(8, 2)], []),
+                new(FirstOrder, [new(8, 1)], []),
+                new(DayTwoOrder, secondDayAlso is { } also ? [new(secondDayNeed, 1), new(also, 1)] : [new(secondDayNeed, 1)], []),
+                new(DayThreeOrder, [new(thirdDayNeed, 1)], []), new(SecondOrder, [new(8, 2)], []),
                 new(MakeupOrder, [new(6, 1)], [])
             ],
             days:
@@ -269,6 +298,43 @@ internal static class BoardGuideCases
         AssertBlocked(board, "#51000482", "撤销", board.Logic.Undo);
     }
 
+    /// <summary>
+    /// 开局教学期间，造型机和磁铁都用不了：拖到有效果的格子松手、点选都不提交并重新强调，道具与棋盘不变；教学照常进到下一步。
+    /// 同一局面关掉引导就能用，说明挡下来的不是没有效果。
+    /// </summary>
+    private static void BoardGuideOpeningBlocksTools()
+    {
+        const int near = 6, other = 7;
+        foreach (int tool in new[] { Styler, Magnet })
+        {
+            var guide = Guide();
+            var board = new Board(Rules(OpeningCells), guide: guide);
+            Put(board, near, Plain);
+            Put(board, other, tool);
+            board.Tick();
+            AssertSays(board, "G1", 51000481, 51000482, "第一步", Cell(0), Cell(1));
+            var cells = board.Session.State.Cells.ToArray();
+
+            Check.True(board.Logic.CanDrag(other), "道具拿得起来");
+            board.Logic.LiftTool(other);
+            board.Logic.AimTool(near, 0);
+            Check.True(board.Logic.ToolAim.Plan.Effective, "松手处有效果");
+            AssertBlocked(board, "#51000482", "拖动道具松手", () => Check.True(!board.Logic.DropTool(near, 0), "没有用掉，退回原格"));
+            Check.True(board.Logic.ToolAim == null, "预览收起");
+            AssertBlocked(board, "#51000482", "点选道具", () => Check.True(!board.Logic.Tap(other), "点道具无效"));
+            Check.Equal(-1, board.View.Data.Selected, "道具没有被选中");
+            Check.Sequence(cells, board.Session.State.Cells, "道具还在，棋盘不变");
+            board.Tick();
+            AssertSays(board, "G1", 51000481, 51000482, "仍是第一步", Cell(0), Cell(1));
+            Merge(board, (0, 1));
+            AssertSays(board, "G1", 51000483, 51000484, "照常进到第二步", Cell(1), Cell(2));
+
+            guide.Enabled = false;
+            board.Logic.LiftTool(other);
+            Check.True(board.Logic.DropTool(near, 0), "关掉引导就能用");
+        }
+    }
+
     /// <summary>GM 开关：关着时没有对白、限制和手指，合成吸引照常轮播，做过的事照样记下；开关都立即生效。</summary>
     private static void BoardGuideSwitchTurnsEverythingOff()
     {
@@ -310,6 +376,41 @@ internal static class BoardGuideCases
         board.Tick();
         AssertSilent(board, "弹窗开着");
         AssertBlocked(board, "#51000484", "弹窗开着时拖别的棋子", () => board.Logic.Drag(5, 9));
+    }
+
+    /// <summary>
+    /// 开局教学期间蝴蝶发夹用不了：拖到材料上、拖到订单卡上、叠到另一只发夹上、点选都不提交并重新强调，发夹与棋盘不变；教学照常进到下一步。
+    /// 同一局面关掉引导就能用，说明挡下来的不是没有效果。
+    /// </summary>
+    private static void BoardGuideOpeningBlocksTheButterfly()
+    {
+        const int material = 5, hairpin = 7, twin = 8;
+        foreach (var (target, order, what) in new[]
+        {
+            (material, MergeCommand.AnyOrder, "拖到材料上"), (-1, FirstOrder, "拖到订单卡上"), (twin, MergeCommand.AnyOrder, "叠到另一只上")
+        })
+        {
+            var guide = Guide();
+            var board = new Board(Rules(OpeningCells), guide: guide);
+            Put(board, hairpin, Butterfly);
+            Put(board, twin, Butterfly);
+            board.Tick();
+            AssertSays(board, "G1", 51000481, 51000482, "第一步", Cell(0), Cell(1));
+            var cells = board.Session.State.Cells.ToArray();
+
+            board.Logic.LiftTool(hairpin);
+            board.Logic.AimTool(target, 0, order);
+            Check.True(board.Logic.ToolAim.Plan.Effective, $"{what}：松手处有效果");
+            AssertBlocked(board, "#51000482", what, () => Check.True(!board.Logic.DropTool(target, 0, order), $"{what}：没有用掉"));
+            AssertBlocked(board, "#51000482", "点发夹", () => Check.True(!board.Logic.Tap(hairpin), "点发夹无效"));
+            Check.Sequence(cells, board.Session.State.Cells, $"{what}：发夹还在，棋盘不变");
+            Merge(board, (0, 1));
+            AssertSays(board, "G1", 51000483, 51000484, "照常进到第二步", Cell(1), Cell(2));
+
+            guide.Enabled = false;
+            board.Logic.LiftTool(hairpin);
+            Check.True(board.Logic.DropTool(target, 0, order), $"{what}：关掉引导就能用");
+        }
     }
 
     /// <summary>先后点选两格（两种顺序）、从目标格往源格拖都提交正向指令；第三步的半遮罩格也能这样拖，只是棋子不跟手。</summary>
@@ -958,6 +1059,32 @@ internal static class BoardGuideCases
     }
 
     /// <summary>
+    /// 订单要一件 7：多出来的 7 可以选来入包，保留的那件不选；多出来的一件只能和保留的合时不算可合的一对，两件多出来的才算。
+    /// 指着订单时选中保留的 6 才说明已备齐，多出来的 6 照旧。
+    /// </summary>
+    private static void BoardGuideTreatsSparesOfAnOrderedPieceAsFree()
+    {
+        // 还缺两件 41，这张订单不能交付，免得引导改教交付。
+        static MergeRules Rules7(string cells) => Build(5, cells,
+            orders: [new(FirstOrder, [new(Other, 1), new(41, 2)], [])], days: [new(1, [], [FirstOrder])]);
+
+        AssertSays(Open(Rules7("7N 7N 64N 61N 13N")), "G6", 51000513, 51000514, "多出来的一件可以入包，不用等", Cell(1), Bag);
+        var pair = Open(Rules7("7N 7N 7N 61N 13N"));
+        AssertSilent(pair, "多出来的两件能合，先等玩家动手");
+        pair.Tick((int)(FullIdleSeconds / Step), Step);
+        AssertSays(pair, "G6", 51000513, 51000514, "停手够久", Cell(1), Bag);
+
+        var deliver = Open("6N 6N 0E 0E 0E");
+        deliver.Logic.Tap(0);
+        deliver.Tick();
+        Check.Equal("#51000541", deliver.Logic.GuideSelectedNote, "保留的一件");
+        deliver.Logic.Tap(1);
+        deliver.Tick();
+        Check.Equal(1, deliver.View.Data.Selected, "选中了多出来的一件");
+        Check.Equal(null, deliver.Logic.GuideSelectedNote, "多出来的一件照旧");
+    }
+
+    /// <summary>
     /// 还有可合的一对时，停手满配置的秒数才出现，按下重新计时，选没有同款的一件；出现后再按下也不消失，被详情挡住后重新等。
     /// 只剩订单标出的一对时不等。被满盘拒绝时立即出现，当天腾出空位后再满也不用等。
     /// </summary>
@@ -1220,6 +1347,134 @@ internal static class BoardGuideCases
             board.Session.Restore(board.Session.Game);
             Check.True(records().Has(MergeGuideFact.UsedBag), $"{what}：入包已确认，不撤回");
             Check.True(!records().Has(MergeGuideFact.UsedMakeupPouch), $"{what}：点化妆包没确认，撤回");
+        }
+    }
+
+    // 应援和三种道具的记录，这些位在旧版存档里都是 0。
+    private static readonly MergeGuideFact[] s_assistAndToolFacts =
+    [
+        MergeGuideFact.TaughtAssist, MergeGuideFact.IntroducedStyler, MergeGuideFact.TaughtStyler,
+        MergeGuideFact.IntroducedButterfly, MergeGuideFact.TaughtButterfly, MergeGuideFact.IntroducedMagnet, MergeGuideFact.TaughtMagnet
+    ];
+
+    /// <summary>
+    /// 旧版存下的数（位值写死，是存档格式）照原来的意思读出，新加的都算没教过；新加的各占一位，存下再读只有它自己，清空离线记录时一起清。
+    /// </summary>
+    private static void BoardGuideReadsRecordsSavedByEarlierBuilds()
+    {
+        var earlier = new[]
+        {
+            (1, MergeGuideFact.UsedDoubleSuitcase), (2, MergeGuideFact.UsedMakeupPouch), (4, MergeGuideFact.MadeFirstBag),
+            (8, MergeGuideFact.SawMakeupOrder), (16, MergeGuideFact.UsedBag)
+        };
+        var all = earlier.Select(item => item.Item2).Concat(s_assistAndToolFacts).ToArray();
+        void Holds(FakeStorage storage, string what, params MergeGuideFact[] facts) =>
+            Check.Sequence(facts, all.Where(MergeGuideRecords.Offline(storage).Has), what);
+
+        foreach (var (saved, fact) in earlier)
+        {
+            var storage = new FakeStorage();
+            storage.Save("BoardGuide.local", saved);
+            Holds(storage, $"旧存档 {saved}", fact);
+        }
+        var full = new FakeStorage();
+        full.Save("BoardGuide.local", 31);
+        MergeGuideRecords.Offline(full).Mark(MergeGuideFact.TaughtAssist);
+        Holds(full, "旧存档上再记新的", [.. earlier.Select(item => item.Item2), MergeGuideFact.TaughtAssist]);
+
+        foreach (var fact in s_assistAndToolFacts)
+        {
+            var storage = new FakeStorage();
+            MergeGuideRecords.Offline(storage).Mark(fact);
+            Holds(storage, $"存下 {fact} 再读", fact);
+            MergeGuideRecords.Offline(storage).Clear();
+            Holds(storage, $"清空 {fact}");
+        }
+    }
+
+    /// <summary>用过道具由操作记下，操作没同步完就被丢弃时撤回；跳过和看完不由操作记下，不撤回。</summary>
+    private static void BoardGuideTakesBackOnlyToolUse()
+    {
+        var storage = new FakeStorage();
+        var records = MergeGuideRecords.Offline(storage);
+        var history = new MergeGuideHistory(records);
+        bool Has(MergeGuideFact fact) => MergeGuideRecords.Offline(storage).Has(fact);
+
+        records.Mark(MergeGuideFact.IntroducedStyler);
+        records.Mark(MergeGuideFact.TaughtMagnet);
+        history.OnCommitted();
+        history.Mark(MergeGuideFact.TaughtStyler);
+        history.Mark(MergeGuideFact.TaughtMagnet);
+        Check.True(Has(MergeGuideFact.TaughtStyler), "用过造型机");
+        history.OnRestored(discarded: true);
+        Check.True(!Has(MergeGuideFact.TaughtStyler) && Has(MergeGuideFact.IntroducedStyler), "没同步的使用撤回，回到等着示范");
+        Check.True(Has(MergeGuideFact.TaughtMagnet), "跳过之后又用，丢弃时仍算教完");
+
+        history.OnCommitted();
+        history.Mark(MergeGuideFact.TaughtStyler);
+        history.OnPendingChanged(0);
+        history.OnRestored(discarded: true);
+        Check.True(Has(MergeGuideFact.TaughtStyler), "已同步的使用不撤回");
+    }
+
+    /// <summary>
+    /// GM 重看：只清这个账号的记录，棋盘不变，没做过的那句立即回来，手指次数从头算；重看之前没同步的操作再被丢弃，不影响之后记下的。
+    /// </summary>
+    private static void BoardGuideReplayStartsOver()
+    {
+        var storage = new FakeStorage();
+        MergeGuideRecords.Online(storage, 1, 7).Mark(MergeGuideFact.UsedDoubleSuitcase);
+        var guide = SecondDayGuide(storage);
+        // 当天的订单不要包袋，产出后不会先说新包袋。
+        var board = OnDay(2, LaterDays("66N 0E 0E 0E 0E 0E 0E 0E 0E 0E", secondDayNeed: 8), guide);
+        AssertSays(board, "G10", 51000523, 51000524, "没用过双层衣箱", Cell(0));
+        board.Session.PendingCount = 1;
+        Produce(board, 0);
+        board.Tick();
+        AssertSilent(board, "用过之后");
+        guide.Records.CountHand(2);
+        foreach (var fact in s_assistAndToolFacts)
+            guide.Records.Mark(fact);
+
+        int[] cells = board.Session.State.Cells.ToArray();
+        int committed = board.Session.Committed.Count;
+        guide.Replay();
+        board.Tick();
+        AssertSays(board, "G10", 51000523, 51000524, "重看", Cell(0));
+        var saved = MergeGuideRecords.Offline(storage);
+        Check.True(!s_assistAndToolFacts.Append(MergeGuideFact.UsedDoubleSuitcase).Append(MergeGuideFact.MadeFirstBag).Any(saved.Has),
+            "离线棋盘的记录都清空");
+        Check.Equal(0, saved.HandCount(2), "手指次数从头算");
+        Check.True(MergeGuideRecords.Online(storage, 1, 7).Has(MergeGuideFact.UsedDoubleSuitcase), "别的账号不变");
+        Check.Sequence(cells, board.Session.State.Cells, "不改棋盘");
+        Check.Equal(committed, board.Session.Committed.Count, "不提交指令");
+
+        guide.Records.Mark(MergeGuideFact.UsedDoubleSuitcase);
+        board.Session.NeedsReplay = true;
+        board.Session.Restore(board.Session.Game);
+        Check.True(MergeGuideRecords.Offline(storage).Has(MergeGuideFact.UsedDoubleSuitcase), "重看之前的操作被丢弃，不撤回之后记下的");
+    }
+
+    /// <summary>引导关着时重看：别的记录照样清空，棋盘上和临时奖励仓里的道具仍算教完，没有的不算；开着时手上的道具也重新教。</summary>
+    private static void BoardGuideReplayWhileOffKeepsHeldToolsTaught()
+    {
+        foreach (bool enabled in new[] { false, true })
+        {
+            var storage = new FakeStorage();
+            var guide = SecondDayGuide(storage);
+            guide.Enabled = enabled;
+            var board = OnDay(2, LaterDays("66N 0E 0E 0E 0E 0E 0E 0E 0E 0E"), guide);
+            Put(board, 3, Styler);
+            board.Session.TrySubmit(MergeCommand.GmStoreReward(Magnet), out var rejection);
+            Check.Equal(MergeRejection.None, rejection, "GM 往临时奖励仓放磁铁");
+            board.View.CompleteAll();
+            foreach (var fact in s_assistAndToolFacts.Append(MergeGuideFact.UsedBag))
+                guide.Records.Mark(fact);
+
+            guide.Replay();
+            var saved = MergeGuideRecords.Offline(storage);
+            Check.Sequence(enabled ? [] : [MergeGuideFact.TaughtStyler, MergeGuideFact.TaughtMagnet],
+                s_assistAndToolFacts.Append(MergeGuideFact.UsedBag).Where(saved.Has), enabled ? "开着" : "关着");
         }
     }
 

@@ -123,7 +123,9 @@ internal static class FinalDayCases
             Orders = [new MergeOrder(Order, [new PieceCount(1, 1)], [])],
             Days = [new MergeDay(1, [new RewardEntry(RewardType.Diamond, 0, 4), new RewardEntry(RewardType.Piece, 2, 1)], [Order])],
             Schedules = schedules,
-            Shop = Shop(shelfUnlockDay: 1, shelfFallbackPool: ShelfPool)
+            Shop = Shop(shelfUnlockDay: 1, shelfFallbackPool: ShelfPool),
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 }

@@ -112,9 +112,18 @@ namespace DGame.SharedGameplay
         /// 订单保留：按在场订单、需求、逐件的顺序分配，每件先取棋盘上可交付的格子（按 X、再按 Y），再取背包（下标从小到大），
         /// 同一件只分一次；都没有时记为缺件。
         /// </summary>
-        public static MergeOrderReservation Reserve(MergeRules rules, IMergeQuery state)
+        public static MergeOrderReservation Reserve(MergeRules rules, IMergeQuery state) =>
+            Reserve(rules, state, state.Cells, state.States);
+
+        /// <summary>
+        /// 同 <see cref="Reserve(MergeRules, IMergeQuery)"/>，棋盘换成 <paramref name="cells"/> 和 <paramref name="states"/>
+        /// （道具逐轮推演时的虚拟棋盘），订单和背包仍取 <paramref name="state"/>。
+        /// </summary>
+        /// <param name="cellOrder">棋盘上取格子的先后，每格恰好出现一次；为 null 时按 X、再按 Y。</param>
+        public static MergeOrderReservation Reserve(MergeRules rules, IMergeQuery state, IReadOnlyList<int> cells,
+            IReadOnlyList<CellState> states, IReadOnlyList<int> cellOrder = null)
         {
-            var cells = new List<int>();
+            var reserved = new List<int>();
             var slots = new List<int>();
             var missing = new List<MergeMissingPiece>();
             var orderIds = rules.Days[state.Day - 1].OrderIds;
@@ -124,10 +133,10 @@ namespace DGame.SharedGameplay
                 {
                     for (int i = 0; i < need.Count; i++)
                     {
-                        int cell = FreeCell(rules, state, need.PieceId, cells);
+                        int cell = FreeCell(rules, state.Width, cells, states, cellOrder, need.PieceId, reserved);
                         int slot = cell < 0 ? FreeSlot(state, need.PieceId, slots) : -1;
                         if (cell >= 0)
-                            cells.Add(cell);
+                            reserved.Add(cell);
                         else if (slot >= 0)
                             slots.Add(slot);
                         else
@@ -135,7 +144,7 @@ namespace DGame.SharedGameplay
                     }
                 }
             }
-            return new MergeOrderReservation(cells, slots, missing);
+            return new MergeOrderReservation(reserved, slots, missing);
         }
 
         /// <summary>订单在当天订单序列里的下标，不在时为 -1。同一天订单 ID 不重复，由规则配置校验保证。</summary>
@@ -164,7 +173,8 @@ namespace DGame.SharedGameplay
                 foreach (int choice in rules.Orders[orderIds[i]].FirstNeedChoices)
                 {
                     state.OrderFirstNeeds[i] = choice;
-                    if (FreeCell(rules, state, choice, Array.Empty<int>()) >= 0 || state.Backpack.Contains(choice))
+                    if (FreeCell(rules, state.Width, state.Pieces, state.States, null, choice, Array.Empty<int>()) >= 0 ||
+                        state.Backpack.Contains(choice))
                         break;
                 }
             }
@@ -186,18 +196,20 @@ namespace DGame.SharedGameplay
             return true;
         }
 
-        /// <summary>第一个放着该棋子、可交付、不在 <paramref name="used"/> 里的格子（按 X、再按 Y），没有返回 -1。</summary>
-        private static int FreeCell(MergeRules rules, IMergeQuery state, int pieceId, IReadOnlyList<int> used)
+        /// <summary>
+        /// 第一个放着该棋子、可交付、不在 <paramref name="used"/> 里的格子，没有返回 -1。
+        /// 先后按 <paramref name="cellOrder"/>，为 null 时按 X、再按 Y。
+        /// </summary>
+        private static int FreeCell(MergeRules rules, int width, IReadOnlyList<int> cells, IReadOnlyList<CellState> states,
+            IReadOnlyList<int> cellOrder, int pieceId, IReadOnlyList<int> used)
         {
-            for (int x = 0; x < state.Width; x++)
+            int height = cells.Count / width;
+            for (int i = 0; i < cells.Count; i++)
             {
-                for (int y = 0; y < state.Height; y++)
-                {
-                    int cell = y * state.Width + x;
-                    if (state.Cells[cell] == pieceId && !used.Contains(cell) &&
-                        MergeCellAccess.CanSubmitOrder(rules, state, cell))
-                        return cell;
-                }
+                int cell = cellOrder == null ? i % height * width + i / height : cellOrder[i];
+                if (cells[cell] == pieceId && !used.Contains(cell) &&
+                    MergeCellAccess.Allows(rules, states[cell], CellAction.SubmitOrder))
+                    return cell;
             }
             return -1;
         }

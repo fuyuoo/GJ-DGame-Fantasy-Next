@@ -14,13 +14,14 @@ namespace GameLogic
     {
         /// <summary>
         /// 从指令提交到整段结束锁住整盘：棋盘、订单、背包、商城和体力入口都不可操作，合成吸引、自动补位和商城结算暂停。
-        /// 与换天的模态是两件事，进度卡不变。
+        /// 与换天的模态是两件事，进度卡显示不变，点击无效。
         /// </summary>
         bool LocksBoard { get; }
 
         /// <summary>
         /// 从指令提交到整段结束，订单卡停在提交前的样子（已有数量、绿勾、可交付与排序），
         /// 结束时才按最新状态显示，刚变为可交付的反馈这时播一次；被跳到终态时不补播。
+        /// 途中可以用 <see cref="IMergeStageRun.ReleaseOrder"/> 逐件放行某张订单。
         /// </summary>
         bool DelaysDeliverable { get; }
 
@@ -57,6 +58,14 @@ namespace GameLogic
 
         /// <summary>只改中间棋盘，不落地。</summary>
         void Show(params MergeStageCell[] board);
+
+        /// <summary>
+        /// 放行一件：推迟可交付反馈（<see cref="IMergeStage.DelaysDeliverable"/>）期间，只让订单 <paramref name="orderId"/> 的卡
+        /// 给棋子 <paramref name="piece"/> 的已有数量加 1，不超过最新逻辑状态里的数量；凑齐且这条指令补给它的各件都放行后，
+        /// 当场亮绿勾、可交付，“刚变为可交付”的反馈播一次，结束时不再播。别的订单和排序仍到结束才更新，不影响棋子落地。
+        /// 这条指令有补给它的蝴蝶补件时，每件只认一次；多余的放行、不在订单栏里的订单、没有推迟反馈的整段表现都忽略。
+        /// </summary>
+        void ReleaseOrder(int orderId, int piece);
 
         /// <summary>整段结束：没落地的事件直接落地，解除锁定。</summary>
         void Complete();

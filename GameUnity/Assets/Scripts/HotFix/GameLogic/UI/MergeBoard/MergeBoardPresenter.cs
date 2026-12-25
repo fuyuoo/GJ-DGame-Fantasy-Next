@@ -23,7 +23,6 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
-        private const float DEPOT_CLAIM_FLY_SECONDS = 0.5f;
         private const float FLY_SIZE = 110f;
         private const float BUBBLE_POP_SECONDS = 0.2f;
         private const float DISPOSE_SECONDS = 0.15f;
@@ -119,6 +118,10 @@ namespace GameLogic
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
         private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
         public void SetScheduleOrigins(Vector3[] points) => m_claimOrigins = new RewardOrigins(points);
+        /// <summary>交付得到的应援星（加星事件）从这张订单（ID）的卡上飞到礼盒，到达时结束；窗口创建后给出。</summary>
+        public Func<int, MergeEvent, CancellationToken, UniTask> FlyStar { get; set; }
+        /// <summary>从临时奖励仓取出的一件飞到棋盘，落地时结束；窗口创建后给出。</summary>
+        public Func<MergeEvent, CancellationToken, UniTask> TakeFromDepot { get; set; }
         // 买体力的起飞点，按提交顺序排队：体力不足弹窗（收起前的前景闪电主图）或商城（被点商品格的图标）提交前排入，
         // 被拒或被挡下时撤回；被接受的每条买体力指令播体力收益时取走队头。
         private readonly List<Vector3> m_staminaOrigins = new();
@@ -129,7 +132,7 @@ namespace GameLogic
         private int m_flightsAbove;
 
         /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
-        /// <param name="flyLayer">飞行层：产物、交付棋子、临时奖励仓领取的飞行图标画在棋盘上面。</param>
+        /// <param name="flyLayer">飞行层：产物、交付棋子的飞行图标画在棋盘上面。</param>
         /// <param name="rewardFlyLayer">奖励飞行层：只放奖励飞行（资源正收益与奖励入仓），带一个不单独排序的画布。</param>
         /// <param name="rewardFlyTemplates">资源奖励的飞行模板（序列帧），按资源类型。</param>
         /// <param name="pieceRewardFlyTemplate">奖励棋子的飞行模板。</param>
@@ -252,6 +255,9 @@ namespace GameLogic
                     }
                     break;
                 }
+                case MergeEventKind.AssistStarAdded when command.Kind == MergeCommandType.DeliverOrder:
+                    await FlyStar(command.A, item, token);
+                    break;
                 case MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted:
                 {
                     // 日程日的日奖励在日程窗口的结算里领，不再弹奖励弹窗。
@@ -334,8 +340,7 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.RewardClaimed:
-                    await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
-                        m_grid.Cell(item.Target).rectTransform, DEPOT_CLAIM_FLY_SECONDS, token);
+                    await TakeFromDepot(item, token);
                     break;
                 case MergeEventKind.PieceDisposed:
                 {
@@ -596,7 +601,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 图标从一处飞到另一处：从临时奖励仓领取的棋子飞向落点格，交付的棋子飞向订单卡。
+        /// 图标从一处飞到另一处：交付的棋子飞向订单卡。
         /// 取消后停止飞行；飞行对象无论播完、取消还是出错都会销毁。
         /// </summary>
         private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds, CancellationToken token)

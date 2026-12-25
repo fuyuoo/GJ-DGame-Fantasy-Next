@@ -13,17 +13,21 @@
     <ProjectReference Include="../GameShared/GameShared.csproj" />
     <!-- 棋盘页界面逻辑与表现任务队列：脱离 Unity 编译，源文件里不能再引用 Unity、UniTask、Luban 生成类型和文本模块。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs" Link="Client/MergeBoardViewLogic.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolAim.cs" Link="Client/MergeToolAim.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardPointer.cs" Link="Client/MergeBoardPointer.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardSnap.cs" Link="Client/MergeBoardSnap.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardSettle.cs" Link="Client/MergeBoardSettle.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardFlight.cs" Link="Client/MergeBoardFlight.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardAttract.cs" Link="Client/MergeBoardAttract.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardIntroPlan.cs" Link="Client/MergeBoardIntroPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePartyPlan.cs" Link="Client/MergePartyPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePartyPrelude.cs" Link="Client/MergePartyPrelude.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePresentationQueue.cs" Link="Client/MergePresentationQueue.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeStage.cs" Link="Client/MergeStage.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeFeedback.cs" Link="Client/MergeFeedback.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeChargeWatch.cs" Link="Client/MergeChargeWatch.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeAttractWatch.cs" Link="Client/MergeAttractWatch.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardTip.cs" Link="Client/MergeBoardTip.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideLine.cs" Link="Client/MergeGuideLine.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardGuideLayout.cs" Link="Client/MergeBoardGuideLayout.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideRail.cs" Link="Client/MergeGuideRail.cs" />
@@ -32,7 +36,15 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideQuery.cs" Link="Client/MergeGuideQuery.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideHand.cs" Link="Client/MergeGuideHand.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideWatch.cs" Link="Client/MergeGuideWatch.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolGuide.cs" Link="Client/MergeToolGuide.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolTarget.cs" Link="Client/MergeToolTarget.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeAssistGuide.cs" Link="Client/MergeAssistGuide.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeAssistRevealPlan.cs" Link="Client/MergeAssistRevealPlan.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardShownState.cs" Link="Client/MergeBoardShownState.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeAssistView.cs" Link="Client/MergeAssistView.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeAssistPopupView.cs" Link="Client/MergeAssistPopupView.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeAssistGiftPlan.cs" Link="Client/MergeAssistGiftPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeDepotTakes.cs" Link="Client/MergeDepotTakes.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewData.cs" Link="Client/MergeBoardViewData.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePieceDetail.cs" Link="Client/MergePieceDetail.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/StarAlbumRows.cs" Link="Client/StarAlbumRows.cs" />
@@ -61,6 +73,13 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/PerfRecordFlow.cs" Link="Client/PerfRecordFlow.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/PerfRecordBoard.cs" Link="Client/PerfRecordBoard.cs" />
     <Compile Include="../GameServer/Tools/InviteDeploy/LubanRowWriter.cs" Link="Luban/LubanRowWriter.cs" />
+    <!-- 道具表现的排期与样片局面：只依赖基础类库。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolWindPlan.cs" Link="Client/MergeToolWindPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolMagnetPlan.cs" Link="Client/MergeToolMagnetPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolButterflyPlan.cs" Link="Client/MergeToolButterflyPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolSweep.cs" Link="Client/MergeToolSweep.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeOrderReveal.cs" Link="Client/MergeOrderReveal.cs" />
+    <Compile Include="../GameUnity/Assets/Tests/PlayMode/MergeToolSampleData.cs" Link="MergeToolSampleData.cs" />
     <!-- 玩家文案的词法扫描与 Editor 测试是同一份。 -->
     <Compile Include="../GameUnity/Assets/Editor/Tests/PlayerTextScanner.cs" Link="PlayerTextScanner.cs" />
     <!-- 局面查找与 PlayMode 用例、Headless 是同一份。 -->

@@ -305,14 +305,15 @@ Client.Run(async () =>
     // 最后交付第 1 天的全部订单并领取日奖励换天，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
     var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 20 &&
+    Require(production.Select(item => item.Kind).Distinct().Count() == 22 &&
         produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
             MergeEventKind.BubblePopped, MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed,
             MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
             MergeEventKind.PieceTaken, MergeEventKind.BagExpanded, MergeEventKind.PieceDelivered,
-            MergeEventKind.OrderDelivered, MergeEventKind.SchedulePhotoRecorded, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
-        "预设场景含 20 种指令，包括日程拍照、发射器产出、气泡释放与戳破、资源棋子收取、临时奖励仓领取，" +
-        "买体力、出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
+            MergeEventKind.OrderDelivered, MergeEventKind.SchedulePhotoRecorded, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced,
+            MergeEventKind.ToolUsed, MergeEventKind.ToolProduced, MergeEventKind.ToolMerged]),
+        "预设场景含 22 种指令，包括日程拍照、发射器产出、气泡释放与戳破、资源棋子收取、临时奖励仓领取，" +
+        "买体力、使用造型机和磁铁、出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
     // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
     // 这 8 条里有交付订单和领取日奖励（换天），以及换天后被拒绝的交付和领取各一条。
     const int backlogSize = 8;
@@ -373,6 +374,7 @@ Client.Run(async () =>
 
     await ProductionOnlyThreeDays();
     await HandwrittenSignature();
+    await ButterflyTool();
     foreach (var (suffix, scene, check) in new (string, string, Func<Session, long, string, MergeRules, FTask>)[]
     {
         ("_r", "窗口重发", SaveCheck.Resend),
@@ -478,6 +480,129 @@ async FTask HandwrittenSignature()
     await SaveCheck.MeasureBatches(gate, role, version, reopened.Branch, fill[^1].Sequence, now);
 }
 
+// 蝴蝶发夹（spec #607）：另注册账号，合成腾出空格后用 GM 摆局，在第 1 天的三张订单上依次用单蝶、双蝶、蝶加磁铁、蝶加造型机，四种拒绝原因各一次。
+// 每条指令的拒绝原因、事件和状态摘要都与本地重放一致；使用发夹的几条另按订单和摆放的格子写出预期事件。
+async FTask ButterflyTool()
+{
+    var (gate, _) = await NewAccount("_b", "蝴蝶");
+    using var opened = await Open(gate, version);
+    Require(opened.Status == MergePlayStatus.Success && opened.Snapshot is { ConfirmedSequence: 0 }, "蝴蝶-新账号开局");
+    var game = MergeGame.Restore(rules, opened.Snapshot.State);
+    long sequence = 0;
+    async FTask Play(MergeCommand command, MergeRejection rejection = MergeRejection.None, MergeEvent[]? expected = null)
+    {
+        var outcome = game.Submit(command, ++sequence, opened.ServerTime, allowGm: true);
+        using var confirmed = await Submit(gate, version, opened.Branch, ToOperation(sequence, opened.ServerTime, command));
+        if (outcome.Rejection != rejection || expected != null && !outcome.Events.SequenceEqual(expected) ||
+            !Confirms(confirmed, [(int)rejection], outcome.Events, game.ComputeStateDigest(sequence), sequence))
+            Require(false, $"蝴蝶-第 {sequence} 条 {command.Kind} {command.A} {command.B} {command.C} 预期 {rejection}，" +
+                $"本地 {outcome.Rejection}、事件 {string.Join(" ", outcome.Events.Select(item => $"{item.Kind}({item.Source},{item.Target},{item.Piece},{item.Value})"))}，" +
+                "服务器的拒绝原因、事件和摘要须与本地一致");
+    }
+
+    while (ProductionStepPicker.FirstMerge(rules, game.State, mergeOnlyTarget: true) is var (source, into))
+        await Play(MergeCommand.Drag(source, into));
+    // 三张订单按需求等级从高到低，各要一件，开局都缺。
+    var orders = rules.Days[MergeGame.FirstDay - 1].OrderIds.Select(id => (Id: id, Need: rules.Orders[id].Requirements.Single().PieceId))
+        .OrderByDescending(order => rules.Pieces[order.Need].Level).ToArray();
+    Require(orders.Length == 3 && MergeOrders.Reserve(rules, game.State).Missing.Count == 3, "蝴蝶-第 1 天三张订单都缺一件");
+    int butterfly = rules.Tools.Butterfly.PieceId;
+    // 第二张订单的材料在半遮罩上低一级合成出来，不占空格。
+    int half = rules.LowerLevelOf(rules.LowerLevelOf(orders[1].Need));
+    int second = Enumerable.Range(0, game.State.Cells.Count).FirstOrDefault(cell =>
+        game.State.States[cell] == CellState.HalfMask && game.State.Cells[cell] == half, -1);
+    var cells = Enumerable.Range(0, game.State.Cells.Count).Where(cell => game.State.States[cell] == CellState.Empty).ToArray();
+    if (cells.Length < 3 || second < 0)
+        throw new InvalidOperationException($"蝴蝶-合到底后只有 {cells.Length} 个空格，或半遮罩上没有 {half}，摆不出局面");
+    var (tool, material, third) = (cells[0], cells[1], cells[2]);
+
+    // 单蝶：等级最高的订单缺的那件，用低两级的材料补上（低一级的正是第二张订单要的，会留给它）。先指定一个空格，被拒绝。
+    await Play(MergeCommand.GmPutPiece(tool, butterfly, 0));
+    await Play(MergeCommand.GmPutPiece(material, rules.LowerLevelOf(rules.LowerLevelOf(orders[0].Need)), 0));
+    await Play(MergeCommand.UseButterfly(tool, third), MergeRejection.ToolNoMaterial, []);
+    await Play(MergeCommand.UseButterfly(tool, tool), MergeRejection.None,
+    [
+        new(MergeEventKind.ToolUsed, tool, tool, butterfly, (int)MergeToolEffect.Butterfly),
+        new(MergeEventKind.ButterflyFilled, material, material, orders[0].Need, orders[0].Id)
+    ]);
+    // 双蝶：补上的那件入包，仍留给第一张订单；另两张各补一件。最后一张的材料低两级，免得被前一张先用掉。
+    await Play(MergeCommand.StoreToBag(material));
+    await Play(MergeCommand.GmPutPiece(tool, half, 0));
+    await Play(MergeCommand.Drag(tool, second));
+    await Play(MergeCommand.GmPutPiece(tool, butterfly, 0));
+    await Play(MergeCommand.GmPutPiece(material, butterfly, 0));
+    await Play(MergeCommand.GmPutPiece(third, rules.LowerLevelOf(rules.LowerLevelOf(orders[2].Need)), 0));
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.None,
+    [
+        new(MergeEventKind.ToolUsed, tool, material, butterfly, (int)MergeToolEffect.TwinButterfly),
+        new(MergeEventKind.SecondToolUsed, material, material, butterfly, 0),
+        new(MergeEventKind.ButterflyFilled, second, second, orders[1].Need, orders[1].Id),
+        new(MergeEventKind.ButterflyFilled, third, third, orders[2].Need, orders[2].Id)
+    ]);
+    await Play(MergeCommand.GmPutPiece(tool, butterfly, 0));
+    await Play(MergeCommand.UseButterfly(tool, tool), MergeRejection.ToolNoMissing, []);
+
+    // 两种组合要更多空格：卖掉棋盘上补好的两件，后两张订单又各缺一件（第一张要的在包里）；再合开两个半遮罩，合成结果也卖掉。
+    var (magnet, styler, width) = (rules.Tools.MagnetPieceId, rules.Tools.StylerPieceId, game.State.Width);
+    await Play(MergeCommand.Sell(second));
+    await Play(MergeCommand.Sell(third));
+    var cleared = new List<int>();
+    while (cleared.Count < 2)
+    {
+        int masked = Enumerable.Range(0, game.State.Cells.Count).First(cell => game.State.States[cell] == CellState.HalfMask &&
+            rules.Pieces[game.State.Cells[cell]] is { Kind: PieceKind.Product, MergeResultId: > 0 } piece &&
+            rules.Pieces[piece.MergeResultId].Disposal == PieceDisposal.Sell);
+        await Play(MergeCommand.GmPutPiece(material, game.State.Cells[masked], 0));
+        await Play(MergeCommand.Drag(material, masked));
+        await Play(MergeCommand.Sell(masked));
+        cleared.Add(masked);
+    }
+    // 蝶加磁铁：第二张订单缺的那件，低三级的同款只有三件时拒绝；放上第四件，都合进离磁铁最近的一格，同距按列、再按行。
+    int low = rules.LowerLevelOf(rules.LowerLevelOf(rules.LowerLevelOf(orders[1].Need)));
+    int first = rules.Pieces[low].MergeResultId;
+    int[] four = [.. new[] { second, third }.Concat(cleared)
+        .OrderBy(cell => Math.Abs(cell % width - material % width) + Math.Abs(cell / width - material / width))
+        .ThenBy(cell => cell % width).ThenBy(cell => cell)];
+    await Play(MergeCommand.GmPutPiece(material, magnet, 0));
+    foreach (int cell in four[..3])
+        await Play(MergeCommand.GmPutPiece(cell, low, 0));
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.ToolNoMergeMaterial, []);
+    await Play(MergeCommand.GmPutPiece(four[3], low, 0));
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.None,
+    [
+        new(MergeEventKind.ToolUsed, tool, material, butterfly, (int)MergeToolEffect.ButterflyMagnet),
+        new(MergeEventKind.SecondToolUsed, material, material, magnet, 0),
+        new(MergeEventKind.ToolMerged, four[3], four[0], first, 1),
+        new(MergeEventKind.ToolMerged, four[2], four[1], first, 1),
+        new(MergeEventKind.ToolMerged, four[1], four[0], rules.Pieces[first].MergeResultId, 2),
+        new(MergeEventKind.ButterflyFilled, four[0], four[0], orders[1].Need, orders[1].Id)
+    ]);
+    // 蝶加造型机：没有能卷入的棋子时拒绝；放上一件别的链、与第二张订单同级的棋子，预算正好够补后两张订单。
+    // 造型机的格子就是中心：第一件放被扣的格子，第二件放第一个空格（用掉的道具腾出的也算）。
+    await Play(MergeCommand.Sell(four[0]));
+    await Play(MergeCommand.GmPutPiece(tool, butterfly, 0));
+    await Play(MergeCommand.GmPutPiece(material, styler, 0));
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.ToolNoWindArea, []);
+    var goal = rules.Pieces[orders[1].Need];
+    int fuel = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Level == goal.Level && piece.ChainId != goal.ChainId)
+        .Min(piece => piece.Id);
+    await Play(MergeCommand.GmPutPiece(third, fuel, 0));
+    int vacant = Enumerable.Range(0, game.State.Cells.Count)
+        .First(cell => cell == tool || cell == material || game.State.States[cell] == CellState.Empty);
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.None,
+    [
+        new(MergeEventKind.ToolUsed, tool, material, butterfly, (int)MergeToolEffect.ButterflyWind),
+        new(MergeEventKind.SecondToolUsed, material, material, styler, 0),
+        new(MergeEventKind.PieceSwept, third, third, fuel, 1),
+        new(MergeEventKind.ButterflyFilled, material, third, orders[1].Need, orders[1].Id),
+        new(MergeEventKind.ButterflyFilled, material, vacant, orders[2].Need, orders[2].Id)
+    ]);
+    using var reopened = await Open(gate, version);
+    Require(reopened.Status == MergePlayStatus.Success && reopened.Snapshot.ConfirmedSequence == sequence &&
+        reopened.Snapshot.State.AsSpan().SequenceEqual(game.SaveState()) && reopened.Snapshot.Digest == game.ComputeStateDigest(sequence),
+        $"蝴蝶-GM 摆局后单蝶、双蝶、蝶加磁铁、蝶加造型机各成功一次，四种原因各拒绝一次，{sequence} 条指令的事件和状态摘要与本地一致，重开后状态相同");
+}
+
 // 满额手写笔迹：MaxStrokes 笔、共 MaxPoints 点，相邻点不重复、坐标不越界。
 static ScheduleInk FullInk()
 {
@@ -499,7 +624,7 @@ FTask<G2C_MergeCommandResponse> SubmitPending(Session gate, string branch, Merge
 // 纯生产 3 个经营日：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless 跑固定时间脚本试玩，
 // 不用 GM，只靠发射器产出、合成、交付和换天。全部指令取开局逻辑时间：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，
 // 原脚本每步推进 1 秒，3 天的指令会超出容差。逐条提交，每条的拒绝原因、事件和状态摘要都与 Headless 一致。
-// 到第 4 天后脚本再接商城结算与买货架棋子，同样逐条比较。
+// 到第 4 天后脚本再接商城结算、买货架棋子与领取应援礼盒，同样逐条比较；领取礼盒另外重发两次。
 async FTask ProductionOnlyThreeDays()
 {
     var (gate, _) = await NewAccount("_p", "纯生产");
@@ -537,6 +662,28 @@ async FTask ProductionOnlyThreeDays()
     Require(claims.Length == 3 && advanced.Length == 3 && advanced[^1].Day == 4,
         "纯生产-服务器确认 3 次领取日奖励并换天，经营日到 4");
 
+    // 最后一条是领取应援礼盒：同一序号并发重发两次，返回原确认、同一份发放事件，存档里只发了一次。
+    var box = play.Operations[^1];
+    var opening = play.Steps[^1];
+    var gifts = opening.Events.Where(item => item.Kind == MergeEventKind.AssistGiftGiven).ToArray();
+    Require(box.Kind == MergeCommandType.ClaimAssistBox && opening.Events[0].Kind == MergeEventKind.AssistBoxOpened &&
+        gifts.Length == opening.Events.Length - 1 && gifts.Length > 0 &&
+        events.Any(item => item.Kind == MergeEventKind.AssistStarAdded),
+        $"纯生产-交单攒星后领取应援礼盒，发放 {gifts.Length} 件，服务端确认与 Headless 一致");
+    var resending = Submit(gate, version, opened.Branch, box);
+    var resendingAgain = Submit(gate, version, opened.Branch, box);
+    using (var first = await resending)
+    using (var second = await resendingAgain)
+    using (var claimed = await Open(gate, version))
+    {
+        var state = MergeGame.Restore(rules, claimed.Snapshot.State).State;
+        Require(new[] { first, second }.All(item => Confirms(item, [(int)opening.Rejection], opening.Events.Select(FromReplay),
+                opening.Digest, box.Sequence)) &&
+            claimed.Snapshot.ConfirmedSequence == box.Sequence && claimed.Snapshot.Digest == opening.Digest &&
+            state.AssistBoxes == 1 && state.AssistBoxesToday == 1 && state.AssistStars == 0,
+            "纯生产-重发同一条领取应援礼盒两次，都返回原确认，存档只领了一盒、星数清零");
+    }
+
     var signed = play.Operations.Single(item => item.Kind == MergeCommandType.RecordSchedulePhoto && item.Ink != null);
     // 签名日的领取：签名拍照之后的第一条领取日奖励。
     var paid = play.Operations.Skip(Array.IndexOf(play.Operations, signed)).First(item => item.Kind == MergeCommandType.ClaimDayReward);
@@ -548,16 +695,72 @@ async FTask ProductionOnlyThreeDays()
             DigestOf(before.Snapshot.State, before.Snapshot.ConfirmedSequence + 2), before.Snapshot.ConfirmedSequence + 2), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
 
     // 第 4 天货架解锁：Headless 在 3 天之后接了商城结算和买货架棋子，上面逐条比较已覆盖它们的拒绝原因、事件和摘要。
-    var settle = play.Steps[^2].Events.Select(FromReplay).ToArray();
-    var bought = play.Steps[^1].Events.Select(FromReplay).ToArray();
-    Require(play.Operations[^2].Kind == MergeCommandType.SettleShop && play.Operations[^1].Kind == MergeCommandType.BuyShelfPiece &&
+    var settle = play.Steps[^3].Events.Select(FromReplay).ToArray();
+    var bought = play.Steps[^2].Events.Select(FromReplay).ToArray();
+    Require(play.Operations[^3].Kind == MergeCommandType.SettleShop && play.Operations[^2].Kind == MergeCommandType.BuyShelfPiece &&
         settle.Any(item => item.Kind == MergeEventKind.ShelfRefreshed && !item.PaidRefresh && item.ShelfRevision == 1) &&
         bought.Any(item => item.Kind == MergeEventKind.ResourceChanged && item.ResourceType == RewardType.Diamond && item.Amount < 0) &&
         bought.Any(item => item.Kind == MergeEventKind.RewardStored),
         "纯生产-第 4 天接商城结算（生成第 1 版货架）与买货架棋子（扣钻、棋子入临时奖励仓），服务端确认与 Headless 一致");
+    await UpgradeParty(gate);
 }
 
-// 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，
+// 升级派对（#596）：接着纯生产打到的第 4 天，用 GM 指令摆两件在场订单不要的 1 级产品和一对比待触发等级低一级的产品，拖动合成一次。
+// 待触发等级取触发等级起、这局还没触发过的最低一级，纯生产途中触发过也不影响；正式开放日调到更晚时打印 SKIP，规则仍由 Headless 的受控用例验。
+// 预期由共享规则在本地重放；摆的两件都不在订单里，所以一定升级，件数至少为 2。
+async FTask UpgradeParty(Session gate)
+{
+    using var opened = await Open(gate, version);
+    Require(opened.Status == MergePlayStatus.Success, "升级派对-续接纯生产的棋盘");
+    var game = MergeGame.Restore(rules, opened.Snapshot.State);
+    var settings = rules.Settings;
+    if (game.State.Day < settings.PartyUnlockDay)
+    {
+        Console.WriteLine($"SKIP 升级派对-纯生产只打到第 {game.State.Day} 天，正式开放日是第 {settings.PartyUnlockDay} 天");
+        return;
+    }
+    int[] triggered = game.State.PartyLevels.ToArray();
+    int level = Enumerable.Range(settings.PartyTriggerLevel, triggered.Length + 1).First(item => !triggered.Contains(item));
+
+    var orderIds = rules.Days[game.State.Day - 1].OrderIds;
+    var needed = MergeOrders.Active(rules, game.State)
+        .SelectMany(index => MergeOrders.Needs(rules, game.State, orderIds[index])).Select(need => need.PieceId).ToHashSet();
+    var products = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0 &&
+        !needed.Contains(piece.Id)).OrderBy(piece => piece.Id).ToArray();
+    int low = products.First(piece => piece.Level == 1).Id;
+    int source = products.First(piece => piece.Level == level - 1).Id;
+    int[] cells = Enumerable.Range(0, game.State.Cells.Count).Where(cell => game.State.States[cell] == CellState.Empty).Take(4).ToArray();
+    Require(cells.Length == 4, "升级派对-棋盘有 4 个空格摆棋子");
+
+    long sequence = opened.Snapshot.ConfirmedSequence;
+    var events = Array.Empty<MergeEvent>();
+    foreach (var command in new[]
+             {
+                 MergeCommand.GmPutPiece(cells[0], low, 0), MergeCommand.GmPutPiece(cells[1], low, 0),
+                 MergeCommand.GmPutPiece(cells[2], source, 0), MergeCommand.GmPutPiece(cells[3], source, 0),
+                 MergeCommand.Drag(cells[2], cells[3])
+             })
+    {
+        var outcome = game.Submit(command, ++sequence, opened.ServerTime, allowGm: true);
+        using var confirmed = await Submit(gate, version, opened.Branch, ToOperation(sequence, opened.ServerTime, command));
+        Require(outcome.Accepted && Confirms(confirmed, [0], outcome.Events, game.ComputeStateDigest(sequence), sequence),
+            $"升级派对-{command.Kind}（序号 {sequence}）的事件与状态摘要和本地共享规则一致");
+        events = confirmed.Events.Select(FromWire).ToArray();
+    }
+
+    var party = events.Single(item => item.Kind == MergeEventKind.PartyStarted);
+    var upgrades = events.Where(item => item.Kind == MergeEventKind.PartyPieceUpgraded).ToArray();
+    Require(party.Source == cells[3] && party.Piece == rules.Pieces[source].MergeResultId && party.UpgradeCount == upgrades.Length &&
+        cells.Take(2).All(cell => upgrades.Any(item => item.Target == cell && item.UpgradedFrom == low &&
+            rules.Pieces[item.Piece].Level == settings.PartyTargetLevel)),
+        $"升级派对-服务器确认派对事件：格 {party.Source} 合出 {party.Piece}，升级 {party.UpgradeCount} 件，含摆上的两件 {low}");
+    using var reopened = await Open(gate, version, opened.Branch);
+    Require(reopened.Snapshot.State.AsSpan().SequenceEqual(game.SaveState()) &&
+        game.State.PartyLevels.SequenceEqual([.. triggered, level]),
+        $"升级派对-续接快照与本地逐字节相同，这次触发的等级为 {level}");
+}
+
+// 重启阶段以 Release 启动，非开发模式不接受 GM 指令，三种 GM 指令各一条。前两条的参数在开发模式下都能生效，
 // 被拒绝只因运行模式：照常确认序号，没有事件，状态不变。返回确认后的序号。
 async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
 {
@@ -565,12 +768,13 @@ async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Repla
     int piece = end.RewardDepot[0];
     using var rejected = await SubmitBatch(gate, version, reloaded.Branch,
         new Operation(last + 1, end.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
-        new Operation(last + 2, end.LogicalTime, MergeCommandType.GmStoreReward, piece, 0));
-    Require(Confirms(rejected, [(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed], [],
-            DigestOf(reloaded.Snapshot.State, last + 2), last + 2),
-        $"GM-非开发模式拒绝：Release 下 GmPutPiece 与 GmStoreReward 一批提交，序号 {last + 2} 确认，" +
-        "两条均为 GmNotAllowed、零事件，摘要等于提交前状态在该序号上的摘要");
-    return last + 2;
+        new Operation(last + 2, end.LogicalTime, MergeCommandType.GmStoreReward, piece, 0),
+        new Operation(last + 3, end.LogicalTime, MergeCommandType.GmAddAssistStars, 1, 0));
+    Require(Confirms(rejected, Enumerable.Repeat((int)MergeRejection.GmNotAllowed, 3), [],
+            DigestOf(reloaded.Snapshot.State, last + 3), last + 3),
+        $"GM-非开发模式拒绝：Release 下 GmPutPiece、GmStoreReward 与 GmAddAssistStars 一批提交，序号 {last + 3} 确认，" +
+        "三条均为 GmNotAllowed、零事件，摘要等于提交前状态在该序号上的摘要");
+    return last + 3;
 }
 
 // 回执窗口：服务端只保留最近 MaxCommandsPerBatch 条确认。连续确认窗口加一条指令，

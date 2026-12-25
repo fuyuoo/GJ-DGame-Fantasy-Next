@@ -525,7 +525,9 @@ internal static class ProductionCases
             Orders = Orders(),
             Days = Days(),
             Schedules = [],
-            Shop = Shop()
+            Shop = Shop(),
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 }

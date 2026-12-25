@@ -34,12 +34,21 @@ namespace GameLogic
         public IReadOnlyList<float> EmitterHandWaitSeconds;
         /// <summary>停手多少秒后手指指向临时奖励仓。</summary>
         public float DepotHandIdleSeconds;
+        /// <summary>道具说明累计显示多少秒后进入示范。</summary>
+        public float ToolNoticeSeconds;
+        /// <summary>道具示范累计显示多少秒后算教完。</summary>
+        public float ToolDemoSeconds;
+        /// <summary>磁铁示范的理想直线格距。</summary>
+        public float MagnetDemoDistance;
+        /// <summary>造型机示范选落点：能补上缺的整件时加的分、产出总价值每 1 点加的分、直线格距加分的上限。</summary>
+        public int StylerDemoReadyWeight, StylerDemoValueWeight;
+        public float StylerDemoDistanceCap;
     }
 
     /// <summary>
     /// 棋盘引导（spec #570「内容」）：按棋盘状态判断现在该说哪一句，不按固定步骤推进，玩家自己先做了某步就直接到下一句。
     /// 两种手指提示由 <see cref="MergeGuideHand"/> 判断，加在当前这句上，没有话说时单独成一句；问棋盘的事在 <see cref="MergeGuideQuery"/>，
-    /// 做过的事的记录与撤回在 <see cref="MergeGuideHistory"/>。
+    /// 做过的事的记录与撤回在 <see cref="MergeGuideHistory"/>，三种道具棋子的教学在 <see cref="MergeToolGuide"/>。
     /// 这里只判断“该说什么”和开局限制；现在能不能显示（表现、弹窗、入场）由界面逻辑判断，怎么摆、有没有被收起归画面部件。
     /// 目标在订单栏里时只输出目标，什么时候把它滑进视野见 <see cref="MergeGuideRail"/>。
     /// 新增一条内容：写一个返回 <see cref="MergeGuideLine"/> 或空的方法，按优先级接进 <see cref="Choose"/>。
@@ -112,8 +121,9 @@ namespace GameLogic
         private readonly IMergeBoardTexts m_texts;
         private readonly MergeGuideHistory m_history;
         private readonly MergeGuideHand m_hand;
+        private readonly MergeToolGuide m_tools;
         // 上一次判断的输入，时限到了按它重新判断；没有棋盘状态时为空。
-        private IMergeQuery m_now;
+        private IMergeQuery m_now, m_state;
         private MergeRules m_rules;
         private MergeBoardViewData m_data;
         // 按上面的输入问棋盘。
@@ -147,12 +157,13 @@ namespace GameLogic
             m_texts = texts;
             m_history = new MergeGuideHistory(records);
             m_hand = new MergeGuideHand(parameters, records);
+            m_tools = new MergeToolGuide(parameters, records, texts);
         }
 
         /// <summary>这个账号的本机记录。</summary>
         public MergeGuideRecords Records { get; }
 
-        /// <summary>GM 开关：关着时什么都不说、也不限制，做过的事照样记下。切换立即生效。</summary>
+        /// <summary>GM 开关：关着时什么都不说、也不限制，做过的事照样记下，手上有的和已经开始教的道具算教完。切换立即生效。</summary>
         public bool Enabled
         {
             get => m_enabled;
@@ -161,6 +172,8 @@ namespace GameLogic
                 if (m_enabled == value)
                     return;
                 m_enabled = value;
+                if (!value)
+                    m_tools.MarkStarted();
                 Rejudge();
             }
         }
@@ -183,20 +196,28 @@ namespace GameLogic
         /// <summary>临时奖励仓手指该出现了，只差合成吸引让开：两者轮流，不同时动（策划版 depotHintHand 的 pull）。</summary>
         public bool DepotHandDue => m_hand.DepotDue(m_rest, m_touching);
 
-        /// <summary>今天还给手指提示；关掉引导、过了最后开放日或没有棋盘状态时都没有，不用告知订单栏的现状。</summary>
-        public bool HandsOpen => m_enabled && m_now != null && m_now.Day <= m_parameters.HandLastDay;
+        /// <summary>今天还给手指提示；关掉引导、过了最后开放日或没有棋盘状态时都没有。</summary>
+        private bool HandsOpen => m_enabled && m_now != null && m_now.Day <= m_parameters.HandLastDay;
+
+        /// <summary>要每帧告知订单栏的现状：还给手指提示，或正说着去临时奖励仓取道具（不限经营日，入口露出才计时）。</summary>
+        public bool NeedsOrderBar => HandsOpen ||
+            m_said is { Tool: not 0 } line && line.Focus[0].Kind == MergeGuideTargetKind.Depot;
 
         /// <summary>棋盘状态、订单栏或选中变了，重新判断。</summary>
         /// <param name="now">结算到当前逻辑时间的状态。</param>
+        /// <param name="state">会话当前的逻辑状态，随指令整个换掉；没换就是棋盘没变，不重新找道具示范的目标。</param>
         /// <param name="data">按这个状态填好的显示参数。</param>
-        public void Judge(IMergeQuery now, MergeRules rules, MergeBoardViewData data)
+        public void Judge(IMergeQuery now, IMergeQuery state, MergeRules rules, MergeBoardViewData data)
         {
             m_now = now;
+            m_state = state;
             m_rules = rules;
             m_data = data;
             m_query = new MergeGuideQuery(now, rules, data.Selected);
             Opening = m_upgrade = null;
             m_fullSaid = false;
+            if (!m_enabled)
+                m_tools.MarkHeld(m_query);
             m_said = m_enabled ? Choose() : null;
             m_hand.Judge(m_query, data, HandsOpen, m_said);
             Point();
@@ -238,6 +259,26 @@ namespace GameLogic
             m_history.OnRestored(discarded);
         }
 
+        /// <summary>GM 重看：忘掉这个账号的引导记录并重新判断，不改棋盘。引导关着时手上的道具仍算教完，打开后不补教。</summary>
+        public void Replay()
+        {
+            m_history.Clear();
+            m_hand.RestartEmitterWait();
+            Rejudge();
+        }
+
+        /// <summary>正在教道具（<see cref="Line"/>）时玩家拿着一件道具，换成的一句；不该说时为空。</summary>
+        public MergeGuideLine Follow(MergeToolAim aim) => m_tools.Follow(m_query, Line, aim);
+
+        /// <summary>玩家点了信息栏的“跳过”：正在教的这种道具算教完，别的照旧。现在没在教道具时无效。</summary>
+        public void SkipTool()
+        {
+            if (m_said is not { Tool: not 0 })
+                return;
+            m_tools.Skip();
+            Rejudge();
+        }
+
         /// <summary>
         /// 会话里还有 <paramref name="pending"/> 条提交没确认。确认按提交的先后来，更早的都已确认，它们记下的事之后不再撤回。
         /// </summary>
@@ -250,6 +291,13 @@ namespace GameLogic
             m_rest = 0;
             m_delivering |= commit.Command.Kind == MergeCommandType.DeliverOrder;
             var after = commit.After;
+            // 组合里的每一件都算用过。
+            foreach (var item in commit.Events)
+            {
+                if (item.Kind is MergeEventKind.ToolUsed or MergeEventKind.SecondToolUsed &&
+                    MergeToolGuide.TaughtBy(m_rules.Tools, item.Piece) is { } taught)
+                    m_history.Mark(taught);
+            }
             switch (commit.Command.Kind)
             {
                 case MergeCommandType.DeliverOrder:
@@ -343,6 +391,10 @@ namespace GameLogic
             due |= m_newBag.Advance(deltaSeconds, settled);
             due |= m_fullHeld && !clear;
             m_fullHeld &= clear;
+            // 道具教学只算真的显示着的时间；目标在订单栏里时，栏停稳、入口完整露出才有高亮。
+            if (settled && clear && !touching && m_said is { Tool: not 0 } &&
+                (m_said.Focus[0].Kind != MergeGuideTargetKind.Depot || !railSliding && depotVisible))
+                due |= m_tools.Advance(deltaSeconds);
             if (due)
                 Rejudge();
             m_fullHeld = clear && m_fullSaid;
@@ -377,7 +429,7 @@ namespace GameLogic
         private void Rejudge()
         {
             if (m_now != null)
-                Judge(m_now, m_rules, m_data);
+                Judge(m_now, m_state, m_rules, m_data);
         }
 
         /// <summary>开局教学期间，这条玩家指令要被挡下：改动棋盘格、背包和订单的都挡，教学的一对除外；商城、体力和日程不受限。</summary>
@@ -387,7 +439,8 @@ namespace GameLogic
             MergeCommandType.TapEmitter or MergeCommandType.SkipCharge or MergeCommandType.CollectResource
                 or MergeCommandType.ReleaseBubble or MergeCommandType.PopBubble or MergeCommandType.Sell
                 or MergeCommandType.Delete or MergeCommandType.Undo or MergeCommandType.StoreToBag
-                or MergeCommandType.TakeFromBag or MergeCommandType.ClaimReward or MergeCommandType.DeliverOrder => true,
+                or MergeCommandType.TakeFromBag or MergeCommandType.ClaimReward or MergeCommandType.DeliverOrder
+                or MergeCommandType.UseStyler or MergeCommandType.UseMagnet or MergeCommandType.UseButterfly => true,
             _ => false
         };
 
@@ -400,7 +453,7 @@ namespace GameLogic
                 return first;
             if (m_data.Orders.Count == 0)
                 return null;
-            return SayNewBag() ?? SayMakeup() ?? SayDeliver() ??
+            return SayNewBag() ?? m_tools.Say(m_query, m_state, m_data.Selected) ?? SayMakeup() ?? SayDeliver() ??
                 (m_data.Orders.Exists(order => order.Deliverable)
                     ? null
                     : SayBoardFull() ?? SayFirstOrder() ?? SayHats() ?? SaySuitcase() ??
@@ -526,7 +579,7 @@ namespace GameLogic
                 new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, order.OrderId)));
         }
 
-        // 指着订单时，选中的棋子有订单底板就说明它已备齐（策划版 bottom）。
+        // 指着订单时，选中的棋子有订单标记（底板或绿勾）就说明它已备齐（策划版 bottom）。
         private MergeGuideLine MarkReserved(MergeGuideLine line)
         {
             if (m_data.Selected >= 0 && m_data.OrderBadges[m_data.Selected] != MergeOrderBadge.None)
@@ -540,7 +593,7 @@ namespace GameLogic
             if (m_query.HasSpace || m_now.Backpack.Count >= m_now.BackpackCapacity || Records.Has(MergeGuideFact.UsedBag))
                 return null;
 
-            // 要收起来的一件：有订单底板的不选，优先没有同款可合的。
+            // 要收起来的一件：有订单标记的不选，优先没有同款可合的。
             int spare = -1;
             bool spareMerges = false, anyMerges = false;
             for (int cell = 0; cell < m_now.Cells.Count; cell++)
@@ -548,7 +601,7 @@ namespace GameLogic
                 if (m_data.OrderBadges[cell] != MergeOrderBadge.None)
                     continue;
                 bool merges = m_query.CanMergeFrom(cell);
-                anyMerges |= merges;
+                anyMerges |= merges && m_query.CanMergeFrom(cell, m_data.OrderBadges);
                 if (m_rules.Pieces[m_now.Cells[cell]].Kind != PieceKind.Product ||
                     !MergeCellAccess.Allows(m_rules, m_now.States[cell], CellAction.Store) ||
                     !(spare < 0 || spareMerges && !merges))

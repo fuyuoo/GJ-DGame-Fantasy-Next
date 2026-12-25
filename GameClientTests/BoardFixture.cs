@@ -31,11 +31,12 @@ internal sealed class Board
     /// <param name="details">详情页的生产来源链与说明；默认是 <see cref="ControlledRules.Details"/>。</param>
     /// <param name="saved">登录时核对上次没同步完的操作的结果。</param>
     /// <param name="guide">棋盘引导；默认不启用，只有引导自己的用例打开。</param>
+    /// <param name="assistGuide">应援教学；默认不启用，只有它自己的用例打开。</param>
     public Board(MergeRules rules, long openingTime = Fixture.OpeningTime, FakePieceDetails? details = null,
-        MergeSavedProgress? saved = null, MergeGuideWatch? guide = null)
+        MergeSavedProgress? saved = null, MergeGuideWatch? guide = null, MergeAssistGuide? assistGuide = null)
     {
         Session = new FakeSession(rules, openingTime) { SavedProgress = saved };
-        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details(), guide);
+        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details(), guide, assistGuide);
         Session.Logic = Logic;
         Logic.Refresh();
     }
@@ -205,6 +206,8 @@ internal sealed class FakeView : IMergeBoardView
     public List<string> Tips { get; } = [];
     /// <summary>每次 Render 收到的“刚变为可交付”订单卡的订单 ID，按收到的顺序累积；用例可清空后再看某一步。</summary>
     public List<int> BecameDeliverable { get; } = [];
+    /// <summary>每次 Render 收到的“排到前面”订单卡的订单 ID，按收到的顺序累积；订单栏据此滑回最前。</summary>
+    public List<int> ComesForward { get; } = [];
     /// <summary>每次 Render 收到的“交付刚被接受”订单卡的订单 ID，按收到的顺序累积。</summary>
     public List<int> DeliveryAccepted { get; } = [];
     /// <summary>每次 Render 收到的“刚进入订单栏”订单卡的订单 ID，按收到的顺序累积。</summary>
@@ -227,6 +230,7 @@ internal sealed class FakeView : IMergeBoardView
         if (data.BagHintPiece != 0)
             BagHints.Add(data.BagHintPiece);
         BecameDeliverable.AddRange(data.Orders.Where(order => order.BecameDeliverable).Select(order => order.OrderId));
+        ComesForward.AddRange(data.Orders.Where(order => order.ComesForward).Select(order => order.OrderId));
         DeliveryAccepted.AddRange(data.Orders.Where(order => order.DeliveryAccepted).Select(order => order.OrderId));
     }
 
@@ -328,6 +332,11 @@ internal sealed class FakeView : IMergeBoardView
     public int ProgressPopups { get; private set; }
 
     public void OpenProgressPopup() => ProgressPopups++;
+
+    /// <summary>收到“打开应援弹窗”的次数。</summary>
+    public int AssistPopups { get; private set; }
+
+    public void OpenAssistPopup() => AssistPopups++;
     public int SchedulesOpened { get; private set; }
     public void OpenSchedule() => SchedulesOpened++;
 

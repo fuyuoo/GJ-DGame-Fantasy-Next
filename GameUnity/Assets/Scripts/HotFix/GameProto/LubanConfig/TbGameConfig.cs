@@ -106,6 +106,18 @@ public partial class TbGameConfig
     /// </summary>
      public static MergeFirstEmission FirstEmission => Instance._data.FirstEmission;
     /// <summary>
+    /// 升级派对开放日：经营日不小于它，亲手合出高级棋子才触发
+    /// </summary>
+     public static int PartyUnlockDay => Instance._data.PartyUnlockDay;
+    /// <summary>
+    /// 升级派对触发等级：合成结果不小于它，且这个等级还没触发过时触发，所有链共用
+    /// </summary>
+     public static int PartyTriggerLevel => Instance._data.PartyTriggerLevel;
+    /// <summary>
+    /// 升级派对目标等级：没留给在场订单、低于它的普通产品原位升到这一级，链不够高时到链顶
+    /// </summary>
+     public static int PartyTargetLevel => Instance._data.PartyTargetLevel;
+    /// <summary>
     /// 相册照片格数
     /// </summary>
      public static int AlbumCapacity => Instance._data.AlbumCapacity;

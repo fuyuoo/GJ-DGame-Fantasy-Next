@@ -33,7 +33,10 @@ namespace GameLogic
             bubblePopGold: row.BubblePopGold,
             openingMerges: row.OpeningMerges.ConvertAll(merge =>
                 new OpeningMerge(merge.SourceX, merge.SourceY, merge.TargetX, merge.TargetY, merge.PieceId)),
-            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId));
+            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId),
+            partyUnlockDay: row.PartyUnlockDay,
+            partyTriggerLevel: row.PartyTriggerLevel,
+            partyTargetLevel: row.PartyTargetLevel);
 
         public static MergePiece Piece(MergePieceConfig row) => new(
             id: row.Id,
@@ -93,6 +96,38 @@ namespace GameLogic
                 lowerLevelChance: row.ShelfLowerLevelChance,
                 discountSlotWeights: row.ShelfDiscountSlotWeights,
                 discounts: row.ShelfDiscounts.ConvertAll(discount => new ShelfDiscount(discount.Discount, discount.Weight))));
+
+        public static MergeToolSettings Tools(MergeToolConfig row) => new(
+            stylerPieceId: row.StylerPieceId,
+            magnetPieceId: row.MagnetPieceId,
+            windRadius: row.WindRadius,
+            twinWindColumns: row.TwinWindColumns,
+            twinWindRows: row.TwinWindRows,
+            sweepMaxLevel: row.SweepMaxLevel,
+            valueNumerator: row.ValueNumerator,
+            valueDenominator: row.ValueDenominator,
+            butterfly: new MergeButterflySettings(
+                pieceId: row.ButterflyPieceId,
+                levelGaps: row.ButterflyLevelGaps.ConvertAll(gap => new ToolLevelGap(gap.MinLevel, gap.MaxGap)),
+                twinFills: row.ButterflyTwinFills,
+                twinAnchors: row.ButterflyTwinAnchors.ConvertAll(point => new BoardPoint(point.X, point.Y)),
+                spreadDistance: row.ButterflySpreadDistance,
+                spreadWeight: row.ButterflySpreadWeight,
+                windFillWeight: row.ButterflyWindFillWeight,
+                windSweptWeight: row.ButterflyWindSweptWeight,
+                windValueWeight: row.ButterflyWindValueWeight));
+
+        public static MergeAssistSettings Assist(MergeAssistConfig row) => new(
+            unlockDay: row.UnlockDay,
+            firstTarget: row.FirstTarget,
+            laterTarget: row.LaterTarget,
+            firstMaterialCount: row.FirstMaterialCount,
+            fixedTools: row.FixedTools,
+            toolWeights: row.ToolWeights.ConvertAll(tool => new WeightedPiece(tool.PieceId, tool.Weight)),
+            laterCounts: row.LaterCounts.ConvertAll(count => new WeightedValue(count.Value, count.Weight)),
+            laterLevels: row.LaterLevels.ConvertAll(level => new WeightedValue(level.Value, level.Weight)),
+            dayClaimLimits: row.DayClaimLimits.ConvertAll(limit => new DayLimit(limit.Day, limit.Limit)),
+            needMissingFromDay: row.NeedMissingFromDay);
 
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 

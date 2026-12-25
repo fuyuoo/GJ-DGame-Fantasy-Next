@@ -19,8 +19,10 @@ namespace GameLogic
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
             RegisterGmCmd("merge_put_orders", PutOrderPieces);
+            RegisterGmCmd("merge_assist", AddAssistStars);
             RegisterGmCmd("perf_record", _ => PerfRecordUI.Open());
             RegisterGmCmd("board_guide", SwitchBoardGuide);
+            RegisterGmCmd("board_guide_replay", ReplayBoardGuide);
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)
@@ -54,6 +56,15 @@ namespace GameLogic
             save.GuideOn = !save.GuideOn;
             save.Save();
             GameModule.UIModule.ShowTipsUI(G.R(save.GuideOn ? TEXT_GUIDE_ON : TEXT_GUIDE_OFF));
+        }
+
+        /// <summary>
+        /// board_guide_replay：清掉当前打开的棋盘的引导记录，让引导重新判断。只动本机记录、不发玩法指令，所以内测在线也能用；没有打开棋盘时不做。
+        /// </summary>
+        private static void ReplayBoardGuide(List<string> parameters)
+        {
+            var ui = GameModule.UIModule;
+            ((ui.GetWindow<GmMergeBoardUI>() ?? ui.GetWindow<MergeBoardUI>()) as MergeBoardUI)?.ReplayGuide();
         }
 
         /// <summary>
@@ -122,6 +133,14 @@ namespace GameLogic
             var session = OpenBoardSession();
             if (session?.State != null && parameters.Count > 0 && int.TryParse(parameters[0], out int piece))
                 session.TrySubmit(MergeCommand.GmStoreReward(piece), out _);
+        }
+
+        /// <summary>merge_assist 颗数：加应援星，加满为止；应援未解锁时没有效果。</summary>
+        private void AddAssistStars(List<string> parameters)
+        {
+            var session = OpenBoardSession();
+            if (session?.State != null && parameters.Count > 0 && int.TryParse(parameters[0], out int count))
+                session.TrySubmit(MergeCommand.GmAddAssistStars(count), out _);
         }
     }
 }

@@ -214,7 +214,9 @@ internal static class ShopCases
             Orders = Orders(),
             Days = Days(),
             Schedules = [],
-            Shop = shop ?? Shop()
+            Shop = shop ?? Shop(),
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 }
