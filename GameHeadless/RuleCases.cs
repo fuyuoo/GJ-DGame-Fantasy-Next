@@ -291,7 +291,8 @@ internal static class RuleCases
             Orders = Orders(),
             Days = Days(),
             Schedules = [],
-            Shop = Shop()
+            Shop = Shop(),
+            Assist = Assist()
         });
     }
 

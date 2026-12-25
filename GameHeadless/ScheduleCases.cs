@@ -260,7 +260,8 @@ internal static class ScheduleCases
         Days = Enumerable.Range(1, 5).Select(day => new MergeDay(day, [new RewardEntry(RewardType.Diamond, 0, 1)], [Order]))
             .ToArray(),
         Schedules = schedules,
-        Shop = Shop()
+        Shop = Shop(),
+        Assist = Assist()
     });
 
     private sealed class Script(MergeRules rules) : CaseScript(rules)

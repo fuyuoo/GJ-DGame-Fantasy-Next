@@ -6025,5 +6025,213 @@
       "安可舞台",
       "Encore Stage"
     ]
+  },
+  {
+    "ID": 51000820,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援礼盒",
+      "Fan Support Gift"
+    ]
+  },
+  {
+    "ID": 51000821,
+    "ArgNum": 0,
+    "Content": [
+      "应援礼盒<color=#D92962>到啦</color>",
+      "Fan gift <color=#D92962>is here!</color>"
+    ]
+  },
+  {
+    "ID": 51000822,
+    "ArgNum": 1,
+    "Content": [
+      "再交<color=#FFE48F>{0}单</color>，领取应援礼盒",
+      "<color=#FFE48F>{0} more</color> to claim the fan gift"
+    ]
+  },
+  {
+    "ID": 51000823,
+    "ArgNum": 1,
+    "Content": [
+      "领 {0} 件一级材料，合成后交单！",
+      "Get {0} Lv. 1 items to merge for orders!"
+    ]
+  },
+  {
+    "ID": 51000824,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝送来了合成材料！",
+      "Your fans sent merge items!"
+    ]
+  },
+  {
+    "ID": 51000825,
+    "ArgNum": 0,
+    "Content": [
+      "今日已领，星星保留到明天",
+      "Claimed today. Stars carry over."
+    ]
+  },
+  {
+    "ID": 51000826,
+    "ArgNum": 0,
+    "Content": [
+      "委托已备齐，应援星已保留",
+      "Orders are all set. Stars are saved."
+    ]
+  },
+  {
+    "ID": 51000827,
+    "ArgNum": 1,
+    "Content": [
+      "首盒 · {0} ×1",
+      "First gift · {0} ×1"
+    ]
+  },
+  {
+    "ID": 51000828,
+    "ArgNum": 2,
+    "Content": [
+      "第 {0} 盒 · {1} ×1",
+      "Gift {0} · {1} ×1"
+    ]
+  },
+  {
+    "ID": 51000829,
+    "ArgNum": 0,
+    "Content": [
+      "等概率随机 1 枚",
+      "1 at random, equal odds"
+    ]
+  },
+  {
+    "ID": 51000830,
+    "ArgNum": 1,
+    "Content": [
+      "权重 {0} · 随机 1 枚",
+      "Odds {0} · 1 at random"
+    ]
+  },
+  {
+    "ID": 51000831,
+    "ArgNum": 1,
+    "Content": [
+      "1级 ×{0}",
+      "Lv. 1 ×{0}"
+    ]
+  },
+  {
+    "ID": 51000832,
+    "ArgNum": 1,
+    "Content": [
+      "×{0}",
+      "×{0}"
+    ]
+  },
+  {
+    "ID": 51000833,
+    "ArgNum": 2,
+    "Content": [
+      "×{0}～{1}",
+      "×{0}–{1}"
+    ]
+  },
+  {
+    "ID": 51000834,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援到啦！",
+      "Fan support is here!"
+    ]
+  },
+  {
+    "ID": 51000835,
+    "ArgNum": 0,
+    "Content": [
+      "收下应援礼盒",
+      "Enjoy your fan gift"
+    ]
+  },
+  {
+    "ID": 51000836,
+    "ArgNum": 1,
+    "Content": [
+      "{0} 件已送入临时仓",
+      "Sent to reward storage: {0}"
+    ]
+  },
+  {
+    "ID": 51000837,
+    "ArgNum": 1,
+    "Content": [
+      "第 {0} 天解锁粉丝应援",
+      "Fan support unlocks on day {0}"
+    ]
+  },
+  {
+    "ID": 51000838,
+    "ArgNum": 0,
+    "Content": [
+      "今日礼盒已领，星星保留到明天",
+      "Today's gift is claimed. Stars carry over."
+    ]
+  },
+  {
+    "ID": 51000839,
+    "ArgNum": 0,
+    "Content": [
+      "助力未满",
+      "Not enough stars yet"
+    ]
+  },
+  {
+    "ID": 51000840,
+    "ArgNum": 0,
+    "Content": [
+      "当前委托均已备齐，礼盒留到下一批",
+      "Orders are all set. Save the gift for the next batch."
+    ]
+  },
+  {
+    "ID": 51000841,
+    "ArgNum": 0,
+    "Content": [
+      "暂无可赠送的一级材料，领取进度保留",
+      "No Lv. 1 items to give yet. Your stars are saved."
+    ]
+  },
+  {
+    "ID": 51000842,
+    "ArgNum": 0,
+    "Content": [
+      "先在棋盘上放置一台可用发射器",
+      "Place a usable generator on the board first"
+    ]
+  },
+  {
+    "ID": 51000843,
+    "ArgNum": 0,
+    "Content": [
+      "应援星已满，明天可领取",
+      "Stars are full. Claim tomorrow."
+    ]
+  },
+  {
+    "ID": 51000844,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援礼盒可领取",
+      "Fan gift ready to claim"
+    ]
+  },
+  {
+    "ID": 51000845,
+    "ArgNum": 0,
+    "Content": [
+      "知道了",
+      "Got it"
+    ]
   }
 ]

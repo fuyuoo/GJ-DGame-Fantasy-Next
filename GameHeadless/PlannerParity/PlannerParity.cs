@@ -164,7 +164,8 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
                 Rewards(order.Rewards), order.After, order.FirstNeedChoices)).ToArray(),
             Days = days.Select(day => new MergeDay(day.Day, Rewards(day.Rewards), day.Orders.Select(order => order.Id).ToArray())).ToArray(),
             Schedules = [],
-            Shop = CaseFixture.Shop()
+            Shop = CaseFixture.Shop(),
+            Assist = CaseFixture.Assist()
         });
     }
 

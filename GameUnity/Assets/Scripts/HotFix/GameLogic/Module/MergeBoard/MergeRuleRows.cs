@@ -94,6 +94,18 @@ namespace GameLogic
                 discountSlotWeights: row.ShelfDiscountSlotWeights,
                 discounts: row.ShelfDiscounts.ConvertAll(discount => new ShelfDiscount(discount.Discount, discount.Weight))));
 
+        public static MergeAssistSettings Assist(MergeAssistConfig row) => new(
+            unlockDay: row.UnlockDay,
+            firstTarget: row.FirstTarget,
+            laterTarget: row.LaterTarget,
+            firstMaterialCount: row.FirstMaterialCount,
+            fixedTools: row.FixedTools,
+            toolWeights: row.ToolWeights.ConvertAll(tool => new WeightedPiece(tool.PieceId, tool.Weight)),
+            laterCounts: row.LaterCounts.ConvertAll(count => new WeightedValue(count.Value, count.Weight)),
+            laterLevels: row.LaterLevels.ConvertAll(level => new WeightedValue(level.Value, level.Weight)),
+            dayClaimLimits: row.DayClaimLimits.ConvertAll(limit => new DayLimit(limit.Day, limit.Limit)),
+            needMissingFromDay: row.NeedMissingFromDay);
+
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 
         private static RewardEntry Reward(MergeReward reward) => new((RewardType)reward.Type, reward.Id, reward.Count);

@@ -78,5 +78,15 @@
     "ExecuteDirectly": true,
     "ExecuteClose": true,
     "AssConfig": 0
+  },
+  {
+    "GmID": 9,
+    "GmDesc": "二合：应援加星",
+    "GmOrder": "merge_assist",
+    "OrderID": 1,
+    "Num": 0,
+    "ExecuteDirectly": false,
+    "ExecuteClose": true,
+    "AssConfig": 0
   }
 ]

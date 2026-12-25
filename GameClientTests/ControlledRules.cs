@@ -111,6 +111,12 @@ internal static class ControlledRules
             purchaseLimits: ShelfLimits, fallbackPool: ShelfPool, lastOneWeight: 3, lowerLevelChance: 5000,
             discountSlotWeights: [0, 0, 1], discounts: [new(ShelfDiscountRate, 1)]));
 
+    /// <summary>应援配置表，数值取 spec #588 的正式值；解锁经营日 99，用例走不到，道具留空。</summary>
+    private static MergeAssistSettings Assist() =>
+        new(unlockDay: 99, firstTarget: 2, laterTarget: 4, firstMaterialCount: 5, fixedTools: [], toolWeights: [],
+            laterCounts: [new(4, 1), new(5, 1), new(6, 1), new(7, 1)],
+            laterLevels: [new(1, 1), new(2, 6), new(3, 4), new(4, 2)], dayClaimLimits: [new(5, 1)], needMissingFromDay: 5);
+
     /// <param name="cells">行优先的格子串，空格分隔。</param>
     /// <param name="rewards">奖励遮罩的奖励，键为格子下标。</param>
     /// <param name="unlockDays">经营日遮罩的解锁日，键为格子下标。</param>
@@ -209,7 +215,8 @@ internal static class ControlledRules
             Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [])],
             Days = days ?? [new MergeDay(1, [], [1])],
             Schedules = schedules ?? [],
-            Shop = shop ?? Shop()
+            Shop = shop ?? Shop(),
+            Assist = Assist()
         });
     }
 

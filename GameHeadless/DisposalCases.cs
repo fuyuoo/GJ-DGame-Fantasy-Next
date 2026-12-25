@@ -412,7 +412,8 @@ internal static class DisposalCases
             Orders = Orders(),
             Days = Days(),
             Schedules = [],
-            Shop = Shop()
+            Shop = Shop(),
+            Assist = Assist()
         });
     }
 }

@@ -269,7 +269,8 @@ internal static class OrderRuleCases
             ],
             Days = days.Select((orders, index) => new MergeDay(index + 1, index == 0 ? firstDayRewards ?? [] : [], orders)).ToArray(),
             Schedules = [],
-            Shop = Shop()
+            Shop = Shop(),
+            Assist = Assist()
         });
     }
 }

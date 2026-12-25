@@ -54,6 +54,23 @@ internal static class CaseFixture
                 discountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
                 discounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
+    /// <summary>默认应援解锁经营日：大于任何自建夹具的经营日数，攒不到星，道具可以留空、产品链不必凑齐等级。</summary>
+    public const int AssistLockedDay = 99;
+
+    /// <summary>
+    /// 受控的应援配置表，默认值取 spec #588 的正式值，只有解锁经营日为 <see cref="AssistLockedDay"/>、道具为空：
+    /// 自建棋子表没有道具棋子。用例只写与默认值不同的项。
+    /// </summary>
+    public static MergeAssistSettings Assist(int unlockDay = AssistLockedDay, int firstTarget = 2, int laterTarget = 4,
+        int firstMaterialCount = 5, int[]? fixedTools = null, WeightedPiece[]? toolWeights = null,
+        WeightedValue[]? laterCounts = null, WeightedValue[]? laterLevels = null, DayLimit[]? dayClaimLimits = null,
+        int needMissingFromDay = 5) =>
+        new(unlockDay: unlockDay, firstTarget: firstTarget, laterTarget: laterTarget, firstMaterialCount: firstMaterialCount,
+            fixedTools: fixedTools ?? [], toolWeights: toolWeights ?? [],
+            laterCounts: laterCounts ?? [new(4, 1), new(5, 1), new(6, 1), new(7, 1)],
+            laterLevels: laterLevels ?? [new(1, 1), new(2, 6), new(3, 4), new(4, 2)],
+            dayClaimLimits: dayClaimLimits ?? [new(5, 1)], needMissingFromDay: needMissingFromDay);
+
     /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；
     /// <paramref name="halfMaskActivates"/> 为 true 时半遮罩上的发射器可以激活（点击、领取资源、自动补位）。

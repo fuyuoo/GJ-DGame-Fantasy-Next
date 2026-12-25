@@ -523,6 +523,7 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<MergeDay> Days { get; set; }
         public IReadOnlyList<MergeSchedule> Schedules { get; set; }
         public MergeShopSettings Shop { get; set; }
+        public MergeAssistSettings Assist { get; set; }
     }
 
     /// <summary>二合玩法的只读规则配置。三端宿主都从生成表经 <see cref="FromTables"/> 装配。</summary>
@@ -537,6 +538,7 @@ namespace DGame.SharedGameplay
         public const string OrderTable = "TbMergeOrderConfig";
         public const string DayRewardTable = "TbMergeDayRewardConfig";
         public const string ShopTable = "TbMergeShopConfig";
+        public const string AssistTable = "TbMergeAssistConfig";
         /// <summary>棋子表里发射方式的列名，对应 <see cref="MergeEmitterRule.Mode"/>。</summary>
         private const string EmitModeField = "EmitMode";
 
@@ -559,6 +561,7 @@ namespace DGame.SharedGameplay
         public const string ScheduleTable = "TbMergeScheduleConfig";
         public IReadOnlyDictionary<int, MergeSchedule> Schedules { get; }
         public MergeShopSettings Shop { get; }
+        public MergeAssistSettings Assist { get; }
         /// <summary>合成结果 → 合成出它的那颗棋子（唯一性由装配校验保证）。</summary>
         private readonly Dictionary<int, int> _lowerLevels;
         /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
@@ -577,6 +580,7 @@ namespace DGame.SharedGameplay
             var orders = sources.Orders;
             var days = sources.Days;
             var shop = sources.Shop;
+            var assist = sources.Assist;
             var schedules = sources.Schedules;
             var problems = new List<MergeRuleProblem>();
             void Add(MergeRuleProblemKind kind, string table, string location)
@@ -920,6 +924,82 @@ namespace DGame.SharedGameplay
                 }
             }
 
+            if (assist == null)
+            {
+                Add(MergeRuleProblemKind.MissingTable, AssistTable, string.Empty);
+            }
+            else
+            {
+                Require(assist.UnlockDay >= 1, AssistTable, "." + nameof(assist.UnlockDay));
+                Require(assist.FirstTarget >= 1, AssistTable, "." + nameof(assist.FirstTarget));
+                Require(assist.LaterTarget >= 1, AssistTable, "." + nameof(assist.LaterTarget));
+                Require(assist.FirstMaterialCount >= 1, AssistTable, "." + nameof(assist.FirstMaterialCount));
+                Require(assist.NeedMissingFromDay >= 1, AssistTable, "." + nameof(assist.NeedMissingFromDay));
+
+                // 固定道具和随机道具都要是道具棋子。
+                void RequireTool(int pieceId, string location)
+                {
+                    RequirePiece(pieceId, false, AssistTable, location);
+                    if (pieces?.FirstOrDefault(piece => piece.Id == pieceId) is MergePiece tool && tool.Kind != PieceKind.Tool)
+                        Add(MergeRuleProblemKind.BadReference, AssistTable,
+                            $"{location}={pieceId}.{nameof(MergePiece.Kind)}={tool.Kind}");
+                }
+                Require(assist.FixedTools != null, AssistTable, "." + nameof(assist.FixedTools));
+                for (int i = 0; i < (assist.FixedTools?.Count ?? 0); i++)
+                    RequireTool(assist.FixedTools[i], $".{nameof(assist.FixedTools)}[{i}]");
+                for (int i = 0; i < (assist.ToolWeights?.Count ?? 0); i++)
+                {
+                    string at = $".{nameof(assist.ToolWeights)}[{i}].";
+                    RequireTool(assist.ToolWeights[i].PieceId, at + nameof(WeightedPiece.PieceId));
+                    Require(assist.ToolWeights[i].Weight >= 0, AssistTable, at + nameof(WeightedPiece.Weight));
+                }
+
+                // 权重和在共享核心里做取模，必须为正；件数和等级至少为 1。
+                void RequireWeights(IReadOnlyList<WeightedValue> values, string name)
+                {
+                    Require(values?.Sum(value => (long)value.Weight) > 0, AssistTable, "." + name);
+                    for (int i = 0; i < (values?.Count ?? 0); i++)
+                    {
+                        Require(values[i].Value >= 1, AssistTable, $".{name}[{i}].{nameof(WeightedValue.Value)}");
+                        Require(values[i].Weight >= 0, AssistTable, $".{name}[{i}].{nameof(WeightedValue.Weight)}");
+                    }
+                }
+                RequireWeights(assist.LaterCounts, nameof(assist.LaterCounts));
+                RequireWeights(assist.LaterLevels, nameof(assist.LaterLevels));
+
+                Require(assist.DayClaimLimits != null, AssistTable, "." + nameof(assist.DayClaimLimits));
+                var limitedDays = new HashSet<int>();
+                for (int i = 0; i < (assist.DayClaimLimits?.Count ?? 0); i++)
+                {
+                    var limit = assist.DayClaimLimits[i];
+                    string at = $".{nameof(assist.DayClaimLimits)}[{i}].";
+                    Require(limit.Day >= 1, AssistTable, at + nameof(limit.Day));
+                    Require(limit.Limit >= 0, AssistTable, at + nameof(limit.Limit));
+                    if (!limitedDays.Add(limit.Day))
+                        Add(MergeRuleProblemKind.Duplicate, AssistTable, $"{at}{nameof(limit.Day)}={limit.Day}");
+                }
+
+                // 依赖棋子表内容的两项只在应援能解锁时要求，与货架兜底池相同：自建棋子表的夹具没有道具棋子，也凑不齐等级。
+                if (pieces != null && days?.Count >= assist.UnlockDay)
+                {
+                    Require(assist.ToolWeights?.Sum(tool => (long)tool.Weight) > 0, AssistTable, "." + nameof(assist.ToolWeights));
+                    // 先抽等级再选链，所以每条普通产品链都要有能抽中的全部等级。链上低级可以是前置棋子（如巧克力 1–3 级）。
+                    var chains = pieces.GroupBy(piece => piece.ChainId)
+                        .Where(chain => chain.Any(piece => piece.Kind == PieceKind.Product)).OrderBy(chain => chain.Key);
+                    foreach (var chain in chains)
+                    {
+                        var levels = new HashSet<int>(chain.Select(piece => piece.Level));
+                        for (int i = 0; i < (assist.LaterLevels?.Count ?? 0); i++)
+                        {
+                            var level = assist.LaterLevels[i];
+                            if (level.Weight > 0 && !levels.Contains(level.Value))
+                                Add(MergeRuleProblemKind.BadReference, AssistTable,
+                                    $".{nameof(assist.LaterLevels)}[{i}].{nameof(level.Value)}={level.Value}.{nameof(MergePiece.ChainId)}={chain.Key}");
+                        }
+                    }
+                }
+            }
+
             if (schedules == null)
                 Add(MergeRuleProblemKind.MissingTable, ScheduleTable, string.Empty);
             var scheduleIds = new HashSet<int>();
@@ -946,14 +1026,14 @@ namespace DGame.SharedGameplay
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
             return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days, shop,
-                mergeSources, schedules);
+                mergeSources, schedules, assist);
         }
 
         private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
             IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
             IReadOnlyList<MergeBackpackExpansion> backpackExpansions, IReadOnlyList<MergeOrder> orders,
             IReadOnlyList<MergeDay> days, MergeShopSettings shop, Dictionary<int, int> mergeSources,
-            IReadOnlyList<MergeSchedule> schedules)
+            IReadOnlyList<MergeSchedule> schedules, MergeAssistSettings assist)
         {
             InitialStateId = board.StateId;
             Width = board.Width;
@@ -978,6 +1058,7 @@ namespace DGame.SharedGameplay
             var orderedSchedules = schedules.OrderBy(schedule => schedule.Day).ToArray();
             Schedules = orderedSchedules.ToDictionary(schedule => schedule.Day);
             Shop = shop;
+            Assist = assist;
             _lowerLevels = mergeSources;
 
             using var stream = new MemoryStream();
@@ -1078,6 +1159,21 @@ namespace DGame.SharedGameplay
             writer.Write(shelf.Discounts.Count);
             foreach (var discount in shelf.Discounts)
                 WriteAll(discount.Discount, discount.Weight);
+            WriteAll(assist.UnlockDay, assist.FirstTarget, assist.LaterTarget, assist.FirstMaterialCount,
+                assist.NeedMissingFromDay);
+            WriteList(assist.FixedTools);
+            writer.Write(assist.ToolWeights?.Count ?? 0);
+            foreach (var tool in assist.ToolWeights ?? Array.Empty<WeightedPiece>())
+                WriteAll(tool.PieceId, tool.Weight);
+            foreach (var values in new[] { assist.LaterCounts, assist.LaterLevels })
+            {
+                writer.Write(values.Count);
+                foreach (var value in values)
+                    WriteAll(value.Value, value.Weight);
+            }
+            writer.Write(assist.DayClaimLimits.Count);
+            foreach (var limit in assist.DayClaimLimits)
+                WriteAll(limit.Day, limit.Limit);
 
             using var sha = SHA256.Create();
             string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);
