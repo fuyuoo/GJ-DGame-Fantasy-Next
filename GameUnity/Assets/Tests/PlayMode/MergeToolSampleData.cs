@@ -173,9 +173,65 @@ internal static class MergeToolSampleData
         new MergeEvent(MergeEventKind.ButterflyFilled, 46, 46, 305, 30053)
     };
 
+    /// <summary>
+    /// 蝶加造型机（#613）：策划版 GM 的“蝴蝶＋吹风机”试用档，棋盘同 <see cref="ButterflyBoard"/>，造型机从 <see cref="Source"/> 拖到
+    /// <see cref="Target"/> 的蝴蝶上，风心都在这一格。五张订单都在场时补四件，九件全扣。
+    /// </summary>
+    public const int ButterflyWindCenter = 18;
+
+    public static readonly (int Cell, int Piece, int Order)[] ButterflyWindFourFills =
+    {
+        (10, 305, 30053), (11, 304, 30052), (12, 504, 30055), (17, 1003, 30051)
+    };
+
+    /// <summary>不放订单 30051：补三件，24、26 两格飞回。</summary>
+    public static readonly (int Cell, int Piece, int Order)[] ButterflyWindThreeFills =
+    {
+        (10, 305, 30053), (11, 304, 30052), (12, 504, 30055)
+    };
+
+    /// <summary>只放订单 30053：补一件，扣四件，其余飞回。</summary>
+    public static readonly (int Cell, int Piece, int Order)[] ButterflyWindOneFills = { (10, 305, 30053) };
+
+    /// <summary>不放订单 30053、棋盘用 <see cref="ButterflyDepotBoard"/>：扣一件换四件，两件落在道具腾出的格子，最后一件进临时奖励仓。</summary>
+    public static readonly (int Cell, int Piece, int Order)[] ButterflyWindDepotFills =
+    {
+        (24, 304, 30052), (31, 504, 30055), (32, 1003, 30051), (-1, 903, 30054)
+    };
+
+    /// <summary>没有空格的局面：空格放 901，903 都换成 902，24 格放一件 505。</summary>
+    public static int[] ButterflyDepotBoard => ButterflyBoard
+        .Select((piece, cell) => cell == 24 ? 505 : piece == 0 ? 901 : piece == 903 ? 902 : piece).ToArray();
+
+    /// <summary>策划版触发蝶加造型机得到的事件。</summary>
+    public static MergeEvent[] ButterflyWindFourEvents =>
+        ButterflyWind(ButterflyBoard, new[] { 10, 11, 12, 17, 18, 19, 24, 25, 26 }, ButterflyWindFourFills);
+
+    /// <inheritdoc cref="ButterflyWindFourEvents"/>
+    public static MergeEvent[] ButterflyWindThreeEvents =>
+        ButterflyWind(ButterflyBoard, new[] { 10, 11, 12, 17, 18, 19, 25 }, ButterflyWindThreeFills);
+
+    /// <inheritdoc cref="ButterflyWindFourEvents"/>
+    public static MergeEvent[] ButterflyWindOneEvents =>
+        ButterflyWind(ButterflyBoard, new[] { 10, 11, 12, 17 }, ButterflyWindOneFills);
+
+    /// <inheritdoc cref="ButterflyWindFourEvents"/>
+    public static MergeEvent[] ButterflyWindDepotEvents => ButterflyWind(ButterflyDepotBoard, new[] { 24 }, ButterflyWindDepotFills);
+
+    // 四个局面卷入的都是同样九格，差别在扣了哪几件。
+    private static MergeEvent[] ButterflyWind(int[] board, int[] spent, (int Cell, int Piece, int Order)[] fills) => new[]
+        {
+            new MergeEvent(MergeEventKind.ToolUsed, Source, Target, Dryer, (int)MergeToolEffect.ButterflyWind),
+            new MergeEvent(MergeEventKind.SecondToolUsed, Target, Target, Butterfly, 0)
+        }
+        .Concat(new[] { 10, 11, 12, 17, 18, 19, 24, 25, 26 }
+            .Select(cell => new MergeEvent(MergeEventKind.PieceSwept, cell, cell, board[cell], spent.Contains(cell) ? 1 : 0)))
+        .Concat(fills.Select(fill => new MergeEvent(MergeEventKind.ButterflyFilled, ButterflyWindCenter, fill.Cell, fill.Piece, fill.Order)))
+        .ToArray();
+
     /// <summary>蝴蝶表现的排期；样片里的棋子编号都是链号加等级，低一级就是减一。</summary>
     public static MergeToolButterflyPlan ButterflyPlan(MergeEvent[] events) =>
-        MergeToolButterflyPlan.Of(Columns, events, cell => ButterflyBoard[cell], piece => piece - 1);
+        MergeToolButterflyPlan.Of(Columns, events, cell => ButterflyBoard[cell], piece => piece - 1, Speed);
 
     private static MergeToolPair[][] Pairs(System.Collections.Generic.IEnumerable<string> rounds) => rounds.Select(round =>
         round.Split(',').Select(pair => pair.Split(' ').Select(int.Parse).ToArray())

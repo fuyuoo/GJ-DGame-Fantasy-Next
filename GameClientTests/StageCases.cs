@@ -321,6 +321,7 @@ internal static class StageCases
                 stage.Run.ReleaseOrder(target, piece);
                 AssertOrders(board, $"{what}：放行两件", (ready, 1, true), (target, 2, true), (same, 0, false));
                 Check.Sequence([target], view.BecameDeliverable, $"{what}：凑齐时播一次反馈");
+                Check.Sequence([], view.ComesForward, $"{what}：订单栏不滑回最前");
                 stage.Run.ReleaseOrder(target, piece);
                 stage.Run.ReleaseOrder(999, piece);
                 board.Logic.Refresh();
@@ -341,6 +342,7 @@ internal static class StageCases
             AssertOrders(board, $"{what}：结束后重算并排序", (target, 2, true), (same, 2, true), (ready, 1, true));
             Check.Sequence(what == "正常结束" ? [target, same] : releases == 2 ? [target] : [], view.BecameDeliverable,
                 $"{what}：放行时播过的不重播，跳到终态不补播");
+            Check.Sequence(what == "正常结束" ? [target, same] : [], view.ComesForward, $"{what}：重新排序时才滑回最前，跳到终态不滑");
             board.Logic.DeliverOrder(0);
             Check.Equal(MergeCommand.DeliverOrder(target), board.Session.Submitted[^1].Command, $"{what}：解锁后能交付");
         }
@@ -380,7 +382,7 @@ internal static class StageCases
         AssertOrders(board, "放行后", (keeper, 1, true), (target, 2, true));
         stage.Run.Complete();
         AssertOrders(board, "结束后", (keeper, 2, true), (target, 2, true));
-        Check.Sequence([], board.View.BecameDeliverable, "使用前已可交付，不重播反馈");
+        Check.True(board.View.BecameDeliverable.Count == 0 && board.View.ComesForward.Count == 0, "使用前已可交付，不重播反馈、不滑");
     }
 
     /// <summary>

@@ -58,7 +58,16 @@ namespace GameLogic
         ButterflyDive,
 
         /// <summary>补上一件：命中、闪光和星光到达订单合成一条，下标是第几件。</summary>
-        ButterflyFill
+        ButterflyFill,
+
+        /// <summary>蝶加造型机的旋风卷入。</summary>
+        ButterflyWind,
+
+        /// <summary>蝶加造型机的旋风收掉。</summary>
+        ButterflyWindBlast,
+
+        /// <summary>同 <see cref="ButterflyFill"/>，闪光和到达订单的间隔按动画速度缩短，蝶加造型机用。</summary>
+        ButterflyWindFill
     }
 
     /// <summary>某一刻要播的声音。</summary>

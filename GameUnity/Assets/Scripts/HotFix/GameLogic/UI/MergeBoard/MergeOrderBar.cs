@@ -78,6 +78,8 @@ namespace GameLogic
         private float m_firstCardX;
         // 滑向引导目标的补间，还没滑过时为空；播完或被中断后再停它无效。
         private Tween m_slide;
+        // 有订单刚变为可交付时，列表滑回最前的补间。
+        private Tween m_toFront;
         private bool m_rendered;
         // 上一次显示的数据，“将到”时按它重新排位。
         private MergeBoardViewData m_last;
@@ -198,25 +200,21 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 这几张订单卡没有一张完整露出时，滑到最近的一张；已有一张完整露出时不动（策划版 focusButterflyOrders）。
+        /// 这几张订单卡没有一张完整露出时，滑到最近的一张；已有一张完整露出时停在原处（策划版 focusButterflyOrders）。
+        /// 刚变为可交付的订单正让订单栏滑回最前时不打断它。
         /// </summary>
         public void Reveal(IReadOnlyList<int> orderIds, float seconds, Ease ease)
         {
-            float width = m_scroll.viewport.rect.width, content = m_content.anchoredPosition.x, shift = float.PositiveInfinity;
-            foreach (int orderId in orderIds)
-            {
-                if (!m_cards.TryGetValue(orderId, out var card))
-                    continue;
-                float left = card.X + content, need = Mathf.Clamp(left, REVEAL_MARGIN, width - CARD_WIDTH - REVEAL_MARGIN) - left;
-                if (Mathf.Abs(need) < Mathf.Abs(shift))
-                    shift = need;
-            }
-            if (float.IsInfinity(shift) || Mathf.Abs(shift) <= 1f)
+            if (m_toFront.IsActive())
                 return;
-            float to = Mathf.Clamp(content + shift, Mathf.Min(0f, width - m_content.rect.width), 0f);
+
+            // 惯性和引导的滑动停下，免得露出的卡又滑走。
             DOTween.Kill(m_content);
             m_scroll.StopMovement();
-            m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+            var cards = m_cards.Where(pair => orderIds.Contains(pair.Key)).Select(pair => pair.Value.X).OrderBy(x => x);
+            if (MergeOrderReveal.Target(cards, m_content.anchoredPosition.x, m_content.rect.width, m_scroll.viewport.rect.width, CARD_WIDTH,
+                    REVEAL_MARGIN) is { } to)
+                m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
         }
 
         /// <summary>订单卡上这种需求棋子的图标中心，世界坐标；订单或需求不在栏里时为空。</summary>
@@ -410,7 +408,7 @@ namespace GameLogic
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order, data.OrderDayHasSchedule);
                 bool became = fresh && order.BecameDeliverable;
-                scrollToFront |= became && m_rendered;
+                scrollToFront |= fresh && order.ComesForward && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
                     !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges))
@@ -448,7 +446,7 @@ namespace GameLogic
             if (scrollToFront)
             {
                 DOTween.Kill(m_content);
-                m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
+                m_toFront = m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
             }
             m_rendered = true;
             float contentTarget = scrollToFront ? 0f : m_content.anchoredPosition.x;
