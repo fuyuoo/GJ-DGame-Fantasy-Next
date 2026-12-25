@@ -316,7 +316,7 @@ internal static class DisposalCases
 
     /// <summary>
     /// 道具棋子（spec #553「道具棋子」）：取正式棋子表登记的三行 1601–1603 放进受控棋盘，格 5 是半遮罩上的同款。
-    /// GM 能放到棋盘和临时奖励仓；出售、删除拒绝 CannotDispose；拖到半遮罩的同款上拒绝 CannotMerge，拖到普通格的同款上只交换；
+    /// GM 能放到棋盘和临时奖励仓；出售、删除拒绝 CannotDispose；拖到半遮罩或普通格的同款上都拒绝 ToolNotMovable；
     /// 入包、取出、从临时奖励仓领取都成功。
     /// 三种都不能带气泡生成：拒绝 GmInvalid，存档和摘要不变；同一格不带气泡照常生成。
     /// </summary>
@@ -349,8 +349,7 @@ internal static class DisposalCases
             "None [1601N 1601N 0E 0E 0E 1601H] 100/100/100 bag[]/2 undo[] Spawn 1601 -1>1",
             "None" + placed + " Spawn 1602 -1>2",
             "None" + placed + " Depot 1603 x1 from -1",
-            "CannotDispose" + placed, "CannotDispose" + placed, "CannotMerge" + placed,
-            "None" + placed + " Swap 0<>1 1601/1601",
+            "CannotDispose" + placed, "CannotDispose" + placed, "ToolNotMovable" + placed, "ToolNotMovable" + placed,
             "None [1601N 1601N 0E 0E 0E 1601H] 100/100/100 bag[1602]/2 undo[] Store 1602 2>bag0",
             "None [1601N 1601N 0E 1602N 0E 1601H] 100/100/100 bag[]/2 undo[] Take 1602 bag0>3",
             "None" + claimed + " Claim 1603>2",
@@ -412,7 +411,8 @@ internal static class DisposalCases
             Orders = Orders(),
             Days = Days(),
             Schedules = [],
-            Shop = Shop()
+            Shop = Shop(),
+            Tools = Tools()
         });
     }
 }

@@ -54,6 +54,12 @@ internal static class CaseFixture
                 discountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
                 discounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
+    /// <summary>道具棋子配置表，默认值取 spec #579 的数值；两种道具默认都没有（0），用到时由用例给出自己棋子表里的道具棋子。</summary>
+    public static MergeToolSettings Tools(int stylerPieceId = 0, int magnetPieceId = 0, int windRadius = 1,
+        int twinWindColumns = 3, int twinWindRows = 4, int sweepMaxLevel = 5, int valueNumerator = 3, int valueDenominator = 2) =>
+        new(stylerPieceId, magnetPieceId, windRadius, twinWindColumns, twinWindRows, sweepMaxLevel, valueNumerator,
+            valueDenominator);
+
     /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；
     /// <paramref name="halfMaskActivates"/> 为 true 时半遮罩上的发射器可以激活（点击、领取资源、自动补位）。

@@ -209,7 +209,9 @@ internal static class ControlledRules
             Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [])],
             Days = days ?? [new MergeDay(1, [], [1])],
             Schedules = schedules ?? [],
-            Shop = shop ?? Shop()
+            Shop = shop ?? Shop(),
+            Tools = new MergeToolSettings(stylerPieceId: 0, magnetPieceId: Tool, windRadius: 1, twinWindColumns: 3,
+                twinWindRows: 4, sweepMaxLevel: 5, valueNumerator: 3, valueDenominator: 2)
         });
     }
 

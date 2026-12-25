@@ -2158,7 +2158,8 @@ public sealed partial class OfflineMergeBoardTests
         Orders = production.Orders.Values.ToArray(),
         Days = production.Days,
         Schedules = Array.Empty<MergeSchedule>(),
-        Shop = production.Shop
+        Shop = production.Shop,
+        Tools = production.Tools
     };
 
     internal static IEnumerator LoadLogin()

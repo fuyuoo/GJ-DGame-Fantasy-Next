@@ -1,0 +1,12 @@
+[
+  {
+    "StylerPieceId": 1601,
+    "MagnetPieceId": 1603,
+    "WindRadius": 1,
+    "TwinWindColumns": 3,
+    "TwinWindRows": 4,
+    "SweepMaxLevel": 5,
+    "ValueNumerator": 3,
+    "ValueDenominator": 2
+  }
+]

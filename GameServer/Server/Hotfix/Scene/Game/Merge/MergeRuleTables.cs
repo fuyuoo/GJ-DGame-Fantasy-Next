@@ -21,7 +21,8 @@ public static class MergeRuleTables
         Orders = Table(() => tables.TbMergeOrderConfig.dataList.ConvertAll(MergeRuleRows.Order)),
         Schedules = Table(() => tables.TbMergeScheduleConfig.dataList.ConvertAll(MergeRuleRows.Schedule)),
         Days = Table(() => tables.TbMergeDayRewardConfig.dataList.ConvertAll(MergeRuleRows.Day)),
-        Shop = Table(() => MergeRuleRows.Shop(tables.TbMergeShopConfig.Data))
+        Shop = Table(() => MergeRuleRows.Shop(tables.TbMergeShopConfig.Data)),
+        Tools = Table(() => MergeRuleRows.Tools(tables.TbMergeToolConfig.Data))
     });
 
     // bin 产物不存在即缺表，传 null 交给共享核心统一报告。

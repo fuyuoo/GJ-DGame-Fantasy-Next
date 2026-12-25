@@ -50,7 +50,7 @@ try
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
             .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
-            .. PlannerParityCases.Run()],
+            .. ToolCases.Run(), .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -200,6 +200,13 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     var paidBuy = Add(buyStamina);
     if (!freeBuy.Accepted || !paidBuy.Accepted)
         throw new InvalidOperationException($"买体力结果不符：免费 {freeBuy.Rejection}，付费 {paidBuy.Rejection}");
+
+    // 道具指令：源格不是道具，两条都被拒绝；核对指令能编码、回放，各端结果相同。
+    foreach (var command in new[] { MergeCommand.UseStyler(empty, empty), MergeCommand.UseMagnet(empty, empty) })
+    {
+        if (Add(command).Accepted)
+            throw new InvalidOperationException($"格 {empty} 没有道具，{command.Kind} 却被接受");
+    }
 
     // 处置与背包：领到的资源棋子落在第一个空格，收掉后在这一格用 GM 指令摆出可出售、可删除的棋子，
     // 走一遍出售 → 撤销 → 入包 → 出包 → 扩容，以及删除 → 撤销；删除用在出售棋子上被拒绝。

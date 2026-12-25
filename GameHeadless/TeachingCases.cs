@@ -160,7 +160,8 @@ internal static class TeachingCases
             Orders = [new MergeOrder(Order, [new PieceCount(9, 1)], [])],
             Days = Enumerable.Range(1, 3).Select(day => new MergeDay(day, [], [Order])).ToArray(),
             Schedules = [],
-            Shop = Shop()
+            Shop = Shop(),
+            Tools = Tools()
         });
     }
 }

@@ -19,11 +19,12 @@ internal static class ConfigurationCases
             Case("config-missing-table",
                 [
                     "MissingTable TbGameConfig", "MissingTable TbMergeBackpackExpandConfig", "MissingTable TbMergeOrderConfig",
-                    "MissingTable TbMergeDayRewardConfig", "MissingTable TbMergeShopConfig", "MissingTable TbMergeScheduleConfig"
+                    "MissingTable TbMergeDayRewardConfig", "MissingTable TbMergeShopConfig", "MissingTable TbMergeScheduleConfig",
+                    "MissingTable TbMergeToolConfig"
                 ],
                 () => MergeRuleTables.Load(new Tables(file =>
                     file is "tbgameconfig" or "tbmergebackpackexpandconfig" or "tbmergeorderconfig" or "tbmergedayrewardconfig"
-                        or "tbmergeshopconfig" or "tbmergescheduleconfig"
+                        or "tbmergeshopconfig" or "tbmergescheduleconfig" or "tbmergetoolconfig"
                         ? throw new FileNotFoundException(file)
                         : loadTable(file)))),
             Case("config-missing-field",
@@ -439,8 +440,57 @@ internal static class ConfigurationCases
                 Schedules(new MergeSchedule(81, 1, [1, 0])), Schedules(new MergeSchedule(81, 1, [-2]))),
             Case("config-schedule-duplicate-choice", ["Duplicate TbMergeScheduleConfig[81].Choices[2]=1"],
                 Schedules(new MergeSchedule(81, 1, [1, 2, 1]))),
+            // 道具棋子配置表（spec #579）：半径不为负、等级上限至少 1、系数为正；边界值合法。
+            Case("config-tool-range",
+                [
+                    "MissingField TbMergeToolConfig.WindRadius", "MissingField TbMergeToolConfig.TwinWindColumns",
+                    "MissingField TbMergeToolConfig.TwinWindRows", "MissingField TbMergeToolConfig.SweepMaxLevel",
+                    "MissingField TbMergeToolConfig.ValueNumerator", "MissingField TbMergeToolConfig.ValueDenominator",
+                    "MissingField TbMergeToolConfig.ValueNumerator", "MissingField TbMergeToolConfig.ValueDenominator", Accepted
+                ],
+                ToolTable(Tools(windRadius: -1)), ToolTable(Tools(twinWindColumns: -1)), ToolTable(Tools(twinWindRows: -1)),
+                ToolTable(Tools(sweepMaxLevel: 0)), ToolTable(Tools(valueNumerator: 0)), ToolTable(Tools(valueDenominator: 0)),
+                ToolTable(Tools(valueNumerator: -1)), ToolTable(Tools(valueDenominator: -1)),
+                ToolTable(Tools(windRadius: 0, twinWindColumns: 0, twinWindRows: 0, sweepMaxLevel: 1, valueNumerator: 1,
+                    valueDenominator: 1))),
+            // 造型机、磁铁要在棋子表、是道具棋子、互不相同（受控棋子 1 是产品，8、9 是道具）。
+            Case("config-tool-reference",
+                [
+                    "BadReference TbMergeToolConfig.StylerPieceId=99", "BadReference TbMergeToolConfig.MagnetPieceId=1.Kind=Product",
+                    "Duplicate TbMergeToolConfig.MagnetPieceId=8", Accepted
+                ],
+                ToolTable(Tools(stylerPieceId: 99)), ToolTable(Tools(magnetPieceId: 1)),
+                ToolTable(Tools(stylerPieceId: 8, magnetPieceId: 8)), ToolTable(Tools(stylerPieceId: 8, magnetPieceId: 9))),
+            // 改任一规则字段后配置版本都变。两边用同一张棋子表。
+            new FixedCase("config-tool-version",
+                [
+                    "StylerPieceId changed", "MagnetPieceId changed", "WindRadius changed", "TwinWindColumns changed",
+                    "TwinWindRows changed", "SweepMaxLevel changed", "ValueNumerator changed", "ValueDenominator changed"
+                ],
+                ToolVersionChanges()),
             Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
+    }
+
+    /// <summary>棋子表加两件道具棋子 8、9，道具棋子配置表为 <paramref name="tools"/>。</summary>
+    private static Func<MergeRules> ToolTable(MergeToolSettings tools) => Assemble(tables =>
+    {
+        tables.Pieces = [.. Pieces(), Piece(8, PieceKind.Tool), Piece(9, PieceKind.Tool)];
+        tables.Tools = tools;
+    });
+
+    private static string[] ToolVersionChanges()
+    {
+        string baseline = ToolTable(Tools())().ConfigurationVersion;
+        (string Field, MergeToolSettings Tools)[] changes =
+        [
+            ("StylerPieceId", Tools(stylerPieceId: 8)), ("MagnetPieceId", Tools(magnetPieceId: 8)),
+            ("WindRadius", Tools(windRadius: 2)), ("TwinWindColumns", Tools(twinWindColumns: 2)),
+            ("TwinWindRows", Tools(twinWindRows: 3)), ("SweepMaxLevel", Tools(sweepMaxLevel: 4)),
+            ("ValueNumerator", Tools(valueNumerator: 4)), ("ValueDenominator", Tools(valueDenominator: 1))
+        ];
+        return changes.Select(change =>
+            $"{change.Field} {(ToolTable(change.Tools)().ConfigurationVersion == baseline ? "unchanged" : "changed")}").ToArray();
     }
 
     /// <summary>订单 2 是 <paramref name="after"/> 的追加单，经营日表为 <paramref name="days"/>。</summary>
@@ -612,7 +662,7 @@ internal static class ConfigurationCases
         {
             Boards = Board(), Settings = Settings(backpackMaxSlots: 2), Pieces = Pieces(), CellStates = CellStates(),
             InitialCells = Cells(), BackpackExpansions = Expansions(), Orders = Orders(), Days = Days(), Schedules = [],
-            Shop = Shop()
+            Shop = Shop(), Tools = Tools()
         };
         change(tables);
         return MergeRules.FromTables(tables);
