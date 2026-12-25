@@ -38,10 +38,12 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(ReadyEffects(card).Any(effect => effect.activeSelf), Is.False, "不可交付时两个特效都隐藏");
             yield return WaitFor(() => CardRole(card) != null, "订单卡显示角色");
             var role = new RoleWatch(card, RoleOf(order.Id));
+            using var log = new FeedbackLog();
+            int Chimes() => log.AllSounds.Count(sound => sound.SoundId == 1100398);
 
             // 凑齐：两个特效从头播一次，卡片抖一下，交付按钮开始跳动，角色笑一次。
             PutOrderPieces(session, order);
-            Assert.That(role.Count, Is.EqualTo(1), "凑齐时角色笑一次");
+            Assert.That((role.Count, Chimes()), Is.EqualTo((1, 1)), "凑齐时角色笑一次、响一声");
             yield return WatchBecomingDeliverable(card);
             Assert.That(role.Count, Is.EqualTo(1), "持续可交付不重播");
 
@@ -58,7 +60,7 @@ public sealed partial class OfflineMergeBoardTests
 
             // 再凑齐：再播一次；连拍起始到结束的关键帧，再拍静止终态。
             PutOrderPieces(session, order);
-            Assert.That(role.Count, Is.EqualTo(2), "再凑齐再笑一次");
+            Assert.That((role.Count, Chimes()), Is.EqualTo((2, 2)), "再凑齐再笑一次、再响一声");
             yield return WaitFor(() => ReadyEffects(card).All(effect => effect.activeSelf), "再次凑齐后两个特效激活", 10);
             yield return CaptureSequence("order-ready", 10, 0.1f);
             yield return WaitFor(() => ReadyEffects(card).Sum(Particles) == 0, "一次性特效播完", 10);
@@ -89,6 +91,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => CardRole(card) != null, "重开后显示角色");
             role = new RoleWatch(card, RoleOf(order.Id));
             Assert.That(role.Idle, Is.True, "重开后已可交付的卡角色只待机");
+            Assert.That(Chimes(), Is.EqualTo(2), "恢复和重开都不补响");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
