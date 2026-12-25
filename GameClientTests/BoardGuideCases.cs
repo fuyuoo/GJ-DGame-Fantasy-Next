@@ -14,6 +14,7 @@ internal static class BoardGuideCases
     [
         (nameof(BoardGuideOpeningOnlyAcceptsTheTaughtPair), BoardGuideOpeningOnlyAcceptsTheTaughtPair),
         (nameof(BoardGuideOpeningBlocksTakingOutAndUndo), BoardGuideOpeningBlocksTakingOutAndUndo),
+        (nameof(BoardGuideOpeningBlocksTools), BoardGuideOpeningBlocksTools),
         (nameof(BoardGuideSwitchTurnsEverythingOff), BoardGuideSwitchTurnsEverythingOff),
         (nameof(BoardGuideOpeningRestrictsWhileAnimationsPlay), BoardGuideOpeningRestrictsWhileAnimationsPlay),
         (nameof(BoardGuideOpeningAcceptsTapsAndReversedDrags), BoardGuideOpeningAcceptsTapsAndReversedDrags),
@@ -267,6 +268,43 @@ internal static class BoardGuideCases
         AssertSays(board, "G1", 51000481, 51000482, "开局教学", Cell(2), Cell(3));
         AssertBlocked(board, "#51000482", "从背包取出", () => board.Logic.TakeFromBag(0));
         AssertBlocked(board, "#51000482", "撤销", board.Logic.Undo);
+    }
+
+    /// <summary>
+    /// 开局教学期间，造型机和磁铁都用不了：拖到有效果的格子松手、点选都不提交并重新强调，道具与棋盘不变；教学照常进到下一步。
+    /// 同一局面关掉引导就能用，说明挡下来的不是没有效果。
+    /// </summary>
+    private static void BoardGuideOpeningBlocksTools()
+    {
+        const int near = 6, other = 7;
+        foreach (int tool in new[] { Styler, Magnet })
+        {
+            var guide = Guide();
+            var board = new Board(Rules(OpeningCells), guide: guide);
+            Put(board, near, Plain);
+            Put(board, other, tool);
+            board.Tick();
+            AssertSays(board, "G1", 51000481, 51000482, "第一步", Cell(0), Cell(1));
+            var cells = board.Session.State.Cells.ToArray();
+
+            Check.True(board.Logic.CanDrag(other), "道具拿得起来");
+            board.Logic.LiftTool(other);
+            board.Logic.AimTool(near, 0);
+            Check.True(board.Logic.ToolAim.Plan.Effective, "松手处有效果");
+            AssertBlocked(board, "#51000482", "拖动道具松手", () => Check.True(!board.Logic.DropTool(near, 0), "没有用掉，退回原格"));
+            Check.True(board.Logic.ToolAim == null, "预览收起");
+            AssertBlocked(board, "#51000482", "点选道具", () => Check.True(!board.Logic.Tap(other), "点道具无效"));
+            Check.Equal(-1, board.View.Data.Selected, "道具没有被选中");
+            Check.Sequence(cells, board.Session.State.Cells, "道具还在，棋盘不变");
+            board.Tick();
+            AssertSays(board, "G1", 51000481, 51000482, "仍是第一步", Cell(0), Cell(1));
+            Merge(board, (0, 1));
+            AssertSays(board, "G1", 51000483, 51000484, "照常进到第二步", Cell(1), Cell(2));
+
+            guide.Enabled = false;
+            board.Logic.LiftTool(other);
+            Check.True(board.Logic.DropTool(near, 0), "关掉引导就能用");
+        }
     }
 
     /// <summary>GM 开关：关着时没有对白、限制和手指，合成吸引照常轮播，做过的事照样记下；开关都立即生效。</summary>

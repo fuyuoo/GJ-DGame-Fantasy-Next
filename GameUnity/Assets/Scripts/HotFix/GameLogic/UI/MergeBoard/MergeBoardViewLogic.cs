@@ -958,15 +958,14 @@ namespace GameLogic
         /// </summary>
         public MergeToolAim ToolAim { get; private set; }
 
-        /// <summary>拿起 <paramref name="cell"/> 的棋子；是道具时开始瞄准，返回是不是道具。</summary>
-        public bool LiftTool(int cell)
+        /// <summary>拿起 <paramref name="cell"/> 的棋子；是道具时开始瞄准，不是时 <see cref="ToolAim"/> 为空。</summary>
+        public void LiftTool(int cell)
         {
             var now = m_session.Project();
             int piece = now.Cells[cell];
             ToolAim = now.States[cell] == CellState.Normal && piece != 0 &&
                 (piece == m_session.Rules.Tools.StylerPieceId || piece == m_session.Rules.Tools.MagnetPieceId)
                 ? new MergeToolAim(m_session.Rules, m_texts, cell, piece) : null;
-            return ToolAim != null;
         }
 
         /// <summary>拿着的道具移到 <paramref name="target"/> 格上，不在棋盘上为 -1；不提交任何指令。</summary>
@@ -994,19 +993,22 @@ namespace GameLogic
         {
             if (!CanInteract)
                 return false;
+            // 要等时选中不变，落稳后再点一次同款就能用（策划版 input.js 的 useMagnet）。
+            if (!m_queue.Idle)
+            {
+                m_view.ShowTip(m_texts.Text(TEXT_TOOL_WAIT));
+                return false;
+            }
             bool magnetic = MergeToolAim.Magnetic(aim.Plan.Effect);
-            // 磁铁用没用成都取消选中，免得下一次点选误用。
+            // 磁铁有没有效果都取消选中，免得下一次点选误用。
             if (magnetic && m_shown.Selected >= 0)
             {
                 m_shown.Selected = -1;
                 Refresh();
             }
-            int tip = !m_queue.Idle ? TEXT_TOOL_WAIT
-                : aim.Plan.Effective ? 0
-                : magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT;
-            if (tip == 0)
+            if (aim.Plan.Effective)
                 return Submit(aim.Command);
-            m_view.ShowTip(m_texts.Text(tip));
+            m_view.ShowTip(m_texts.Text(magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT));
             return false;
         }
 
