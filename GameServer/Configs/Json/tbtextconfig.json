@@ -6791,7 +6791,7 @@
     "ArgNum": 0,
     "Content": [
       "把闲置单品变成委托材料",
-      "Turns spare items into request items"
+      "Turns spares into request items"
     ]
   },
   {
@@ -6799,7 +6799,7 @@
     "ArgNum": 0,
     "Content": [
       "优先补齐能完成的高等级委托",
-      "Fills the top request you can finish first"
+      "Fills the top doable request"
     ]
   },
   {
@@ -6815,7 +6815,7 @@
     "ArgNum": 0,
     "Content": [
       "转换 3×3 内的闲置单品",
-      "Converts spare items in a 3×3 area"
+      "Converts spares in a 3×3 area"
     ]
   },
   {
@@ -6823,7 +6823,7 @@
     "ArgNum": 2,
     "Content": [
       "{0} → {1}",
-      "{0} → {1}"
+      "Upgrade to {1}"
     ]
   },
   {
@@ -6831,7 +6831,7 @@
     "ArgNum": 2,
     "Content": [
       "{0} × {1}  自动合成",
-      "{0} × {1}  Auto-merge"
+      "Merge {0} × {1}"
     ]
   },
   {
@@ -6839,7 +6839,7 @@
     "ArgNum": 0,
     "Content": [
       "六日拍摄完成，打开相册重温吧",
-      "All six shoots done! Relive them in the album"
+      "All six shoots done! Open the album."
     ]
   },
   {
@@ -6855,7 +6855,7 @@
     "ArgNum": 1,
     "Content": [
       "可交付{0}",
-      "Ready to deliver: {0}"
+      "Deliver {0}"
     ]
   },
   {
@@ -6871,7 +6871,7 @@
     "ArgNum": 0,
     "Content": [
       "棋盘已满，合成或收进背包腾出空格",
-      "Board full. Merge or store items to free a space"
+      "Board full. Merge or store some items."
     ]
   },
   {
@@ -6887,7 +6887,7 @@
     "ArgNum": 0,
     "Content": [
       "点相机左侧仓库领取奖励棋子",
-      "Tap the storage left of the camera to claim rewards"
+      "Tap left of the camera for rewards"
     ]
   },
   {
