@@ -613,6 +613,7 @@ namespace GameLogic
 
         void StartShow()
         {
+            if (!CanTap()) return;
             if (m_stage == Stage.Choose) Enter(Stage.Ignite);
         }
 

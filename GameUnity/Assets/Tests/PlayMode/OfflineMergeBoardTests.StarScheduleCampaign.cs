@@ -303,25 +303,131 @@ public sealed partial class OfflineMergeBoardTests
         yield return OnStarBoard(null, session => FastForwardTo(session, 4, ForwardStop.AllOrders), EarlyTaps);
     }
 
-    private static IEnumerator EarlyTaps(IMergeBoardSession session)
-    {
-        static void Tap(string name) => Find(name).GetComponent<Button>().onClick.Invoke();
+    private static void Tap(string name) => Find(name).GetComponent<Button>().onClick.Invoke();
 
-        // 换到有 shown 的镜头以后每帧都点 tap，直到 done；第一次有反应的时刻要对。
-        IEnumerator TapUntil(string shown, string tap, float expected, Func<bool> done, string what)
+    /// <summary>换到有 <paramref name="shown"/> 的镜头以后每帧都点 <paramref name="tap"/>，直到 <paramref name="done"/>；第一次有反应的时刻要对。</summary>
+    private static IEnumerator TapUntil(string shown, string tap, float expected, Func<bool> done, string what)
+    {
+        yield return WaitFor(() => Exists(shown), what);
+        float start = Time.unscaledTime;
+        Tap(tap);
+        Assert.That(done(), Is.False, $"{what}刚出现，点了没反应");
+        yield return WaitFor(() =>
         {
-            yield return WaitFor(() => Exists(shown), what);
-            float start = Time.unscaledTime;
-            Tap(tap);
-            Assert.That(done(), Is.False, $"{what}刚出现，点了没反应");
-            yield return WaitFor(() =>
-            {
-                if (!done()) Tap(tap);
-                return done();
-            }, $"{what}能点了", 2);
-            Assert.That(Time.unscaledTime - start, Is.EqualTo(expected).Within(.1f + Time.unscaledDeltaTime), $"{what}能点的时刻");
+            if (!done()) Tap(tap);
+            return done();
+        }, $"{what}能点了", 2);
+        Assert.That(Time.unscaledTime - start, Is.EqualTo(expected).Within(.1f + Time.unscaledDeltaTime), $"{what}能点的时刻");
+    }
+
+    /// <summary>
+    /// 第 1～3 天同样到时刻才能点：选色 0.49、取景 0.31，碰杯 0.44，签名 0.65、取景 0.41 秒；水晶星、杯子和口袋也一样。
+    /// 换色重演、重签和中途重进，第一帧就能点。约 25 秒，受演出的真实时间限制。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleFirstDaysIgnoreEarlyTaps() => Run(FirstDaysEarlyTapSteps());
+
+    private static IEnumerator FirstDaysEarlyTapSteps()
+    {
+        yield return LoadLogin();
+        yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), ConcertEarlyTaps);
+        yield return OnStarBoard(null, session => FastForwardTo(session, 2, ForwardStop.AllOrders), _ => ToastEarlyTaps(false));
+        yield return OnStarBoard(null, session => FastForwardTo(session, 2, ForwardStop.AllOrders), _ => ToastEarlyTaps(true));
+        yield return OnStarBoard(null, session => FastForwardTo(session, 3, ForwardStop.AllOrders), SigningEarlyTaps);
+    }
+
+    private static IEnumerator SkipIntoShow()
+    {
+        yield return WaitForIdle();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+    }
+
+    private static IEnumerator ConcertEarlyTaps(IMergeBoardSession session)
+    {
+        int photos = session.State.Photos.Count;
+        float Size(int i) => Find("m_textTone" + i).GetComponent<Text>().fontSize;
+        yield return SkipIntoShow();
+        yield return WaitFor(() => Exists("m_btnCrystal"), "选色");
+        Tap("m_btnCrystal");
+        Assert.That(Exists("m_btnCrystal"), Is.True, "刚进选色，水晶星没反应");
+        yield return TapUntil("m_btnTone2", "m_btnTone2", .49f, () => Size(2) > Size(0), "选色");
+        Tap("m_btnCrystal");
+        yield return PressStar("m_btnStarSkip");
+        yield return TapUntil("m_btnShutter", "m_btnStarAlt", .31f, () => !Exists("m_btnShutter"), "取景");
+        Tap("m_btnTone1");
+        Assert.That(Size(1), Is.GreaterThan(Size(0)), "换色重演后立即能选色");
+        Tap("m_btnStarAction");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_btnShutter"), "再次取景");
+        Tap("m_btnShutter");
+        Assert.That(session.State.Photos.Count, Is.EqualTo(photos), "刚进取景，快门没反应");
+        yield return ReenterSchedule("取景时");
+        yield return WaitFor(() => Exists("m_btnShutter"), "重进回到取景");
+        Tap("m_btnShutter");
+        Assert.That(session.State.Photos.Count, Is.EqualTo(photos + 1), "重进后快门立即能按");
+    }
+
+    private static IEnumerator ToastEarlyTaps(bool reenter)
+    {
+        yield return SkipIntoShow();
+        if (!reenter)
+        {
+            yield return WaitFor(() => Exists("m_btnGlasses"), "碰杯");
+            Tap("m_btnStarAction");
+            Assert.That(Exists("m_btnGlasses"), Is.True, "刚进碰杯，按钮没反应");
+            yield return TapUntil("m_btnGlasses", "m_btnGlasses", .44f, () => !Exists("m_btnGlasses"), "碰杯");
+            yield break;
+        }
+        yield return WaitFor(() => Exists("m_btnGlasses"), "碰杯");
+        yield return ReenterSchedule("碰杯时");
+        yield return WaitFor(() => Exists("m_btnGlasses"), "重进回到碰杯");
+        Tap("m_btnGlasses");
+        Assert.That(Exists("m_btnGlasses"), Is.False, "重进后立即能碰杯");
+    }
+
+    private static IEnumerator SigningEarlyTaps(IMergeBoardSession session)
+    {
+        int photos = session.State.Photos.Count;
+        // 写着的时候和写好以后都有重签。
+        IEnumerator Write(bool works, string what)
+        {
+            var pen = ScreenPointer.Press(InkScreenPoint(200, 1460), null, 31);
+            pen.MoveTo(InkScreenPoint(310, 1540));
+            pen.Release();
+            yield return null;
+            Assert.That(Exists("m_btnStarAlt"), Is.EqualTo(works), what);
         }
 
+        yield return SkipIntoShow();
+        yield return WaitFor(() => Exists("m_rectSigning"), "签名页");
+        float start = Time.unscaledTime;
+        yield return null;
+        yield return Write(false, "刚进签名页，写不上");
+        Tap("m_btnStarAction");
+        Assert.That(Exists("m_btnStarAction"), Is.True, "刚进签名页，一键签名没反应");
+        yield return WaitFor(() =>
+        {
+            if (Exists("m_btnStarAction")) Tap("m_btnStarAction");
+            return !Exists("m_btnStarAction");
+        }, "一键签名能点了", 2);
+        Assert.That(Time.unscaledTime - start, Is.EqualTo(.65f).Within(.1f + Time.unscaledDeltaTime), "签名页能点的时刻");
+        yield return WaitFor(() => Exists("m_btnStarAlt"), "一键签名写完");
+        Tap("m_btnStarAlt");
+        yield return null;
+        yield return Write(true, "重签后立即能写");
+        yield return ReenterSchedule("签好以后");
+        yield return WaitFor(() => Exists("m_btnStarAlt"), "重进回到签好的样子");
+        Tap("m_btnStarAlt");
+        yield return null;
+        yield return Write(true, "重进后立即能重签、能写");
+        Tap("m_btnStarAction");
+        yield return TapUntil("m_btnShutter", "m_btnShutter", .41f, () => session.State.Photos.Count > photos, "取景");
+        Assert.That(session.State.Photos.Count, Is.EqualTo(photos + 1), "只拍一张");
+    }
+
+    private static IEnumerator EarlyTaps(IMergeBoardSession session)
+    {
         // 点下 tap 以后每帧接着点主按钮，直到 shown 的镜头出现后 seconds 秒，离能点还差一帧以上才点。
         IEnumerator Hammer(string tap, string shown, float seconds)
         {

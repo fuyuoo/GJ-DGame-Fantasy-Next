@@ -228,6 +228,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>在签名板上按设计坐标写一笔。</summary>
     internal static IEnumerator DrawStroke(params Vector2[] mark)
     {
+        yield return WaitForStarTap("m_rectSigning");
         var pointer = ScreenPointer.Press(InkScreenPoint(mark[0].x, mark[0].y), Find("m_rectSigning"), 21);
         for (int i = 1; i < mark.Length; i++)
         {

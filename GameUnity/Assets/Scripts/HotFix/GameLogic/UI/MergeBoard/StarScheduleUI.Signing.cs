@@ -48,7 +48,6 @@ namespace GameLogic
                 case Stage.Sign:
                 case Stage.Flower:
                     OpenPad(StarLights.Rgb(0xfff9d2, .86f), TEXT_OUTSIDE_POCKET);
-                    m_pad.raycastTarget = true;
                     m_hintExpires = 0;
                     // 顺着演出进来的，等画面淡入完再示范。
                     m_hintStart = m_fadesIn ? m_show.Signing.DemoAt : 0;
@@ -85,6 +84,7 @@ namespace GameLogic
             m_pad.Changed = IsFanMeeting ? CardSigned : SignatureChanged;
             m_pad.Hint = SigningHint;
             m_pad.PenSound = PenSound;
+            m_pad.CanWrite = CanTap;
         }
 
         // 每次落笔两种笔触声交替；第 5 天一键签名还在描时落笔，描笔到此为止。

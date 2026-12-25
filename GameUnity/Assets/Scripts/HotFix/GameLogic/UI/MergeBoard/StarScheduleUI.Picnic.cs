@@ -17,6 +17,7 @@ namespace GameLogic
         // 两个入口只开启同一段镜头。进入 Clink 后两处都不再接受点击，杯响后才触发一次快门。
         void Clink()
         {
+            if (!CanTap()) return;
             if (m_stage == Stage.Toast && !m_submitting) Enter(Stage.Clink);
         }
 

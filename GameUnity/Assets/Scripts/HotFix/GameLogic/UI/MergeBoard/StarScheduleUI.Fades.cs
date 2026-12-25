@@ -39,7 +39,6 @@ namespace GameLogic
         {
             if (OwnsFrame) { Enter(next); return; }
             Sound(Shot(next).Sound);
-            if (m_pad != null) m_pad.raycastTarget = false;
             Leave(() => Enter(next, forward: true, sounded: true));
         }
 

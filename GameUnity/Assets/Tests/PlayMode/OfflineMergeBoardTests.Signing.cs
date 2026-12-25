@@ -47,7 +47,7 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator StarScheduleHandwrittenSigning() => Run(ScheduleDay(3, SigningSteps, SigningClaimed));
 
-    // 整局那档：气泡盖住跳过时照样点得到；空签名拍照被拒；轻点、被切后台打断的一笔、另一指的笔画都不算落笔；镜头推拉时落笔、
+    // 整局那档：气泡盖住跳过时照样点得到；空签名拍照被拒；轻点、被切后台打断的一笔、另一指的笔画都不算落笔；一能写就落笔、
     // 签名页重签都正常，再自绘三笔，取景没有重签，退出再进合影不变，照片记下两笔在左袋、一笔在右袋。另两档用一键花签。
     private static IEnumerator SigningSteps(ScheduleRun run)
     {
@@ -58,7 +58,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名板");
         if (run.Full)
-            yield return InkFollowsTheCamera();
+            yield return InkFollowsTheFinger();
         yield return CoversScreen(run, "sign", false);
         Assert.That(Exists("m_btnShutter"), Is.False, "落笔前不能拍");
         if (run.Full)

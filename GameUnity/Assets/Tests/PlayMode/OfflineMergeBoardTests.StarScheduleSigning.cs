@@ -193,10 +193,10 @@ public sealed partial class OfflineMergeBoardTests
         return line.Length == 0 ? -1 : line.Average(item => vertices[item.i].x) < 0 ? 0 : 1;
     }
 
-    /// <summary>进签名页时镜头还在缩回就落笔：笔迹就在手指按下和划过的地方。写完重签清空。</summary>
-    private static IEnumerator InkFollowsTheCamera()
+    /// <summary>进签名页后一能写就落笔：笔迹就在手指按下和划过的地方。写完重签清空。</summary>
+    private static IEnumerator InkFollowsTheFinger()
     {
-        Assert.That(Find("m_rectSigning").transform.localScale.x, Is.GreaterThan(1.02f), "镜头还在缩回");
+        yield return WaitForStarTap("m_rectSigning");
         var pen = ScreenPointer.Press(InkScreenPoint(200, 1460), Find("m_rectSigning"));
         yield return null;
         var end = new Vector2(310, 1540);
