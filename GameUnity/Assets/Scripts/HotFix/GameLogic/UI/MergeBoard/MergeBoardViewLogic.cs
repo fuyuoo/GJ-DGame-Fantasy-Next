@@ -844,15 +844,13 @@ namespace GameLogic
         /// <summary>提交领取应援礼盒；返回是否被接受，应援弹窗被接受后才关。</summary>
         public bool ClaimAssist() => Submit(MergeCommand.ClaimAssistBox());
 
-        /// <summary>
-        /// 应援弹窗此刻的内容：打开时和开着期间每次整体重算后取。弹窗已经显示满星时不再另外自动弹。
-        /// </summary>
+        /// <summary>应援弹窗此刻的内容：打开时和开着期间每次整体重算后取。</summary>
         /// <param name="samples">首盒之后的示意棋子，由宿主从配置读出。</param>
-        public MergeAssistPopupView AssistPopup(IReadOnlyList<int> samples)
-        {
-            m_assistPopupDue &= m_assist.Stars < m_assist.Target;
-            return MergeAssistPopupView.Of(m_session.Rules, m_session.Project(), m_assist, m_texts, samples);
-        }
+        public MergeAssistPopupView AssistPopup(IReadOnlyList<int> samples) =>
+            MergeAssistPopupView.Of(m_session.Rules, m_session.Project(), m_assist, m_texts, samples);
+
+        /// <summary>应援弹窗正显示着此刻的内容：打开时和开着期间每次换内容时由界面告知。已经显示满星就不再另外自动弹。</summary>
+        public void AssistPopupShown() => m_assistPopupDue &= m_assist.Stars < m_assist.Target;
 
         // 攒满后等全部表现播完、上面没有弹窗、玩家没有按着棋盘时弹一次（策划版 base.js:357）；等待期间已经领掉就不弹。
         private void OpenDueAssistPopup()

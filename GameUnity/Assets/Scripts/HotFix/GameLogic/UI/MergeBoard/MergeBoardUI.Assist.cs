@@ -27,14 +27,18 @@ namespace GameLogic
             m_assistPopup = new MergeAssistPopupData { Claim = m_viewLogic.ClaimAssist };
         }
 
-        private MergeAssistPopupView AssistPopup() =>
-            m_viewLogic.AssistPopup(TbMergeAssistConfig.Instance.Data.PreviewPieceIds);
+        // 弹窗接下来要显示的内容；弹窗打开时和开着期间才调用。
+        private MergeAssistPopupView ShownAssistPopup()
+        {
+            m_viewLogic.AssistPopupShown();
+            return m_viewLogic.AssistPopup(TbMergeAssistConfig.Instance.Data.PreviewPieceIds);
+        }
 
         // 打开后待领提醒重新开始：关掉仍没领取时，气泡再露一次（策划版 openSupport）。
         void IMergeBoardView.OpenAssistPopup()
         {
             m_assist.RestartReminder();
-            m_assistPopup.View = AssistPopup();
+            m_assistPopup.View = ShownAssistPopup();
             GameModule.UIModule.ShowWindow<MergeAssistPopupUI>(m_assistPopup);
         }
 
@@ -44,7 +48,7 @@ namespace GameLogic
             if (data.Assist.Ready && m_giftReady == null)
                 PrepareGiftShow().Forget();
             if (data.Assist.Shown)
-                m_assistPopup.Changed?.Invoke(AssistPopup());
+                m_assistPopup.Changed?.Invoke(ShownAssistPopup());
             float scale = m_rectDiaryEntry.localScale.x;
             Vector2? fold = null;
             if (data.ProgressCard == MergeProgressCard.Schedule)

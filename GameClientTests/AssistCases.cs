@@ -18,6 +18,7 @@ internal static class AssistCases
         (nameof(AssistNoticeWaitsForAClearBoard), AssistNoticeWaitsForAClearBoard),
         (nameof(AssistPopupExplainsEveryState), AssistPopupExplainsEveryState),
         (nameof(AssistPopupPreviewsTheRewards), AssistPopupPreviewsTheRewards),
+        (nameof(AssistPopupShownFullIsNotOpenedAgain), AssistPopupShownFullIsNotOpenedAgain),
         (nameof(AssistPopupOpensOnceWhenFull), AssistPopupOpensOnceWhenFull),
         (nameof(AssistGiftsAreScheduledFromTheConfig), AssistGiftsAreScheduledFromTheConfig),
         (nameof(AssistGiftsCountWhenTheyLand), AssistGiftsCountWhenTheyLand)
@@ -323,6 +324,26 @@ internal static class AssistCases
             $"#{MergeAssistPopupView.TEXT_MATERIAL_RANGE}(2,4)");
         ExpectRewards(Settings(5, [new(Tool, 3), new(Tool, 0), new(Tool, 1)], new WeightedValue(6, 1)), 2, [Tool, Tool],
             $"#{MergeAssistPopupView.TEXT_WEIGHTED_TOOLS}(3∶1)", Samples, $"#{MergeAssistPopupView.TEXT_MATERIALS}(6)");
+    }
+
+    /// <summary>星星还在飞时玩家自己打开弹窗：星星落地后弹窗已显示满星，关掉不再自动弹。只取内容、没有显示的不算。</summary>
+    private static void AssistPopupShownFullIsNotOpenedAgain()
+    {
+        int Popups(bool shown)
+        {
+            var board = Open(OpenAssist(), 1, 2);
+            AddStars(board, 1);
+            DeliverUntilTheStarFlies(board, 0);
+            board.Logic.AssistPopupShown();
+            board.View.CompleteAll();
+            Popup(board);
+            if (shown)
+                board.Logic.AssistPopupShown();
+            board.Tick(3);
+            return board.View.AssistPopups;
+        }
+        Check.Equal(0, Popups(shown: true), "已经显示过满星");
+        Check.Equal(1, Popups(shown: false), "只取内容");
     }
 
     /// <summary>
