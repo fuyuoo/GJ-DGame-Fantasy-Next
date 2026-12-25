@@ -13,7 +13,7 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Sweep, Comets, Flare, Picnic, Signing, Campaign, ButtonSparks }
+        enum Look { Concert, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Sweep, Comets, Flare, Picnic, Signing, Campaign, ButtonSparks }
 
         private Look m_look;
         private bool m_front;
@@ -69,21 +69,11 @@ namespace GameLogic
 
         float m_progress;
 
-        /// <summary>第 2～4 天的结算和相册页面。演出镜头各有自己的画法。</summary>
-        public void Sunlight(float clock)
+        /// <summary>第 2～4 天的结算每帧重画，画面在 <see cref="Settling"/> 里。演出镜头各有自己的画法。</summary>
+        public void Tick(float clock)
         {
-            m_look = Look.Daylight;
             m_time = clock;
             SetVerticesDirty();
-        }
-
-        void Cafe(VertexHelper v)
-        {
-            var sun = new Color(1, .82f, .53f, .4f);
-            var shade = new Color(.17f, .09f, .11f, .76f);
-            Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
-            Shade(v, 1350, 2400, Alpha(shade, 0), shade);
-            Floating(v);
         }
 
         protected override void OnPopulateMesh(VertexHelper v)
@@ -97,7 +87,6 @@ namespace GameLogic
             switch (m_look)
             {
                 case Look.Concert: Concert(v); break;
-                case Look.Daylight: Cafe(v); break;
                 case Look.FanMeeting: Terrace(v); break;
                 case Look.Encore: Encore(v); break;
                 case Look.Polaroid: Sheet(v); break;

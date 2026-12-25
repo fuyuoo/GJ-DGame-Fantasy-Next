@@ -460,7 +460,7 @@ namespace GameLogic
             else
             {
                 m_rig.gameObject.SetActive(false);
-                m_audience.Sunlight(m_clock);
+                m_audience.Tick(m_clock);
             }
             if (Framed) DrawPrint(m_snapped ? t : float.MaxValue);
             // 见面会和演唱会开场从暖白里露出来。
