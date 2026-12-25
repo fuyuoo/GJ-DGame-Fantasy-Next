@@ -67,7 +67,7 @@ namespace GameLogic
         }
 
         // 第 2、3 天的右下角有背包，印章放左下。
-        static void StampCard(StarLights plate, Text label, MergeScheduleConfig row, float scale)
+        internal static void StampCard(StarLights plate, Text label, MergeScheduleConfig row, float scale)
         {
             bool left = row.Template is MergeScheduleTemplate.Toast or MergeScheduleTemplate.Signing;
             plate.rectTransform.anchoredPosition = new Vector2(left ? -275.4f : 289, -265) * scale;
