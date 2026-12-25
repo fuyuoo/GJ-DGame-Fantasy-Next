@@ -63,6 +63,8 @@ namespace GameLogic
         public bool CanRetry;
         /// <summary>订单栏里的在场订单（候场的不在内），按显示顺序：可交付的在前，同类按当天订单序列。</summary>
         public List<MergeOrderViewData> Orders = new();
+        /// <summary>右上角的应援礼盒入口。</summary>
+        public MergeAssistView Assist;
         /// <summary>订单栏显示的经营日有明星日程。</summary>
         public bool OrderDayHasSchedule;
         /// <summary>订单栏进度卡的状态；没有棋盘状态时为 <see cref="MergeProgressCard.Hidden"/>。</summary>
@@ -131,6 +133,7 @@ namespace GameLogic
             CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry =
                 StaminaFree = ShelfShown = false;
             Orders.Clear();
+            Assist = default;
             Array.Clear(ShelfSlots, 0, ShelfSlots.Length);
             ShelfRevision = ShelfRefreshPrice = 0;
             ProgressPopup.Reset();
@@ -298,6 +301,8 @@ namespace GameLogic
         public bool[] ShopBadges;
         /// <summary>交付得到的全部奖励，顺序同交付事件：先是按等级算的金币（<see cref="MergeOrders.Gold"/>，为 0 时没有），再是订单表的额外奖励。</summary>
         public IReadOnlyList<RewardEntry> Rewards;
+        /// <summary>奖励后面显示应援星：现在交付会加星；已经交付的看那次有没有加。</summary>
+        public bool AssistStar;
         /// <summary>这张订单刚进入订单栏（换天装入、补位、追加单），只在这一次重算为真，播放入场。打开页面时和跳到终态后不标。</summary>
         public bool Entering;
         /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>

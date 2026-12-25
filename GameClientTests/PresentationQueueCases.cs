@@ -22,12 +22,11 @@ internal static class PresentationQueueCases
     ];
 
     /// <summary>
-    /// 应援礼盒：打开礼盒不等表现；发到棋盘的一件锁住落点格，进临时奖励仓的计入未落地件数，落地后才减。加星单独出现时直接显示、不排队。
+    /// 应援礼盒：打开礼盒不等表现；发到棋盘的一件锁住落点格，进临时奖励仓的计入未落地件数，落地后才减。
     /// </summary>
     private static void AssistGiftsLockTheirCellsAndCountTowardsTheDepot()
     {
         var probe = new QueueProbe();
-        Check.True(probe.Queue.ShowsAtOnce([new MergeEvent(MergeEventKind.AssistStarAdded, -1, -1, 1, 2)]), "加星直接显示");
         probe.Enqueue(new MergeEvent(MergeEventKind.AssistBoxOpened, -1, -1, 0, 1), new MergeEvent(MergeEventKind.AssistGiftGiven, -1, 3, 5, 0),
             new MergeEvent(MergeEventKind.AssistGiftGiven, -1, -1, 7, 1));
         Check.True(probe.Queue.IsLocked(3), "落点格锁定");

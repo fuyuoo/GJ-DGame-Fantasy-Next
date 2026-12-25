@@ -39,6 +39,8 @@ namespace GameLogic
         // 整张订单卡的触区和点击，见 SetWholeClick。
         private EmptyGraph m_wholeHit;
         private Button m_wholeButton;
+        // 显示参数要不要应援星标，和星星是不是已经从这张卡飞走。
+        private bool m_assistStar, m_starLaunched;
         private ParticleSystem[] m_readyParticles;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
@@ -268,6 +270,31 @@ namespace GameLogic
             m_role = new MergeOrderRoleSpine(m_imgRole.rectTransform, m_imgRole.material);
             m_goOrderHeartReward.SetActive(showHeartReward);
             m_rectCard.gameObject.SetActive(true);
+        }
+
+        /// <summary>奖励后面的应援星标；已经飞走的不再出现。</summary>
+        public void ShowAssistStar(bool shown)
+        {
+            m_assistStar = shown;
+            m_goOrderAssistStar.SetActive(shown && !m_starLaunched);
+        }
+
+        /// <summary>星标飞走：收起它，给出图标的世界坐标；没有星标时返回 false。</summary>
+        public bool LaunchAssistStar(out Vector3 from)
+        {
+            from = m_imgOrderAssistStar.transform.position;
+            if (!m_goOrderAssistStar.activeSelf)
+                return false;
+            m_starLaunched = true;
+            ShowAssistStar(m_assistStar);
+            return true;
+        }
+
+        /// <summary>跳到终态：交付被撤回时这张卡还在，星标照显示参数恢复。</summary>
+        public void ResetAssistStar()
+        {
+            m_starLaunched = false;
+            ShowAssistStar(m_assistStar);
         }
 
         /// <summary>

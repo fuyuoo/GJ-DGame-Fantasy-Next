@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: edfecfa9bd0694443935d714c982c787, type: 3}
+  m_Name: MergeAssistTweenSettings
+  m_EditorClassIdentifier: 
+  m_shakeSeconds: 0.57
+  m_shakeRise: 5
+  m_shakeScale: 0.08
+  m_shakeTilt: 0.15
+  m_shakeSpeed: 22
+  m_burstSeconds: 0.72
+  m_ringFrom: 155
+  m_ringGrow: 208
+  m_sparkDistance: 136
+  m_noticePopSeconds: 0.32
+  m_noticePopFrom: 0.8
+  m_noticeFadeInSeconds: 0.16
+  m_noticeFadeOutSeconds: 0.38
+  m_starSeconds: 0.61
+  m_starRise: 112
+  m_starSize: 56
+  m_starGrow: 26
+  m_lastStarGrow: 52
+  m_foldDelay: 0.05
+  m_foldSeconds: 0.51
+  m_foldEase: 4

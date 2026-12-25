@@ -1,0 +1,51 @@
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using DGame.SharedGameplay;
+using UnityEngine;
+
+namespace GameLogic
+{
+    // 应援礼盒入口的接线：画面在 MergeAssistEntry，显示什么、点了做什么由界面逻辑决定。
+    public partial class MergeBoardUI
+    {
+        // 日程入口展开后，礼盒相对主按钮中心的位置：策划版礼盒在 (962, 618)，主按钮在 (540, 655)。
+        private static readonly Vector2 s_assistBesideEntry = new(422f, 37f);
+
+        private MergeAssistEntry m_assist;
+
+        /// <summary>应援礼盒入口，测试读它的节点与计时。</summary>
+        internal MergeAssistEntry Assist => m_assist;
+
+        // 挂在顶栏下：跟着顶栏适配刘海、开局滑入，打开商城时与商店按钮一起收起。
+        private void InitializeAssist()
+        {
+            m_assist = CreateWidgetByPath<MergeAssistEntry>(m_canvasTopBar.transform, nameof(MergeAssistEntry));
+            m_assist.Initialize(m_viewLogic.TapAssist);
+            m_presenter.FlyStar = FlyAssistStar;
+        }
+
+        private void ShowAssist(MergeBoardViewData data)
+        {
+            m_assist.Render(data.Assist, data.Day);
+            float scale = m_rectDiaryEntry.localScale.x;
+            Vector2? fold = null;
+            if (data.ProgressCard == MergeProgressCard.Schedule)
+            {
+                var topBar = (RectTransform)m_canvasTopBar.transform;
+                var button = topBar.InverseTransformPoint(m_btnStarEntry.transform.position);
+                fold = new Vector2(button.x - topBar.rect.xMin, button.y - topBar.rect.yMax) + s_assistBesideEntry * scale;
+            }
+            m_assist.Fold(fold, scale, m_diaryEntryTween != null);
+        }
+
+        private UniTask FlyAssistStar(int orderId, CancellationToken token)
+        {
+            if (!m_orderBar.LaunchAssistStar(orderId, out var from, out float scale))
+                return UniTask.CompletedTask;
+            var rules = m_viewLogic.Session.Rules;
+            var state = m_viewLogic.Session.State;
+            bool last = state.AssistStars >= MergeAssist.Target(rules, state) && !MergeAssist.IsDayLimitReached(rules, state);
+            return m_assist.FlyStar(m_tfRewardFly, from, scale, last, token);
+        }
+    }
+}

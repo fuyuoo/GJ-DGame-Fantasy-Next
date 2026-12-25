@@ -219,6 +219,16 @@ namespace GameLogic
         }
 
         /// <summary>
+        /// 应援星从订单卡上起飞：收起卡上的星标，给出它的世界坐标和相对设计坐标的缩放。卡片不在栏里、没有星标或已经飞走时返回 false。
+        /// </summary>
+        public bool LaunchAssistStar(int orderId, out Vector3 from, out float scale)
+        {
+            from = default;
+            scale = m_content.lossyScale.x / m_owner.rectTransform.lossyScale.x;
+            return m_cards.TryGetValue(orderId, out var card) && card.Widget.LaunchAssistStar(out from);
+        }
+
+        /// <summary>
         /// 来源 RewardDepot ShowIncoming：奖励棋子快到临时奖励仓时，仓里没有显示的棋子就让入口以空仓外观提前出现
         /// （入口可见、栈顶图标与数量隐藏，按正常布局排位）；仓里已有显示的棋子时外观不变。
         /// 入口显示出棋子（落地后重新显示）或跳到终态时结束。
@@ -247,6 +257,7 @@ namespace GameLogic
                 DOTween.Complete(card.Body);
                 card.Widget.StopDeliverableEffects();
                 card.Widget.StopRoleFeedback();
+                card.Widget.ResetAssistStar();
             }
             m_rendered = false;
             m_depotIncoming = false;
@@ -330,7 +341,7 @@ namespace GameLogic
                 scrollToFront |= became && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
-                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges))
+                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges) || card.Shown.AssistStar != order.AssistStar)
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
                 if (created && fresh && order.Entering)
@@ -480,6 +491,7 @@ namespace GameLogic
         {
             card.Shown = order;
             card.Widget.ShowDeliverable(order.Deliverable);
+            card.Widget.ShowAssistStar(order.AssistStar);
             var requirements = card.Widget.Requirements;
             for (int i = 0; i < requirements.Count; i++)
             {

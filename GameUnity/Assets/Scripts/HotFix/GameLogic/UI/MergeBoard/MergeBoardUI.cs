@@ -140,8 +140,9 @@ namespace GameLogic
                 [RewardType.Gold] = m_goRewardFlyGold,
                 [RewardType.Diamond] = m_goRewardFlyDiamond
             }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons, LandDiaryOrder);
+            InitializeAssist();
             m_intro = new MergeBoardIntro(gameObject, m_grid, m_orderBar, (RectTransform)m_canvasTopBar.transform, m_rectDesign,
-                (RectTransform)m_btnDay.transform, () => m_viewData);
+                new[] { (RectTransform)m_btnDay.transform, (RectTransform)m_btnBoardGm.transform, m_assist.rectTransform }, () => m_viewData);
             InitializeDiary();
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
@@ -189,6 +190,7 @@ namespace GameLogic
                 m_viewLogic.OnShopOpened();
             m_btnShop.gameObject.SetActive(shop == null);
             m_btnBoardGm.gameObject.SetActive(m_offline != null && shop == null);
+            m_assist.gameObject.SetActive(shop == null);
             m_canvasTopBar.overrideSorting = shop != null;
             SortTopBar();
         }
@@ -384,6 +386,7 @@ namespace GameLogic
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
             UpdateGuide(Time.unscaledDeltaTime);
+            m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -513,6 +516,7 @@ namespace GameLogic
             RenderOrderBackdrop(data);
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
+            ShowAssist(data);
             RefreshDiaryPreview(data);
             m_intro.Keep();
 
@@ -644,6 +648,7 @@ namespace GameLogic
         void IMergeBoardView.CompleteAnimations()
         {
             CompleteDiaryAnimations();
+            m_assist.CompleteAnimations();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)
