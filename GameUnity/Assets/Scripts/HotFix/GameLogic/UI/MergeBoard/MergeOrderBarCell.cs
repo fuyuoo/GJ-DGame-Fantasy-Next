@@ -44,10 +44,6 @@ namespace GameLogic
         private ParticleSystem[] m_readyParticles;
         // 这次可交付播过光效。
         private bool m_lit;
-        private Tween m_cameForward;
-
-        /// <summary>这次可交付已经播过光效。</summary>
-        public bool Lit => m_lit;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
         private RoleState m_roleState;
@@ -66,6 +62,9 @@ namespace GameLogic
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
+
+        /// <summary>这次可交付已经播过光效。</summary>
+        public bool Lit => m_lit;
 
         /// <summary>订单卡的交付按钮（绿勾），不可交付时停用。</summary>
         public RectTransform DeliverButton => (RectTransform)m_btnDeliver.transform;
@@ -171,7 +170,7 @@ namespace GameLogic
             DOTween.Kill(m_rectCard);
             Shake(delay);
             StopRoleFeedback();
-            m_cameForward = DOVirtual.DelayedCall(delay, () =>
+            DOVirtual.DelayedCall(delay, () =>
             {
                 if (!m_lit)
                 {
@@ -180,13 +179,6 @@ namespace GameLogic
                 }
                 PlayRoleFeedback();
             }, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
-        }
-
-        /// <summary>切后台、恢复快照时取消还没到位的补光、微笑和提示音。</summary>
-        public void CancelCameForward()
-        {
-            m_cameForward?.Kill();
-            m_cameForward = null;
         }
 
         private void Shake(float delay)

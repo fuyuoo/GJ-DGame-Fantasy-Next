@@ -72,8 +72,9 @@ public sealed partial class OfflineMergeBoardTests
         var board = IntroBoard();
         yield return WaitForWarm();
         using var log = new FeedbackLog();
+        var far = Find(Find("MergeOrder3"), "m_rectCard").transform;
         Submit(session, MergeCommand.UseButterfly(MergeToolSampleData.Source, MergeToolSampleData.Target), "双蝶");
-        yield return WaitFor(() => board.Idle, "双蝶播完");
+        yield return WaitFor(() => board.Idle && DG.Tweening.DOTween.IsTweening(far), "双蝶播完，屏幕外的订单等着到位");
         Assert.That(OrderChimes(log), Is.EqualTo(1), "只有露出来的那张响过");
         SimulatePause(true);
         SimulatePause(false);

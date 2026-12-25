@@ -390,8 +390,6 @@ namespace GameLogic
             foreach (var card in m_cards.Values)
             {
                 DOTween.Complete(card.Cell);
-                // 还没到位的补光和提示音先取消，否则会被下一行当场执行。
-                card.Widget.CancelCameForward();
                 DOTween.Complete(card.Body);
                 card.Widget.StopDeliverableEffects();
                 card.Widget.StopRoleFeedback();
