@@ -182,6 +182,38 @@ namespace GameLogic
             public float FlashZoom, ViewfinderShrink;
         }
 
+        /// <summary>第 4 天的品牌快闪。时刻从各自镜头开始算起，写明的除外。</summary>
+        [Serializable]
+        public sealed class Launch
+        {
+            [Tooltip("快闪店从暗场亮起来；第一盏灯一亮一灭，后面每盏晚多久")]
+            public Span Dark, Lamp;
+            public float LampStep;
+            [Tooltip("对白演到多久收掉跳过按钮")]
+            public float SkipUntil;
+            [Tooltip("进试色时镜头缩回；一开始多放大的比例")]
+            public Span Open;
+            public float OpenZoom;
+            [Tooltip("选色界面淡出，从点下就用这一色算起")]
+            public Span FittingAway;
+            [Tooltip("唇色从左往右抹开、闪星划过嘴唇、色球一胀和闪星一亮，从点下颜色算起")]
+            public Span Wipe, Stroke, Beat;
+            [Tooltip("试香、取景画面显出来多久以后，才出现重新试色")]
+            public float BottleRetryAt, PhotoRetryAt;
+            [Tooltip("喷洒后标题和按钮淡出，瓶身按下、弹回；按下的深度（设计像素）")]
+            public Span BottleAway, Press, Release;
+            public float PressDepth;
+            [Tooltip("香雾漫满全屏，星光从喷口散开；星光的颗数")]
+            public Span Fog, Stars;
+            public int StarCount;
+            [Tooltip("照片缩到位；一开始多放大的比例")]
+            public Span Settle;
+            public float SettleZoom;
+            [Tooltip("照片放大、取景框收缩，从按下快门算起；放大和收缩的比例")]
+            public Span Flash;
+            public float FlashZoom, ViewfinderShrink;
+        }
+
         [Header("转场")]
         [Tooltip("第 1 天没有准备镜头，在第一个镜头前加的时长")]
         [SerializeField] private float m_openSeconds;
@@ -214,6 +246,8 @@ namespace GameLogic
         [Header("各镜头")]
         [SerializeField] private Shot m_album;
         [SerializeField] private Shot[] m_shots;
+        [Header("第 4 天")]
+        [SerializeField] private Launch m_launch;
 
         public float OpenSeconds => m_openSeconds;
         public float ButtonAspect => m_buttonAspect;
@@ -235,6 +269,7 @@ namespace GameLogic
         public Concert Debut => m_concert;
         public Picnic Cafe => m_picnic;
         public Autograph Signing => m_autograph;
+        public Launch PopUp => m_launch;
         public float BubbleDrop => m_bubbleDrop;
         public float BubbleShrink => m_bubbleShrink;
 

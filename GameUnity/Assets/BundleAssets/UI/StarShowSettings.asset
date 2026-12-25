@@ -424,6 +424,42 @@ MonoBehaviour:
     Vanish:
       From: 0
       To: 0
+  - Template: 4
+    Stage: 42
+    At: {x: 540, y: 369}
+    Size: {x: 467, y: 82}
+    TextSize: 39
+    Tail: 0
+    Appear:
+      From: 0.08
+      To: 0.43
+    Vanish:
+      From: 1.13
+      To: 1.58
+  - Template: 4
+    Stage: 42
+    At: {x: 424, y: 188}
+    Size: {x: 786, y: 119}
+    TextSize: 46
+    Tail: -1
+    Appear:
+      From: 1.26
+      To: 1.6
+    Vanish:
+      From: 3.35
+      To: 3.64
+  - Template: 4
+    Stage: 42
+    At: {x: 684, y: 384}
+    Size: {x: 684, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 2.3
+      To: 2.65
+    Vanish:
+      From: 3.35
+      To: 3.64
   m_album:
     Template: 0
     Stage: 11
@@ -966,8 +1002,8 @@ MonoBehaviour:
       Seconds: 0.34
       Curve: 1
     Text:
-      From: 0.08
-      To: 0.43
+      From: 0
+      To: 0
     Hold: 0
     Petals: 12
     Dust: 13
@@ -990,7 +1026,7 @@ MonoBehaviour:
       Curve: 1
     Text:
       From: 0
-      To: 0
+      To: 0.7
     Hold: 0.51
     Petals: 0
     Dust: 0
@@ -1012,8 +1048,8 @@ MonoBehaviour:
       Seconds: 0
       Curve: 0
     Text:
-      From: 0
-      To: 0
+      From: 0.04
+      To: 0.39
     Hold: 0
     Petals: 10
     Dust: 16
@@ -1045,8 +1081,8 @@ MonoBehaviour:
     Motes: 11
     Confetti: 0
     ConfettiAt: 0
-    ButtonWidth: 0
-    ButtonPulse: 0
+    ButtonWidth: 670
+    ButtonPulse: 0.014
   - Template: 4
     Stage: 46
     In:
@@ -1093,3 +1129,56 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 699
     ButtonPulse: 0.013
+  m_launch:
+    Dark:
+      From: 0.07
+      To: 0.58
+    Lamp:
+      From: 0.04
+      To: 0.78
+    LampStep: 0.048
+    SkipUntil: 3.2
+    Open:
+      From: 0
+      To: 0.7
+    OpenZoom: 0.05
+    FittingAway:
+      From: 0
+      To: 0.49
+    Wipe:
+      From: 0
+      To: 0.29
+    Stroke:
+      From: 0
+      To: 0.47
+    Beat:
+      From: 0
+      To: 0.48
+    BottleRetryAt: 0.34
+    PhotoRetryAt: 0.26
+    BottleAway:
+      From: 0
+      To: 0.28
+    Press:
+      From: 0
+      To: 0.11
+    Release:
+      From: 0.11
+      To: 0.38
+    PressDepth: 6
+    Fog:
+      From: 0.1
+      To: 1.34
+    Stars:
+      From: 0.2
+      To: 1.52
+    StarCount: 22
+    Settle:
+      From: 0
+      To: 0.69
+    SettleZoom: 0.1026
+    Flash:
+      From: -0.07
+      To: 0.14
+    FlashZoom: 0.0286
+    ViewfinderShrink: 0.08
