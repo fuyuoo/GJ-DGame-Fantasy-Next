@@ -63,6 +63,11 @@ namespace GameLogic
             return false;
         }
 
+        /// <summary>有能操作的棋子的行，从上到下：能拖起的，和能被合成的半遮罩格。</summary>
+        public int[] UsableRows() => Enumerable.Range(0, Now.Cells.Count)
+            .Where(cell => MergeCellAccess.CanDrag(Rules, Now, cell) || IsMasked(cell))
+            .Select(cell => cell / Now.Width).Distinct().ToArray();
+
         /// <summary>这一格能拖到别的某一格上合成；给出 <paramref name="badges"/> 时，有订单标记的格子不算目标。</summary>
         public bool CanMergeFrom(int cell, MergeOrderBadge[] badges = null)
         {

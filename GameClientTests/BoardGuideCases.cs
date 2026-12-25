@@ -59,7 +59,12 @@ internal static partial class BoardGuideCases
         (nameof(ToolGuideIntroducesEachToolOnce), ToolGuideIntroducesEachToolOnce),
         (nameof(ToolGuideWaitsForARealTarget), ToolGuideWaitsForARealTarget),
         (nameof(ToolGuideEndsWhenUsedSkippedOrSeen), ToolGuideEndsWhenUsedSkippedOrSeen),
-        (nameof(ToolGuideKeepsItsPlaceInTheOrder), ToolGuideKeepsItsPlaceInTheOrder)
+        (nameof(ToolGuideKeepsItsPlaceInTheOrder), ToolGuideKeepsItsPlaceInTheOrder),
+        (nameof(ToolGuidePicksTheMagnetTarget), ToolGuidePicksTheMagnetTarget),
+        (nameof(ToolGuidePicksTheStylerTarget), ToolGuidePicksTheStylerTarget),
+        (nameof(ToolGuideFollowsTheDrag), ToolGuideFollowsTheDrag),
+        (nameof(ToolGuideDialogueKeepsClearOfPieces), ToolGuideDialogueKeepsClearOfPieces),
+        (nameof(ToolGuideHandSlidesToTheTarget), ToolGuideHandSlidesToTheTarget)
     ];
 
     private const int Low = PrerequisiteLow, Middle = PrerequisiteLow + 1, High = PrerequisiteLow + 2;
@@ -115,13 +120,18 @@ internal static partial class BoardGuideCases
         return Guide(parameters, storage ?? new FakeStorage());
     }
 
-    /// <summary>四天，每天第一单依次要 8、<paramref name="secondDayNeed"/>、8、6；第 4 天另有一单要两件 8，不是化妆品。</summary>
-    private static MergeRules LaterDays(string cells, int secondDayNeed = StageProductTop, int stamina = StaminaMax) =>
+    /// <summary>
+    /// 四天，每天第一单依次要 8、<paramref name="secondDayNeed"/>（给出 <paramref name="secondDayAlso"/> 时再要一件它）、
+    /// <paramref name="thirdDayNeed"/>、6；第 4 天另有一单要两件 8，不是化妆品。
+    /// </summary>
+    private static MergeRules LaterDays(string cells, int secondDayNeed = StageProductTop, int stamina = StaminaMax,
+        int? secondDayAlso = null, int thirdDayNeed = 8) =>
         Build(5, cells, Settings(initialStamina: stamina),
             orders:
             [
-                new(FirstOrder, [new(8, 1)], []), new(DayTwoOrder, [new(secondDayNeed, 1)], []),
-                new(DayThreeOrder, [new(8, 1)], []), new(SecondOrder, [new(8, 2)], []),
+                new(FirstOrder, [new(8, 1)], []),
+                new(DayTwoOrder, secondDayAlso is { } also ? [new(secondDayNeed, 1), new(also, 1)] : [new(secondDayNeed, 1)], []),
+                new(DayThreeOrder, [new(thirdDayNeed, 1)], []), new(SecondOrder, [new(8, 2)], []),
                 new(MakeupOrder, [new(6, 1)], [])
             ],
             days:

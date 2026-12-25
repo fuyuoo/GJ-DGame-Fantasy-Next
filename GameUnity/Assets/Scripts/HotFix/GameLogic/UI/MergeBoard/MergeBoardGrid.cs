@@ -59,6 +59,8 @@ namespace GameLogic
         // 道具瞄准的画面，第一次拿起道具时创建；正在高亮的格子、合为一体的两台造型机所在格（没有为 -1）。
         private readonly Transform m_previewRoot;
         private MergeToolPreview m_preview;
+        // 正在示范磁铁或造型机的一句，没有为空；拿起棋子时先让开。
+        private MergeGuideLine m_demo;
         private IReadOnlyList<int> m_aimedCells = Array.Empty<int>();
         private int m_twinSource = -1;
         private int m_twinOther = -1;
@@ -103,17 +105,22 @@ namespace GameLogic
         /// <summary>拿起后跟手的棋子所在的格子，没有为 -1；不跟手的手势（<see cref="MergeBoardViewLogic.Floats"/>）也是 -1。</summary>
         public int LiftedCell => m_pointer.Lifted && m_floating ? m_pointer.Cell : -1;
 
-        /// <summary>每帧推进拿起棋子的跟手平滑和造型机的叠放计时（不受时间缩放影响）。</summary>
+        /// <summary>每帧推进拿起棋子的跟手平滑、造型机的叠放计时，以及瞄准或道具示范的画面（不受时间缩放影响）。</summary>
         public void Tick(float unscaledDeltaTime)
         {
-            if (LiftedCell < 0)
-                return;
-            m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
-            if (m_viewLogic.ToolAim == null)
-                return;
-            m_viewLogic.HoldTool(Time.unscaledTimeAsDouble, TbMergeToolConfig.StackHoldSeconds);
+            if (LiftedCell >= 0)
+            {
+                m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
+                m_viewLogic.HoldTool(Time.unscaledTimeAsDouble, TbMergeToolConfig.StackHoldSeconds);
+            }
             ShowAim();
-            m_preview.Tick();
+        }
+
+        /// <summary>引导换了一句：示范道具时把会合的同款、卷入的棋子和作用范围照瞄准的样子画出来，为空或不是示范时收起。</summary>
+        internal void ShowDemo(MergeGuideLine line)
+        {
+            m_demo = line is { LitCells: { Count: > 0 } } ? line : null;
+            ShowAim();
         }
 
         /// <summary>切后台或恢复快照时，中断未松手的手势并收起格子和背包按钮的一次性特效。</summary>
@@ -267,6 +274,7 @@ namespace GameLogic
         private void CreateCells(int width, int count)
         {
             CancelGesture();
+            ShowDemo(null);
             foreach (var cell in m_cells)
             {
                 // 收拢中、飞入中的棋子挂在飞行层：先挂回格子，随格子一起销毁。
@@ -433,15 +441,19 @@ namespace GameLogic
             m_bag.Hover(bagHover);
         }
 
-        /// <summary>把道具瞄准的结果画出来：涉及的格子垫高亮底，造型机的范围画框，合为一体的两台一起跟手；没有瞄准时全部收起。只更新变化的部分。</summary>
+        /// <summary>
+        /// 把道具瞄准的结果画出来：涉及的格子垫高亮底，造型机的范围画框，合为一体的两台一起跟手。
+        /// 没有拿着棋子时画正在示范的目标，都没有时全部收起。只更新变化的部分。
+        /// </summary>
         private void ShowAim()
         {
             var aim = m_viewLogic.ToolAim;
-            if (aim == null && m_preview == null)
+            var demo = aim == null && LiftedCell < 0 ? m_demo : null;
+            if (aim == null && demo == null && m_preview == null)
                 return;
 
             m_preview ??= m_owner.CreateWidgetByPath<MergeToolPreview>(m_previewRoot, nameof(MergeToolPreview));
-            var cells = aim?.Cells ?? Array.Empty<int>();
+            var cells = aim?.Cells ?? demo?.LitCells ?? Array.Empty<int>();
             if (cells != m_aimedCells)
             {
                 foreach (int cell in m_aimedCells)
@@ -450,7 +462,7 @@ namespace GameLogic
                     m_cells[cell].ShowToolTile(true, m_preview.Tile);
                 m_aimedCells = cells;
             }
-            m_preview.Show(aim?.Plan is { Wind: { } wind } plan && !MergeToolAim.Magnetic(plan.Effect) ? wind.Area : null);
+            m_preview.Show(aim?.Plan is { Wind: { } wind } plan && !MergeToolAim.Magnetic(plan.Effect) ? wind.Area : demo?.Area);
 
             int source = aim is { Joined: true } ? aim.Source : -1, other = source < 0 ? -1 : aim.Other;
             if (source == m_twinSource && other == m_twinOther)

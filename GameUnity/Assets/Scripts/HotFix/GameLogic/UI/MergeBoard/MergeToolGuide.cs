@@ -9,7 +9,7 @@ namespace GameLogic
     /// 道具教学（spec #615「道具教学」）：三种道具棋子各自先说明用途，再在有能用的目标时示范一次，之后不再教。
     /// 做到哪一步记在本机；先说明后示范，同一阶段按造型机、蝴蝶发夹、爱心磁铁。
     /// 这里只判断教哪一种、说什么和停留多久；排在别的引导的哪里、现在有没有真的显示由 <see cref="MergeGuideWatch"/> 判断。不引用 Unity。
-    /// 新增一种道具的示范：在 <see cref="FindTarget"/> 选目标，在 <see cref="SayDemo"/> 写它的一句。
+    /// 新增一种道具的示范：在 <see cref="MergeToolTarget"/> 选目标，在 <see cref="SayDemo"/> 写它的一句，在 <see cref="SayAim"/> 写拖着它时的一句。
     /// </summary>
     internal sealed class MergeToolGuide
     {
@@ -17,9 +17,22 @@ namespace GameLogic
         private const int TEXT_DEPOT = 51000908;
         private const int TEXT_BUTTERFLY_LEAD = 51000909;
         private const int TEXT_BUTTERFLY = 51000910;
+        private const int TEXT_MAGNET_LEAD = 51000911;
+        private const int TEXT_MAGNET = 51000912;
+        private const int TEXT_MAGNET_TAP = 51000913;
+        private const int TEXT_STYLER_LEAD = 51000914;
+        private const int TEXT_STYLER = 51000915;
+        // 拖着这件道具时的一句。
+        private const int TEXT_AIM_BUTTERFLY = 51000916;
+        private const int TEXT_AIM_MAGNET = 51000917;
+        private const int TEXT_AIM_STYLER = 51000918;
+        private const int TEXT_AIM_NO_SPARE = 51000919;
+        private const int TEXT_AIM_NO_MISSING = 51000920;
         // 底部信息栏的说明。
         private const int NOTE_DEPOT = 51000921;
+        private const int NOTE_STYLER = 51000925;
         private const int NOTE_BUTTERFLY = 51000926;
+        private const int NOTE_MAGNET = 51000927;
 
         /// <summary>一种道具的教学内容，不随棋盘变化。</summary>
         private sealed class Lesson
@@ -28,14 +41,6 @@ namespace GameLogic
             public MergeGuideFact Introduced, Taught;
             /// <summary>说明用途的下行；只在临时奖励仓里时的上行；说明时信息栏的一句。</summary>
             public int Intro, InDepot, Note;
-        }
-
-        /// <summary>示范要用的目标。</summary>
-        private sealed class Target
-        {
-            public int Cell;
-            /// <summary>用下去得到的棋子。</summary>
-            public int Result;
         }
 
         // 同一阶段里按这个次序。
@@ -53,8 +58,11 @@ namespace GameLogic
         private readonly MergeGuideRecords m_records;
         private readonly IMergeBoardTexts m_texts;
         // 找过的示范目标，只对这一个逻辑状态成立；找过但没有目标的也记着，不重复找。
-        private readonly Dictionary<Lesson, Target> m_targets = new();
+        private readonly Dictionary<Lesson, MergeToolTarget> m_targets = new();
         private IMergeQuery m_state;
+        // 拖着道具时按哪一次预览说的哪一句；落点和棋盘都没变时预览不变，这句也不换。
+        private MergeToolPlan m_aimed;
+        private MergeGuideLine m_aimLine;
         // 轮到哪一种、是不是在示范，和这一阶段已显示的秒数；换了阶段或换了一种就从头计。
         private Lesson m_lesson;
         private bool m_demo;
@@ -99,13 +107,29 @@ namespace GameLogic
                     if (selected >= 0 && selected != cell && now.States[selected] == CellState.Normal &&
                         query.Rules.Pieces[now.Cells[selected]].Kind == PieceKind.Tool)
                         return null;
-                    return demo ? SayDemo(piece, now, cell, target)
-                        : cell < 0 ? SayInDepot(lesson, piece)
-                        : SayNotice(lesson, piece, cell, target);
+                    return demo ? SayDemo(piece, query, cell, target, chosen: selected == cell)
+                        : cell < 0 ? SayInDepot(lesson, piece, query)
+                        : SayNotice(lesson, piece, query, cell, target);
                 }
             }
             m_lesson = null;
             return null;
+        }
+
+        /// <summary>
+        /// 教着 <paramref name="said"/> 时玩家拿着一件道具：换成跟着落点的一句。拿的不是正在教的这件，或在这里松手不是这件道具的单独用法
+        /// （背包、别的道具、发夹指着订单卡），或发夹、磁铁在这里没有效果时为空，信息栏由预览自己说明。
+        /// </summary>
+        public MergeGuideLine Follow(MergeGuideQuery query, MergeGuideLine said, MergeToolAim aim)
+        {
+            if (said.Focus[0] is not { Kind: MergeGuideTargetKind.Cell } from || from.Id != aim.Source)
+                return null;
+            if (aim.Plan != m_aimed)
+            {
+                m_aimed = aim.Plan;
+                m_aimLine = m_aimed == null ? null : SayAim(said.Tool, query, aim);
+            }
+            return m_aimLine;
         }
 
         /// <summary>教学真的显示着又过了一帧；这一阶段停留够了就记下并返回真，之后要重新判断。</summary>
@@ -158,60 +182,103 @@ namespace GameLogic
             return -1;
         }
 
-        private Target TargetOf(Lesson lesson, int piece, MergeGuideQuery query, int cell)
+        private MergeToolTarget TargetOf(Lesson lesson, int piece, MergeGuideQuery query, int cell)
         {
             if (!m_targets.TryGetValue(lesson, out var target))
-                m_targets[lesson] = target = FindTarget(piece, query, cell);
+                m_targets[lesson] = target = MergeToolTarget.Pick(m_parameters, query.Rules, query.Now, piece, cell);
             return target;
         }
 
         /// <summary>
-        /// 选 <paramref name="cell"/> 上这件道具最值得示范的目标，与真正使用的结果一致；没有能用的目标时为空，不示范、一直等着。
-        /// 蝴蝶发夹取点它时自动补的第一件。造型机和磁铁还没有选目标（#622），先一直等着。
+        /// 示范的一句。发夹点自己就用，和材料之间没有箭头，紧挨着也各画各的框；另两种从道具拖到目标，手指跟着滑过去。
+        /// <paramref name="chosen"/> 为真时磁铁已经选中，改说点一下目标。
         /// </summary>
-        private static Target FindTarget(int piece, MergeGuideQuery query, int cell)
+        private MergeGuideLine SayDemo(int piece, MergeGuideQuery query, int cell, MergeToolTarget target, bool chosen)
         {
-            if (piece != query.Rules.Tools.Butterfly.PieceId)
-                return null;
-            var plan = MergeTools.PlanButterfly(query.Rules, query.Now, cell, cell);
-            return plan.Effective ? new Target { Cell = plan.Fills[0].Source, Result = plan.Fills[0].PieceId } : null;
-        }
+            var tools = query.Rules.Tools;
+            string goal = m_texts.PieceName(query.Now.Cells[target.Cell]);
+            if (piece == tools.Butterfly.PieceId)
+            {
+                var tap = Line(piece, TEXT_BUTTERFLY_LEAD, TEXT_BUTTERFLY, m_texts.Text(NOTE_BUTTERFLY, goal, m_texts.PieceName(target.Result)),
+                    query, Cell(cell), Cell(target.Cell));
+                tap.Hand = tap.Focus[0];
+                return tap;
+            }
 
-        /// <summary>示范的一句。目前只有蝴蝶发夹走到这里：发夹和材料没有箭头，紧挨着也各画各的框。</summary>
-        private MergeGuideLine SayDemo(int piece, IMergeQuery now, int cell, Target target)
-        {
-            var line = Line(piece, TEXT_BUTTERFLY_LEAD, TEXT_BUTTERFLY,
-                m_texts.Text(NOTE_BUTTERFLY, m_texts.PieceName(now.Cells[target.Cell]), m_texts.PieceName(target.Result)),
-                Cell(cell), Cell(target.Cell));
-            line.Hand = line.Focus[0];
+            bool magnet = piece == tools.MagnetPieceId;
+            var line = magnet
+                ? Line(piece, TEXT_MAGNET_LEAD, chosen ? TEXT_MAGNET_TAP : TEXT_MAGNET, m_texts.Text(NOTE_MAGNET, goal, target.Cells.Count),
+                    query, Cell(cell), Cell(target.Cell))
+                : Line(piece, TEXT_STYLER_LEAD, TEXT_STYLER, m_texts.Text(NOTE_STYLER), query, Cell(cell), Cell(target.Cell));
+            line.Arrow = true;
+            line.Hand = line.Focus[1];
+            line.HandFrom = magnet && chosen ? null : line.Focus[0];
+            line.LitCells = target.Cells;
+            line.Area = target.Area;
             return line;
         }
 
-        private MergeGuideLine SayNotice(Lesson lesson, int piece, int cell, Target target)
+        /// <summary>拖着 <paramref name="piece"/>、按 <paramref name="aim"/> 的预览说的一句，不该说时为空。发夹和磁铁高亮落点那一格，造型机高亮整个范围。</summary>
+        private MergeGuideLine SayAim(int piece, MergeGuideQuery query, MergeToolAim aim)
         {
-            var line = Line(piece, TEXT_NOTICE_LEAD, lesson.Intro, m_texts.Text(lesson.Note), Cell(cell));
+            var (now, rules, plan) = (query.Now, query.Rules, aim.Plan);
+            if (aim.Target < 0 || aim.Target != aim.Source && now.Cells[aim.Target] is not 0 and var under &&
+                rules.Pieces[under].Kind == PieceKind.Tool)
+                return null;
+
+            int text;
+            MergeGuideTarget focus;
+            if (piece == rules.Tools.StylerPieceId)
+            {
+                // 两台已经合为一体，不再是这件道具的单独用法。
+                if (plan.Effect != MergeToolEffect.Wind)
+                    return null;
+                text = plan.Effective ? TEXT_AIM_STYLER
+                    : MergeOrders.Reserve(rules, now).Missing.Count == 0 ? TEXT_AIM_NO_MISSING : TEXT_AIM_NO_SPARE;
+                var area = plan.Wind.Area;
+                focus = new MergeGuideTarget(MergeGuideTargetKind.Area, area.Top * now.Width + area.Left, area.Bottom * now.Width + area.Right);
+            }
+            else
+            {
+                if (!plan.Effective)
+                    return null;
+                text = piece == rules.Tools.MagnetPieceId ? TEXT_AIM_MAGNET : TEXT_AIM_BUTTERFLY;
+                focus = Cell(aim.Target);
+            }
+            var line = Line(piece, 0, text, null, query, focus);
+            line.Aiming = true;
+            return line;
+        }
+
+        private MergeGuideLine SayNotice(Lesson lesson, int piece, MergeGuideQuery query, int cell, MergeToolTarget target)
+        {
+            var line = Line(piece, TEXT_NOTICE_LEAD, lesson.Intro, m_texts.Text(lesson.Note), query, Cell(cell));
             line.Cheer = true;
             line.Hand = target == null ? null : line.Focus[0];
             return line;
         }
 
         // 订单栏被滑走时看不见、也不计时，所以要滑回来。
-        private MergeGuideLine SayInDepot(Lesson lesson, int piece)
+        private MergeGuideLine SayInDepot(Lesson lesson, int piece, MergeGuideQuery query)
         {
-            var line = Line(piece, lesson.InDepot, TEXT_DEPOT, m_texts.Text(NOTE_DEPOT), new MergeGuideTarget(MergeGuideTargetKind.Depot));
+            var line = Line(piece, lesson.InDepot, TEXT_DEPOT, m_texts.Text(NOTE_DEPOT), query, new MergeGuideTarget(MergeGuideTargetKind.Depot));
             line.KeepsInView = true;
             return line;
         }
 
-        private MergeGuideLine Line(int piece, int lead, int text, string note, params MergeGuideTarget[] focus) => new()
+        /// <param name="lead">上行，没有为 0。</param>
+        private MergeGuideLine Line(int piece, int lead, int text, string note, MergeGuideQuery query, params MergeGuideTarget[] focus) => new()
         {
-            Key = $"Tool{piece}:{lead}:{text}:" + string.Join(",", focus.Select(target => $"{target.Kind}{target.Id}")),
-            Lead = m_texts.Text(lead),
+            // 造型机的范围跟着手指走，移动时仍是同一句，不重播动作。
+            Key = $"Tool{piece}:{lead}:{text}:" + string.Join(",", focus.Select(target =>
+                target.Kind == MergeGuideTargetKind.Area ? "Area" : $"{target.Kind}{target.Id}")),
+            Lead = lead == 0 ? null : m_texts.Text(lead),
             Text = m_texts.Text(text),
             Note = note,
             NoteFirst = true,
             Tool = piece,
-            Focus = focus
+            Focus = focus,
+            KeepClearRows = query.UsableRows()
         };
 
         private static MergeGuideTarget Cell(int cell) => new(MergeGuideTargetKind.Cell, cell);

@@ -50,7 +50,9 @@ namespace GameLogic
                 NewBagTipSeconds = config.NewBagTipSeconds, BoardFullIdleSeconds = config.BoardFullIdleSeconds,
                 HandLastDay = config.HandLastDay, EmitterHandWaitSeconds = config.EmitterHandWaitSeconds,
                 DepotHandIdleSeconds = config.DepotHandIdleSeconds, ToolNoticeSeconds = config.ToolNoticeSeconds,
-                ToolDemoSeconds = config.ToolDemoSeconds
+                ToolDemoSeconds = config.ToolDemoSeconds, MagnetDemoDistance = config.MagnetDemoDistance,
+                StylerDemoReadyWeight = config.StylerDemoReadyWeight, StylerDemoValueWeight = config.StylerDemoValueWeight,
+                StylerDemoDistanceCap = config.StylerDemoDistanceCap
             }, records, new MergeBoardTexts()) { Enabled = m_guideSave.GuideOn };
         }
 
@@ -69,6 +71,7 @@ namespace GameLogic
             if (m_viewLogic.GuideLine != m_guideLine)
             {
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
+                m_grid.ShowDemo(m_guideLine);
                 m_orderBar.OpenWholeCard(m_guideLine?.OrderToOpen);
             }
             if (InfoNote != m_guideNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)

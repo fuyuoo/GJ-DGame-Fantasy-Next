@@ -87,7 +87,8 @@ internal static partial class BoardGuideCases
         foreach (float seconds in new[] { NoticeSeconds, 3f })
         {
             var storage = new FakeStorage();
-            var board = ToolBoard(ToolGuide(storage, seconds), (0, Magnet), (1, Butterfly), (2, Plain), (3, Plain));
+            // 一对前置物：合成吸引能播，三种道具都用不上。
+            var board = ToolBoard(ToolGuide(storage, seconds), (0, Magnet), (1, Butterfly), (2, Low), (3, Low));
             StoreReward(board, Styler);
             board.AttractInterval = Step;
             void AssertInDepot(string what) =>
@@ -309,7 +310,8 @@ internal static partial class BoardGuideCases
         parameters.OpeningPieceIds = [Middle, High, Box];
         parameters.SuitcaseId = ProducingEmitter;
         parameters.ToolNoticeSeconds = NoticeSeconds;
-        var bag = OnDay(2, LaterDays("66N 81N 0E 0E 0E"), Guide(parameters, new FakeStorage()));
+        // 产出的包袋订单也要一件，造型机卷不走它，说明时没有能用的目标。
+        var bag = OnDay(2, LaterDays("66N 81N 0E 0E 0E", secondDayAlso: StageProduct), Guide(parameters, new FakeStorage()));
         AssertNotice(bag, Styler, 1, "先于点双层衣箱");
         Produce(bag, 0);
         bag.Tick(3, Step);
@@ -329,13 +331,14 @@ internal static partial class BoardGuideCases
         Check.True(ready.View.Data.Orders.Exists(order => order.Deliverable), "有可交付订单");
         AssertNotice(ready, Styler, 0, "有可交付订单");
 
-        var full = OnDay(3, LaterDays("81N 9N 40N 41N 0E"), ToolGuide());
-        Put(full, 4, 42);
+        // 能卷入的只有一件 84，换出来的还是 84，造型机没有能用的目标。
+        var full = OnDay(3, LaterDays("81N 84N 61N 62N 0E", thirdDayNeed: DeepLow + 2), ToolGuide());
+        Put(full, 4, High);
         AssertNotice(full, Styler, 0, "满盘");
         TickFor(full, NoticeSeconds);
         Check.Equal("G6", full.Logic.GuideLine?.Key.Split(':')[0], "说完轮到满盘");
 
-        var board = ToolBoard(ToolGuide(), (0, Styler), (1, Magnet), (2, SingleLevel));
+        var board = ToolBoard(ToolGuide(), (0, Styler), (1, Magnet), (2, Low));
         board.Logic.Tap(1);
         AssertSilent(board, "选中了磁铁");
         Check.Sequence(["#51000811"], board.View.Tips, "没在教磁铁，照常提示用法");

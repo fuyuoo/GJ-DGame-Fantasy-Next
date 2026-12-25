@@ -259,9 +259,11 @@ namespace GameLogic
         /// <summary>
         /// 现在要显示的引导，没有时为空：表现播放中、换天过场、开局入场、有弹窗或全屏窗口、页面不在前台时都不显示，结束后恢复。
         /// 界面每帧 <see cref="Tick"/> 之后取一次交给画面部件；同一句的 <see cref="MergeGuideLine.Key"/> 不变。
-        /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。
+        /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。教道具时拿着道具，换成跟着落点的一句。
         /// </summary>
-        public MergeGuideLine GuideLine => GuideClear && m_queue.Idle ? m_guide?.Line : null;
+        public MergeGuideLine GuideLine => !GuideClear || !m_queue.Idle ? null
+            : ToolAim != null && m_guide?.Line is { Tool: not 0 } ? m_guide.Follow(ToolAim)
+            : m_guide?.Line;
 
         /// <summary>
         /// 引导显示时底部信息栏换成的短句（策划版 board.js bottom），没有时为空、信息栏照旧。

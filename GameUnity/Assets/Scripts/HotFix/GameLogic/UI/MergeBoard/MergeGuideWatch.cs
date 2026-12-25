@@ -38,6 +38,11 @@ namespace GameLogic
         public float ToolNoticeSeconds;
         /// <summary>道具示范累计显示多少秒后算教完。</summary>
         public float ToolDemoSeconds;
+        /// <summary>磁铁示范的理想直线格距。</summary>
+        public float MagnetDemoDistance;
+        /// <summary>造型机示范选落点：能补上缺的整件时加的分、产出总价值每 1 点加的分、直线格距加分的上限。</summary>
+        public int StylerDemoReadyWeight, StylerDemoValueWeight;
+        public float StylerDemoDistanceCap;
     }
 
     /// <summary>
@@ -257,6 +262,9 @@ namespace GameLogic
             m_hand.RestartEmitterWait();
             Rejudge();
         }
+
+        /// <summary>正在教道具（<see cref="Line"/>）时玩家拿着一件道具，换成的一句；不该说时为空。</summary>
+        public MergeGuideLine Follow(MergeToolAim aim) => m_tools.Follow(m_query, Line, aim);
 
         /// <summary>玩家点了信息栏的“跳过”：正在教的这种道具算教完，别的照旧。现在没在教道具时无效。</summary>
         public void SkipTool()
