@@ -255,7 +255,8 @@ internal static class AssistCases
         board.Tick();
         Check.True(!board.Logic.AssistNoticeClear && !board.Logic.AssistAwake, "弹窗开着");
         board.OverlayOpen = false;
-        board.Tick();
+        // 第一帧自动弹出应援弹窗，下一帧起才没有弹窗。
+        board.Tick(2);
         Check.True(board.Logic.AssistNoticeClear, "弹窗关掉后恢复");
     }
 
@@ -366,6 +367,7 @@ internal static class AssistCases
         Check.True(Playing(board, MergeEventKind.PieceSpawned).Any(), "产物在飞");
         board.Tick();
         Check.Equal(1, board.View.AssistPopups, "产物在飞也弹");
+        Check.True(!board.Logic.AssistAwake, "弹出的那一帧待领提醒就不计时");
 
         board = Filled(Sellable);
         board.Logic.Tap(1);

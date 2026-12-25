@@ -860,8 +860,11 @@ namespace GameLogic
                 return;
 
             m_assistPopupDue = false;
-            if (MergeAssistPopupView.IsFull(m_session.Rules, m_session.State))
-                m_view.OpenAssistPopup();
+            if (!MergeAssistPopupView.IsFull(m_session.Rules, m_session.State))
+                return;
+            m_view.OpenAssistPopup();
+            // 这一帧起上面就有弹窗了：待领提醒关掉弹窗后才从头计时。
+            m_hostClear = false;
         }
 
         /// <summary>
