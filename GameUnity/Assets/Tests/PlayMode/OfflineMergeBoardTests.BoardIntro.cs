@@ -81,16 +81,20 @@ public sealed partial class OfflineMergeBoardTests
         foreach (var card in intro.OrderNodes)
             Assert.That(card.localScale, Is.EqualTo(Vector3.zero), $"{when}：订单卡");
 
-        var avatar = (RectTransform)Find("m_btnDay").transform;
-        var design = (RectTransform)Find("m_rectDesign").transform;
-        var camera = avatar.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var corners = new Vector3[4];
-        avatar.GetWorldCorners(corners);
-        float lowest = corners.Min(corner => RectTransformUtility.WorldToScreenPoint(camera, corner).y);
-        design.GetWorldCorners(corners);
-        float top = corners.Max(corner => RectTransformUtility.WorldToScreenPoint(camera, corner).y);
-        Assert.That(lowest, Is.GreaterThanOrEqualTo(top - 0.5f), $"{when}：顶栏最低的头像在设计区域顶边之上");
+        var camera = Find("m_btnDay").GetComponentInParent<GraphicRaycaster>().eventCamera;
+        // 没解锁的应援礼盒不显示，但位移量照样按它算，所以从入口组件取，不按显示的节点找。
+        var lowest = new[] { (RectTransform)Find("m_btnDay").transform, (RectTransform)Find("m_btnBoardGm").transform, board.Assist.rectTransform }
+            .Select(node => (node.name, Bottom: Heights(node).Min())).OrderBy(node => node.Bottom).First();
+        Assert.That(lowest.Bottom, Is.GreaterThanOrEqualTo(Heights((RectTransform)Find("m_rectDesign").transform).Max() - 0.5f),
+            $"{when}：头像、GM 按钮、应援礼盒里最低的 {lowest.name} 在设计区域顶边之上");
         Assert.That(board.Idle, Is.False, $"{when}：藏起来时棋盘页不空闲");
+
+        IEnumerable<float> Heights(RectTransform node)
+        {
+            var corners = new Vector3[4];
+            node.GetWorldCorners(corners);
+            return corners.Select(corner => RectTransformUtility.WorldToScreenPoint(camera, corner).y);
+        }
     }
 
     private static int IntroTweens(MergeBoardUI board) => (DOTween.TweensByTarget(board.Intro) ?? new List<Tween>()).Count;
