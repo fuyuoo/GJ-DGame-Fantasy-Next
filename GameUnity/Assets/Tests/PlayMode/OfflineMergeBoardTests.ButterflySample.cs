@@ -148,8 +148,9 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(show.GetComponentsInChildren<Text>(true).Where(text => text.gameObject.activeSelf), Is.Empty, $"{what}：没有留下飘字");
     }
 
+    // 有的局面只放其中几张。
     private static GameObject[] ButterflyCards() => Enumerable.Range(0, MergeToolSampleData.ButterflyOrders.Length)
-        .Select(index => Find($"MergeOrder{index}")).ToArray();
+        .Select(index => $"MergeOrder{index}").Where(name => Exists(name)).Select(name => Find(name)).ToArray();
 
     /// <summary>样片用的整段表现：用掉的道具起手就不见了，星光到达时放行那一件；信息栏的分步说明归 #612。</summary>
     private sealed class ButterflySampleStage : MergeAsyncStage

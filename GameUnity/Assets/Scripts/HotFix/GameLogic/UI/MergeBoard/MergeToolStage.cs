@@ -51,8 +51,8 @@ namespace GameLogic
                     MergeToolEffect.TwinMagnet => PlayMagnet(run, G.R(TEXT_TWIN_MAGNET)),
                     MergeToolEffect.MagnetStorm => PlayMagnet(run, G.R(TEXT_STORM)),
                     // 完整表现由 #612、#613 换上。
-                    MergeToolEffect.Butterfly or MergeToolEffect.TwinButterfly or MergeToolEffect.ButterflyWind
-                        or MergeToolEffect.ButterflyMagnet => PlayBrief(run),
+                    MergeToolEffect.Butterfly or MergeToolEffect.TwinButterfly or MergeToolEffect.ButterflyMagnet => PlayBrief(run),
+                    MergeToolEffect.ButterflyWind => PlayButterflyWind(run),
                     _ => throw new ArgumentOutOfRangeException(nameof(run), m_effect, "道具效果没有表现")
                 });
             }
@@ -95,6 +95,21 @@ namespace GameLogic
                     LandStored(run, storm);
                     m_board.ShowToolNote(G.R(TEXT_STORM_GOODS, title, storm.Goods));
                 });
+        }
+
+        // 蝶加造型机：星光到达订单卡时放行那一件，进临时奖励仓的这时入仓。#612 合入时并进它的蝴蝶入口。
+        private UniTask PlayButterflyWind(IMergeStageRun run)
+        {
+            var rules = m_board.Rules;
+            var plan = MergeToolButterflyPlan.Of(rules.Width, run.Events, m_board.ShownPiece, rules.LowerLevelOf, TbMergeToolConfig.ShowSpeed);
+            return m_board.ToolShow.PlayButterfly(plan, rules.Tools.Butterfly.PieceId, m_board.OrderBar, run.Show, run.Token, receipted: i =>
+            {
+                var fill = plan.Fills[i];
+                // 补件排在事件的最后，一件一条。
+                if (fill.Cell < 0)
+                    run.Land(run.Events.Count - plan.Fills.Count + i);
+                run.ReleaseOrder(fill.OrderId, fill.Piece);
+            });
         }
 
         // 蝴蝶的占位：每一轮吸合、卷走、补件各为一步，直接换成那一步之后的棋盘。用掉的道具已在起手时落地。

@@ -202,6 +202,9 @@ namespace GameLogic
                     MergeToolSound.ButterflyAim => SOUND_BUTTERFLY_AIM + cue.Index,
                     MergeToolSound.ButterflyDive => SOUND_BUTTERFLY_DIVE,
                     MergeToolSound.ButterflyFill => SOUND_BUTTERFLY_FILL + cue.Index,
+                    MergeToolSound.ButterflyWind => SOUND_BUTTERFLY_WIND,
+                    MergeToolSound.ButterflyWindBlast => SOUND_BUTTERFLY_WIND_BLAST,
+                    MergeToolSound.ButterflyWindFill => SOUND_BUTTERFLY_WIND_FILL + cue.Index,
                     _ => SOUND_CHIME
                 };
                 var agent = SoundConfigMgr.Instance.Play(id, AudioType.UISound, false);
@@ -211,10 +214,10 @@ namespace GameLogic
                     agent.Volume *= cue.Volume;
                 if (cue.Sound == MergeToolSound.StormTick)
                     agent.Pitch *= cue.Pitch;
-                // 只有卷起的风声较长，中途打断时要停；散开时它已放完，声道可能给了别的声音。
-                if (cue.Sound == MergeToolSound.StormSpin)
+                // 只有卷起的风声较长，中途打断时要停；龙卷散开、旋风的第一件命中时它已放完，声道可能给了别的声音。
+                if (cue.Sound is MergeToolSound.StormSpin or MergeToolSound.ButterflyWind)
                     m_sound = agent;
-                else if (cue.Sound == MergeToolSound.StormBlast)
+                else if (cue.Sound is MergeToolSound.StormBlast or MergeToolSound.ButterflyWindFill)
                     m_sound = null;
             }
         }

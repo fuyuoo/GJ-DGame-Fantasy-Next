@@ -9,7 +9,8 @@ using static GameLogic.MergeToolWindPlan;
 
 namespace GameLogic
 {
-    // 蝴蝶发夹：单蝶、双蝶和蝶加磁铁。画法照策划版 butterfly-motion.js 的 drawRun；订单聚焦在 MergeToolShow.Focus.cs。
+    // 蝴蝶发夹：单蝶、双蝶、蝶加磁铁和蝶加造型机。画法照策划版 butterfly-motion.js 的 drawRun；订单聚焦在 MergeToolShow.Focus.cs，
+    // 旋风那一段在 MergeToolShow.Cyclone.cs。
     // 位置先按格算，画的时候乘一格的像素。
     public partial class MergeToolShow
     {
@@ -18,8 +19,11 @@ namespace GameLogic
         private const int SOUND_BUTTERFLY_AIM = 1100342;
         private const int SOUND_BUTTERFLY_DIVE = 1100345;
         private const int SOUND_BUTTERFLY_FILL = 1100346;
-        // 从起手到第三件补件声，编号连着。
-        private const int SOUND_BUTTERFLY_COUNT = 9;
+        private const int SOUND_BUTTERFLY_WIND_FILL = 1100349;
+        private const int SOUND_BUTTERFLY_WIND = 1100352;
+        private const int SOUND_BUTTERFLY_WIND_BLAST = 1100353;
+        // 从起手到旋风收掉，编号连着。
+        private const int SOUND_BUTTERFLY_COUNT = 14;
         private const int TEXT_FILLED = 51000869;
 
         // 撞击的光圈、光柱和花瓣多久散完，订单卡上的光环多久散完。
@@ -63,7 +67,7 @@ namespace GameLogic
         private Action<int> m_receipted;
 
         /// <summary>
-        /// 播完单蝶、双蝶或蝶加磁铁，期间压暗棋盘上方、把目标订单卡提到压暗之上。<paramref name="show"/> 收到这一刻要改的格子：
+        /// 播完蝴蝶发夹的一种用法，期间压暗棋盘上方、把目标订单卡提到压暗之上。<paramref name="show"/> 收到这一刻要改的格子：
         /// 材料由表现层画时清空，补上的棋子到结束时才放回格子。道具所在的格子由调用方在起播前清空。
         /// </summary>
         /// <param name="butterfly">蝴蝶发夹的棋子编号。</param>
@@ -78,7 +82,11 @@ namespace GameLogic
             PrepareButterfly(plan, butterfly);
             m_filled = filled;
             m_receipted = receipted;
-            if (plan.Pulls.Count == 0)
+            if (plan.Wind != null)
+            {
+                AddCycloneSteps(plan);
+            }
+            else if (plan.Pulls.Count == 0)
             {
                 foreach (var fill in plan.Fills)
                     m_steps.Add(new Step(0, fill.Cell, 0));
@@ -89,7 +97,11 @@ namespace GameLogic
                 m_steps.Add(new Step(plan.PullStart - MergeToolButterflyPlan.GATHER_LEAD, pull.Pair.Target, 0));
             }
             foreach (var fill in plan.Fills)
-                m_steps.Add(new Step(plan.Seconds, fill.Cell, fill.Piece));
+            {
+                // 进临时奖励仓的不在格子里。
+                if (fill.Cell >= 0)
+                    m_steps.Add(new Step(plan.Seconds, fill.Cell, fill.Piece));
+            }
             BeginFocus(orders, plan.Fills.Select(fill => fill.OrderId).Distinct().ToArray());
             return Run(plan.Seconds, DrawButterfly, show, token);
         }
@@ -105,10 +117,11 @@ namespace GameLogic
             while (m_fillLabels.Count < plan.Fills.Count)
             {
                 var label = UnityEngine.Object.Instantiate(m_textToolCombo, m_rectToolStage, false);
-                label.text = G.R(TEXT_FILLED);
                 label.GetComponent<Outline>().effectColor = s_gold;
                 m_fillLabels.Add(label);
             }
+            foreach (var label in m_fillLabels)
+                label.text = G.R(plan.Wind != null ? TEXT_WIND_FILLED : TEXT_FILLED);
             m_orderPoints.Clear();
             foreach (var _ in plan.Fills)
                 m_orderPoints.Add(new Vector2(m_columns / 2f, -1.3f));
@@ -121,7 +134,7 @@ namespace GameLogic
             if (!m_warming)
                 PlayCues(plan.Cues, t);
             BeginFrame();
-            float focus = m_butterflySettings.Focus(t, plan.Seconds);
+            float age = ButterflyAge(t), focus = m_butterflySettings.Focus(age, ButterflyAge(plan.Seconds));
             DrawShade(m_butterflySettings.ShadeAlpha * focus);
             DrawFocus(focus);
 
@@ -131,20 +144,25 @@ namespace GameLogic
                 var impact = plan.Impacts[i];
                 if (t < impact.Time)
                     continue;
-                shake = Mathf.Max(shake, m_butterflySettings.Shake * impact.Power * Mathf.Exp(-21 * (t - impact.Time)));
-                var center = Center(impact.Cell);
+                float since = ButterflyAge(impact.Time, t);
+                shake = Mathf.Max(shake, m_butterflySettings.Shake * impact.Power * Mathf.Exp(-21 * since));
+                // 力度超过 1 的是补件和收风，迸发大一号，另有光柱和花瓣。
+                bool strong = impact.Power > 1;
+                var center = FillPoint(impact.Cell);
                 if (ButterflyReached(impact.Time, t))
-                    m_sparks.Burst(center.x, center.y, ImpactColor(impact), impact.Fill >= 0, i, rings: false);
-                float ring = Step(0, RING_SECONDS, t - impact.Time), unit = (impact.Fill >= 0 ? 1.95f : 1) * CELL, thin = 1 - 0.6f * ring;
+                    m_sparks.Burst(center.x, center.y, ImpactColor(impact), strong, i, impact.Time < plan.Launch ? 1 : plan.Speed, false);
+                float ring = Step(0, RING_SECONDS, since), unit = (strong ? 1.95f : 1) * CELL, thin = 1 - 0.6f * ring;
                 m_top.Ring(center.x, center.y, (0.15f + Out(ring) * 0.77f) * unit, 0.11f * thin * CELL, ImpactColor(impact), 1 - ring);
                 m_top.Ring(center.x, center.y, (0.16f + Out(ring) * 0.73f) * unit, 0.055f * thin * CELL, s_white, 1 - ring);
-                if (impact.Fill >= 0)
-                    DrawFillImpact(impact, center, t);
+                if (strong)
+                    DrawStrongImpact(impact, center, since, age);
             }
             m_rectToolStage.anchoredPosition = m_stageHome +
-                new Vector2(Mathf.Sin(t * 135), -Mathf.Cos(t * 97)) * (shake * CELL * m_rectToolStage.localScale.x);
+                new Vector2(Mathf.Sin(age * 135), -Mathf.Cos(age * 97)) * (shake * CELL * m_rectToolStage.localScale.x);
 
-            if (plan.Pulls.Count > 0)
+            if (plan.Wind != null)
+                DrawCyclone(t);
+            else if (plan.Pulls.Count > 0)
                 DrawPulls(t);
             else
                 DrawMaterials(t);
@@ -164,10 +182,10 @@ namespace GameLogic
         private static Color32 FillColor(int index) => s_butterflyColors[index % s_butterflyColors.Length];
 
         private Color32 ImpactColor(MergeToolButterflyPlan.Impact impact) => impact.Fill >= 0 ? FillColor(impact.Fill)
-            : impact.Time < m_butterfly.Launch ? s_joinHit : s_pink;
+            : impact.Time < m_butterfly.Launch ? s_joinHit : m_butterfly.Wind != null ? s_blue : s_pink;
 
         // 叠放在一起的两件里不是蝴蝶的那件，双蝶和单蝶没有。
-        private int CarriedTool => m_butterfly.Pulls.Count == 0 ? 0
+        private int CarriedTool => m_butterfly.Pulls.Count == 0 && m_butterfly.Wind == null ? 0
             : m_butterfly.Dragged == m_butterflyTool ? m_butterfly.Dropped : m_butterfly.Dragged;
 
         // 单蝶、双蝶的材料：蝴蝶快到时亮起标记，命中前一瞬抖动。
@@ -203,7 +221,7 @@ namespace GameLogic
         {
             var plan = m_butterfly;
             var center = Center(plan.Target);
-            var color = plan.Pulls.Count > 0 ? s_pink : s_purple;
+            var color = plan.Wind != null ? s_blue : plan.Pulls.Count > 0 ? s_pink : s_purple;
             if (!plan.Joined)
             {
                 float grow = Step(0, plan.Launch, t);
@@ -236,7 +254,7 @@ namespace GameLogic
                 {
                     DrawArc(hub + offset, hub - offset, s_pink, t * 23, 1);
                 }
-                else
+                else if (plan.Wind == null)
                 {
                     for (int i = 0; i < 12; i++)
                     {
@@ -295,7 +313,8 @@ namespace GameLogic
                     lane++;
             }
             var stop = new Vector2(x + sign * lane * 0.36f, -0.42f + lane * 1.12f);
-            float spread = m_butterfly.Pulls.Count == 0 && m_butterfly.Joined ? (index - 1) * 2.25f : sign * 1.14f;
+            // 双蝶同时放出几只，各甩向一边。
+            float spread = CarriedTool == 0 && m_butterfly.Joined ? (index - 1) * 2.25f : sign * 1.14f;
             Vector2 Path(float s)
             {
                 if (s <= flight.Scan)
@@ -335,7 +354,8 @@ namespace GameLogic
             {
                 float carriedX = at.x - 0.18f * bank * CELL, carriedY = at.y + size * 0.39f * CELL;
                 m_movers.Draw(-1, CarriedTool, carriedX, carriedY, size * 0.74f * TOOL_ART, 0.18f + bank * 0.32f);
-                m_glow.Ring(carriedX, carriedY, size * 0.38f * CELL, 0.024f * CELL, s_gold, 0.92f, t * 8, 4.4f);
+                if (m_butterfly.Wind == null)
+                    m_glow.Ring(carriedX, carriedY, size * 0.38f * CELL, 0.024f * CELL, s_gold, 0.92f, t * 8, 4.4f);
             }
             m_wings.Draw(at.x, at.y, size, 0.68f * bank - 0.16f * Mathf.Sin(t * 6), t - flight.Begin, 1, 1, bank);
         }
@@ -462,15 +482,14 @@ namespace GameLogic
             m_pieces.Draw(m_columns * m_rows + pull.Pair.Source, pull.Pair.Piece, at.x, at.y, 1.04f + 0.14f * Mathf.Sin(k * 3), 0.21f * Mathf.Sin(k * 6));
         }
 
-        // 补件的命中另有一圈光柱和飘散的花瓣。
-        private void DrawFillImpact(MergeToolButterflyPlan.Impact impact, Vector2 center, float t)
+        // 补件的命中和收风另有一圈光柱和飘散的花瓣；age 是撞击后多久，turned 是光柱转到哪里。
+        private void DrawStrongImpact(MergeToolButterflyPlan.Impact impact, Vector2 center, float age, float turned)
         {
-            float age = t - impact.Time;
             if (age > IMPACT_SECONDS)
                 return;
             float rest = 1 - age / IMPACT_SECONDS;
-            var color = FillColor(impact.Fill);
-            m_top.Rays(center.x, center.y, 2.1f * Out(age / IMPACT_SECONDS) * CELL, 13, t, color, 0.41f * rest);
+            var color = ImpactColor(impact);
+            m_top.Rays(center.x, center.y, 2.1f * Out(age / IMPACT_SECONDS) * CELL, 13, turned, color, 0.41f * rest);
             float u = age / 0.83f, left = 1 - u;
             for (int i = 0; i < 16 && left > 0; i++)
             {
@@ -484,38 +503,39 @@ namespace GameLogic
         private void DrawFill(int index, float t)
         {
             var fill = m_butterfly.Fills[index];
-            float age = t - fill.When;
+            float age = ButterflyAge(fill.When, t);
             var label = m_fillLabels[index];
             FloatLabel(label, fill.Captioned ? age : -1, new Vector2(fill.CaptionX, fill.CaptionY), m_butterflySettings.LabelSize);
             if (age < 0)
                 return;
             if (ButterflyReached(fill.When, t))
                 m_filled?.Invoke(index);
-            if (ButterflyReached(fill.When + MergeToolButterflyPlan.RECEIPT_END, t))
+            if (ButterflyReached(fill.ReceiptEnd, t))
                 m_receipted?.Invoke(index);
 
-            var center = Center(fill.Cell);
+            var center = FillPoint(fill.Cell);
             float k = Step(0.036f, 0.36f, age);
             m_halo.Glow(center.x, center.y, 1.1f * CELL, s_gold, 0.92f * (1 - Step(0.1f, 0.76f, age)));
             m_halo.Ring(center.x, center.y, 0.516f * CELL, 0.044f * CELL, s_gold, 0.95f, age * 4, 5.51f);
-            m_finish.Draw(index, fill.Piece, center.x, center.y, 1 + Mathf.Sin(k * Mathf.PI) * m_butterflySettings.Bounce, 0.14f * Mathf.Sin(k * TAU),
-                0.63f + 0.37f * Step(0.02f, 0.12f, age));
+            m_finish.Draw(index, fill.Piece, center.x, center.y, FillSize(fill.Cell) * (1 + Mathf.Sin(k * Mathf.PI) * m_butterflySettings.Bounce),
+                0.14f * Mathf.Sin(k * TAU), 0.63f + 0.37f * Step(0.02f, 0.12f, age));
 
             var order = m_orderPoints[index] * CELL;
-            float begin = fill.When + MergeToolButterflyPlan.RECEIPT_BEGIN, end = fill.When + MergeToolButterflyPlan.RECEIPT_END;
-            if (t > begin && t < end)
+            // 飞行和拖尾都按动画速度算。
+            float now = ButterflyAge(t), begin = ButterflyAge(fill.ReceiptBegin), end = ButterflyAge(fill.ReceiptEnd);
+            if (now > begin && now < end)
             {
                 Vector2 Path(float s)
                 {
                     float h = Step(begin, end, s);
                     return Vector2.Lerp(center, order, h * h) + Vector2.right * (0.5f * CELL * Mathf.Sin(Mathf.PI * h));
                 }
-                var at = Path(t);
-                DrawWingTrail(m_stars, Path, t, begin, s_gold, 0.59f);
+                var at = Path(now);
+                DrawWingTrail(m_stars, Path, now, begin, s_gold, 0.59f);
                 m_stars.Glow(at.x, at.y, 0.54f * CELL, s_gold, 1);
-                m_stars.Star(at.x, at.y, 0.29f * CELL, s_white, 1, t * 3);
+                m_stars.Star(at.x, at.y, 0.29f * CELL, s_white, 1, now * 3);
             }
-            float ring = (t - end) / ARRIVED_SECONDS;
+            float ring = (now - end) / ARRIVED_SECONDS;
             if (ring is <= 0 or >= 1)
                 return;
             m_stars.Ring(order.x, order.y, 0.82f * Out(ring) * CELL, 0.062f * CELL, s_gold, 1 - ring);
