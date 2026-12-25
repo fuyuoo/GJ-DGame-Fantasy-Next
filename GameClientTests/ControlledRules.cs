@@ -124,11 +124,12 @@ internal static class ControlledRules
     /// <param name="bubbleAsTarget">允许两个气泡直接交换，验证同种棋子的替换。</param>
     /// <param name="emitterDepleted">手动发射器 20 的 2 次用完后换成的棋子，0 为不耗尽（照常充能）。</param>
     /// <param name="emitterLayers">手动发射器 20 的层数（每层 2 次、各自从第一次使用起充能）。</param>
+    /// <param name="mergedDrop">合出 2 时必掉的棋子，默认是带气泡的体力资源 11。</param>
     public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
         MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false,
-        int emitterDepleted = 0, int emitterLayers = 1, MergeSchedule[]? schedules = null)
+        int emitterDepleted = 0, int emitterLayers = 1, MergeSchedule[]? schedules = null, PieceDrop? mergedDrop = null)
     {
         var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
         {
@@ -170,7 +171,7 @@ internal static class ControlledRules
             Settings = settings ?? Settings(),
             Pieces =
             [
-                Product(Produced, 1, 1, Merged), Product(Merged, 1, 2, 3, new PieceDrop(StaminaResource, 1, true)),
+                Product(Produced, 1, 1, Merged), Product(Merged, 1, 2, 3, mergedDrop ?? new PieceDrop(StaminaResource, 1, true)),
                 Product(3, 1, 3, 0), Product(Plain, 2, 1, 6), Product(6, 2, 2, 0), Product(Other, 3, 1, 8),
                 Product(8, 3, 2, 0), Product(SingleLevel, 4, 1, 0),
                 new MergePiece(id: Sellable, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 8,

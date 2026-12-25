@@ -29,34 +29,36 @@ namespace GameLogic
             Array.Exists(commit.Events, item => item.Kind == MergeEventKind.PartyStarted) ? new MergePartyStage(PlayParty) : null;
 
         /// <summary>
-        /// 派对之前的事件（合成、解遮罩、掉落）按先后照常播；从合成起播算起，过了配置的延迟就开派对，不等它们播完。
+        /// 派对之前的事件（合成、解遮罩、掉落）照常播（见 <see cref="MergePartyPrelude"/>）；从合成起播算起，过了配置的延迟就开派对，
+        /// 不等它们播完。画面没在延迟内备好时顺延，声音和画面仍一起从头开始。
         /// </summary>
         private async UniTask PlayParty(IMergeStageRun run)
         {
-            float start = Time.time;
-            var config = MergePartyShowConfigMgr.Instance.Config;
-            var times = new MergePartyTimes(config.StartDelaySeconds, config.TotalSeconds, config.WaveStartSeconds, config.WaveSeconds,
-                config.SwapDelaySeconds);
-            int party = run.Events.TakeWhile(item => item.Kind != MergeEventKind.PartyStarted).Count();
-            var upgrades = run.Events.Skip(party + 1).TakeWhile(item => item.Kind == MergeEventKind.PartyPieceUpgraded).ToArray();
-            ShowCount(0);
-            PlayBefore(run, 0, party);
-            var rules = m_viewLogic.Session.Rules;
-            var result = run.Events[party];
-            var scene = new MergePartyScene
-            {
-                Plan = new MergePartyPlan(times, rules.Width, rules.InitialBoard.Count / rules.Width, result.Source,
-                    upgrades.Select(item => new MergePartyItem(item.Target, item.UpgradedFrom, item.Piece)).ToArray()),
-                Icon = PieceIcon(result.Piece), Name = G.R(TbMergePieceConfig.DataMap[result.Piece].NameTextId),
-                Level = rules.Pieces[result.Piece].Level, TargetLevel = rules.Settings.PartyTargetLevel,
-                PieceOf = index => (PieceIcon(upgrades[index].UpgradedFrom), PieceIcon(upgrades[index].Piece),
-                    rules.Pieces[upgrades[index].Piece].Level),
-                Lift = index => run.Show(MergeStageCell.Empty(upgrades[index].Target)),
-                Land = index => run.Land(party + 1 + index),
-                Counted = ShowCount
-            };
             try
             {
+                float start = Time.time;
+                ShowCount(0);
+                var config = MergePartyShowConfigMgr.Instance.Config;
+                var times = new MergePartyTimes(config.StartDelaySeconds, config.TotalSeconds, config.WaveStartSeconds, config.WaveSeconds,
+                    config.SwapDelaySeconds);
+                int party = run.Events.TakeWhile(item => item.Kind != MergeEventKind.PartyStarted).Count();
+                var upgrades = run.Events.Skip(party + 1).TakeWhile(item => item.Kind == MergeEventKind.PartyPieceUpgraded).ToArray();
+                var prelude = new MergePartyPrelude(run, party, cell => m_grid.Cell(cell).StopEffects());
+                prelude.Play();
+                var rules = m_viewLogic.Session.Rules;
+                var result = run.Events[party];
+                var scene = new MergePartyScene
+                {
+                    Plan = new MergePartyPlan(times, rules.Width, rules.InitialBoard.Count / rules.Width, result.Source,
+                        Array.ConvertAll(upgrades, item => item.Target)),
+                    Icon = PieceIcon(result.Piece), Name = G.R(TbMergePieceConfig.DataMap[result.Piece].NameTextId),
+                    Level = rules.Pieces[result.Piece].Level, TargetLevel = rules.Settings.PartyTargetLevel,
+                    PieceOf = index => (PieceIcon(upgrades[index].UpgradedFrom), PieceIcon(upgrades[index].Piece),
+                        rules.Pieces[upgrades[index].Piece].Level),
+                    Lift = index => prelude.Lift(upgrades[index].Target),
+                    Land = index => run.Land(party + 1 + index),
+                    Counted = ShowCount
+                };
                 // 合成动画播着时载入并备好画面和声音，派对开始那一帧不再加载；创建后先隐藏，由 Play 显示。
                 m_party ??= await CreateWidgetByPathAsync<MergePartyShow>(m_rectDesign, nameof(MergePartyShow), false);
                 run.Token.ThrowIfCancellationRequested();
@@ -66,19 +68,12 @@ namespace GameLogic
                 if (wait > 0)
                     await UniTask.Delay(TimeSpan.FromSeconds(wait), cancellationToken: run.Token);
                 using var music = PauseMusic();
-                await m_party.Play(Mathf.Max(0, Time.time - start - times.StartDelay), run.Token);
+                await m_party.Play(run.Token);
             }
             finally
             {
                 ShowPartyNote(null);
             }
-        }
-
-        // 逐条播，前一条播完再播下一条。
-        private static void PlayBefore(IMergeStageRun run, int index, int end)
-        {
-            if (index < end)
-                run.Play(index, () => PlayBefore(run, index + 1, end), MergePartyPlan.BoardAfter(run.Events, index));
         }
 
         private Sprite PieceIcon(int pieceId) => m_icons.Get(MergeIcons.Piece(pieceId));

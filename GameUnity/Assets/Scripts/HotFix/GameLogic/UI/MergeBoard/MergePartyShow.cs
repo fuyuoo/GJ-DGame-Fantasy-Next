@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
-using static GameLogic.MergePartyEase;
 
 namespace GameLogic
 {
@@ -37,7 +36,9 @@ namespace GameLogic
     {
         private const int SOUND_PARTY = 1100330;
 
+        // 每件升级的棋子一个，几场派对共用，只增不减。
         private readonly List<MergePartyPiece> m_pieces = new();
+        private MergePartyShowSettings m_settings;
         private MergePartyPaint m_wave, m_under, m_over, m_sky;
         private MergePartyPaint m_bannerBack, m_bannerFront, m_bannerTop, m_bannerEdge;
         private MergePartyTitle m_title;
@@ -55,8 +56,12 @@ namespace GameLogic
         /// <summary>已升级件数。</summary>
         internal int Count => m_count;
 
+        /// <summary>动效参数，测试按它推算棋子落回的时刻。</summary>
+        internal MergePartyShowSettings Settings => m_settings;
+
         protected override void OnCreate()
         {
+            m_settings = GameModule.ResourceModule.LoadAsset<MergePartyShowSettings>(nameof(MergePartyShowSettings));
             m_wave = m_rectPartyWave.GetComponent<MergePartyPaint>();
             m_under = m_rectPartyUnder.GetComponent<MergePartyPaint>();
             m_over = m_rectPartyOver.GetComponent<MergePartyPaint>();
@@ -76,6 +81,9 @@ namespace GameLogic
             if (m_sound != null)
                 GameModule.ResourceModule.UnloadAsset(m_sound);
             m_sound = null;
+            if (m_settings != null)
+                GameModule.ResourceModule.UnloadAsset(m_settings);
+            m_settings = null;
         }
 
         /// <summary>把舞台对齐到棋盘：第一格、最后一列第一格的位置定出格距。在起播前调用。</summary>
@@ -107,8 +115,11 @@ namespace GameLogic
             {
                 var response = m_plan.Responses[i];
                 var (from, to, level) = scene.PieceOf(response.Index);
-                m_pieces[i].Init(from, to, level, response.Item.Cell % 2 == 0 ? -1 : 1);
+                m_pieces[i].Init(from, to, level, response.Cell % 2 == 0 ? -1 : 1, m_settings);
             }
+            // 上一场可能在棋子跳起时被打断，多出来的几个还开着。
+            for (int i = count; i < m_pieces.Count; i++)
+                m_pieces[i].gameObject.SetActive(false);
             ShowScene();
             await UniTask.Yield(token);
             WarmTexts();
@@ -116,7 +127,17 @@ namespace GameLogic
             Draw(0);
             await UniTask.Yield(token);
             if (m_sound == null)
-                m_sound = await GameModule.ResourceModule.LoadAssetAsync<AudioClip>(SoundConfigMgr.Instance.GetOrDefault(SOUND_PARTY).Location, token);
+            {
+                var sound = await GameModule.ResourceModule.LoadAssetAsync<AudioClip>(SoundConfigMgr.Instance.GetOrDefault(SOUND_PARTY).Location, token);
+                // 命中对象池时加载不看取消令牌：等的这一帧里关了页，OnDestroy 已经执行过，要在这里归还。
+                if (IsDestroyed)
+                {
+                    if (sound != null)
+                        GameModule.ResourceModule.UnloadAsset(sound);
+                    throw new OperationCanceledException(token);
+                }
+                m_sound = sound;
+            }
             // 音频设为后台解码，这里只等它完成。
             if (m_sound != null && m_sound.LoadAudioData())
                 await UniTask.WaitWhile(() => m_sound.loadState == AudioDataLoadState.Loading, cancellationToken: token);
@@ -124,10 +145,10 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 从派对的第 <paramref name="age"/> 秒播到结束，先 <see cref="Prepare"/>。取消时抛 <see cref="OperationCanceledException"/>，
+        /// 声音和画面一起从头播到结束，先 <see cref="Prepare"/>。取消时抛 <see cref="OperationCanceledException"/>，
         /// 画面和声音都已收起；没落地的棋子由调用方处理。
         /// </summary>
-        internal async UniTask Play(float age, CancellationToken token)
+        internal async UniTask Play(CancellationToken token)
         {
             gameObject.SetActive(true);
             rectTransform.SetAsLastSibling();
@@ -135,7 +156,7 @@ namespace GameLogic
             bool finished = false;
             try
             {
-                for (Age = age; Age <= m_plan.Times.Total; Age += Time.deltaTime)
+                for (Age = 0; Age <= m_plan.Times.Total; Age += Time.deltaTime)
                 {
                     Advance();
                     Draw(Age);
@@ -164,7 +185,7 @@ namespace GameLogic
                     m_lifted[i] = true;
                     m_scene.Lift(response.Index);
                 }
-                if (!m_landed[i] && Age >= response.Arrival + MergePartyPlan.SETTLE)
+                if (!m_landed[i] && Age >= response.Arrival + m_settings.SettleSeconds)
                 {
                     m_landed[i] = true;
                     m_scene.Land(response.Index);
@@ -179,9 +200,7 @@ namespace GameLogic
 
         private void Draw(float t)
         {
-            float focus = Smooth(0, 0.28f, t) * (1 - Smooth(m_plan.Times.Total - 0.60f, m_plan.Times.Total - 0.03f, t));
-            // 横幅从屏幕中间移到订单区的进度。
-            float bank = Smooth(1.11f, 1.67f, t);
+            float focus = m_settings.Focus(t, m_plan.Times), bank = m_settings.Bank(t, m_plan.Times);
             DrawBoard(t, focus, bank);
             DrawBanner(t, focus, bank);
             DrawSky(t, focus);

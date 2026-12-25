@@ -39,6 +39,8 @@ namespace GameLogic
         private string m_riseLine;
         // 横幅底行两侧的星离中线的距离。
         private float m_captionSide;
+        // 横幅上正写着的件数，还没写过为 -1。
+        private int m_shownCount;
 
         private float BannerCenter => BANNER_BOTTOM - HALF * m_bannerScale;
 
@@ -60,6 +62,7 @@ namespace GameLogic
         // 整段不变的内容。
         private void ShowScene()
         {
+            m_shownCount = -1;
             m_imgPartyTrigger.sprite = m_scene.Icon;
             m_textPartyTitle.text = G.R(TEXT_TITLE);
             m_textPartyRibbon.text = G.R(TEXT_RIBBON);
@@ -95,10 +98,10 @@ namespace GameLogic
         private void DrawBanner(float t, float focus, float bank)
         {
             m_canvasGroupPartyBanner.alpha = focus;
-            float rise = Out(Step(0, 0.45f, t)), beat = Mathf.Sin(2 * Mathf.PI * t * 2);
-            float leave = 207 * Smooth(m_plan.Times.Total - 0.56f, m_plan.Times.Total - 0.03f, t);
+            float rise = m_settings.Rise(t), beat = Mathf.Sin(2 * Mathf.PI * t * 2);
             var banner = (RectTransform)m_canvasGroupPartyBanner.transform;
-            banner.anchoredPosition = new Vector2(WIDTH / 2, 100 * (1 - rise) + leave - Mix(ENTRY_CENTER, BannerCenter, bank));
+            banner.anchoredPosition = new Vector2(WIDTH / 2,
+                m_settings.BannerShift(t, m_plan.Times) - Mix(ENTRY_CENTER, BannerCenter, bank));
             banner.localScale = new Vector3(m_bannerScale, m_bannerScale, 1);
             // 从一条缝张开到全高。
             float half = HALF * (0.31f + 0.69f * rise);
@@ -153,13 +156,13 @@ namespace GameLogic
 
         private void DrawCaption(float t, float beat)
         {
-            float titleIn = Spring(Step(0.11f, 0.53f, t));
+            float titleIn = m_settings.Title(t);
             var title = (RectTransform)m_canvasGroupPartyTitle.transform;
             title.anchoredPosition = new Vector2(742 - 540 + 340 * (1 - titleIn), HALF - 367);
             title.localScale = Vector3.one * Mathf.Max(0.1f, titleIn);
             m_canvasGroupPartyTitle.alpha = Mathf.Clamp01(titleIn);
             m_title.Opacity = m_canvasGroupPartyTitle.alpha * m_canvasGroupPartyBanner.alpha;
-            float show = Smooth(0.35f, 0.62f, t);
+            float show = m_settings.Info(t);
             m_canvasGroupPartyInfo.alpha = show;
             m_first.Fade = m_counter.Fade = show * m_canvasGroupPartyBanner.alpha;
             ((RectTransform)m_canvasGroupPartyInfo.transform).anchoredPosition = new Vector2(0, -30 * (1 - show));
@@ -235,8 +238,12 @@ namespace GameLogic
                 m_textPartyLine.text = t < m_plan.Times.WaveStart ? m_riseLine : G.R(TEXT_WAVE);
                 return;
             }
-            m_textPartyState.text = G.R(m_count == total ? TEXT_UPGRADED : TEXT_UPGRADING);
-            m_textPartyCount.text = m_count.ToString();
+            if (m_count != m_shownCount)
+            {
+                m_shownCount = m_count;
+                m_textPartyState.text = G.R(m_count == total ? TEXT_UPGRADED : TEXT_UPGRADING);
+                m_textPartyCount.text = m_count.ToString();
+            }
             float pop = m_count == 0 ? 0 : Pulse(Step(0, 0.18f, t - m_plan.Responses[m_count - 1].Arrival - m_plan.Times.SwapDelay));
             m_textPartyCount.rectTransform.localScale = Vector3.one * (1 + 0.13f * pop);
         }

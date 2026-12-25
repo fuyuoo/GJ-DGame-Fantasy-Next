@@ -9,6 +9,8 @@ namespace GameLogic
     {
         // 声波后面跟着两圈余波，只表现声音。
         private const float ECHO_SECONDS = 0.154f;
+        // 光束从话筒落到触发格的时长，落到时声波出发。
+        private const float BEAM_SECONDS = 0.57f;
 
         private static readonly Color[] s_beamColors = { StarLights.Rgb(0x58faff), StarLights.Rgb(0xfff7bd), StarLights.Rgb(0xff89ee) };
         private static readonly Color[] s_confettiColors =
@@ -26,7 +28,7 @@ namespace GameLogic
         private void DrawBoard(float t, float focus, float bank)
         {
             var veil = s_night;
-            veil.a = (0.53f - 0.28f * bank) * (1 - Smooth(4.25f, 5.32f, t)) * focus;
+            veil.a = m_settings.Veil(t, bank, m_plan.Times) * focus;
             m_imgPartyVeil.color = veil;
 
             m_wave.Begin();
@@ -41,7 +43,7 @@ namespace GameLogic
                 var response = m_plan.Responses[i];
                 float age = t - response.Arrival;
                 m_pieces[i].Pose(response, age, m_plan.Times.SwapDelay);
-                if (age >= 0 && age <= MergePartyPlan.RESPONSE)
+                if (age >= 0 && age <= m_settings.ResponseSeconds)
                     DrawResponse(response, age);
             }
             m_under.End();
@@ -51,12 +53,11 @@ namespace GameLogic
         // 触发的棋子放大发光，光束落下时再顶一下。
         private void DrawTrigger(float t, float focus)
         {
-            float start = m_plan.Times.WaveStart;
-            bool shown = t < 4.85f;
-            m_imgPartyTrigger.gameObject.SetActive(shown);
-            if (shown)
+            float start = m_plan.Times.WaveStart, left = m_settings.Trigger(t, m_plan.Times);
+            m_imgPartyTrigger.gameObject.SetActive(left > 0);
+            if (left > 0)
             {
-                float alpha = focus * (1 - Smooth(3.72f, 4.78f, t));
+                float alpha = focus * left;
                 float scale = 1 + 0.23f * alpha + 0.16f * Pulse(Step(start - 0.18f, start + 0.26f, t));
                 var under = m_under.Push(m_plan.X, m_plan.Y, scale, scale, alpha);
                 m_under.Glow(0, 0, 154, s_gold, 0.86f);
@@ -78,15 +79,14 @@ namespace GameLogic
 
         private void DrawResponse(MergePartyPlan.Response response, float age)
         {
-            var pose = new MergePartyPose(age, 1);
+            var pose = new MergePartyPose(age, 1, m_settings);
             var old = m_under.Push(response.X, response.Y, alpha: pose.Fade);
             m_under.Glow(0, 0, 119, s_ice, 0.65f);
             m_under.Panel(-66, -66, 132, 132, 23, s_tile, s_tile, s_tileEdge, 5);
             m_under.Glow(0, -15, 136, s_burst, pose.Hit);
             m_under.Shadow(0, 48, 53, 14, s_shadow, 0.47f * pose.Rise);
             m_under.Pop(old);
-            if (age >= m_plan.Times.SwapDelay)
-                Flare(m_over, response.X, response.Y + pose.Lift, Step(m_plan.Times.SwapDelay, 0.81f, age), 6, 96);
+            Flare(m_over, response.X, response.Y + pose.Lift, (age - m_plan.Times.SwapDelay) / 0.53f, 6, 96);
         }
 
         private void DrawWave(float t)
@@ -148,7 +148,7 @@ namespace GameLogic
         private void DrawSky(float t, float focus)
         {
             m_sky.Begin();
-            if (t > 1.65f && t < m_plan.Times.WaveStart + 0.28f)
+            if (t > m_plan.Times.WaveStart - BEAM_SECONDS && t < m_plan.Times.WaveStart + 0.28f)
                 DrawBeam(t);
             DrawConfetti(t, focus);
             m_sky.End();
@@ -157,7 +157,7 @@ namespace GameLogic
         // 三股光从话筒拧着落到触发格。
         private void DrawBeam(float t)
         {
-            float head = Step(1.65f, m_plan.Times.WaveStart, t), tail = Mathf.Max(0, head - 0.46f);
+            float head = Step(m_plan.Times.WaveStart - BEAM_SECONDS, m_plan.Times.WaveStart, t), tail = Mathf.Max(0, head - 0.46f);
             var from = Microphone;
             Vector2 At(float k, int i)
             {

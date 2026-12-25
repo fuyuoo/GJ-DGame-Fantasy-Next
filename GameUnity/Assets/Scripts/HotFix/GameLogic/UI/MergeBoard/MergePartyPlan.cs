@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using DGame.SharedGameplay;
 
 namespace GameLogic
 {
@@ -19,6 +18,9 @@ namespace GameLogic
         /// <summary>声波到达一格后换图的延迟。</summary>
         public readonly float SwapDelay;
 
+        /// <summary>声波走到最远棋盘角的时刻。</summary>
+        public float WaveEnd => WaveStart + Wave;
+
         public MergePartyTimes(float startDelay, float total, float waveStart, float wave, float swapDelay)
         {
             StartDelay = startDelay;
@@ -26,21 +28,6 @@ namespace GameLogic
             WaveStart = waveStart;
             Wave = wave;
             SwapDelay = swapDelay;
-        }
-    }
-
-    /// <summary>要升级的一件棋子。</summary>
-    internal readonly struct MergePartyItem
-    {
-        public readonly int Cell;
-        public readonly int From;
-        public readonly int To;
-
-        public MergePartyItem(int cell, int from, int to)
-        {
-            Cell = cell;
-            From = from;
-            To = to;
         }
     }
 
@@ -55,25 +42,21 @@ namespace GameLogic
         public const float FIRST_X = 96f, FIRST_Y = 900f;
         /// <summary>棋盘格区域的左缘和上缘。</summary>
         public const float BOARD_LEFT = FIRST_X - CELL / 2, BOARD_TOP = FIRST_Y - CELL / 2;
-        /// <summary>声波到达后，棋子跳起、换图、落回格子的时长；到点交还给棋盘格显示。</summary>
-        public const float SETTLE = 0.64f;
-        /// <summary>声波到达后，一件棋子的全部效果（含底光和角标渐隐）的时长。</summary>
-        public const float RESPONSE = 0.98f;
 
         /// <summary>一件棋子的响应。</summary>
         public readonly struct Response
         {
             /// <summary>在传入列表里的下标。</summary>
             public readonly int Index;
-            public readonly MergePartyItem Item;
+            public readonly int Cell;
             public readonly float X, Y;
             /// <summary>声波到达的时刻。</summary>
             public readonly float Arrival;
 
-            public Response(int index, MergePartyItem item, float x, float y, float arrival)
+            public Response(int index, int cell, float x, float y, float arrival)
             {
                 Index = index;
-                Item = item;
+                Cell = cell;
                 X = x;
                 Y = y;
                 Arrival = arrival;
@@ -92,17 +75,19 @@ namespace GameLogic
         /// <summary>按声波到达的先后排列。</summary>
         public IReadOnlyList<Response> Responses { get; }
 
-        public MergePartyPlan(MergePartyTimes times, int columns, int rows, int source, IReadOnlyList<MergePartyItem> items)
+        /// <param name="source">触发格。</param>
+        /// <param name="cells">要升级的格子。</param>
+        public MergePartyPlan(MergePartyTimes times, int columns, int rows, int source, IReadOnlyList<int> cells)
         {
             Times = times;
             (X, Y) = Center(source, columns);
             BoardRight = BOARD_LEFT + CELL * columns;
             BoardBottom = BOARD_TOP + CELL * rows;
             Radius = Distance(Math.Max(X - BOARD_LEFT, BoardRight - X), Math.Max(Y - BOARD_TOP, BoardBottom - Y));
-            Responses = items.Select((item, index) =>
+            Responses = cells.Select((cell, index) =>
             {
-                var (x, y) = Center(item.Cell, columns);
-                return new Response(index, item, x, y, times.WaveStart + times.Wave * Distance(x - X, y - Y) / Radius);
+                var (x, y) = Center(cell, columns);
+                return new Response(index, cell, x, y, times.WaveStart + times.Wave * Distance(x - X, y - Y) / Radius);
             }).OrderBy(response => response.Arrival).ToArray();
         }
 
@@ -113,19 +98,6 @@ namespace GameLogic
             while (count < Responses.Count && age >= Responses[count].Arrival + Times.SwapDelay)
                 count++;
             return count;
-        }
-
-        /// <summary>
-        /// 派对之前的一条事件（合成、解遮罩、掉落）落地后，它涉及的格子在中间棋盘上的样子，交给 <see cref="IMergeStageRun.Play"/>：
-        /// 合成后源格空着，等掉落飞来；解开或掉落的棋子还要升级时，先显示升级前的。
-        /// </summary>
-        public static MergeStageCell[] BoardAfter(IReadOnlyList<MergeEvent> events, int index)
-        {
-            var item = events[index];
-            if (item.Kind == MergeEventKind.PiecesMerged)
-                return new[] { MergeStageCell.Empty(item.Source), new MergeStageCell(item.Target, item.Piece) };
-            return events.Where(other => other.Kind == MergeEventKind.PartyPieceUpgraded && other.Target == item.Target)
-                .Select(other => new MergeStageCell(other.Target, other.UpgradedFrom)).ToArray();
         }
 
         private static (float X, float Y) Center(int cell, int columns) =>
