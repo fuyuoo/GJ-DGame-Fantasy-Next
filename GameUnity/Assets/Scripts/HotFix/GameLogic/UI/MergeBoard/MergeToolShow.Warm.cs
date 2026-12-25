@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 
 namespace GameLogic
@@ -65,7 +66,8 @@ namespace GameLogic
                 };
                 for (int row = 1; row <= 3; row++)
                     events.Add(new MergeEvent(MergeEventKind.ButterflyFilled, row * 2 * m_columns, row * 2 * m_columns, styler, 0));
-                PrepareButterfly(MergeToolButterflyPlan.Of(m_columns, events, _ => styler, _ => styler), butterfly);
+                PrepareButterfly(MergeToolButterflyPlan.Of(m_columns, m_rows, events, _ => styler, _ => styler, TbMergeToolConfig.ShowSpeed),
+                    butterfly);
                 await Walk(m_butterfly.Seconds, DrawButterfly);
             }
             if (m_warming && butterfly != 0)

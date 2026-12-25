@@ -72,6 +72,7 @@ namespace GameLogic
         private Action<MergeStageCell[]> m_show;
         private int m_nextStep;
         private Vector2 m_stageHome;
+        private bool m_closing;
 
         /// <summary>在播。</summary>
         internal bool Playing => gameObject.activeSelf && !m_warming;
@@ -143,7 +144,12 @@ namespace GameLogic
             gameObject.SetActive(true);
             var done = new UniTaskCompletionSource();
             DOVirtual.Float(0, seconds, seconds, time => evaluate(time)).SetEase(Ease.Linear)
-                .SetTarget(this).SetLink(gameObject).OnKill(() => done.TrySetResult());
+                .SetTarget(this).SetLink(gameObject).OnKill(() =>
+                {
+                    // 关页不算播完：等棋盘页随后取消，否则会去刷新正在销毁的棋盘。
+                    if (!m_closing)
+                        done.TrySetResult();
+                });
             try
             {
                 evaluate(0);
@@ -170,6 +176,7 @@ namespace GameLogic
             m_warming = false;
             m_rectToolStage.anchoredPosition = m_stageHome;
             m_rectToolStage.localScale = m_stageScale;
+            CarryInFront(false);
             foreach (var eye in m_eyes)
                 eye.Hide();
             m_textToolCombo.gameObject.SetActive(false);
@@ -182,6 +189,7 @@ namespace GameLogic
         // 关页：声音不随节点销毁。
         protected override void OnDestroy()
         {
+            m_closing = true;
             DOTween.Kill(this);
             m_sound?.Stop();
             ReleaseClips();

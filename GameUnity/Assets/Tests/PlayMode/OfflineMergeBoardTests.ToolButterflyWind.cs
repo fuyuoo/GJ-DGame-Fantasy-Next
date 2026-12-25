@@ -37,7 +37,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 补一件、补三件和有一件入仓：造型机在选中的 3×3 区域里绕行；旋风出现前卷入的棋子还在格子里，出现后格子一直空着；
     /// 没被扣的飞回原格，产物逐件落在各自的格子上，第一件与每件之间的间隔、全长都与时长表一致；入仓的飞到临时奖励仓入口，
-    /// 之后件数才加一。播完后与逻辑状态一致，没有残留。
+    /// 之后件数才加一。信息栏按步换说明；目标订单已经齐了的那件，星光到达后才从勾换成底。播完后与逻辑状态一致，没有残留。
     /// </summary>
     [UnityTest]
     public IEnumerator ToolPlayCarriesTheStylerToTheArea() => Run(CycloneSteps());
@@ -48,13 +48,15 @@ public sealed partial class OfflineMergeBoardTests
         yield return OnToolSampleBoard("cyclone-one", CycloneOneRules,
             (session, _) => WatchCyclone(session, MergeToolSampleData.ButterflyWindOneEvents, 4.45f, "补一件"));
         yield return OnToolSampleBoard("cyclone-three", CycloneThreeRules,
-            (session, _) => WatchCyclone(session, MergeToolSampleData.ButterflyWindThreeEvents, 4.74f, "补三件"));
+            (session, _) => WatchCyclone(session, MergeToolSampleData.ButterflyWindThreeEvents, 4.74f, "补三件", (43, 4f), (58, 4.145f)));
         // 四件比三件多一个间隔。
         yield return OnToolSampleBoard("cyclone-depot", CycloneDepotRules,
             (session, _) => WatchCyclone(session, MergeToolSampleData.ButterflyWindDepotEvents, 4.88f, "有一件入仓"));
     }
 
-    private static IEnumerator WatchCyclone(IMergeBoardSession session, MergeEvent[] events, float seconds, string what)
+    /// <param name="ticks">目标订单已经齐了的那件在哪一格，和补给这张订单的星光何时到达。</param>
+    private static IEnumerator WatchCyclone(IMergeBoardSession session, MergeEvent[] events, float seconds, string what,
+        params (int Cell, float Star)[] ticks)
     {
         var board = IntroBoard();
         var before = session.State.Cells.ToArray();
@@ -64,6 +66,14 @@ public sealed partial class OfflineMergeBoardTests
             MergeToolSampleData.ButterflyWindCenter / MergeToolSampleData.Columns + 0.5f);
         var landed = new float[fills.Length];
         bool carried = false, returned = false;
+        // 分步说明按 spec #607 的时刻表：锁定一件写棋子名，多件写件数；最后一件命中后 0.56/1.2 秒写补齐几件。
+        var notes = new (float Time, string Text)[]
+        {
+            (0, G.R(51000872)),
+            (1.22f, fills.Length == 1 ? G.R(51000874, G.R(TbMergePieceConfig.DataMap[fills[0].Piece].NameTextId)) : G.R(51000875, fills.Length)),
+            (CYCLONE_BEGIN, G.R(51000876, swept.Length, swept.Count(item => item.SweptAway))),
+            (CYCLONE_FIRST + (fills.Length - 1) * CYCLONE_EACH + 0.467f, G.R(51000879, G.R(51000881), fills.Length))
+        };
         // 每帧固定推进六十分之一秒，量到的时刻不受机器快慢影响。
         Time.captureFramerate = TOOL_SAMPLE_FPS;
         try
@@ -82,6 +92,20 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 foreach (var fill in fills.Where(fill => fill.Target >= 0 && age < seconds - CYCLONE_SLACK))
                     Assert.That(IconName(fill.Target), Is.Not.EqualTo(PieceIcon(fill.Piece)), $"{what}：第 {age:0.00} 秒没有提前露出产物");
+
+                // 合体后到起飞，造型机画在蝴蝶前面，其余时候在后面。
+                if (Mathf.Min(Mathf.Abs(age - 0.43f), Mathf.Abs(age - 0.72f)) > CYCLONE_SLACK)
+                {
+                    Assert.That(Find("m_rectToolMovers").transform.GetSiblingIndex() > Find("m_rectToolWings").transform.GetSiblingIndex(),
+                        Is.EqualTo(age is > 0.43f and < 0.72f), $"{what}：第 {age:0.00} 秒造型机与蝴蝶的先后");
+                }
+                if (notes.All(note => Mathf.Abs(age - note.Time) > CYCLONE_SLACK) && age > 0)
+                    Assert.That(Shown("m_textGuideNote"), Is.EqualTo(notes.Last(note => note.Time < age).Text), $"{what}：第 {age:0.00} 秒信息栏");
+                foreach (var (cell, star) in ticks)
+                {
+                    if (Mathf.Abs(age - star) > CYCLONE_SLACK && age < seconds - CYCLONE_SLACK)
+                        Assert.That(OrderTick(cell).activeInHierarchy, Is.EqualTo(age < star), $"{what}：第 {age:0.00} 秒第 {cell} 格的勾等星光到达才换底");
+                }
 
                 if (age is > 2.3f and < 2.9f)
                 {
@@ -210,8 +234,6 @@ public sealed partial class OfflineMergeBoardTests
         Vector2.Scale(Find("m_rectToolStage").transform.InverseTransformPoint(world), new Vector2(1, -1)) / MergeToolWindPlan.CELL;
 
     private static int CellAt(Vector2 at) => Mathf.FloorToInt(at.y) * MergeToolSampleData.Columns + Mathf.FloorToInt(at.x);
-
-    private static string PieceIcon(int piece) => piece == 0 ? null : TbMergePieceConfig.DataMap[piece].Icon;
 
     // 入口只是提前出现、还没有棋子时，件数是收起的。
     private static int CycloneDepot()

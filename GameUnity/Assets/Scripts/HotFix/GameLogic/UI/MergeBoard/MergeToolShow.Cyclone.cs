@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 using static GameLogic.MergeToolWindPlan;
 
@@ -182,7 +183,7 @@ namespace GameLogic
             }
             foreach (int cell in new[] { center - m_columns - 1, center - m_columns + 1, -1 })
                 events.Add(new MergeEvent(MergeEventKind.ButterflyFilled, center, cell, styler, 0));
-            return MergeToolButterflyPlan.Of(m_columns, events, _ => styler, _ => styler);
+            return MergeToolButterflyPlan.Of(m_columns, m_rows, events, _ => styler, _ => styler, TbMergeToolConfig.ShowSpeed);
         }
     }
 }

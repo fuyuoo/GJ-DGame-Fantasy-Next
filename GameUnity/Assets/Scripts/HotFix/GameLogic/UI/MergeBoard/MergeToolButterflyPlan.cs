@@ -23,7 +23,7 @@ namespace GameLogic
         /// <summary>吸合前多久，几件材料亮起标记、从棋盘格换到表现层上画。</summary>
         public const float GATHER_LEAD = 0.42f;
 
-        /// <summary>开始吸合后多久磁铁消失、蝴蝶俯冲、命中。</summary>
+        /// <summary>开始吸合后多久蝴蝶俯冲、命中。</summary>
         public const float DIVE_BEGIN = 1.41f;
         public const float DIVE_END = 1.92f;
 
@@ -216,7 +216,25 @@ namespace GameLogic
             }
         }
 
+        /// <summary>信息栏的分步说明，到下一句前一直显示。</summary>
+        internal enum Step
+        {
+            /// <summary>起手，四种用法各一句。</summary>
+            Start,
+            /// <summary>锁定要补的件。</summary>
+            Locked,
+            /// <summary>蝶加造型机：旋风出现。</summary>
+            Swept,
+            /// <summary>蝶加磁铁：开始吸合。</summary>
+            Pulled,
+            /// <summary>蝶加磁铁：蝴蝶俯冲。</summary>
+            Dive,
+            /// <summary>补齐。</summary>
+            Filled
+        }
+
         private readonly List<Fill> m_fills = new();
+        private readonly List<(float Time, Step Step)> m_notes = new();
         private readonly List<Flight> m_flights = new();
         private readonly List<Pull> m_pulls = new();
         private readonly List<Impact> m_impacts = new();
@@ -260,6 +278,9 @@ namespace GameLogic
         /// <summary>要播的声音，按时间先后。</summary>
         public IReadOnlyList<MergeToolCue> Cues => m_cues;
 
+        /// <summary>信息栏的分步说明，按时间先后。</summary>
+        public IReadOnlyList<(float Time, Step Step)> Notes => m_notes;
+
         /// <summary>最后一声和弦，开始收尾。</summary>
         public float Finish => m_fills[^1].When + 0.56f / Speed;
 
@@ -267,12 +288,13 @@ namespace GameLogic
         public float Seconds => Finish + 0.67f / Speed;
 
         /// <param name="columns">棋盘列数。</param>
+        /// <param name="rows">棋盘行数。</param>
         /// <param name="events">这条道具指令的全部事件。</param>
         /// <param name="shownPiece">一格上现在显示的棋子，单蝶、双蝶由它知道材料是什么。</param>
         /// <param name="lowerLevel">由合成结果查合成它的棋子。</param>
         /// <param name="speed">配置的动画速度，只用于蝶加造型机。</param>
-        public static MergeToolButterflyPlan Of(int columns, IReadOnlyList<MergeEvent> events, Func<int, int> shownPiece,
-            Func<int, int> lowerLevel, float speed = 1)
+        public static MergeToolButterflyPlan Of(int columns, int rows, IReadOnlyList<MergeEvent> events, Func<int, int> shownPiece,
+            Func<int, int> lowerLevel, float speed)
         {
             var used = events[0];
             if (used.ToolEffect is not (MergeToolEffect.Butterfly or MergeToolEffect.TwinButterfly or MergeToolEffect.ButterflyMagnet
@@ -310,7 +332,7 @@ namespace GameLogic
                 float when = pulls ? plan.PullStart + DIVE_END : wind ? plan.Wind.Products[i].Land : flight.End;
                 int from = pulls ? plan.m_pulls[^1].Pair.Result : wind ? 0 : shownPiece(item.Source);
                 plan.m_fills.Add(new Fill(item.Target, from, item.Piece, item.FilledOrderId, when, plan.Speed,
-                    plan.Caption(columns, item.Target, when)));
+                    plan.Caption(columns, rows, item.Target, when)));
                 plan.m_impacts.Add(new Impact(when, item.Target, 1.04f + i * 0.12f, i));
                 int sound = Math.Min(i, FILL_SOUNDS - 1);
                 cues.Add(new MergeToolCue(when, wind ? MergeToolSound.ButterflyWindFill : MergeToolSound.ButterflyFill, sound));
@@ -325,6 +347,17 @@ namespace GameLogic
             }
             cues.Add(new MergeToolCue(plan.Finish, MergeToolSound.Chime));
             cues.Sort((a, b) => a.Time.CompareTo(b.Time));
+            var notes = plan.m_notes;
+            notes.Add((0, Step.Start));
+            notes.Add((plan.m_flights[0].Scan - 0.14f, Step.Locked));
+            if (wind)
+                notes.Add((plan.Wind.Begin, Step.Swept));
+            if (pulls)
+            {
+                notes.Add((plan.PullStart, Step.Pulled));
+                notes.Add((plan.PullStart + 1.47f, Step.Dive));
+            }
+            notes.Add((plan.Finish, Step.Filled));
             return plan;
         }
 
@@ -356,14 +389,14 @@ namespace GameLogic
         }
 
         // 先试棋子上方，再试下方；和前面的飘字同时出现又挤在一起就不飘。进临时奖励仓的不飘。
-        private (float X, float Y)? Caption(int columns, int cell, float when)
+        private (float X, float Y)? Caption(int columns, int rows, int cell, float when)
         {
             if (cell < 0)
                 return null;
             float x = Math.Clamp(cell % columns + 0.5f, 1.09f, columns - 1.09f), top = cell / columns + 0.5f;
             foreach (float y in new[] { top, top + 1.82f })
             {
-                if (y is < 1.3f or > 9.12f)
+                if (y < 1.3f || y > rows + 0.12f)
                     continue;
                 if (!m_fills.Exists(other => other.Captioned && Math.Abs(other.When - when) * Speed < 0.66f &&
                                              Math.Abs(other.CaptionX - x) < 1.75f && Math.Abs(other.CaptionY - y) < 0.88f))

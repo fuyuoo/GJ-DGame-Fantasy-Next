@@ -310,6 +310,88 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 骨骼数据还在读时切后台、恢复快照、关页、换天：晚到的结果只给还在的卡用，其余归还；从订单卡出现到角色出现，
+    /// 每一帧要么没有角色，要么是自己的角色，出现后不再变空。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator OrderCardsWaitForTheirOwnRoles() => Run(OnOrderRulesBoard(OrderCardsWaitForTheirOwnRolesSteps));
+
+    private static IEnumerator OrderCardsWaitForTheirOwnRolesSteps(IMergeBoardSession session)
+    {
+        yield return WaitForVisibleOrderRoles("开局");
+        yield return CloseBoard();
+        using var fallbacks = new RoleFallbacks();
+        var baseline = OrderRoleRefs();
+        foreach (var (what, interrupt) in Interruptions(session).Append(("关页", null)))
+        {
+            ForgetOrderRoles();
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => Exists("MergeOrder0"), $"{what}：订单卡建好");
+            // 资源两三帧就到，之后在读骨骼数据。
+            yield return WatchOrderRoles(session, what, 4);
+            Assert.That(OrderCards().Any(card => OrderCardVisible(card.gameObject) && CardRole(card.gameObject) == null), Is.True, $"{what}：还有角色没读完");
+            if (interrupt != null)
+            {
+                interrupt();
+                yield return WatchOrderRoles(session, what);
+            }
+            yield return CloseBoard();
+            yield return WaitFor(() => baseline.Keys.Sum(SkeletonDataRefs) == baseline.Values.Sum(), $"{what}：引用都归还");
+            Assert.That(SceneOrderRoles(), Is.Empty, $"{what}：关页后没有角色");
+        }
+
+        GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+        yield return OpenBoard(session, "重新打开棋盘页");
+        yield return FastClaimAndOpenNewDay(session);
+        Assert.That(SceneOrderRoles(), Is.Empty, "前一天的角色都收走了");
+        ForgetOrderRoles();
+        yield return WaitFor(() => OrderCards().Length > 0, "新一天的订单卡建好", 10);
+        yield return WatchOrderRoles(session, "换天");
+        yield return WaitForIdle();
+        yield return AssertNewDayRoles(session, "换天后");
+        Assert.That(fallbacks.Count, Is.Zero, "都在工作线程解析，没有退回主线程");
+
+        static IEnumerator CloseBoard()
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
+        }
+    }
+
+    // 逐帧看到视口内的订单卡都有角色为止，最多看 frames 帧。
+    private static IEnumerator WatchOrderRoles(IMergeBoardSession session, string what, int frames = int.MaxValue)
+    {
+        var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
+        var seen = new HashSet<string>();
+        for (float deadline = Time.realtimeSinceStartup + 10; frames > 0; frames--)
+        {
+            Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), $"{what}：角色出现");
+            var cards = OrderCards();
+            foreach (var card in cards)
+            {
+                var graphic = CardRole(card.gameObject);
+                int orderId = orderIds[int.Parse(card.name.Substring("MergeOrder".Length))];
+                if (graphic == null)
+                    Assert.That(seen, Has.No.Member(card.name), $"{what}：订单 {orderId} 的角色出现后不变空");
+                else
+                    Assert.That(graphic.skeletonDataAsset.name, Is.EqualTo(RoleOf(orderId).SkeletonData), $"{what}：订单 {orderId} 只露出自己的角色");
+                if (graphic != null)
+                    seen.Add(card.name);
+            }
+            if (cards.Length > 0 && cards.Where(card => OrderCardVisible(card.gameObject)).All(card => seen.Contains(card.name)))
+                yield break;
+            yield return null;
+        }
+    }
+
+    /// <summary>让订单角色的骨骼数据回到没读过的样子；场景里不能有角色在用。</summary>
+    private static void ForgetOrderRoles()
+    {
+        foreach (var asset in Resources.FindObjectsOfTypeAll<SkeletonDataAsset>().Where(asset => asset.name.StartsWith("ani_role_")))
+            asset.Clear();
+    }
+
+    /// <summary>
     /// 帧耗与内存取样（不做断言，供前后对比）：正式配置首日开局，打开 GM 离线棋盘页、等空闲后取 300 帧，
     /// 再关开 3 次后同样取样。结果写进截图目录的 <c>order-role-perf-*.txt</c>，并附同一局面的截图。
     /// </summary>
