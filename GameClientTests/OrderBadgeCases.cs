@@ -5,7 +5,8 @@ using static GameLogic.MergeOrderBadge;
 
 /// <summary>
 /// 棋盘格的订单标记（spec #607、票 #636）：只标订单保留的格子，一共要两件、只齐一件的画勾，其余垫底；
-/// 始终按最新逻辑状态，只有显示的棋子还没换成逻辑上的棋子的格子先不标。
+/// 标哪些格子始终按最新逻辑状态，只有显示的棋子还没换成逻辑上的棋子的格子先不标；画勾还是垫底也按最新逻辑状态，
+/// 只有蝴蝶正在补的订单按卡上显示的进度（票 #612）。
 /// </summary>
 internal static class OrderBadgeCases
 {
@@ -14,6 +15,7 @@ internal static class OrderBadgeCases
         (nameof(OrderBadgeMarksOnlyReservedPieces), OrderBadgeMarksOnlyReservedPieces),
         (nameof(OrderBadgeTicksHalfOfAPair), OrderBadgeTicksHalfOfAPair),
         (nameof(OrderBadgeFollowsTheLogicDuringAStage), OrderBadgeFollowsTheLogicDuringAStage),
+        (nameof(OrderBadgeWaitsForTheButterflyToReachTheOrder), OrderBadgeWaitsForTheButterflyToReachTheOrder),
         (nameof(OrderBadgeFreesDeliveredAndMarksRefilledOrders), OrderBadgeFreesDeliveredAndMarksRefilledOrders),
         (nameof(OrderBadgeWaitsForTheNewDay), OrderBadgeWaitsForTheNewDay),
         (nameof(OrderBadgeHidesWhileThePieceIsLifted), OrderBadgeHidesWhileThePieceIsLifted)
@@ -132,6 +134,38 @@ internal static class OrderBadgeCases
             stage.Run.Complete();
             AssertBadges(board, [Ready, Ready, None], "整段结束");
             Check.True(board.View.Data.Orders[0].Ready, "结束后订单卡凑齐");
+        }
+    }
+
+    /// <summary>
+    /// 第一张要 5 和 3，第二张要一件 5；场上两件 5，发夹把 2 升成 3 补给第一张。底先给已经可交付的第二张，第一张那件 5 画勾：
+    /// 发夹生效和 3 显示出来时都不变，放行后才换成底。中途跳到终态时直接显示结果。
+    /// </summary>
+    private static void OrderBadgeWaitsForTheButterflyToReachTheOrder()
+    {
+        foreach (bool skipped in new[] { false, true })
+        {
+            var board = Open(5, $"{Butterfly}N 2N 0E 5N 5N", [[new(Plain, 1), new(3, 1)], [new(Plain, 1)]]);
+            AssertBadges(board, [None, None, None, Ready, Tick], "使用以前");
+            var stage = new StageCases.TimelineStage { LocksBoard = true, DelaysDeliverable = true };
+            board.View.Stage = stage;
+            Check.True(board.Session.TrySubmit(MergeCommand.UseButterfly(0, 1), out _), "发夹生效");
+            Check.Equal(3, board.Session.State.Cells[1], "逻辑上已经补齐");
+            AssertBadges(board, [None, None, None, Ready, Tick], "生效后：仍画勾");
+            if (skipped)
+            {
+                board.Logic.SkipToLatest();
+                board.Logic.Refresh();
+                AssertBadges(board, [None, Ready, None, Ready, Ready], "跳到终态");
+                continue;
+            }
+            for (int i = 0; i < stage.Run.Events.Count; i++)
+                stage.Run.Land(i);
+            AssertBadges(board, [None, Ready, None, Ready, Tick], "补上的棋子显示出来：订单还没收到，仍画勾");
+            stage.Run.ReleaseOrder(First, 3);
+            AssertBadges(board, [None, Ready, None, Ready, Ready], "放行后换成底");
+            stage.Run.Complete();
+            AssertBadges(board, [None, Ready, None, Ready, Ready], "整段结束");
         }
     }
 

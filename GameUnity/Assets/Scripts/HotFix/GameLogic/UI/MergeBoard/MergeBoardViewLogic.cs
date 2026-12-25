@@ -196,8 +196,10 @@ namespace GameLogic
         // 推迟期间因放行而凑齐的订单（见 ReleaseOrder）：卡上已经亮起，排序仍按没凑齐算；不再推迟时清空。
         private readonly HashSet<int> m_releasedOrders = new();
         // 订单保留的格子各自的标记，只对这一个逻辑状态成立；状态随指令整个换掉，时间结算不改棋子和订单。
+        // 整段表现推迟可交付反馈期间还随放行变，不能沿用。
         private readonly List<(int Cell, MergeOrderBadge Badge)> m_badges = new();
         private IMergeQuery m_badgeState;
+        private bool m_badgesDelayed;
         // 订单栏排列用：第几次重算，以及各订单是否凑齐、从第几次重算起是这样、是否先显示为没凑齐再凑齐（见 SortOrders）。
         private long m_orderRefresh;
         private readonly Dictionary<int, (bool Ready, long Since, bool Promoted)> m_orderReady = new();
@@ -688,7 +690,7 @@ namespace GameLogic
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
         /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，排序随之不变，结束后的重算才标“刚变为可交付”；
         /// 逐件放行的订单（<see cref="ReleaseOrder"/>）先更新数量，凑齐时先标，排序仍不变。
-        /// 只有棋盘格的订单底板照策划版不推迟，见 <see cref="ShowOrderBadges"/>。
+        /// 棋盘格的订单底板照策划版不推迟，只有蝴蝶正在补的订单例外，见 <see cref="JudgeOrderBadges"/>。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -768,13 +770,16 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 棋盘格的订单底板：只标订单保留（<see cref="MergeOrders.Reserve"/>）的格子，始终按最新逻辑状态，不受整段表现推迟可交付反馈影响；
-        /// 显示的棋子还没换成逻辑上的棋子的格子先不标，换图后的那次重算再标。逻辑状态没变时沿用上次算好的。
+        /// 棋盘格的订单底板：只标订单保留（<see cref="MergeOrders.Reserve"/>）的格子，标哪些格子始终按最新逻辑状态；
+        /// 显示的棋子还没换成逻辑上的棋子的格子先不标，换图后的那次重算再标。逻辑状态没变时沿用上次算好的，
+        /// 整段表现推迟可交付反馈期间会逐件放行，每次都重新算，结束后的那次也重新算。
         /// </summary>
         private void ShowOrderBadges(MergeBoardViewData data, IMergeQuery now)
         {
-            if (!ReferenceEquals(m_badgeState, m_session.State))
+            bool delayed = m_queue.DelaysDeliverable;
+            if (delayed || m_badgesDelayed || !ReferenceEquals(m_badgeState, m_session.State))
             {
+                m_badgesDelayed = delayed;
                 m_badgeState = m_session.State;
                 m_badges.Clear();
                 JudgeOrderBadges(now);
@@ -789,6 +794,7 @@ namespace GameLogic
         /// <summary>
         /// 保留的格子垫底；一共要两件、只齐了一件的订单，那一件改画勾（策划版 <c>board.js</c> 的 <c>partialOrderCells</c>）。
         /// 同款被几张订单要时，按分配次序先把底给已经可交付的订单，数量用完后剩下的才画勾。
+        /// 齐了几件按最新逻辑状态；蝴蝶正在补的订单按卡上显示的进度，放行后才从画勾换成垫底。
         /// </summary>
         private void JudgeOrderBadges(IMergeQuery now)
         {
@@ -799,12 +805,15 @@ namespace GameLogic
             foreach (int index in MergeOrders.Active(rules, now))
             {
                 var needs = MergeOrders.Needs(rules, now, orderIds[index]);
-                var progress = MergeGame.OrderProgress(rules, now, orderIds[index]);
+                var latest = MergeGame.OrderProgress(rules, now, orderIds[index]);
+                (IReadOnlyList<int> Owned, bool Complete) progress = (latest.Owned, latest.Deliverable);
+                if (m_queue.Fills(orderIds[index]) && m_orderProgress.TryGetValue(orderIds[index], out var shown))
+                    progress = shown;
                 int needed = 0, present = 0, half = 0;
                 for (int i = 0; i < needs.Count; i++)
                 {
                     var need = needs[i];
-                    if (progress.Deliverable)
+                    if (progress.Complete)
                         plates[need.PieceId] = plates.GetValueOrDefault(need.PieceId) + need.Count;
                     // 两个需求项是同一种棋子时，已有的先算给前一项。
                     int owned = progress.Owned[i];
