@@ -6,6 +6,7 @@ using DGame;
 using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
+using static GameLogic.PlannerMotion;
 
 namespace GameLogic
 {
@@ -148,11 +149,10 @@ namespace GameLogic
             m_tfAssistSparks.gameObject.SetActive(burst < 1f);
             if (burst < 1f)
             {
-                float spread = 1f - Mathf.Pow(1f - burst, 3f);
-                m_imgAssistRing.rectTransform.sizeDelta = Vector2.one * (m_settings.RingFrom + m_settings.RingGrow * spread);
+                m_imgAssistRing.rectTransform.sizeDelta = Vector2.one * (m_settings.RingFrom + m_settings.RingGrow * OutCubic(burst));
                 Fade(m_imgAssistRing, 1f - burst * burst);
                 for (int i = 0; i < m_sparks.Length; i++)
-                    ShowSpark(m_sparks[i], i, burst, spread);
+                    ShowSpark(m_sparks[i], i, burst);
             }
             for (int i = 0; i < m_glints.Length; i++)
             {
@@ -161,18 +161,14 @@ namespace GameLogic
             }
         }
 
-        // 策划版 flare：星点按黄金角散开，边飞边落、转动，先大后小。
-        private void ShowSpark(Image spark, int index, float progress, float spread)
+        private void ShowSpark(Image image, int index, float progress)
         {
-            float angle = index * 2.4f + 0.43f;
-            float radius = spread * m_settings.SparkDistance * (0.48f + 0.7f * Noise(index + 14));
-            var rect = spark.rectTransform;
-            rect.anchoredPosition = new Vector2(Mathf.Cos(angle) * radius,
-                -Mathf.Sin(angle) * radius * 0.77f - 37f * progress * progress);
-            rect.localScale = Vector3.one *
-                ((0.26f + Noise(index + 90) * 0.54f) * Mathf.Pow(Mathf.Sin(Mathf.PI * progress), 0.55f));
-            rect.localRotation = Clockwise(progress * 1.6f + index);
-            Fade(spark, 1f - progress * progress);
+            var spark = SparkAt(index, progress, m_settings.SparkDistance);
+            var rect = image.rectTransform;
+            rect.anchoredPosition = new Vector2(spark.Position.x, -spark.Position.y);
+            rect.localScale = Vector3.one * spark.Scale;
+            rect.localRotation = Clockwise(spark.Angle);
+            Fade(image, spark.Alpha);
         }
 
         private void ShowNotice(bool clear)
@@ -279,17 +275,6 @@ namespace GameLogic
         private partial void OnClickAssistIdleBtn() => m_tap?.Invoke();
         private partial void OnClickAssistReadyBtn() => m_tap?.Invoke();
         private partial void OnClickAssistNoticeBtn() => m_tap?.Invoke();
-
-        // 以下照策划版 base.js。画布的角度以顺时针为正。
-        private static Quaternion Clockwise(float radians) => Quaternion.Euler(0f, 0f, -radians * Mathf.Rad2Deg);
-
-        private static float Spring(float t) => 1f + 2.55f * Mathf.Pow(t - 1f, 3f) + 1.55f * (t - 1f) * (t - 1f);
-
-        private static float Noise(int seed)
-        {
-            double value = Math.Sin(seed * 345.618 + 15) * 4528.14 % 1;
-            return (float)((value + 1) % 1);
-        }
 
         private static void Fade(Image image, float alpha)
         {

@@ -1,7 +1,6 @@
-using System;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using static GameLogic.PlannerMotion;
 
 namespace GameLogic
 {
@@ -28,9 +27,6 @@ namespace GameLogic
         private static readonly Color s_flight = StarLights.Rgb(0xfff3a1);
         private static readonly Color s_flash = StarLights.Rgb(0xffce51), s_flashCore = StarLights.Rgb(0xfffada);
         private static readonly Color s_flashRing = StarLights.Rgb(0xfff3aa), s_flashRay = StarLights.Rgb(0xfff9d6);
-        // 策划版 rand 的前 128 个值。
-        private static readonly float[] s_noise = Enumerable.Range(0, 128)
-            .Select(i => (float)((Math.Sin(i * 345.618 + 15) * 4528.14 % 1 + 1) % 1)).ToArray();
 
         private void Draw(float t)
         {
@@ -123,14 +119,14 @@ namespace GameLogic
                 m_under.Triangle(Vector2.zero, new Vector2(-48, -460), new Vector2(48, -460), s_ray, s_rayEnd, s_rayEnd);
             }
             m_under.Home();
-            m_under.Ring(x, y, 260 + 640 * Out(Step(0.04f, 0.56f, t)), 1 - Smooth(0.11f, 0.56f, t));
+            m_under.Ring(x, y, 260 + 640 * OutCubic(Step(0.04f, 0.56f, t)), 1 - Smooth(0.11f, 0.56f, t));
             Flare(m_under, x, y, Step(0.06f, 1.04f, t), 24, 510);
             for (int i = 0; i < 16; i++)
             {
-                float q = Step(0.1f + 0.21f * s_noise[i], 1.32f + 0.65f * s_noise[i + 7], t);
+                float q = Step(0.1f + 0.21f * Noise(i), 1.32f + 0.65f * Noise(i + 7), t);
                 if (q is 0 or 1)
                     continue;
-                float angle = i * 2.4f, r = (220 + 250 * s_noise[i + 2]) * OutQuad(q);
+                float angle = i * 2.4f, r = (220 + 250 * Noise(i + 2)) * OutQuad(q);
                 m_under.Place(x + Mathf.Cos(angle) * r, y + Mathf.Sin(angle) * r - 90 * Mathf.Sin(Mathf.PI * q) + 201 * q * q,
                     Mathf.Sqrt(Mathf.Sin(Mathf.PI * q)), 1 - Smooth(0.68f, 1, q), angle + q * 6);
                 if (i % 3 == 0)
@@ -181,7 +177,7 @@ namespace GameLogic
             item.localScale = Vector3.one * (1 + grow * Mathf.Sin(Mathf.PI * Step(0, m_settings.LandSeconds, age)));
             var at = TargetOf(gift);
             if (age < 0.3f)
-                m_trail.Ring(at.x, at.y, 124 + 62 * Out(Step(0, 0.3f, age)), 1 - Smooth(0.05f, 0.3f, age));
+                m_trail.Ring(at.x, at.y, 124 + 62 * OutCubic(Step(0, 0.3f, age)), 1 - Smooth(0.05f, 0.3f, age));
             if (gift.Tool && age < m_plan.Times.ToolSettle)
                 DrawToolFlash(at.x, at.y, age);
         }
@@ -237,17 +233,14 @@ namespace GameLogic
             paint.Streak(x, y, toX, toY, 10, s_trailMiddle, s_trailHead, alpha);
         }
 
-        // 星点按黄金角散开，边飞边落、转动，先大后小。
         private static void Flare(MergeAssistPaint paint, float x, float y, float t, int count, float distance)
         {
             if (t is <= 0 or >= 1)
                 return;
-            float swell = Mathf.Pow(Mathf.Sin(Mathf.PI * t), 0.55f), spread = Out(t) * distance;
             for (int i = 0; i < count; i++)
             {
-                float angle = i * 2.4f + 0.43f, r = spread * (0.48f + 0.7f * s_noise[i + 14]);
-                paint.Twinkle(x + Mathf.Cos(angle) * r, y + Mathf.Sin(angle) * r * 0.77f + 37 * t * t,
-                    (0.26f + s_noise[i + 90] * 0.54f) * swell, 1 - t * t, t * 1.6f + i);
+                var spark = SparkAt(i, t, distance);
+                paint.Twinkle(x + spark.Position.x, y + spark.Position.y, spark.Scale, spark.Alpha, spark.Angle);
             }
         }
 
@@ -260,23 +253,5 @@ namespace GameLogic
             if (shown)
                 image.canvasRenderer.SetAlpha(alpha);
         }
-
-        // 画布的角度以顺时针为正。
-        private static Quaternion Clockwise(float radians) => Quaternion.Euler(0, 0, -radians * Mathf.Rad2Deg);
-
-        // 以下照策划版 base.js、board-motion.js、v3/motion.js。
-        private static float Step(float from, float to, float at) => Mathf.Clamp01((at - from) / (to - from));
-
-        private static float Smooth(float from, float to, float at)
-        {
-            float t = Step(from, to, at);
-            return t * t * (3 - 2 * t);
-        }
-
-        private static float Out(float t) => 1 - (1 - t) * (1 - t) * (1 - t);
-
-        private static float OutQuad(float t) => t * (2 - t);
-
-        private static float Spring(float t) => 1 + 2.55f * (t - 1) * (t - 1) * (t - 1) + 1.55f * (t - 1) * (t - 1);
     }
 }
