@@ -26,7 +26,7 @@ namespace GameLogic
         void Spray()
         {
             // 两个入口只开启一次喷雾。回到试色后必须再次确认并重新喷洒。
-            if (m_stage == Stage.Bottle && !m_submitting) Enter(Stage.Mist);
+            if (m_stage == Stage.Bottle && !m_submitting && CanTap()) Enter(Stage.Mist);
         }
 
         void PrepareCampaign()
@@ -96,9 +96,10 @@ namespace GameLogic
             Caption(m_textStarAlt, m_textStarAlt.rectTransform.anchoredPosition, 39, Color.white);
         }
 
-        // 顺着演出进来时，画面显出来以后才有“重新试色”。
-        void DrawRetry(bool shown, float y, float width)
+        // 顺着演出进来时，到能点的时刻才有“重新试色”；按下快门立刻收掉。
+        void DrawRetry(float y, float width)
         {
+            bool shown = CanTap();
             m_btnStarAlt.gameObject.SetActive(shown);
             if (shown) ShowPill(y, width, 88, 2, StarLights.Rgb(0x113737, .549f), StarLights.Rgb(0xfffce2, .812f), 1);
             else m_audience.Alt = null;
@@ -162,7 +163,7 @@ namespace GameLogic
                     break;
                 case Stage.Bottle:
                     m_title.Fade = m_toast.Fade = m_actionFade.alpha = frame.Panel;
-                    DrawRetry(!m_fadesIn || t >= style.BottleRetryAt, 2241, 329);
+                    DrawRetry(2241, 329);
                     break;
                 case Stage.Mist:
                     m_title.Fade = m_toast.Fade = m_actionFade.alpha = frame.Panel = 1 - style.BottleAway.Smooth(t);
@@ -176,8 +177,7 @@ namespace GameLogic
                     float flash = Leaving ? style.Flash.Smooth(left) : 0;
                     m_rimgSelfie.rectTransform.localScale = Vector3.one * ((width + style.FlashZoom * flash) * 1014 / 1015);
                     frame.Viewfinder = 1 - style.ViewfinderShrink * flash;
-                    // 按下快门，“重新试色”立刻收掉。
-                    DrawRetry(!Leaving && (!m_fadesIn || t >= style.PhotoRetryAt), 2187, 306);
+                    DrawRetry(2187, 306);
                     var shade = m_row.BackdropGradient;
                     (frame.Top, frame.Middle, frame.Bottom) =
                         (StarPhotoComposer.Hue(shade.Top), StarPhotoComposer.Hue(shade.Middle), StarPhotoComposer.Hue(shade.Bottom));

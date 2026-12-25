@@ -18,6 +18,10 @@ namespace GameLogic
         Vector2 m_actionSize;
 
         bool Leaving => m_leave != null;
+
+        /// <summary>现在接不接受点击：正在淡出时不接受；顺着演出进来的，要等到镜头的 <see cref="StarShowSettings.Shot.TapAt"/>。返回、跳过和关闭不用它。</summary>
+        internal bool CanTap() => !Leaving && !(m_fadesIn && m_style != null && m_seconds < m_style.TapAt);
+
         // 标题和说明的淡入进度，比画面淡入晚一点开始。
         bool Appears => m_fadesIn && m_style != null && m_style.Text.To > 0;
         float Appear => Appears ? m_style.Text.Smooth(m_seconds) : 1;

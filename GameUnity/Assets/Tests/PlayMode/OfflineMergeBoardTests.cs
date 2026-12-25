@@ -2310,6 +2310,7 @@ public sealed partial class OfflineMergeBoardTests
         IEnumerator PressSchedule(string name)
         {
             yield return null;
+            yield return WaitForStarTap(name);
             var button = Find(name);
             Assert.IsTrue(button.GetComponent<Button>().IsInteractable(), name);
             ScreenPointer.Press(ScreenCenter(button), button).Release();

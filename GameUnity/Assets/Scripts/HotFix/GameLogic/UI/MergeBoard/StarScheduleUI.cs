@@ -598,7 +598,7 @@ namespace GameLogic
 
         void Choose(int index)
         {
-            if (Leaving) return;
+            if (!CanTap()) return;
             if (m_stage == Stage.Fitting) { SelectShade(index); return; }
             if (m_stage == Stage.Training) { HitBeat(index); return; }
             if (m_stage == Stage.SideStage) { PickColor(index); return; }
@@ -618,7 +618,7 @@ namespace GameLogic
 
         private partial void OnClickStarActionBtn()
         {
-            if (Leaving) return;
+            if (!CanTap()) return;
             if (InAlbum)
             {
                 SavePhoto();
@@ -662,7 +662,7 @@ namespace GameLogic
 
         private partial void OnClickStarAltBtn()
         {
-            if (Leaving || Staying || Settling && m_develop) return;
+            if (!CanTap() || Staying || Settling && m_develop) return;
             if (m_stage is Stage.Bottle or Stage.Campaign)
             {
                 StopOverlays();
@@ -686,7 +686,7 @@ namespace GameLogic
 
         void Snap()
         {
-            if (Leaving || m_stage is not (Stage.Camera or Stage.Cheers or Stage.Selfie or Stage.Campaign) || m_submitting
+            if (!CanTap() || m_stage is not (Stage.Camera or Stage.Cheers or Stage.Selfie or Stage.Campaign) || m_submitting
                 || m_row.RequiresInk && m_ink == null) return;
             m_submitting = true;
             if (m_data.Board.Photograph(m_day, m_row.Choices[m_choice], m_ink))
