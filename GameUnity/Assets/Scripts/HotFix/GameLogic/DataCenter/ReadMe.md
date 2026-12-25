@@ -169,5 +169,5 @@ Client.Start(new DGameFantasyLog());
 - [ ] 一条推送只走业务订阅或原生 Handler 其中之一；登录 RPC 仍返回给原请求。
 - [ ] 业务消息每次收发只打印一次；框架日志通过 `DGameFantasyLog` 输出。
 - [ ] 两个热更程序集均生成并执行初始化器，三个配置中的框架程序集名称一致。
-- [ ] Unity 脚本编译无错误；PlayMode 用例 `DGame.Tests.FantasyPushTests.PushAcrossReconnectAndLoginRpc` 通过。
+- [ ] Unity 脚本编译无错误；联机 PlayMode 的自动续传用例（`OnlineMergeBoardTests.AutoResume.cs`）通过。
 - [ ] 连接实际业务服，确认能登录并收到服务器推送。

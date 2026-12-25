@@ -24,7 +24,7 @@ public sealed partial class MergeDropWeight : Luban.BeanBase
         PieceId = _buf.ReadInt();
         PieceId_Ref = null;
         Weight = _buf.ReadInt();
-        BubbleSeconds = _buf.ReadInt();
+        IsBubble = _buf.ReadBool();
     }
 
     public static MergeDropWeight DeserializeMergeDropWeight(ByteBuf _buf)
@@ -42,9 +42,9 @@ public sealed partial class MergeDropWeight : Luban.BeanBase
     /// </summary>
     public int Weight;
     /// <summary>
-    /// 气泡时限（秒）
+    /// 掉落时是否带气泡（0 或 1）
     /// </summary>
-    public int BubbleSeconds;
+    public bool IsBubble;
 
     public const int __ID__ = -468025217;
     public override int GetTypeId() => __ID__;
@@ -58,7 +58,7 @@ public sealed partial class MergeDropWeight : Luban.BeanBase
     {
         other.PieceId = PieceId;
         other.Weight = Weight;
-        other.BubbleSeconds = BubbleSeconds;
+        other.IsBubble = IsBubble;
     }
 
 
@@ -88,7 +88,7 @@ public sealed partial class MergeDropWeight : Luban.BeanBase
         return "{ "
         + "PieceId:" + PieceId + ","
         + "Weight:" + Weight + ","
-        + "BubbleSeconds:" + BubbleSeconds + ","
+        + "IsBubble:" + IsBubble + ","
         + "}";
     }
 }

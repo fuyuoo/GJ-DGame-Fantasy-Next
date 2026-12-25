@@ -11,7 +11,9 @@ namespace DGame.SharedGameplay
         Product = 1,
         Emitter = 2,
         Prerequisite = 3,
-        Resource = 4
+        Resource = 4,
+        /// <summary>道具棋子：不能合成、不可处置，可入包和进临时奖励仓。</summary>
+        Tool = 5
     }
 
     public enum PieceDisposal
@@ -70,6 +72,40 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>一组开局教学合成：两格的坐标（从 0 起）和两格上的棋子，方向为正向。</summary>
+    public readonly struct OpeningMerge
+    {
+        public int SourceX { get; }
+        public int SourceY { get; }
+        public int TargetX { get; }
+        public int TargetY { get; }
+        public int PieceId { get; }
+
+        public OpeningMerge(int sourceX, int sourceY, int targetX, int targetY, int pieceId)
+        {
+            SourceX = sourceX;
+            SourceY = sourceY;
+            TargetX = targetX;
+            TargetY = targetY;
+            PieceId = pieceId;
+        }
+    }
+
+    /// <summary>首件固定：<see cref="Day"/> 当天第一次点 <see cref="EmitterId"/> 时固定产出 <see cref="PieceId"/>。</summary>
+    public sealed class FirstEmission
+    {
+        public int Day { get; }
+        public int EmitterId { get; }
+        public int PieceId { get; }
+
+        public FirstEmission(int day, int emitterId, int pieceId)
+        {
+            Day = day;
+            EmitterId = emitterId;
+            PieceId = pieceId;
+        }
+    }
+
     /// <summary>GameConfig 杂项表。时间单位为秒，价格单位为钻石。</summary>
     public sealed class MergeSettings
     {
@@ -81,18 +117,34 @@ namespace DGame.SharedGameplay
         public int InitialStamina { get; }
         public int InitialGold { get; }
         public int InitialDiamond { get; }
-        public int BubbleExpirePieceId { get; }
-        public IReadOnlyList<int> BubbleReleasePrices { get; }
         public IReadOnlyList<int> SkipChargePrices { get; }
         public int SkipChargeMinPrice { get; }
         public int BackpackInitialSlots { get; }
         public int BackpackMaxSlots { get; }
         public int CommandTimeToleranceSeconds { get; }
+        /// <summary>同时在场的订单数上限。</summary>
+        public int ActiveOrderLimit { get; }
+        /// <summary>订单金币单价：每件 1 级棋子的金币，每高一级翻倍。</summary>
+        public int OrderGoldPerLevelOne { get; }
+        /// <summary>戳破气泡得到的金币。</summary>
+        public int BubblePopGold { get; }
+        /// <summary>第 1 天的教学合成，按先后排列；空为没有。</summary>
+        public IReadOnlyList<OpeningMerge> OpeningMerges { get; }
+        /// <summary>null 为没有这条规则。</summary>
+        public FirstEmission FirstEmission { get; }
+        /// <summary>升级派对开放日：经营日不小于它才触发。</summary>
+        public int PartyUnlockDay { get; }
+        /// <summary>升级派对触发等级：拖动合成的结果不小于它，每个等级触发一次，所有链共用。</summary>
+        public int PartyTriggerLevel { get; }
+        /// <summary>升级派对目标等级：低于它的普通产品升到这一级，链不够高时到链顶。</summary>
+        public int PartyTargetLevel { get; }
 
         public MergeSettings(int staminaMax, int staminaRecoverSeconds, int emitterStaminaCost,
-            int autoEmitterStaminaCost, int initialStamina, int initialGold, int initialDiamond, int bubbleExpirePieceId,
-            IReadOnlyList<int> bubbleReleasePrices, IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice,
-            int backpackInitialSlots, int backpackMaxSlots, int commandTimeToleranceSeconds)
+            int autoEmitterStaminaCost, int initialStamina, int initialGold, int initialDiamond,
+            IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice,
+            int backpackInitialSlots, int backpackMaxSlots, int commandTimeToleranceSeconds, int activeOrderLimit,
+            int orderGoldPerLevelOne, int bubblePopGold, IReadOnlyList<OpeningMerge> openingMerges, FirstEmission firstEmission,
+            int partyUnlockDay, int partyTriggerLevel, int partyTargetLevel)
         {
             StaminaMax = staminaMax;
             StaminaRecoverSeconds = staminaRecoverSeconds;
@@ -101,13 +153,19 @@ namespace DGame.SharedGameplay
             InitialStamina = initialStamina;
             InitialGold = initialGold;
             InitialDiamond = initialDiamond;
-            BubbleExpirePieceId = bubbleExpirePieceId;
-            BubbleReleasePrices = bubbleReleasePrices;
             SkipChargePrices = skipChargePrices;
             SkipChargeMinPrice = skipChargeMinPrice;
             BackpackInitialSlots = backpackInitialSlots;
             BackpackMaxSlots = backpackMaxSlots;
             CommandTimeToleranceSeconds = commandTimeToleranceSeconds;
+            ActiveOrderLimit = activeOrderLimit;
+            OrderGoldPerLevelOne = orderGoldPerLevelOne;
+            BubblePopGold = bubblePopGold;
+            OpeningMerges = openingMerges;
+            FirstEmission = firstEmission;
+            PartyUnlockDay = partyUnlockDay;
+            PartyTriggerLevel = partyTriggerLevel;
+            PartyTargetLevel = partyTargetLevel;
         }
     }
 
@@ -206,13 +264,14 @@ namespace DGame.SharedGameplay
     {
         public int PieceId { get; }
         public int Weight { get; }
-        public int BubbleSeconds { get; }
+        /// <summary>掉在棋盘上时是否带气泡。</summary>
+        public bool IsBubble { get; }
 
-        public PieceDrop(int pieceId, int weight, int bubbleSeconds)
+        public PieceDrop(int pieceId, int weight, bool isBubble)
         {
             PieceId = pieceId;
             Weight = weight;
-            BubbleSeconds = bubbleSeconds;
+            IsBubble = isBubble;
         }
     }
 
@@ -282,12 +341,13 @@ namespace DGame.SharedGameplay
         /// <summary>0 为链顶。</summary>
         public int MergeResultId { get; }
         public int ResourceValue { get; }
+        /// <summary>气泡标价（钻石）；释放时最低收 1，见 <see cref="MergeGame.BubbleReleasePrice"/>。</summary>
         public int BubbleReleasePrice { get; }
         public PieceDisposal Disposal { get; }
         public int SellPrice { get; }
         /// <summary>商城货架售价（钻石），0 为不上架。</summary>
         public int ShopDiamondPrice { get; }
-        /// <summary>商城钻石价大于 0 才能上货架。来源里不是售价的值由导入脚本过滤成 0（见导表说明）。</summary>
+        /// <summary>商城钻石价大于 0 才能上货架。棋子表手工维护，不上架的（含 1 级棋子）填 0。</summary>
         public bool ShelfSellable => ShopDiamondPrice > 0;
         public IReadOnlyList<PieceDrop> AfterMergeDrops { get; }
         /// <summary>非发射器为 null；发射方式见 <see cref="MergeEmitterRule.Mode"/>。</summary>
@@ -386,18 +446,25 @@ namespace DGame.SharedGameplay
         }
     }
 
-    /// <summary>订单表的一行：交付需要的棋子和交付奖励。</summary>
+    /// <summary>订单表的一行：交付需要的棋子和交付时的额外奖励；金币按棋子等级算，不在表里配。</summary>
     public sealed class MergeOrder
     {
         public int Id { get; }
         public IReadOnlyList<PieceCount> Requirements { get; }
         public IReadOnlyList<RewardEntry> Rewards { get; }
+        /// <summary>追加单的前置订单，0 为没有。</summary>
+        public int AfterOrderId { get; }
+        /// <summary>第一项需求的候选棋子，按优先顺序；空为需求固定。</summary>
+        public IReadOnlyList<int> FirstNeedChoices { get; }
 
-        public MergeOrder(int id, IReadOnlyList<PieceCount> requirements, IReadOnlyList<RewardEntry> rewards)
+        public MergeOrder(int id, IReadOnlyList<PieceCount> requirements, IReadOnlyList<RewardEntry> rewards,
+            int afterOrderId = 0, IReadOnlyList<int> firstNeedChoices = null)
         {
             Id = id;
             Requirements = requirements;
             Rewards = rewards;
+            AfterOrderId = afterOrderId;
+            FirstNeedChoices = firstNeedChoices ?? Array.Empty<int>();
         }
     }
 
@@ -466,6 +533,8 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<MergeDay> Days { get; set; }
         public IReadOnlyList<MergeSchedule> Schedules { get; set; }
         public MergeShopSettings Shop { get; set; }
+        public MergeToolSettings Tools { get; set; }
+        public MergeAssistSettings Assist { get; set; }
     }
 
     /// <summary>二合玩法的只读规则配置。三端宿主都从生成表经 <see cref="FromTables"/> 装配。</summary>
@@ -480,6 +549,7 @@ namespace DGame.SharedGameplay
         public const string OrderTable = "TbMergeOrderConfig";
         public const string DayRewardTable = "TbMergeDayRewardConfig";
         public const string ShopTable = "TbMergeShopConfig";
+        public const string AssistTable = "TbMergeAssistConfig";
         /// <summary>棋子表里发射方式的列名，对应 <see cref="MergeEmitterRule.Mode"/>。</summary>
         private const string EmitModeField = "EmitMode";
 
@@ -502,6 +572,9 @@ namespace DGame.SharedGameplay
         public const string ScheduleTable = "TbMergeScheduleConfig";
         public IReadOnlyDictionary<int, MergeSchedule> Schedules { get; }
         public MergeShopSettings Shop { get; }
+        public const string ToolTable = "TbMergeToolConfig";
+        public MergeToolSettings Tools { get; }
+        public MergeAssistSettings Assist { get; }
         /// <summary>合成结果 → 合成出它的那颗棋子（唯一性由装配校验保证）。</summary>
         private readonly Dictionary<int, int> _lowerLevels;
         /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
@@ -520,7 +593,9 @@ namespace DGame.SharedGameplay
             var orders = sources.Orders;
             var days = sources.Days;
             var shop = sources.Shop;
+            var assist = sources.Assist;
             var schedules = sources.Schedules;
+            var tools = sources.Tools;
             var problems = new List<MergeRuleProblem>();
             void Add(MergeRuleProblemKind kind, string table, string location)
                 => problems.Add(new MergeRuleProblem(kind, table, location));
@@ -592,11 +667,44 @@ namespace DGame.SharedGameplay
                 Require(settings.InitialDiamond >= 0, SettingsTable, "." + nameof(settings.InitialDiamond));
                 Require(settings.SkipChargeMinPrice >= 0, SettingsTable, "." + nameof(settings.SkipChargeMinPrice));
                 Require(settings.CommandTimeToleranceSeconds >= 0, SettingsTable, "." + nameof(settings.CommandTimeToleranceSeconds));
-                Require(settings.BubbleReleasePrices != null, SettingsTable, "." + nameof(settings.BubbleReleasePrices));
                 Require(settings.SkipChargePrices != null, SettingsTable, "." + nameof(settings.SkipChargePrices));
                 Require(settings.BackpackInitialSlots >= 0 && settings.BackpackInitialSlots <= settings.BackpackMaxSlots,
                     SettingsTable, "." + nameof(settings.BackpackInitialSlots));
-                RequirePiece(settings.BubbleExpirePieceId, false, SettingsTable, "." + nameof(settings.BubbleExpirePieceId));
+                Require(settings.ActiveOrderLimit >= 1, SettingsTable, "." + nameof(settings.ActiveOrderLimit));
+                Require(settings.OrderGoldPerLevelOne >= 0, SettingsTable, "." + nameof(settings.OrderGoldPerLevelOne));
+                Require(settings.BubblePopGold >= 0, SettingsTable, "." + nameof(settings.BubblePopGold));
+                Require(settings.PartyUnlockDay >= 1, SettingsTable, "." + nameof(settings.PartyUnlockDay));
+                Require(settings.PartyTriggerLevel >= 1, SettingsTable, "." + nameof(settings.PartyTriggerLevel));
+                Require(settings.PartyTargetLevel >= 1, SettingsTable, "." + nameof(settings.PartyTargetLevel));
+                Require(settings.OpeningMerges != null, SettingsTable, "." + nameof(settings.OpeningMerges));
+                for (int i = 0; i < (settings.OpeningMerges?.Count ?? 0); i++)
+                {
+                    var merge = settings.OpeningMerges[i];
+                    string at = $".{nameof(settings.OpeningMerges)}[{i}]";
+                    RequirePiece(merge.PieceId, false, SettingsTable, $"{at}.{nameof(merge.PieceId)}");
+                    // 链顶棋子没有合成结果，这一组永远不会触发。
+                    if (pieces?.FirstOrDefault(piece => piece.Id == merge.PieceId) is { MergeResultId: 0 })
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable,
+                            $"{at}.{nameof(merge.PieceId)}={merge.PieceId}.{nameof(MergePiece.MergeResultId)}=0");
+                    bool sameCell = merge.SourceX == merge.TargetX && merge.SourceY == merge.TargetY;
+                    if (sameCell || board != null &&
+                        ((uint)merge.SourceX >= (uint)board.Width || (uint)merge.SourceY >= (uint)board.Height ||
+                         (uint)merge.TargetX >= (uint)board.Width || (uint)merge.TargetY >= (uint)board.Height))
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable,
+                            $"{at}=({merge.SourceX},{merge.SourceY})→({merge.TargetX},{merge.TargetY})");
+                }
+                if (settings.FirstEmission is FirstEmission first && pieceIds != null)
+                {
+                    string at = "." + nameof(settings.FirstEmission);
+                    Require(first.Day >= 1, SettingsTable, $"{at}.{nameof(first.Day)}");
+                    if (first.Day > days?.Count)
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable, $"{at}.{nameof(first.Day)}={first.Day}");
+                    var bag = pieces.FirstOrDefault(piece => piece.Id == first.EmitterId)?.Emitter?.DropBag;
+                    if (bag == null)
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable, $"{at}.{nameof(first.EmitterId)}={first.EmitterId}");
+                    else if (bag.All(entry => entry.PieceId != first.PieceId))
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable, $"{at}.{nameof(first.PieceId)}={first.PieceId}");
+                }
             }
 
             var autoEmitterIds = new HashSet<int>((pieces ?? Array.Empty<MergePiece>())
@@ -671,7 +779,7 @@ namespace DGame.SharedGameplay
             {
                 if (rule.NextState is CellState next && !states.Contains(next))
                     Add(MergeRuleProblemKind.BadReference, CellStateTable, $"[{rule.State}].{nameof(rule.NextState)}={next}");
-                // 气泡释放、戳破、到期后变成下一状态，不能为空。
+                // 气泡释放后变成下一状态，不能为空。
                 Require(rule.State != CellState.Bubble || rule.NextState != null, CellStateTable,
                     $"[{rule.State}].{nameof(rule.NextState)}");
             }
@@ -721,6 +829,23 @@ namespace DGame.SharedGameplay
                 }
                 Require(order.Rewards != null, OrderTable, row + nameof(order.Rewards));
                 RequireRewards(order.Rewards, OrderTable, row + nameof(order.Rewards));
+                // 订单金币按棋子等级算（MergeOrders.Gold），奖励列只留额外奖励。
+                for (int i = 0; i < (order.Rewards?.Count ?? 0); i++)
+                {
+                    var reward = order.Rewards[i];
+                    if (reward.Type == RewardType.Gold)
+                        Add(MergeRuleProblemKind.BadReference, OrderTable,
+                            $"{row}{nameof(order.Rewards)}[{i}].{nameof(reward.Type)}={reward.Type}");
+                }
+                var choices = new HashSet<int>();
+                for (int i = 0; i < order.FirstNeedChoices.Count; i++)
+                {
+                    int choice = order.FirstNeedChoices[i];
+                    string at = $"{row}{nameof(order.FirstNeedChoices)}[{i}]";
+                    RequirePiece(choice, false, OrderTable, at);
+                    if (!choices.Add(choice))
+                        Add(MergeRuleProblemKind.Duplicate, OrderTable, $"{at}={choice}");
+                }
             }
 
             if (Exists(days, DayRewardTable))
@@ -730,6 +855,8 @@ namespace DGame.SharedGameplay
                 for (int day = 1; day <= days.Count; day++)
                     Require(dayIds.Contains(day), DayRewardTable, $"[{day}]");
             }
+            var afterOrders = (orders ?? Array.Empty<MergeOrder>()).Where(order => order.AfterOrderId != 0)
+                .GroupBy(order => order.Id).ToDictionary(group => group.Key, group => group.First().AfterOrderId);
             foreach (var day in days ?? Array.Empty<MergeDay>())
             {
                 string row = $"[{day.Day}].";
@@ -740,6 +867,10 @@ namespace DGame.SharedGameplay
                 var listed = new HashSet<int>();
                 for (int i = 0; i < (day.OrderIds?.Count ?? 0); i++)
                 {
+                    // 追加单的前置订单在同一天、排在它前面。
+                    if (afterOrders.TryGetValue(day.OrderIds[i], out int after) && !listed.Contains(after))
+                        Add(MergeRuleProblemKind.BadReference, OrderTable,
+                            $"[{day.OrderIds[i]}].{nameof(MergeOrder.AfterOrderId)}={after}");
                     if (orderIds != null && !orderIds.Contains(day.OrderIds[i]))
                         Add(MergeRuleProblemKind.BadReference, DayRewardTable, $"{row}{nameof(day.OrderIds)}[{i}]={day.OrderIds[i]}");
                     if (!listed.Add(day.OrderIds[i]))
@@ -810,9 +941,84 @@ namespace DGame.SharedGameplay
                 }
             }
 
+            if (assist == null)
+            {
+                Add(MergeRuleProblemKind.MissingTable, AssistTable, string.Empty);
+            }
+            else
+            {
+                Require(assist.UnlockDay >= 1, AssistTable, "." + nameof(assist.UnlockDay));
+                Require(assist.FirstTarget >= 1, AssistTable, "." + nameof(assist.FirstTarget));
+                Require(assist.LaterTarget >= 1, AssistTable, "." + nameof(assist.LaterTarget));
+                Require(assist.FirstMaterialCount >= 1, AssistTable, "." + nameof(assist.FirstMaterialCount));
+                Require(assist.NeedMissingFromDay >= 1, AssistTable, "." + nameof(assist.NeedMissingFromDay));
+
+                // 固定道具和随机道具都要是道具棋子。
+                void RequireTool(int pieceId, string location)
+                {
+                    RequirePiece(pieceId, false, AssistTable, location);
+                    if (pieces?.FirstOrDefault(piece => piece.Id == pieceId) is MergePiece tool && tool.Kind != PieceKind.Tool)
+                        Add(MergeRuleProblemKind.BadReference, AssistTable,
+                            $"{location}={pieceId}.{nameof(MergePiece.Kind)}={tool.Kind}");
+                }
+                Require(assist.FixedTools != null, AssistTable, "." + nameof(assist.FixedTools));
+                for (int i = 0; i < (assist.FixedTools?.Count ?? 0); i++)
+                    RequireTool(assist.FixedTools[i], $".{nameof(assist.FixedTools)}[{i}]");
+                for (int i = 0; i < (assist.ToolWeights?.Count ?? 0); i++)
+                {
+                    string at = $".{nameof(assist.ToolWeights)}[{i}].";
+                    RequireTool(assist.ToolWeights[i].PieceId, at + nameof(WeightedPiece.PieceId));
+                    Require(assist.ToolWeights[i].Weight >= 0, AssistTable, at + nameof(WeightedPiece.Weight));
+                }
+
+                // 权重和在共享核心里做取模，必须为正；件数和等级至少为 1。
+                void RequireWeights(IReadOnlyList<WeightedValue> values, string name)
+                {
+                    Require(values?.Sum(value => (long)value.Weight) > 0, AssistTable, "." + name);
+                    for (int i = 0; i < (values?.Count ?? 0); i++)
+                    {
+                        Require(values[i].Value >= 1, AssistTable, $".{name}[{i}].{nameof(WeightedValue.Value)}");
+                        Require(values[i].Weight >= 0, AssistTable, $".{name}[{i}].{nameof(WeightedValue.Weight)}");
+                    }
+                }
+                RequireWeights(assist.LaterCounts, nameof(assist.LaterCounts));
+                RequireWeights(assist.LaterLevels, nameof(assist.LaterLevels));
+
+                Require(assist.DayClaimLimits != null, AssistTable, "." + nameof(assist.DayClaimLimits));
+                var limitedDays = new HashSet<int>();
+                for (int i = 0; i < (assist.DayClaimLimits?.Count ?? 0); i++)
+                {
+                    var limit = assist.DayClaimLimits[i];
+                    string at = $".{nameof(assist.DayClaimLimits)}[{i}].";
+                    Require(limit.Day >= 1, AssistTable, at + nameof(limit.Day));
+                    Require(limit.Limit >= 0, AssistTable, at + nameof(limit.Limit));
+                    if (!limitedDays.Add(limit.Day))
+                        Add(MergeRuleProblemKind.Duplicate, AssistTable, $"{at}{nameof(limit.Day)}={limit.Day}");
+                }
+
+                // 依赖棋子表内容的两项只在应援能解锁时要求，与货架兜底池相同：自建棋子表的夹具没有道具棋子，也凑不齐等级。
+                if (pieces != null && days?.Count >= assist.UnlockDay)
+                {
+                    Require(assist.ToolWeights?.Sum(tool => (long)tool.Weight) > 0, AssistTable, "." + nameof(assist.ToolWeights));
+                    // 先抽等级再选链，所以每条普通产品链都要有能抽中的全部等级。链上低级可以是前置棋子（如巧克力 1–3 级）。
+                    var chains = pieces.GroupBy(piece => piece.ChainId)
+                        .Where(chain => chain.Any(piece => piece.Kind == PieceKind.Product)).OrderBy(chain => chain.Key);
+                    foreach (var chain in chains)
+                    {
+                        var levels = new HashSet<int>(chain.Select(piece => piece.Level));
+                        for (int i = 0; i < (assist.LaterLevels?.Count ?? 0); i++)
+                        {
+                            var level = assist.LaterLevels[i];
+                            if (level.Weight > 0 && !levels.Contains(level.Value))
+                                Add(MergeRuleProblemKind.BadReference, AssistTable,
+                                    $".{nameof(assist.LaterLevels)}[{i}].{nameof(level.Value)}={level.Value}.{nameof(MergePiece.ChainId)}={chain.Key}");
+                        }
+                    }
+                }
+            }
+
             if (schedules == null)
                 Add(MergeRuleProblemKind.MissingTable, ScheduleTable, string.Empty);
-            // 日程不能配在最后一个配置日：那天的日奖励领不了，照片无法转为收藏。
             var scheduleIds = new HashSet<int>();
             var scheduledDays = new HashSet<int>();
             foreach (var schedule in schedules ?? Array.Empty<MergeSchedule>())
@@ -821,7 +1027,7 @@ namespace DGame.SharedGameplay
                 Require(schedule.Id > 0, ScheduleTable, row + nameof(schedule.Id));
                 if (!scheduleIds.Add(schedule.Id))
                     Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Id)}={schedule.Id}");
-                Require(schedule.Day > 0 && schedule.Day < days?.Count, ScheduleTable, row + nameof(schedule.Day));
+                Require(schedule.Day > 0 && schedule.Day <= days?.Count, ScheduleTable, row + nameof(schedule.Day));
                 if (!scheduledDays.Add(schedule.Day))
                     Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Day)}={schedule.Day}");
                 var choices = schedule.Choices;
@@ -834,17 +1040,75 @@ namespace DGame.SharedGameplay
                         Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Choices)}[{i}]={choices[i]}");
                 }
             }
+
+            if (tools == null)
+            {
+                Add(MergeRuleProblemKind.MissingTable, ToolTable, string.Empty);
+            }
+            else
+            {
+                // 0 为没有这种道具；填了就要是道具棋子，几种道具互不相同。
+                void RequireTool(int pieceId, string field)
+                {
+                    RequirePiece(pieceId, true, ToolTable, "." + field);
+                    if (pieces?.FirstOrDefault(piece => piece.Id == pieceId) is { } tool && tool.Kind != PieceKind.Tool)
+                        Add(MergeRuleProblemKind.BadReference, ToolTable, $".{field}={pieceId}.{nameof(tool.Kind)}={tool.Kind}");
+                }
+                RequireTool(tools.StylerPieceId, nameof(tools.StylerPieceId));
+                RequireTool(tools.MagnetPieceId, nameof(tools.MagnetPieceId));
+                if (tools.MagnetPieceId != 0 && tools.MagnetPieceId == tools.StylerPieceId)
+                    Add(MergeRuleProblemKind.Duplicate, ToolTable, $".{nameof(tools.MagnetPieceId)}={tools.MagnetPieceId}");
+                Require(tools.WindRadius >= 0, ToolTable, "." + nameof(tools.WindRadius));
+                Require(tools.TwinWindColumns >= 0, ToolTable, "." + nameof(tools.TwinWindColumns));
+                Require(tools.TwinWindRows >= 0, ToolTable, "." + nameof(tools.TwinWindRows));
+                Require(tools.SweepMaxLevel >= 1, ToolTable, "." + nameof(tools.SweepMaxLevel));
+                Require(tools.ValueNumerator > 0, ToolTable, "." + nameof(tools.ValueNumerator));
+                Require(tools.ValueDenominator > 0, ToolTable, "." + nameof(tools.ValueDenominator));
+
+                // 蝴蝶的缺项按表里的列名（Butterfly 前缀加属性名）报。
+                var butterfly = tools.Butterfly;
+                string ButterflyField(string name) => "Butterfly" + name;
+                RequireTool(butterfly.PieceId, ButterflyField(nameof(butterfly.PieceId)));
+                if (butterfly.PieceId != 0 && (butterfly.PieceId == tools.StylerPieceId || butterfly.PieceId == tools.MagnetPieceId))
+                    Add(MergeRuleProblemKind.Duplicate, ToolTable,
+                        $".{ButterflyField(nameof(butterfly.PieceId))}={butterfly.PieceId}");
+                var gaps = butterfly.LevelGaps;
+                string gapField = "." + ButterflyField(nameof(butterfly.LevelGaps));
+                Require(gaps?.Count > 0, ToolTable, gapField);
+                for (int i = 0; i < (gaps?.Count ?? 0); i++)
+                {
+                    // 从大到小且最后一条为 1，任何等级都找得到一条。
+                    bool ordered = i == 0 || gaps[i].MinLevel < gaps[i - 1].MinLevel;
+                    Require(ordered && (i == gaps.Count - 1 ? gaps[i].MinLevel == 1 : gaps[i].MinLevel > 1), ToolTable,
+                        $"{gapField}[{i}].{nameof(ToolLevelGap.MinLevel)}");
+                    Require(gaps[i].MaxGap >= 1, ToolTable, $"{gapField}[{i}].{nameof(ToolLevelGap.MaxGap)}");
+                }
+                Require(butterfly.TwinFills >= 1, ToolTable, "." + ButterflyField(nameof(butterfly.TwinFills)));
+                var anchors = butterfly.TwinAnchors;
+                string anchorField = "." + ButterflyField(nameof(butterfly.TwinAnchors));
+                Require(anchors != null && anchors.Count >= butterfly.TwinFills, ToolTable, anchorField);
+                for (int i = 0; i < (anchors?.Count ?? 0); i++)
+                {
+                    if (board != null && ((uint)anchors[i].X >= (uint)board.Width || (uint)anchors[i].Y >= (uint)board.Height))
+                        Add(MergeRuleProblemKind.BadReference, ToolTable, $"{anchorField}[{i}]=({anchors[i].X},{anchors[i].Y})");
+                }
+                Require(butterfly.SpreadDistance >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.SpreadDistance)));
+                Require(butterfly.SpreadWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.SpreadWeight)));
+                Require(butterfly.WindFillWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.WindFillWeight)));
+                Require(butterfly.WindSweptWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.WindSweptWeight)));
+                Require(butterfly.WindValueWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.WindValueWeight)));
+            }
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
             return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days, shop,
-                mergeSources, schedules);
+                mergeSources, schedules, tools, assist);
         }
 
         private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
             IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
             IReadOnlyList<MergeBackpackExpansion> backpackExpansions, IReadOnlyList<MergeOrder> orders,
             IReadOnlyList<MergeDay> days, MergeShopSettings shop, Dictionary<int, int> mergeSources,
-            IReadOnlyList<MergeSchedule> schedules)
+            IReadOnlyList<MergeSchedule> schedules, MergeToolSettings tools, MergeAssistSettings assist)
         {
             InitialStateId = board.StateId;
             Width = board.Width;
@@ -869,6 +1133,8 @@ namespace DGame.SharedGameplay
             var orderedSchedules = schedules.OrderBy(schedule => schedule.Day).ToArray();
             Schedules = orderedSchedules.ToDictionary(schedule => schedule.Day);
             Shop = shop;
+            Tools = tools;
+            Assist = assist;
             _lowerLevels = mergeSources;
 
             using var stream = new MemoryStream();
@@ -890,11 +1156,15 @@ namespace DGame.SharedGameplay
             WriteAll(board.Width, board.Height, board.Seed);
             WriteAll(settings.StaminaMax, settings.StaminaRecoverSeconds, settings.EmitterStaminaCost,
                 settings.AutoEmitterStaminaCost, settings.InitialStamina, settings.InitialGold, settings.InitialDiamond,
-                settings.BubbleExpirePieceId,
                 settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
-                settings.CommandTimeToleranceSeconds);
-            WriteList(settings.BubbleReleasePrices);
+                settings.CommandTimeToleranceSeconds, settings.ActiveOrderLimit, settings.OrderGoldPerLevelOne,
+                settings.BubblePopGold, settings.PartyUnlockDay, settings.PartyTriggerLevel, settings.PartyTargetLevel);
             WriteList(settings.SkipChargePrices);
+            writer.Write(settings.OpeningMerges.Count);
+            foreach (var merge in settings.OpeningMerges)
+                WriteAll(merge.SourceX, merge.SourceY, merge.TargetX, merge.TargetY, merge.PieceId);
+            WriteAll(settings.FirstEmission?.Day ?? 0, settings.FirstEmission?.EmitterId ?? 0,
+                settings.FirstEmission?.PieceId ?? 0);
             // 非发射器按全 0、空掉落袋写入，指纹与发射器字段成组前相同。
             var noEmitter = new MergeEmitterRule(mode: null, dropBag: Array.Empty<PieceCount>(), usesPerLayer: 0,
                 layers: 0, chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
@@ -907,7 +1177,7 @@ namespace DGame.SharedGameplay
                     emitter.UsesPerLayer, emitter.Layers, emitter.ChargeSeconds, emitter.SkipChargeFactor,
                     emitter.DepletedPieceId, piece.AfterMergeDrops.Count, emitter.DropBag.Count);
                 foreach (var drop in piece.AfterMergeDrops)
-                    WriteAll(drop.PieceId, drop.Weight, drop.BubbleSeconds);
+                    WriteAll(drop.PieceId, drop.Weight, drop.IsBubble ? 1 : 0);
                 foreach (var entry in emitter.DropBag)
                     WriteAll(entry.PieceId, entry.Count);
             }
@@ -937,6 +1207,8 @@ namespace DGame.SharedGameplay
                 foreach (var need in order.Requirements)
                     WriteAll(need.PieceId, need.Count);
                 WriteRewards(order.Rewards);
+                writer.Write(order.AfterOrderId);
+                WriteList(order.FirstNeedChoices);
             }
             writer.Write(orderedSchedules.Length);
             foreach (var schedule in orderedSchedules)
@@ -963,6 +1235,31 @@ namespace DGame.SharedGameplay
             writer.Write(shelf.Discounts.Count);
             foreach (var discount in shelf.Discounts)
                 WriteAll(discount.Discount, discount.Weight);
+            WriteAll(tools.StylerPieceId, tools.MagnetPieceId, tools.WindRadius, tools.TwinWindColumns, tools.TwinWindRows,
+                tools.SweepMaxLevel, tools.ValueNumerator, tools.ValueDenominator);
+            var butterfly = tools.Butterfly;
+            WriteAll(butterfly.PieceId, butterfly.TwinFills, butterfly.SpreadDistance, butterfly.SpreadWeight,
+                butterfly.WindFillWeight, butterfly.WindSweptWeight, butterfly.WindValueWeight, butterfly.LevelGaps.Count,
+                butterfly.TwinAnchors.Count);
+            foreach (var gap in butterfly.LevelGaps)
+                WriteAll(gap.MinLevel, gap.MaxGap);
+            foreach (var anchor in butterfly.TwinAnchors)
+                WriteAll(anchor.X, anchor.Y);
+            WriteAll(assist.UnlockDay, assist.FirstTarget, assist.LaterTarget, assist.FirstMaterialCount,
+                assist.NeedMissingFromDay);
+            WriteList(assist.FixedTools);
+            writer.Write(assist.ToolWeights?.Count ?? 0);
+            foreach (var tool in assist.ToolWeights ?? Array.Empty<WeightedPiece>())
+                WriteAll(tool.PieceId, tool.Weight);
+            foreach (var values in new[] { assist.LaterCounts, assist.LaterLevels })
+            {
+                writer.Write(values.Count);
+                foreach (var value in values)
+                    WriteAll(value.Value, value.Weight);
+            }
+            writer.Write(assist.DayClaimLimits.Count);
+            foreach (var limit in assist.DayClaimLimits)
+                WriteAll(limit.Day, limit.Limit);
 
             using var sha = SHA256.Create();
             string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);
@@ -972,5 +1269,17 @@ namespace DGame.SharedGameplay
 
         /// <summary>低一级：合成结果是 <paramref name="pieceId"/> 的那颗棋子；没有（链底）为 0。</summary>
         public int LowerLevelOf(int pieceId) => _lowerLevels.TryGetValue(pieceId, out int lower) ? lower : 0;
+
+        /// <summary>链 <paramref name="chainId"/> 上第 <paramref name="level"/> 级的棋子，同级有几种时取 ID 最小的；没有为 0。</summary>
+        public int PieceAtLevel(int chainId, int level)
+        {
+            int found = 0;
+            foreach (var piece in Pieces.Values)
+            {
+                if (piece.ChainId == chainId && piece.Level == level && (found == 0 || piece.Id < found))
+                    found = piece.Id;
+            }
+            return found;
+        }
     }
 }

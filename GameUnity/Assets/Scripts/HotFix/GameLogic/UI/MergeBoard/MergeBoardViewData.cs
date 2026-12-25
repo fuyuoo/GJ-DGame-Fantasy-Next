@@ -47,7 +47,7 @@ namespace GameLogic
         /// <summary>没有选中、有可撤销的处置：标题是被处置的棋子，显示撤销按钮。</summary>
         public bool CanUndo;
         /// <summary>
-        /// 信息栏详情按钮打开的棋子，0 为不显示按钮：选中的格子看得到棋子（遮罩格不算），或可撤销状态下刚处置的那颗。
+        /// 信息栏详情按钮打开的棋子，0 为不显示按钮：选中的格子看得到棋子（遮罩格和道具棋子不算），或可撤销状态下刚处置的那颗。
         /// </summary>
         public int DetailPiece;
         /// <summary>合成链详情页栈顶这一层；为空时详情页关闭。</summary>
@@ -61,8 +61,10 @@ namespace GameLogic
         public readonly List<int> Hints = new();
         public bool CanInteract;
         public bool CanRetry;
-        /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
+        /// <summary>订单栏里的在场订单（候场的不在内），按显示顺序：可交付的在前，同类按当天订单序列。</summary>
         public List<MergeOrderViewData> Orders = new();
+        /// <summary>右上角的应援礼盒入口。</summary>
+        public MergeAssistView Assist;
         /// <summary>订单栏显示的经营日有明星日程。</summary>
         public bool OrderDayHasSchedule;
         /// <summary>订单栏进度卡的状态；没有棋盘状态时为 <see cref="MergeProgressCard.Hidden"/>。</summary>
@@ -75,10 +77,13 @@ namespace GameLogic
         public int ProgressTotal;
         /// <summary>进度弹窗的显示参数（弹窗开着时随每次整体重算刷新）。</summary>
         public MergeProgressPopupViewData ProgressPopup { get; } = new();
-        /// <summary>这次刷新的订单是换天后新装入的，播放入场。</summary>
-        public bool OrdersEntering;
-        /// <summary>每格的订单底板；订单栏变化时单独比较。</summary>
+        /// <summary>每格的订单标记（底板或绿勾）；订单栏变化时单独比较。</summary>
         public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
+
+        /// <summary>这一格现在画出来的订单标记：拿起中的原格（<paramref name="lifted"/>，没有时为 -1）底和勾都不画，其余照数据。</summary>
+        public static MergeOrderBadge BadgeWhileLifting(MergeOrderBadge[] badges, int cell, int lifted) =>
+            cell == lifted ? MergeOrderBadge.None : badges[cell];
+
         /// <summary>体力商品（商城体力格与体力不足弹窗共用）：每次购买得到的体力。</summary>
         public int StaminaPerPurchase;
         /// <summary>还有免费次数：显示“免费”，不显示价格、钻石图标和划线原价。</summary>
@@ -130,9 +135,10 @@ namespace GameLogic
             BagHintPiece = 0;
             Hints.Clear();
             ReleasePrice = SkipPrice = StaminaOriginalPrice = -1;
-            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = OrdersEntering =
+            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry =
                 StaminaFree = ShelfShown = false;
             Orders.Clear();
+            Assist = default;
             Array.Clear(ShelfSlots, 0, ShelfSlots.Length);
             ShelfRevision = ShelfRefreshPrice = 0;
             ProgressPopup.Reset();
@@ -155,7 +161,7 @@ namespace GameLogic
         Claiming,
         /// <summary>已放行、换天还没生效：显示新一天的 0 / N；点击无效。</summary>
         Released,
-        /// <summary>最后一个配置日全部完成：满进度，礼盒静止，不会可领取；点击打开进度弹窗。</summary>
+        /// <summary>全部完成（最后一个配置日的奖励已领取）：满进度，礼盒静止；点击打开进度弹窗。</summary>
         Finished,
         Schedule
     }
@@ -166,7 +172,7 @@ namespace GameLogic
         public int Day;
         public int Done;
         public int Total;
-        /// <summary>显示目标说明、奖励区和礼包按钮；最后一个配置日不发日奖励，为 false。</summary>
+        /// <summary>显示目标说明、奖励区和礼包按钮；全部完成后为 false。</summary>
         public bool ShowsReward;
         /// <summary>当天的日奖励（与奖励弹窗同一来源）；<see cref="RewardType.Piece"/> 的是棋子奖励。不显示奖励时为空。</summary>
         public IReadOnlyList<RewardEntry> Rewards = Array.Empty<RewardEntry>();
@@ -273,13 +279,13 @@ namespace GameLogic
         StarAndStamina
     }
 
-    /// <summary>棋盘格的订单底板，按优先级从低到高：一格被多张订单需要时显示最高的。</summary>
+    /// <summary>棋盘格的订单标记：只标留给在场订单的格子，多出来的同款不标。</summary>
     internal enum MergeOrderBadge
     {
         None,
-        /// <summary>被订单需要。</summary>
-        Needed,
-        /// <summary>所在订单已经凑齐。</summary>
+        /// <summary>勾：订单一共要两件、只齐了这一件，不垫底，棋子右下角画绿勾。</summary>
+        Tick,
+        /// <summary>底：其余留给订单的棋子，格子垫底板。</summary>
         Ready
     }
 
@@ -289,6 +295,7 @@ namespace GameLogic
         /// <summary>在当天订单序列里的位置，换天前不变。</summary>
         public int Index;
         public int OrderId;
+        /// <summary>当前需求，见 <see cref="MergeOrders.Needs"/>。</summary>
         public IReadOnlyList<PieceCount> Requirements;
         /// <summary>每个需求项已有的数量，顺序同需求；见 <see cref="MergeOrderProgress.Owned"/>。</summary>
         public IReadOnlyList<int> Owned;
@@ -297,7 +304,14 @@ namespace GameLogic
         /// 只看在售；界面只在这一项还缺且整单未齐时才显示购物车。
         /// </summary>
         public bool[] ShopBadges;
+        /// <summary>交付得到的全部奖励，顺序同交付事件：先是按等级算的金币（<see cref="MergeOrders.Gold"/>，为 0 时没有），再是订单表的额外奖励。</summary>
         public IReadOnlyList<RewardEntry> Rewards;
+        /// <summary>奖励后面显示应援星：现在交付会加星；已经交付的看那次有没有加。</summary>
+        public bool AssistStar;
+        /// <summary>应援解锁演出里星星还没落到这张卡：<see cref="AssistStar"/> 占着位置但看不见。</summary>
+        public bool AssistStarHidden;
+        /// <summary>这张订单刚进入订单栏（换天装入、补位、追加单），只在这一次重算为真，播放入场。打开页面时和跳到终态后不标。</summary>
+        public bool Entering;
         /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>
         public bool Deliverable;
         /// <summary>
@@ -305,6 +319,13 @@ namespace GameLogic
         /// 打开页面时、跳到终态（含快照恢复）后仍可交付的不标，不补播。
         /// </summary>
         public bool BecameDeliverable;
+        /// <summary>
+        /// 刚变为可交付并排到前面，只在这一次重算为真，订单栏据此滑回最前。整段表现途中放行凑齐的订单
+        /// （<see cref="IMergeStageRun.ReleaseOrder"/>）先标 <see cref="BecameDeliverable"/>，结束后重新排序时才标这一项。
+        /// </summary>
+        public bool ComesForward;
+        /// <summary>整段表现正在给它补件，或途中放行凑齐、整段还没结束：订单栏让这张卡停在聚焦的样子，亮起时不抖、交付按钮不跳。</summary>
+        public bool Focused;
         /// <summary>
         /// 交付刚被本地接受：这张卡在这次重算里第一次锁定（完成动画排队或在播），只在这一次重算为真，订单栏据此让顾客角色从头再笑一次。
         /// 被拒绝、重复点击、打开页面和跳到终态都不标。

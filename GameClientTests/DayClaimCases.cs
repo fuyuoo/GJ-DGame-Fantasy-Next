@@ -24,8 +24,68 @@ internal static class DayClaimCases
         (nameof(SkippingMidClaimShowsTheNextDay), SkippingMidClaimShowsTheNextDay),
         (nameof(RestoringMidClaimShowsTheRestoredDay), RestoringMidClaimShowsTheRestoredDay),
         (nameof(TappingTheProgressCardDependsOnItsState), TappingTheProgressCardDependsOnItsState),
-        (nameof(RestoringBeforeTheClaimShowsClaimableAgain), RestoringBeforeTheClaimShowsClaimableAgain)
+        (nameof(RestoringBeforeTheClaimShowsClaimableAgain), RestoringBeforeTheClaimShowsClaimableAgain),
+        (nameof(FinalDayClaimEndsWithoutANewDay), FinalDayClaimEndsWithoutANewDay)
     ];
+
+    /// <summary>
+    /// 最后一个配置日，没有日程和有日程各一组：领取后先只播“全部完成”、整盘不可操作；放行即显示已完结，两条奖励各自落地时到账；
+    /// 播完不请求新一天弹窗，经营日不变、棋盘可操作，进度卡是已完结而不是日程入口，点它打开进度弹窗；有日程时相册可以打开。
+    /// 播完后请求界面收尾（打开相册）一次。领取表现中途恢复到同一状态的快照，直接显示已完结，不再收尾。
+    /// </summary>
+    private static void FinalDayClaimEndsWithoutANewDay()
+    {
+        foreach (bool scheduled in new[] { false, true })
+        {
+            string what = scheduled ? "有日程" : "没有日程";
+            foreach (bool restored in new[] { false, true })
+            {
+                var board = new Board(Build(3, "5N 5N 0E 0E 0E 0E", orders: [new(DayOrder, [new(Plain, 1)], [])],
+                    days: [new(1, [new(RewardType.Diamond, 0, DayDiamond), Gold(9)], [DayOrder])],
+                    schedules: scheduled ? [new MergeSchedule(82, 1, [2, 4])] : []));
+                var data = board.View.Data;
+                board.Logic.DeliverOrder(0);
+                board.View.CompleteAll();
+                if (scheduled)
+                {
+                    Check.Equal(MergeProgressCard.Schedule, data.ProgressCard, $"{what}：做完后是日程入口");
+                    Check.True(board.Logic.Photograph(1, 4), $"{what}：拍照");
+                    board.View.CompleteAll();
+                    Check.True(board.Logic.ClaimSchedule(), $"{what}：领取");
+                }
+                else
+                {
+                    board.Logic.TapProgressCard();
+                }
+                Check.True(board.Session.State.AllDaysCompleted, $"{what}：逻辑立即全部完成");
+                Check.Sequence([MergeEventKind.AllDaysCompleted], board.View.Pending.Select(play => play.Event.Kind),
+                    $"{what}：领取后只有全部完成在播");
+                Check.Equal(MergeProgressCard.Claiming, data.ProgressCard, $"{what}：放行前领取中");
+                Check.True(!data.CanInteract, $"{what}：放行前整盘不可操作");
+
+                int diamond = data.Diamond, gold = data.Gold;
+                board.View.Pending.Single().Land();
+                Check.Equal(MergeProgressCard.Finished, data.ProgressCard, $"{what}：放行即已完结");
+                Check.True(!data.CanInteract && data.Diamond == diamond && data.Gold == gold, $"{what}：奖励落地前没有到账");
+                GainPlay(board, RewardType.Diamond).Land();
+                Check.True(data.Diamond == diamond + DayDiamond && data.Gold == gold, $"{what}：钻石落地时到账，金币还没有");
+                Check.Equal(0, board.View.Finales.Count, $"{what}：金币还没落地，不收尾");
+                if (restored)
+                    board.Session.Restore(board.Session.Game.Clone());
+                board.View.CompleteAll();
+
+                Check.Equal(0, board.View.NewDays.Count, $"{what}：不请求新一天弹窗");
+                Check.Sequence(restored ? [] : [(1, true)], board.View.Finales, $"{what}：全部播完、棋盘可操作后收尾一次，被打断不收尾");
+                board.AssertShows(board.Session.State, $"{what}：播完");
+                board.AssertProgress(MergeProgressCard.Finished, 1, 1, $"{what}：播完");
+                Check.True(data.Day == 1 && data.CanInteract && board.Logic.Idle, $"{what}：经营日不变，棋盘可操作");
+                Check.Equal(scheduled, board.Logic.CanOpenAlbum, $"{what}：唯一的照片是最后一天的，领取后就能看相册");
+                board.Logic.TapProgressCard();
+                Check.True(board.View.ProgressPopups == 1 && board.View.SchedulesOpened == 0, $"{what}：点进度卡打开进度弹窗");
+                Check.True(board.Logic.Drag(1, 2), $"{what}：拖拽被接受");
+            }
+        }
+    }
 
     private static void ScheduleRequiresPhotoConfirmation()
     {
@@ -44,11 +104,13 @@ internal static class DayClaimCases
         board.Session.PendingCount = 0;
         board.Logic.OnStateRestored(board.Session);
         Check.Equal(4, board.Session.State.Photos.Single().Choice, "纠正后取快照");
+        Check.Equal(false, board.Logic.CanOpenAlbum, "只有待领取的照片时没有相册入口");
         Check.Equal(true, board.Logic.ClaimSchedule(), "确认后可领取");
         Check.Equal(false, board.Logic.ClaimSchedule(), "连点不再领取");
         board.View.CompleteAll();
         Check.Equal(2, board.Session.State.Day, "只换一天");
         Check.Equal(1, board.Session.State.Photos.Count, "收藏只增加一次");
+        Check.Equal(true, board.Logic.CanOpenAlbum, "换天后照片已收藏");
     }
 
     private const int DayOrder = 101, NextOrder = 102;
@@ -57,13 +119,13 @@ internal static class DayClaimCases
     private const int MaskA = 1, MaskB = 2, LaterMask = 3, LeftoverPlain = 8, EmptyCell = 4;
 
     /// <summary>
-    /// 4×3：5 在格 0、8，9 在格 9。第 1 天一单要 5×1、给 3 金币；日奖励 4 钻石、棋子 7×2、6 体力（三条收益）。
+    /// 4×3：5 在格 0、8，9 在格 9。第 1 天一单要 5×1，按等级算得 1 金币；日奖励 4 钻石、棋子 7×2、6 体力（三条收益）。
     /// 第 2 天（最后一个配置日）一单要 5×1。开局体力 50，日奖励的体力不碰上限。还没交付。
     /// </summary>
     private static Board FirstDay(MergeSchedule[]? schedules = null) =>
         new(Build(4, "5N 9D 9D 9D 0E 0E 0E 0E 5N 9N 0E 0E", Settings(initialStamina: 50),
             unlockDays: new() { [MaskA] = 2, [MaskB] = 2, [LaterMask] = 3 },
-            orders: [new(DayOrder, [new(Plain, 1)], [Gold(3)]), new(NextOrder, [new(Plain, 1)], [Gold(5)])],
+            orders: [new(DayOrder, [new(Plain, 1)], []), new(NextOrder, [new(Plain, 1)], [])],
             schedules: schedules, days:
             [
                 new(1, [new(RewardType.Diamond, 0, DayDiamond), new(RewardType.Piece, Other, DayPieces),
@@ -130,7 +192,7 @@ internal static class DayClaimCases
         var data = board.View.Data;
         board.AssertShows(advanced, what);
         Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
-        Check.Equal(1, board.View.OrderEntrances, $"{what}：新一天的订单播放一次入场");
+        Check.Sequence([NextOrder], board.View.OrdersEntered, $"{what}：新一天的订单播放一次入场");
         Check.True(data.CanInteract && board.Logic.Idle, $"{what}：棋盘恢复操作");
         board.Logic.Drag(LeftoverPlain, EmptyCell);
         Check.Equal(MergeRejection.None, board.Session.Submitted[^1].Rejection, $"{what}：拖拽被接受");
@@ -288,7 +350,7 @@ internal static class DayClaimCases
         int renders = board.View.Renders;
         request.Complete();
         Check.Equal(renders, board.View.Renders, "重复回报不重新显示");
-        Check.Equal(1, board.View.OrderEntrances, "重复回报不再播入场");
+        Check.Sequence([NextOrder], board.View.OrdersEntered, "重复回报不再播入场");
     }
 
     /// <summary>
@@ -313,7 +375,7 @@ internal static class DayClaimCases
         int renders = board.View.Renders;
         request.Complete();
         Check.Equal(renders, board.View.Renders, "迟到的回报不重新显示");
-        Check.Equal(0, board.View.OrderEntrances, "跳到终态与迟到的回报都不播入场");
+        Check.Sequence([], board.View.OrdersEntered, "跳到终态与迟到的回报都不播入场");
         Check.Equal(1, board.View.NewDays.Count, "不再请求新一天弹窗");
         board.AssertShows(advanced, "迟到的回报之后");
     }
@@ -344,7 +406,7 @@ internal static class DayClaimCases
             int renders = board.View.Renders;
             request.Complete();
             Check.Equal(renders, board.View.Renders, $"{what}：迟到的回报不重新显示");
-            Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+            Check.Sequence([], board.View.OrdersEntered, $"{what}：不播入场");
             board.AssertShows(restored, $"{what}：迟到的回报之后");
 
             if (replay)
@@ -397,7 +459,7 @@ internal static class DayClaimCases
         Check.True(board.Logic.Idle && data.CanInteract, "跳到终态后没有任务、可以操作");
         board.AssertShows(advanced, "跳到终态后");
         Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), "跳到终态后显示新一天的订单");
-        Check.Equal(0, board.View.OrderEntrances, "跳到终态不播入场");
+        Check.Sequence([], board.View.OrdersEntered, "跳到终态不播入场");
 
         int renders = board.View.Renders;
         foreach (var play in stale)
@@ -444,7 +506,7 @@ internal static class DayClaimCases
             else
             {
                 Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
-                Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+                Check.Sequence([], board.View.OrdersEntered, $"{what}：不播入场");
                 Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, $"{what}：进度卡是新一天的进行中");
             }
 
@@ -514,7 +576,10 @@ internal static class DayClaimCases
         Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "换天生效后新一天进行中");
         board.Logic.DeliverOrder(0);
         view.CompleteAll();
-        Check.Equal(MergeProgressCard.Finished, data.ProgressCard, "最后一个配置日做完后已完结");
+        Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, "最后一个配置日做完后可领取");
+        board.Logic.TapProgressCard();
+        view.CompleteAll();
+        Check.Equal(MergeProgressCard.Finished, data.ProgressCard, "最后一个配置日领取后已完结");
         submitted = board.Session.Submitted.Count;
         board.Session.CanSubmit = false;
         board.Logic.TapProgressCard();

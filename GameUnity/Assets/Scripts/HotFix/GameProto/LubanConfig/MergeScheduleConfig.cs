@@ -35,8 +35,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         Template = (MergeScheduleTemplate)_buf.ReadInt();
         EntryTextId = _buf.ReadInt();
         EntryTextId_Ref = null;
-        PreparedTextId = _buf.ReadInt();
-        PreparedTextId_Ref = null;
         StampTextId = _buf.ReadInt();
         StampTextId_Ref = null;
         SuccessTextId = _buf.ReadInt();
@@ -55,6 +53,19 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         PreviewLineTextId_Ref = null;
         LobbyMusic = _buf.ReadInt();
         LobbyMusic_Ref = null;
+        PhotoTitleTextId = _buf.ReadInt();
+        PhotoTitleTextId_Ref = null;
+        {int n0 = _buf.ReadSize(); InkAreas = new System.Collections.Generic.List<UnityEngine.Vector4>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector4 _e0;  _e0 = ExternalTypeUtil.NewVector4(global::GameProto.vector4.Deserializevector4(_buf)); InkAreas.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkPrintAreas = new System.Collections.Generic.List<UnityEngine.Vector4>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector4 _e0;  _e0 = ExternalTypeUtil.NewVector4(global::GameProto.vector4.Deserializevector4(_buf)); InkPrintAreas.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); Deeps = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); Deeps.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkTones = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); InkTones.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkWidths = new System.Collections.Generic.List<float>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { float _e0;  _e0 = _buf.ReadFloat(); InkWidths.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkPrintTones = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); InkPrintTones.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkPrintWidths = new System.Collections.Generic.List<UnityEngine.Vector2>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector2 _e0;  _e0 = ExternalTypeUtil.NewVector2(global::GameProto.vector2.Deserializevector2(_buf)); InkPrintWidths.Add(_e0);}}
+        BlurBackdrop = _buf.ReadString();
+        BackdropGradient = global::GameProto.MergeGradient.DeserializeMergeGradient(_buf);
+        AlbumTint = _buf.ReadString();
+        {int n0 = _buf.ReadSize(); SwatchGradients = new System.Collections.Generic.List<MergeGradient>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeGradient _e0;  _e0 = global::GameProto.MergeGradient.DeserializeMergeGradient(_buf); SwatchGradients.Add(_e0);}}
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -112,11 +123,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     public int EntryTextId;
     public TextConfig EntryTextId_Ref;
     /// <summary>
-    /// 准备就绪
-    /// </summary>
-    public int PreparedTextId;
-    public TextConfig PreparedTextId_Ref;
-    /// <summary>
     /// 照片印章
     /// </summary>
     public int StampTextId;
@@ -164,6 +170,55 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// </summary>
     public int LobbyMusic;
     public SoundConfig LobbyMusic_Ref;
+    /// <summary>
+    /// 照片标题
+    /// </summary>
+    public int PhotoTitleTextId;
+    public TextConfig PhotoTitleTextId_Ref;
+    /// <summary>
+    /// 签名区（x,y,宽,高，1080&#215;2400 画布，左上原点），逐个对应笔迹分区
+    /// </summary>
+    public System.Collections.Generic.List<UnityEngine.Vector4> InkAreas;
+    /// <summary>
+    /// 签名在底片上的落点（x,y,宽,高，1254&#215;1254，左上原点），与签名区逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<UnityEngine.Vector4> InkPrintAreas;
+    /// <summary>
+    /// 选项深色RGB，与应援色逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<string> Deeps;
+    /// <summary>
+    /// 签名页笔迹颜色RGB，由外到内逐层叠画
+    /// </summary>
+    public System.Collections.Generic.List<string> InkTones;
+    /// <summary>
+    /// 签名页笔迹各层粗细（1080&#215;2400 画布像素），与颜色逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<float> InkWidths;
+    /// <summary>
+    /// 照片笔迹颜色RGB，由外到内逐层叠画
+    /// </summary>
+    public System.Collections.Generic.List<string> InkPrintTones;
+    /// <summary>
+    /// 照片笔迹各层粗细（横,竖，1254&#215;1254 像素），与颜色逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<UnityEngine.Vector2> InkPrintWidths;
+    /// <summary>
+    /// 结算与相册的虚化背景图（单图地址，432&#215;960）
+    /// </summary>
+    public string BlurBackdrop;
+    /// <summary>
+    /// 盖在虚化背景上的三段渐变RGBA，由上到下
+    /// </summary>
+    public MergeGradient BackdropGradient;
+    /// <summary>
+    /// 相册背景最上面的淡色罩RGBA
+    /// </summary>
+    public string AlbumTint;
+    /// <summary>
+    /// 试色色球的三段渐变RGB，与选项逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<MergeGradient> SwatchGradients;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -179,7 +234,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         foreach (var _v in Tunes) { Tunes_Ref.Add(tables.TbSoundConfig.GetOrDefaultNoStatic(_v)); }
 
         EntryTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(EntryTextId);
-        PreparedTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreparedTextId);
         StampTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(StampTextId);
         SuccessTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(SuccessTextId);
         PrizeTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PrizeTitleTextId);
@@ -188,6 +242,9 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         OrderThemeTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(OrderThemeTextId);
         PreviewLineTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreviewLineTextId);
         LobbyMusic_Ref = tables.TbSoundConfig.GetOrDefaultNoStatic(LobbyMusic);
+        PhotoTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PhotoTitleTextId);
+        BackdropGradient?.ResolveRef(tables);
+        foreach (var _e in SwatchGradients) { _e?.ResolveRef(tables); }
     }
 
     private void CopyToBase(MergeScheduleConfig other)
@@ -203,7 +260,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.Tunes = Tunes == null ? null : new System.Collections.Generic.List<int>(Tunes);
         other.Template = Template;
         other.EntryTextId = EntryTextId;
-        other.PreparedTextId = PreparedTextId;
         other.StampTextId = StampTextId;
         other.SuccessTextId = SuccessTextId;
         other.PrizeTitleTextId = PrizeTitleTextId;
@@ -214,6 +270,18 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.OrderThemeTextId = OrderThemeTextId;
         other.PreviewLineTextId = PreviewLineTextId;
         other.LobbyMusic = LobbyMusic;
+        other.PhotoTitleTextId = PhotoTitleTextId;
+        other.InkAreas = InkAreas == null ? null : new System.Collections.Generic.List<UnityEngine.Vector4>(InkAreas);
+        other.InkPrintAreas = InkPrintAreas == null ? null : new System.Collections.Generic.List<UnityEngine.Vector4>(InkPrintAreas);
+        other.Deeps = Deeps == null ? null : new System.Collections.Generic.List<string>(Deeps);
+        other.InkTones = InkTones == null ? null : new System.Collections.Generic.List<string>(InkTones);
+        other.InkWidths = InkWidths == null ? null : new System.Collections.Generic.List<float>(InkWidths);
+        other.InkPrintTones = InkPrintTones == null ? null : new System.Collections.Generic.List<string>(InkPrintTones);
+        other.InkPrintWidths = InkPrintWidths == null ? null : new System.Collections.Generic.List<UnityEngine.Vector2>(InkPrintWidths);
+        other.BlurBackdrop = BlurBackdrop;
+        other.BackdropGradient = BackdropGradient == null ? null : (MergeGradient)BackdropGradient.DeepCopyObject();
+        other.AlbumTint = AlbumTint;
+        other.SwatchGradients = SwatchGradients == null ? null : new System.Collections.Generic.List<MergeGradient>(); if (SwatchGradients != null) foreach (var _e in SwatchGradients) { other.SwatchGradients.Add(_e == null ? null : (MergeGradient)_e.DeepCopyObject()); }
     }
 
 
@@ -252,7 +320,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "Tunes:" + Luban.StringUtil.CollectionToString(Tunes) + ","
         + "Template:" + Template + ","
         + "EntryTextId:" + EntryTextId + ","
-        + "PreparedTextId:" + PreparedTextId + ","
         + "StampTextId:" + StampTextId + ","
         + "SuccessTextId:" + SuccessTextId + ","
         + "PrizeTitleTextId:" + PrizeTitleTextId + ","
@@ -263,6 +330,18 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "OrderThemeTextId:" + OrderThemeTextId + ","
         + "PreviewLineTextId:" + PreviewLineTextId + ","
         + "LobbyMusic:" + LobbyMusic + ","
+        + "PhotoTitleTextId:" + PhotoTitleTextId + ","
+        + "InkAreas:" + Luban.StringUtil.CollectionToString(InkAreas) + ","
+        + "InkPrintAreas:" + Luban.StringUtil.CollectionToString(InkPrintAreas) + ","
+        + "Deeps:" + Luban.StringUtil.CollectionToString(Deeps) + ","
+        + "InkTones:" + Luban.StringUtil.CollectionToString(InkTones) + ","
+        + "InkWidths:" + Luban.StringUtil.CollectionToString(InkWidths) + ","
+        + "InkPrintTones:" + Luban.StringUtil.CollectionToString(InkPrintTones) + ","
+        + "InkPrintWidths:" + Luban.StringUtil.CollectionToString(InkPrintWidths) + ","
+        + "BlurBackdrop:" + BlurBackdrop + ","
+        + "BackdropGradient:" + BackdropGradient + ","
+        + "AlbumTint:" + AlbumTint + ","
+        + "SwatchGradients:" + Luban.StringUtil.CollectionToString(SwatchGradients) + ","
         + "}";
     }
 }

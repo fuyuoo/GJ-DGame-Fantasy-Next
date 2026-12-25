@@ -195,8 +195,10 @@ void Samples(string baseRoot, IMergePlay baseline)
     var client = Path.Combine(work, "client-base");
     CopyFiles(clientBinary, client, "*.bytes");
     var serverBinary = ConfigSystem.DevelopmentConfigRoot;
-    Require(File.ReadAllBytes(Path.Combine(serverBinary, "tbgameconfig.bytes")).AsSpan()
-        .SequenceEqual(File.ReadAllBytes(Path.Combine(client, "tbgameconfig.bytes"))), "TbGameConfig 两端 Binary 相同，一份副本可以给两端用");
+    // 客户端表末尾另有只给客户端的字段：换规则时换掉前面与服务端相同的部分，保留这段尾巴。
+    var serverSettings = File.ReadAllBytes(Path.Combine(serverBinary, "tbgameconfig.bytes"));
+    var clientSettings = File.ReadAllBytes(Path.Combine(client, "tbgameconfig.bytes"));
+    Require(clientSettings.AsSpan().StartsWith(serverSettings), "TbGameConfig 的客户端 Binary 以服务端内容开头，只在末尾多出客户端字段");
 
     // 一、兼容修复：同 PlayVersion，实现可辨认。
     var variant = BuildVariant();
@@ -243,7 +245,8 @@ void Samples(string baseRoot, IMergePlay baseline)
     // 给 Unity 同源用例的同一批输入：报告加对应的客户端表。
     var clientRules = Path.Combine(work, "client-rules");
     CopyFiles(client, clientRules, "*.bytes");
-    File.Copy(Path.Combine(rulesConfig, "tbgameconfig.bytes"), Path.Combine(clientRules, "tbgameconfig.bytes"), true);
+    File.WriteAllBytes(Path.Combine(clientRules, "tbgameconfig.bytes"),
+        [.. File.ReadAllBytes(Path.Combine(rulesConfig, "tbgameconfig.bytes")), .. clientSettings[serverSettings.Length..]]);
     foreach (var (name, tables) in new[] { ("base", client), ("fix", client), ("rules", clientRules) })
     {
         var target = Path.Combine(work, "unity", name);
@@ -310,7 +313,7 @@ string Business(MergeRules rules, string saved)
     var fields = typeof(IMergeQuery).GetProperties().Where(field => field.Name is not (nameof(IMergeQuery.Stamina) or nameof(IMergeQuery.StaminaAnchor)))
         .ToDictionary(field => field.Name, field => field.GetValue(state));
     fields["Photos"] = state.Photos.Select(photo => (photo.Day, photo.Choice, Convert.ToBase64String(photo.Ink?.Copy() ?? [])).ToString()).ToArray();
-    fields["Timers"] = Enumerable.Range(0, state.Cells.Count).Select(cell => (state.BubbleEndTime(cell), state.ChargeEndTime(cell)).ToString()).ToArray();
+    fields["Timers"] = Enumerable.Range(0, state.Cells.Count).Select(state.ChargeEndTime).ToArray();
     return JsonSerializer.Serialize(fields);
 }
 

@@ -110,6 +110,14 @@ namespace GameLogic
             return nearestInRange ? nearest : -1;
         }
 
+        /// <summary>指针正下方的格子，格子之间的缝归最近的一格；在棋盘外为 -1。道具按它瞄准，不吸附、不外扩（策划版 <c>input.js</c> 的 <c>position</c>）。</summary>
+        public static int CellAt(in MergeSnapGrid grid, float x, float y)
+        {
+            int column = (int)Math.Floor((x - grid.FirstX) / grid.StepX + 0.5f), row = (int)Math.Floor((y - grid.FirstY) / grid.StepY + 0.5f);
+            int cell = row * grid.Columns + column;
+            return column < 0 || column >= grid.Columns || row < 0 || cell >= grid.Count ? -1 : cell;
+        }
+
         // 一条轴上中心离指针不超过 reach 的行或列；没有时 last 小于 first。
         private static void Near(float offset, float step, float reach, int count, out int first, out int last)
         {

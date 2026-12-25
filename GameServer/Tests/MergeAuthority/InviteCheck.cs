@@ -134,17 +134,18 @@ static class InviteCheck
                         replay.Steps[0].State.Digest, 1),
                 InviteScene, "受邀账号合成一次，确认与 Headless 一致");
 
-        // ── 内测禁用在线 GM：两条 GM 指令照常确认序号，均 GmNotAllowed、零事件、状态不变 ──
-        // 批次确认只带摘要：与合成后状态在序号 3 上的摘要相等即状态未变，随后重登再核对完整状态字节。
+        // ── 内测禁用在线 GM：三条 GM 指令照常确认序号，均 GmNotAllowed、零事件、状态不变 ──
+        // 批次确认只带摘要：与合成后状态在序号 4 上的摘要相等即状态未变，随后重登再核对完整状态字节。
         var tables = new Tables(ConfigSystem.CreateLoader(Variable("DGAME_CONFIG_ROOT")));
         int piece = tables.TbMergePieceConfig.dataList[0].Id;
         var before = replay.Steps[0].State.Saved;
-        var unchangedDigest = MergeGame.Restore(MergeRuleTables.Load(tables), Convert.FromBase64String(before)).ComputeStateDigest(3);
+        var unchangedDigest = MergeGame.Restore(MergeRuleTables.Load(tables), Convert.FromBase64String(before)).ComputeStateDigest(4);
         using (var gm = await MergeRpc.SubmitBatch(gate, version, opened.Branch,
                    new Operation(2, first.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
-                   new Operation(3, first.LogicalTime, MergeCommandType.GmStoreReward, piece, 0)))
-            Require(MergeConfirmation.Confirms(gm, [(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed], [], unchangedDigest, 3),
-                GmScene, "服务端直接收到 GmPutPiece 与 GmStoreReward：按序确认到 3，两条均 GmNotAllowed，零事件，状态摘要不变");
+                   new Operation(3, first.LogicalTime, MergeCommandType.GmStoreReward, piece, 0),
+                   new Operation(4, first.LogicalTime, MergeCommandType.GmAddAssistStars, 1, 0)))
+            Require(MergeConfirmation.Confirms(gm, Enumerable.Repeat((int)MergeRejection.GmNotAllowed, 3), [], unchangedDigest, 4),
+                GmScene, "服务端直接收到 GmPutPiece、GmStoreReward 与 GmAddAssistStars：按序确认到 4，三条均 GmNotAllowed，零事件，状态摘要不变");
 
         // 重登：重新认证后最近区服只有本账号的有效区服，旧分支恢复取得已确认进度。
         using (var again = await Call(authAddress, Login(invited, password)))
@@ -154,9 +155,9 @@ static class InviteCheck
         var relogged = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
         await EnterGate(relogged, account.Token, zone);
         using var resumed = await MergeRpc.Open(relogged, version, opened.Branch);
-        Require(resumed is { Status: MergePlayStatus.Success, Snapshot.ConfirmedSequence: 3 } &&
+        Require(resumed is { Status: MergePlayStatus.Success, Snapshot.ConfirmedSequence: 4 } &&
                 Convert.ToBase64String(resumed.Snapshot.State) == before,
-            InviteScene, "受邀账号重登后恢复到已确认序号 3 的进度");
+            InviteScene, "受邀账号重登后恢复到已确认序号 4 的进度");
         // 未配置的区服：Gate 直接断开，不建角色。
         IResponse? foreignZone = null;
         try
@@ -200,7 +201,7 @@ static class InviteCheck
         var sent = new List<(Operation[] Operations, FTask<G2C_MergeCommandResponse> Call)>();
         for (int index = 0; index < batches; index++)
         {
-            var operations = Enumerable.Range(4 + index * Batch, Batch).Select(sequence => Filler(sequence)).ToArray();
+            var operations = Enumerable.Range(5 + index * Batch, Batch).Select(sequence => Filler(sequence)).ToArray();
             sent.Add((operations, MergeRpc.SubmitBatch(relogged, version, branch, operations)));
         }
 
@@ -219,8 +220,8 @@ static class InviteCheck
         foreach (var (_, call) in sent)
             results.Add(await call);
         int settledBatches = results.TakeWhile(item => item.Status == MergePlayStatus.Success).Count();
-        long settledTo = 3 + settledBatches * Batch;
-        Require(settledBatches == 1 && atRevoke == 3 &&
+        long settledTo = 4 + settledBatches * Batch;
+        Require(settledBatches == 1 && atRevoke == 4 &&
                 results.Take(settledBatches).All(item => item.Sequence == item.ExpectedSequence - 1 && item.Rejections.Count == Batch),
             InviteScene, $"已受理的批次：撤销写入时（已确认到 {atRevoke}）持锁的批次按原规则完整结清一次，确认到 {settledTo}");
         Require(results.Skip(settledBatches).All(item =>

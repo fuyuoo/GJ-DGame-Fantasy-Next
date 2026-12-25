@@ -44,7 +44,9 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             yield return Tap(FLIGHT_EMITTER);
+            // 慢放采样期间每帧固定推进 1/CAPTURE_FPS 秒（再乘慢放倍率），机器卡一下也不漏采压缩的谷底。
             Time.timeScale = FLIGHT_SLOW;
+            Time.captureDeltaTime = 1f / CAPTURE_FPS;
             var flights = new List<ProductFlight>();
             int frame = 0, shots = 0;
             bool idleChecked = false;
@@ -81,6 +83,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(frame, Is.LessThan(3000), "三枚都落地并回弹完");
             }
             Time.timeScale = timeScale;
+            Time.captureDeltaTime = 0;
             Assert.That(idleChecked, Is.True, "核对过落地当帧空闲");
             Assert.That(FlyingIcons(), Is.Empty, "产物不用临时飞行图标");
             foreach (var flight in flights)
@@ -128,6 +131,7 @@ public sealed partial class OfflineMergeBoardTests
             board.localScale = boardScale * 0.8f;
             yield return null;
             Time.timeScale = FLIGHT_SLOW;
+            Time.captureDeltaTime = 1f / CAPTURE_FPS;
             var shortFlight = new ProductFlight(parts, EmitOnce(log));
             shots = 0;
             while (!shortFlight.Bounced)
@@ -139,6 +143,7 @@ public sealed partial class OfflineMergeBoardTests
                     yield return null;
             }
             Time.timeScale = timeScale;
+            Time.captureDeltaTime = 0;
             AssertEmitterFlight(shortFlight, "短屏");
             Assert.That(Vector3.Distance(shortFlight.Item.position, shortFlight.Home.position), Is.LessThan(0.01f), "短屏落在格子中心");
             yield return WaitForIdle();
@@ -148,6 +153,7 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             Time.timeScale = timeScale;
+            Time.captureDeltaTime = 0;
             board.localScale = boardScale;
         }
     }
@@ -169,10 +175,11 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             Time.timeScale = FLIGHT_SLOW;
+            Time.captureDeltaTime = 1f / CAPTURE_FPS;
             MergeRelease(DROP_A, DROP_B);
             var spawned = log.Commits.Last().Events.Single(item => item.Kind == MergeEventKind.PieceSpawned);
             Assert.That((spawned.Source, spawned.Target), Is.EqualTo((DROP_B, DROP_A)), "掉落从目标格飞回腾空的源格");
-            Assert.That(spawned.BubbleSeconds, Is.GreaterThan(0), "掉落带气泡");
+            Assert.That(spawned.IsBubble, Is.True, "掉落带气泡");
             Assert.That(PieceShown(DROP_A), Is.False, "合成落地当帧腾空的源格不显示掉落");
             var drop = new ProductFlight(parts, DROP_A);
             int shots = 0;
@@ -189,6 +196,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(drop.Path.Count, Is.LessThan(3000), "掉落落地");
             }
             Time.timeScale = timeScale;
+            Time.captureDeltaTime = 0;
 
             var start = drop.Path[0].Offset;
             Assert.That(drop.Duration, Is.EqualTo(0.5f + 7 * FLIGHT_FRAME).Within(0.001f), "移动 0.5 秒加 2 帧压缩、5 帧恢复");
@@ -222,6 +230,7 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             Time.timeScale = timeScale;
+            Time.captureDeltaTime = 0;
         }
     }
 
@@ -483,7 +492,7 @@ public sealed partial class OfflineMergeBoardTests
             piece.Id == emitter.Id ? WithRules(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
                 dropBag: piece.Emitter.DropBag, usesPerLayer: 20, layers: 1, chargeSeconds: 600,
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
-            piece.Id == p.MergeResultId ? WithRules(piece, new[] { new PieceDrop(filler.Id, 1, 600) }, piece.Emitter) :
+            piece.Id == p.MergeResultId ? WithRules(piece, new[] { new PieceDrop(filler.Id, 1, true) }, piece.Emitter) :
             piece).ToArray();
         ArrangeCells(production, tables, index => index switch
         {

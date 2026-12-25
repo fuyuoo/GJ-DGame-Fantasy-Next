@@ -160,7 +160,8 @@ namespace GameLogic
             for (int i = 0; i < m_slots.Count; i++)
             {
                 bool filled = i < state.Backpack.Count;
-                m_slots[i].Show(i < state.BackpackCapacity, filled, filled ? state.Backpack[i] : 0,
+                int piece = filled ? state.Backpack[i] : 0;
+                m_slots[i].Show(i < state.BackpackCapacity, filled, piece, m_viewLogic.HasDetail(piece),
                     i == state.BackpackCapacity && price >= 0, price, m_destroyToken);
             }
         }

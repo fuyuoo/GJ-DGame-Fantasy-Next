@@ -28,6 +28,7 @@ namespace GameLogic
         private readonly Transform m_tfChooseFrame;
         private readonly RectTransform m_tfFly;
         private readonly MergeBagButton m_bag;
+        private readonly Func<Vector2, Camera, int> m_orderAt;
         private readonly MergeBoardViewLogic m_viewLogic;
         private readonly MergeBoardPointer m_pointer;
         private readonly MergeIconCache m_icons;
@@ -35,6 +36,7 @@ namespace GameLogic
         private readonly Sprite m_maskCorner;
         // 格子特效的模板，各格用到时从它克隆；随窗口销毁。
         private readonly MergeCellEffects m_effects;
+        private readonly MergeToolIdleMotion m_idle;
         private readonly List<MergeBoardCell> m_cells = new();
         // 每格上次显示的内容、充能比例和订单底板；格子新建后为空，第一次必定显示。
         private MergeCellView?[] m_shownCells;
@@ -44,6 +46,8 @@ namespace GameLogic
         private MergeOrderBadge[] m_orderBadges = Array.Empty<MergeOrderBadge>();
         private int m_columns;
         private int m_selected = -1;
+        // 这次拿起的棋子跟着手指走。
+        private bool m_floating;
         // 拖动中最后的原始指针（屏幕坐标）、相机和最上层射线命中：状态变化时按它重新求合成提示。
         private Vector2 m_pointerPosition;
         private Camera m_pointerCamera;
@@ -53,20 +57,32 @@ namespace GameLogic
         // 合成吸引正在播的一对（格子下标），没有为 -1。
         private int m_attractFirst = -1;
         private int m_attractSecond = -1;
+        // 道具瞄准的画面，第一次拿起道具时创建；正在高亮的格子、合为一体的两台造型机所在格（没有为 -1）。
+        private readonly Transform m_previewRoot;
+        private MergeToolPreview m_preview;
+        // 正在示范磁铁或造型机的一句，没有为空；拿起棋子时先让开。
+        private MergeGuideLine m_demo;
+        private IReadOnlyList<int> m_aimedCells = Array.Empty<int>();
+        private int m_twinSource = -1;
+        private int m_twinOther = -1;
 
         /// <param name="owner">棋盘页窗口：格子 Widget 挂在它下面。</param>
+        /// <param name="previewRoot">道具瞄准的画面挂在它下面，盖住棋盘格、低于飞行层。</param>
         /// <param name="board">棋盘格的布局节点，格子按列数排在它下面。</param>
         /// <param name="choose">选中框，移到选中的格子上。</param>
         /// <param name="chooseFrame">选中框里呼吸缩放的框图。</param>
         /// <param name="flyLayer">飞行层，拖动中的棋子画在其他格子上面。</param>
         /// <param name="bag">背包按钮：棋子拖到它上面是入包，悬停时开门亮起，存入成功时播存入光效。</param>
+        /// <param name="orderAt">屏幕上这一点的订单卡，没有为 0：蝴蝶发夹可以拖到卡上。</param>
         /// <param name="icons">棋盘页的图标缓存：棋子图标同步取图，落地当帧就有图。</param>
         /// <param name="maskPatterns">普通遮罩沿棋盘对角线交替显示的音乐图案。</param>
         /// <param name="maskCorner">左上角的圆角遮罩底板，其他角通过镜像复用。</param>
-        public MergeBoardGrid(UIBase owner, GridLayoutGroup board, Transform choose, Transform chooseFrame,
-            Transform flyLayer, MergeBagButton bag, MergeBoardViewLogic viewLogic, MergeIconCache icons, Sprite[] maskPatterns,
-            Sprite maskCorner)
+        public MergeBoardGrid(UIBase owner, Transform previewRoot, GridLayoutGroup board, Transform choose, Transform chooseFrame,
+            Transform flyLayer, MergeBagButton bag, Func<Vector2, Camera, int> orderAt, MergeBoardViewLogic viewLogic,
+            MergeIconCache icons, Sprite[] maskPatterns, Sprite maskCorner)
         {
+            m_orderAt = orderAt;
+            m_previewRoot = previewRoot;
             m_icons = icons;
             m_maskPatterns = maskPatterns;
             m_maskCorner = maskCorner;
@@ -79,6 +95,7 @@ namespace GameLogic
             m_viewLogic = viewLogic;
             m_pointer = new MergeBoardPointer(viewLogic);
             m_effects = owner.CreateWidgetByPath<MergeCellEffects>(owner.transform, nameof(MergeCellEffects), false);
+            m_idle = new MergeToolIdleMotion(viewLogic.Session.Rules.Tools, m_effects, icons);
         }
 
         /// <summary>第 <paramref name="index"/> 格。</summary>
@@ -87,11 +104,28 @@ namespace GameLogic
         /// <summary>已创建的格子数；第一次显示前为 0。</summary>
         public int CellCount => m_cells.Count;
 
-        /// <summary>每帧推进拿起棋子的跟手平滑（不受时间缩放影响）。</summary>
+        /// <summary>拿起后跟手的棋子所在的格子，没有为 -1；不跟手的手势（<see cref="MergeBoardViewLogic.Floats"/>）也是 -1。</summary>
+        public int LiftedCell => m_pointer.Lifted && m_floating ? m_pointer.Cell : -1;
+
+        /// <summary>
+        /// 每帧推进道具棋子的待机动效，以及拿起棋子的跟手平滑、造型机的叠放计时、瞄准或道具示范的画面（待机动效以外不受时间缩放影响）。
+        /// </summary>
         public void Tick(float unscaledDeltaTime)
         {
-            if (m_pointer.Lifted)
-                m_cells[m_pointer.Cell].FollowDrag(unscaledDeltaTime);
+            m_idle.Tick(Time.time);
+            if (LiftedCell >= 0)
+            {
+                m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
+                m_viewLogic.HoldTool(Time.unscaledTimeAsDouble, TbMergeToolConfig.StackHoldSeconds);
+            }
+            ShowAim();
+        }
+
+        /// <summary>引导换了一句：示范道具时把会合的同款、卷入的棋子和作用范围照瞄准的样子画出来，为空或不是示范时收起。</summary>
+        internal void ShowDemo(MergeGuideLine line)
+        {
+            m_demo = line is { LitCells: { Count: > 0 } } ? line : null;
+            ShowAim();
         }
 
         /// <summary>切后台或恢复快照时，中断未松手的手势并收起格子和背包按钮的一次性特效。</summary>
@@ -141,7 +175,7 @@ namespace GameLogic
             if (m_columns != data.Width || m_cells.Count != cells.Length)
                 CreateCells(data.Width, cells.Length);
 
-            int lifted = m_pointer.Lifted ? m_pointer.Cell : -1;
+            int lifted = LiftedCell;
             for (int i = 0; i < cells.Length; i++)
             {
                 if (cells[i] != m_shownCells[i])
@@ -168,25 +202,20 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 每格按最新显示数据显示订单底板，拿起中的原格不显示（来源 SlotViewMono.HideOrderStatus）；只更新变化的格子。
+        /// 每格按最新显示数据显示订单标记，拿起中的原格底和勾都不显示（来源 SlotViewMono.HideOrderStatus）；只更新变化的格子。
         /// 拿起、刷新和手势结束时各调用一次。
         /// </summary>
         private void ShowOrderBadges()
         {
-            int lifted = m_pointer.Lifted ? m_pointer.Cell : -1;
+            int lifted = LiftedCell;
             for (int i = 0; i < m_orderBadges.Length; i++)
             {
-                var badge = i == lifted ? MergeOrderBadge.None : m_orderBadges[i];
+                var badge = MergeBoardViewData.BadgeWhileLifting(m_orderBadges, i, lifted);
                 if (badge == m_shownBadges[i])
                     continue;
 
                 m_shownBadges[i] = badge;
-                m_cells[i].ShowOrderBadge(badge switch
-                {
-                    MergeOrderBadge.Ready => MergeOrderBar.ORDER_READY,
-                    MergeOrderBadge.Needed => MergeOrderBar.ORDER_PARTIAL,
-                    _ => null
-                });
+                m_cells[i].ShowOrderBadge(badge);
             }
         }
 
@@ -222,7 +251,7 @@ namespace GameLogic
         /// <summary>选中框移到选中的格子上并呼吸缩放；拿起棋子后不显示。</summary>
         private void ShowSelection(int selected)
         {
-            bool visible = selected >= 0 && selected < m_cells.Count && !m_pointer.Lifted;
+            bool visible = selected >= 0 && selected < m_cells.Count && LiftedCell < 0;
             if (visible && (selected != m_selected || !m_tfChoose.gameObject.activeSelf))
             {
                 // 格子由布局组件排位，先排好再取位置。
@@ -250,6 +279,7 @@ namespace GameLogic
         private void CreateCells(int width, int count)
         {
             CancelGesture();
+            ShowDemo(null);
             foreach (var cell in m_cells)
             {
                 // 收拢中、飞入中的棋子挂在飞行层：先挂回格子，随格子一起销毁。
@@ -270,6 +300,7 @@ namespace GameLogic
                 var cell = m_owner.CreateWidgetByPath<MergeBoardCell>(m_gridBoard.transform, nameof(MergeBoardCell));
                 cell.gameObject.name = $"MergeCell{i}";
                 cell.UseEffects(m_effects);
+                cell.UseIdle(m_idle);
                 cell.SetMaskArtwork(i, width, count, m_maskPatterns, m_maskCorner);
                 m_cells.Add(cell);
 
@@ -319,11 +350,16 @@ namespace GameLogic
             var step = m_pointer.Move(pointer.pointerId, pointer.position.x, pointer.position.y);
             if (step == MergePointerStep.Lifted)
             {
-                ShowSelection(m_selected);
-                ShowOrderBadges();
-                cell.BeginDrag(m_tfFly, BoardGestureConfigMgr.Instance.Config);
+                m_floating = m_viewLogic.Floats(m_pointer.Cell);
+                if (m_floating)
+                {
+                    ShowSelection(m_selected);
+                    ShowOrderBadges();
+                    cell.BeginDrag(m_tfFly, BoardGestureConfigMgr.Instance.Config);
+                    m_viewLogic.LiftTool(m_pointer.Cell);
+                }
             }
-            if (step is not (MergePointerStep.Lifted or MergePointerStep.Dragged))
+            if (step is not (MergePointerStep.Lifted or MergePointerStep.Dragged) || !m_floating)
                 return;
 
             m_pointerPosition = pointer.position;
@@ -360,23 +396,30 @@ namespace GameLogic
         /// </summary>
         public void CancelGesture()
         {
-            if (m_pointer.Lifted)
-                m_cells[m_pointer.Cell].ReturnHome();
+            if (LiftedCell >= 0)
+                m_cells[LiftedCell].ReturnHome();
             m_pointer.Cancel();
             ShowOrderBadges();
             HideDragHint();
+            EndAim();
         }
 
         /// <summary>
         /// 拖动中的合成提示与背包悬停：按最后的原始指针与松手相同的判定（<see cref="Zone"/> 再 <see cref="Snap"/>）重新求落点。
         /// 落在背包上时背包悬停（不判断能否入包）；落在棋盘上时只有合法合成目标提示。被窗口拦住、换目标、移出、状态变化或中断时撤销。
-        /// 不提交任何指令。
+        /// 拿着道具时改为重新瞄准。不提交任何指令。
         /// </summary>
         private void RefreshMergeHint()
         {
             int target = -1;
-            var zone = m_pointer.Lifted ? Zone(m_pointerTop, m_pointerPosition, m_pointerCamera) : DropZone.Blocked;
-            if (zone == DropZone.Board)
+            var zone = LiftedCell >= 0 ? Zone(m_pointerTop, m_pointerPosition, m_pointerCamera) : DropZone.Blocked;
+            if (LiftedCell >= 0 && m_viewLogic.ToolAim != null)
+            {
+                var (cell, order) = zone == DropZone.Board ? ToolTarget(m_pointerPosition, m_pointerCamera) : (-1, 0);
+                m_viewLogic.AimTool(cell, Time.unscaledTimeAsDouble, order);
+                ShowAim();
+            }
+            else if (zone == DropZone.Board)
             {
                 target = Snap(m_pointer.Cell, m_pointerPosition, m_pointerCamera, out bool merge);
                 if (!merge)
@@ -404,6 +447,72 @@ namespace GameLogic
             m_bag.Hover(bagHover);
         }
 
+        /// <summary>
+        /// 把道具瞄准的结果画出来：涉及的格子垫高亮底，造型机的范围画框，合为一体的两台一起跟手。
+        /// 没有拿着棋子时画正在示范的目标，都没有时全部收起。只更新变化的部分，范围框的虚线在滚动，每次都重画。
+        /// </summary>
+        private void ShowAim()
+        {
+            var aim = m_viewLogic.ToolAim;
+            var demo = aim == null && LiftedCell < 0 ? m_demo : null;
+            if (aim == null && demo == null && m_preview == null)
+                return;
+
+            m_preview ??= m_owner.CreateWidgetByPath<MergeToolPreview>(m_previewRoot, nameof(MergeToolPreview));
+            var cells = aim?.Cells ?? demo?.LitCells ?? Array.Empty<int>();
+            if (cells != m_aimedCells)
+            {
+                foreach (int cell in m_aimedCells)
+                    m_cells[cell].ShowToolTile(false, m_preview.Tile);
+                foreach (int cell in cells)
+                    m_cells[cell].ShowToolTile(true, m_preview.Tile);
+                m_aimedCells = cells;
+            }
+            m_preview.Show(aim?.Plan is { Wind: { } wind } plan && !MergeToolAim.Magnetic(plan.Effect) ? wind.Area : demo?.Area);
+
+            int source = aim is { Joined: true } ? aim.Source : -1, other = source < 0 ? -1 : aim.Other;
+            if (source == m_twinSource && other == m_twinOther)
+                return;
+            ShowTwin(false);
+            (m_twinSource, m_twinOther) = (source, other);
+            ShowTwin(true);
+
+            void ShowTwin(bool twin)
+            {
+                if (m_twinSource < 0)
+                    return;
+                m_cells[m_twinSource].ShowTwin(twin, m_preview.TwinPiece);
+                m_cells[m_twinOther].HidePiece(twin);
+            }
+        }
+
+        /// <summary>手势结束或中断：停止瞄准，收起画面。</summary>
+        private void EndAim()
+        {
+            m_viewLogic.ReleaseTool();
+            ShowAim();
+        }
+
+        /// <summary>指针正下方的格子，在棋盘外为 -1（见 <see cref="MergeBoardSnap.CellAt"/>）。</summary>
+        private int CellAt(Vector2 screen, Camera camera) => RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            (RectTransform)m_gridBoard.transform, screen, camera, out var position)
+            ? MergeBoardSnap.CellAt(SnapGrid(), position.x, position.y) : -1;
+
+        /// <summary>道具的落点：指针正下方的格子；在棋盘外时看是不是订单卡，两者都不是为 (-1, 0)。</summary>
+        private (int Cell, int Order) ToolTarget(Vector2 screen, Camera camera)
+        {
+            int cell = CellAt(screen, camera);
+            return (cell, cell < 0 ? m_orderAt(screen, camera) : 0);
+        }
+
+        private MergeSnapGrid SnapGrid()
+        {
+            var first = m_cells[0].rectTransform;
+            Vector2 center = (Vector2)first.localPosition + first.rect.center, size = m_gridBoard.cellSize;
+            var step = size + m_gridBoard.spacing;
+            return new MergeSnapGrid(m_columns, m_cells.Count, center.x, center.y, step.x, -step.y, size.x, size.y);
+        }
+
         /// <summary>按原始指针、当前相机和各格局部矩形求落点（见 <see cref="MergeBoardSnap"/>），合成判定与提交相同。</summary>
         private int Snap(int source, Vector2 screen, Camera camera, out bool merge)
         {
@@ -413,11 +522,7 @@ namespace GameLogic
                 return -1;
 
             var config = BoardGestureConfigMgr.Instance.Config;
-            var first = m_cells[0].rectTransform;
-            Vector2 center = (Vector2)first.localPosition + first.rect.center, size = m_gridBoard.cellSize;
-            var step = size + m_gridBoard.spacing;
-            var grid = new MergeSnapGrid(m_columns, m_cells.Count, center.x, center.y, step.x, -step.y, size.x, size.y);
-            return MergeBoardSnap.Resolve(grid, position.x, position.y, config.TargetEdgePadding, config.TargetResponseRatio,
+            return MergeBoardSnap.Resolve(SnapGrid(), position.x, position.y, config.TargetEdgePadding, config.TargetResponseRatio,
                 config.MergeExtraDistance, Measure, target => m_viewLogic.CanMerge(source, target), out merge);
 
             MergeSnapCell? Measure(int index)
@@ -437,6 +542,7 @@ namespace GameLogic
         /// 移动、交换立即兑现，棋子从松手前的可见位置收拢到新格（交换时另一枚从它原来的可见位置收拢）；
         /// 没有落点、被拒或入包失败时只有源棋子收拢回原格；合成和入包成功时源棋子直接回到原格，结果由表现播放。
         /// 入包成功时背包按钮播一次存入光效（不进表现队列），被拒时只有原提示。
+        /// 不跟手的手势（开局教学的半遮罩格）没有棋子要收拢，只在能合成时提交。
         /// </summary>
         private void OnDrop(int source, PointerEventData pointer)
         {
@@ -448,7 +554,16 @@ namespace GameLogic
             var camera = pointer.pressEventCamera;
             void Back() => dragged.SettleFrom(visible, m_tfFly, config);
 
-            switch (Zone(pointer.pointerCurrentRaycast.gameObject, pointer.position, camera))
+            var zone = Zone(pointer.pointerCurrentRaycast.gameObject, pointer.position, camera);
+            if (!m_floating)
+            {
+                // 棋子没有离开原位：落在能合成的格子上就提交，其余什么也不发生。
+                if (zone == DropZone.Board && Snap(source, pointer.position, camera, out bool merges) is var other && merges)
+                    m_viewLogic.Drag(source, other);
+                return;
+            }
+
+            switch (zone)
             {
                 case DropZone.Blocked:
                     Back();
@@ -462,6 +577,16 @@ namespace GameLogic
                     else
                         Back();
                     break;
+                // 道具：松手就是使用，用掉时由整段表现接手，没用成留在原格。
+                case DropZone.Board when m_viewLogic.ToolAim != null:
+                {
+                    var (cell, order) = ToolTarget(pointer.position, camera);
+                    if (m_viewLogic.DropTool(cell, Time.unscaledTimeAsDouble, order))
+                        dragged.ReturnHome();
+                    else
+                        Back();
+                    break;
+                }
                 default:
                 {
                     int target = Snap(source, pointer.position, camera, out bool merge);
@@ -483,6 +608,7 @@ namespace GameLogic
                     break;
                 }
             }
+            EndAim();
             ShowSelection(m_selected);
             ShowOrderBadges();
         }
@@ -508,7 +634,11 @@ namespace GameLogic
                 : DropZone.Board;
         }
 
-        /// <summary>停掉选中框的呼吸。</summary>
-        public void Dispose() => DOTween.Kill(m_tfChooseFrame);
+        /// <summary>停掉选中框的呼吸和道具棋子的待机动效。</summary>
+        public void Dispose()
+        {
+            DOTween.Kill(m_tfChooseFrame);
+            m_idle.Dispose();
+        }
     }
 }

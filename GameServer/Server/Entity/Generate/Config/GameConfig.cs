@@ -28,14 +28,19 @@ public sealed partial class GameConfig : Luban.BeanBase
         InitialStamina = _buf.ReadInt();
         InitialGold = _buf.ReadInt();
         InitialDiamond = _buf.ReadInt();
-        BubbleExpirePieceId = _buf.ReadInt();
-        BubbleExpirePieceId_Ref = null;
-        {int __n0 = _buf.ReadSize(); BubbleReleasePrices = new int[__n0];for(var __index0 = 0 ; __index0 < __n0 ; __index0++) { int __e0;__e0 = _buf.ReadInt(); BubbleReleasePrices[__index0] = __e0;}}
         {int __n0 = _buf.ReadSize(); SkipChargePrices = new int[__n0];for(var __index0 = 0 ; __index0 < __n0 ; __index0++) { int __e0;__e0 = _buf.ReadInt(); SkipChargePrices[__index0] = __e0;}}
         SkipChargeMinPrice = _buf.ReadInt();
         BackpackInitialSlots = _buf.ReadInt();
         BackpackMaxSlots = _buf.ReadInt();
         CommandTimeToleranceSeconds = _buf.ReadInt();
+        ActiveOrderLimit = _buf.ReadInt();
+        OrderGoldPerLevelOne = _buf.ReadInt();
+        BubblePopGold = _buf.ReadInt();
+        {int n0 = _buf.ReadSize(); OpeningMerges = new System.Collections.Generic.List<MergeOpeningMerge>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeOpeningMerge _e0;  _e0 = global::GameProto.MergeOpeningMerge.DeserializeMergeOpeningMerge(_buf); OpeningMerges.Add(_e0);}}
+        FirstEmission = global::GameProto.MergeFirstEmission.DeserializeMergeFirstEmission(_buf);
+        PartyUnlockDay = _buf.ReadInt();
+        PartyTriggerLevel = _buf.ReadInt();
+        PartyTargetLevel = _buf.ReadInt();
     }
 
     public static GameConfig DeserializeGameConfig(ByteBuf _buf)
@@ -72,15 +77,6 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// </summary>
     public int InitialDiamond;
     /// <summary>
-    /// 气泡到期或戳破后变成的棋子
-    /// </summary>
-    public int BubbleExpirePieceId;
-    public MergePieceConfig BubbleExpirePieceId_Ref;
-    /// <summary>
-    /// 前 N 次释放气泡的钻石价格序列，用完后取棋子的气泡释放价
-    /// </summary>
-    public int[] BubbleReleasePrices;
-    /// <summary>
     /// 前 N 次跳过充能的钻石价格序列，用完后按剩余时间计算
     /// </summary>
     public int[] SkipChargePrices;
@@ -100,13 +96,46 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// 指令逻辑时间允许超前服务器收到时间的秒数
     /// </summary>
     public int CommandTimeToleranceSeconds;
+    /// <summary>
+    /// 同时在场的订单数上限
+    /// </summary>
+    public int ActiveOrderLimit;
+    /// <summary>
+    /// 订单金币单价：每件 1 级棋子的金币，每高一级翻倍
+    /// </summary>
+    public int OrderGoldPerLevelOne;
+    /// <summary>
+    /// 戳破气泡得到的金币
+    /// </summary>
+    public int BubblePopGold;
+    /// <summary>
+    /// 第 1 天教学合成：源格列,源格行,目标格列,目标格行,棋子；反向拖动也按正向结算。最后一组另有保底：第 1 天合出它的棋子时，目标格还盖着普通遮罩就解开
+    /// </summary>
+    public System.Collections.Generic.List<MergeOpeningMerge> OpeningMerges;
+    /// <summary>
+    /// 首件固定：经营日,发射器,棋子；当天第一次点该发射器固定产出这个棋子
+    /// </summary>
+    public MergeFirstEmission FirstEmission;
+    /// <summary>
+    /// 升级派对开放日：经营日不小于它，亲手合出高级棋子才触发
+    /// </summary>
+    public int PartyUnlockDay;
+    /// <summary>
+    /// 升级派对触发等级：合成结果不小于它，且这个等级还没触发过时触发，所有链共用
+    /// </summary>
+    public int PartyTriggerLevel;
+    /// <summary>
+    /// 升级派对目标等级：没留给在场订单、低于它的普通产品原位升到这一级，链不够高时到链顶
+    /// </summary>
+    public int PartyTargetLevel;
 
     public const int __ID__ = -2136581644;
     public override int GetTypeId() => __ID__;
 
     public  void ResolveRef(Tables tables)
     {
-        BubbleExpirePieceId_Ref = tables.TbMergePieceConfig.GetOrDefaultNoStatic(BubbleExpirePieceId);
+        foreach (var _e in OpeningMerges) { _e?.ResolveRef(tables); }
+        FirstEmission?.ResolveRef(tables);
     }
 
     private void CopyToBase(GameConfig other)
@@ -118,13 +147,19 @@ public sealed partial class GameConfig : Luban.BeanBase
         other.InitialStamina = InitialStamina;
         other.InitialGold = InitialGold;
         other.InitialDiamond = InitialDiamond;
-        other.BubbleExpirePieceId = BubbleExpirePieceId;
-        other.BubbleReleasePrices = BubbleReleasePrices == null ? null : ((int[])BubbleReleasePrices.Clone());
         other.SkipChargePrices = SkipChargePrices == null ? null : ((int[])SkipChargePrices.Clone());
         other.SkipChargeMinPrice = SkipChargeMinPrice;
         other.BackpackInitialSlots = BackpackInitialSlots;
         other.BackpackMaxSlots = BackpackMaxSlots;
         other.CommandTimeToleranceSeconds = CommandTimeToleranceSeconds;
+        other.ActiveOrderLimit = ActiveOrderLimit;
+        other.OrderGoldPerLevelOne = OrderGoldPerLevelOne;
+        other.BubblePopGold = BubblePopGold;
+        other.OpeningMerges = OpeningMerges == null ? null : new System.Collections.Generic.List<MergeOpeningMerge>(); if (OpeningMerges != null) foreach (var _e in OpeningMerges) { other.OpeningMerges.Add(_e == null ? null : (MergeOpeningMerge)_e.DeepCopyObject()); }
+        other.FirstEmission = FirstEmission == null ? null : (MergeFirstEmission)FirstEmission.DeepCopyObject();
+        other.PartyUnlockDay = PartyUnlockDay;
+        other.PartyTriggerLevel = PartyTriggerLevel;
+        other.PartyTargetLevel = PartyTargetLevel;
     }
 
 
@@ -159,13 +194,19 @@ public sealed partial class GameConfig : Luban.BeanBase
         + "InitialStamina:" + InitialStamina + ","
         + "InitialGold:" + InitialGold + ","
         + "InitialDiamond:" + InitialDiamond + ","
-        + "BubbleExpirePieceId:" + BubbleExpirePieceId + ","
-        + "BubbleReleasePrices:" + Luban.StringUtil.CollectionToString(BubbleReleasePrices) + ","
         + "SkipChargePrices:" + Luban.StringUtil.CollectionToString(SkipChargePrices) + ","
         + "SkipChargeMinPrice:" + SkipChargeMinPrice + ","
         + "BackpackInitialSlots:" + BackpackInitialSlots + ","
         + "BackpackMaxSlots:" + BackpackMaxSlots + ","
         + "CommandTimeToleranceSeconds:" + CommandTimeToleranceSeconds + ","
+        + "ActiveOrderLimit:" + ActiveOrderLimit + ","
+        + "OrderGoldPerLevelOne:" + OrderGoldPerLevelOne + ","
+        + "BubblePopGold:" + BubblePopGold + ","
+        + "OpeningMerges:" + Luban.StringUtil.CollectionToString(OpeningMerges) + ","
+        + "FirstEmission:" + FirstEmission + ","
+        + "PartyUnlockDay:" + PartyUnlockDay + ","
+        + "PartyTriggerLevel:" + PartyTriggerLevel + ","
+        + "PartyTargetLevel:" + PartyTargetLevel + ","
         + "}";
     }
 }

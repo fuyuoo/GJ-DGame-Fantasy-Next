@@ -15,8 +15,10 @@ using static CaseFixture;
 /// </summary>
 internal static class ShelfCases
 {
-    public static FixedCase[] Run() =>
+    /// <param name="formal">正式配置，只核对哪些棋子可售。</param>
+    public static FixedCase[] Run(MergeRules formal) =>
     [
+        LevelOneNotSold(formal),
         LockedBeforeUnlockDay(), GeneratesFromOrderGaps(), SellsLowerLevel(), FallbackWhenNoGap(),
         RefreshesOnceAfterLongOffline(), NothingToSettleRejected(), BadSaveRejected(),
         BuyDiscountFirstOnly(), SoldOutRejected(), StaleRevisionRejected(), BadSlotRejected(), NoDiamondRejected(),
@@ -27,6 +29,10 @@ internal static class ShelfCases
     private const int Interval = 21600;
     private const string GapBoard = "13N 41N 0E 0E 0E 0E 0E 0E";
     private static readonly int[][] GapDays = [[101, 102]];
+
+    /// <summary>正式棋子表里 1 级棋子都不可售（spec #553，同策划版货架）：缺 2 级棋子时，“卖低一级”也不会摆出它。列出违反的棋子。</summary>
+    private static FixedCase LevelOneNotSold(MergeRules formal) => new("shop-shelf-level-one-not-sold", ["level 1 sellable []"],
+        [$"level 1 sellable [{string.Join(",", formal.Pieces.Values.Where(piece => piece.Level == 1 && piece.ShelfSellable).Select(piece => piece.Id).Order())}]"]);
 
     /// <summary>
     /// 解锁经营日 2：第 1 天结算被拒为货架未解锁、状态不变；交付 301、领日奖励到第 2 天后结算通过（货架还没生成过，算过期）。
@@ -54,6 +60,7 @@ internal static class ShelfCases
     /// 订单 101、102，棋盘上有一个 13、一个 41。缺口：13 差 1（只差一个）、22 差 3、14 差 1（只差一个）、41 差 1（只差一个）、
     /// 21 差 1 但不可售被去掉。候选 [13, 22, 14, 41]，第 0 格从 {13, 14, 41} 里取；6 格互不相同，都可售，剩余等于限购 [1,2,2,3,3,3]。
     /// 结算后货架不再过期。
+    /// 在场上限改为 1 时 102 是候场订单，只剩 101 的缺口 13、22：第 0 格一定是 13，货架上没有 102 要的 14、41。
     /// </summary>
     private static FixedCase GeneratesFromOrderGaps()
     {
@@ -62,14 +69,24 @@ internal static class ShelfCases
         script.Do(Settle);
         script.Properties([13, 14, 41]);
         script.Query();
-        return script.Case("shop-shelf-generates-from-order-gaps",
+        var limited = new Script(Rules("13N 41N 0E 0E 0E 0E 0E 0E", [[101, 102]], activeOrderLimit: 1));
+        limited.Do(Settle);
+        limited.Properties([13]);
+        limited.Note($"no waiting order piece {!limited.Game.State.ShelfPieces.Any(piece => piece is 14 or 41)}");
+        return script.Case("shop-shelf-generates-from-order-gaps", limited,
             "query unlocked True expired True next 21600",
             "None r1 pt0 paid0 [14x1 13x2 51x2 41x3 52x3 12x3] t1001 Shelf r1 settle",
             "slot0 last-one True",
             "distinct 6",
             "sellable True",
             "remaining = limits True",
-            "query unlocked True expired False next 21600");
+            "query unlocked True expired False next 21600",
+            "None r1 pt0 paid0 [13x1 51x2 52x2 53x3 22x3 12x3] t1001 Shelf r1 settle",
+            "slot0 last-one True",
+            "distinct 6",
+            "sellable True",
+            "remaining = limits True",
+            "no waiting order piece True");
     }
 
     /// <summary>
@@ -117,7 +134,7 @@ internal static class ShelfCases
         return covered.Case("shop-shelf-fallback-when-no-gap", done,
             "None r1 pt0 paid0 [58x1 56x2 51x2 52x3 54x3 53x3] t1001 Shelf r1 settle",
             "all from pool True",
-            "None r0 pt0 paid0 [0x0 0x0 0x0 0x0 0x0 0x0] t1001 Deliver 13 from 0 to #301; Order #301 done at 0; Res Gold+10 from -1",
+            "None r0 pt0 paid0 [0x0 0x0 0x0 0x0 0x0 0x0] t1001 Deliver 13 from 0 to #301; Order #301 done at 0; Res Gold+4 from -1; DayReady 1",
             "None r1 pt0 paid0 [54x1 51x2 53x2 58x3 52x3 55x3] t1002 Shelf r1 settle",
             "all from pool True");
     }
@@ -531,18 +548,17 @@ internal static class ShelfCases
     /// 钻石默认 100。
     /// </summary>
     private static MergeRules Rules(string board, int[][] days, int shelfUnlockDay = 1, int shelfLowerLevelChance = 5000,
-        int initialDiamond = 100)
+        int initialDiamond = 100, int activeOrderLimit = 5)
     {
         static MergePiece Piece(int id, int level, int chainId, int mergeResultId, int price) =>
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chainId, mergeResultId: mergeResultId,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: price,
                 afterMergeDrops: [], emitter: null);
-        static RewardEntry[] Gold() => [new RewardEntry(RewardType.Gold, 0, 10)];
 
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, 4, 2, "shelf-case", "v1", 7)],
-            Settings = Settings(bubbleExpirePieceId: 11, initialDiamond: initialDiamond),
+            Settings = Settings(initialDiamond: initialDiamond, activeOrderLimit: activeOrderLimit),
             Pieces =
             [
                 Piece(11, 1, 1, 12, 0), Piece(12, 2, 1, 13, 4), Piece(13, 3, 1, 14, 7), Piece(14, 4, 1, 0, 15),
@@ -556,16 +572,18 @@ internal static class ShelfCases
             BackpackExpansions = [],
             Orders =
             [
-                new(101, [new PieceCount(13, 2), new PieceCount(22, 3)], Gold()),
-                new(102, [new PieceCount(14, 1), new PieceCount(41, 2), new PieceCount(21, 1)], Gold()),
-                new(201, [new PieceCount(13, 2), new PieceCount(22, 2), new PieceCount(41, 2)], Gold()),
-                new(202, [new PieceCount(22, 2)], Gold()),
-                new(301, [new PieceCount(13, 1)], Gold()),
-                new(302, [new PieceCount(21, 1)], Gold())
+                new(101, [new PieceCount(13, 2), new PieceCount(22, 3)], []),
+                new(102, [new PieceCount(14, 1), new PieceCount(41, 2), new PieceCount(21, 1)], []),
+                new(201, [new PieceCount(13, 2), new PieceCount(22, 2), new PieceCount(41, 2)], []),
+                new(202, [new PieceCount(22, 2)], []),
+                new(301, [new PieceCount(13, 1)], []),
+                new(302, [new PieceCount(21, 1)], [])
             ],
             Days = days.Select((orders, index) => new MergeDay(index + 1, [], orders)).ToArray(),
             Schedules = [],
-            Shop = Shop(shelfUnlockDay: shelfUnlockDay, shelfFallbackPool: Pool, shelfLowerLevelChance: shelfLowerLevelChance)
+            Shop = Shop(shelfUnlockDay: shelfUnlockDay, shelfFallbackPool: Pool, shelfLowerLevelChance: shelfLowerLevelChance),
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 }

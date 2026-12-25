@@ -255,6 +255,96 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(SkeletonDataRefs(item.SkeletonData), Is.EqualTo(baseline[item.Id]), $"角色 {item.Id} 引用回到基线");
     }
 
+    /// <summary>
+    /// 骨骼数据还没读过时，两个实例同时要同一个角色都能显示、共用一份骨骼数据、各持一份引用；读到一半清空的不留节点、不占引用，
+    /// 早清晚清都一样，接着再要一次照常显示。平时在工作线程解析，那里出错时退回主线程。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator OrderRoleAssetSharesTheDataBeingRead() => Run(OrderRoleAssetSharesTheDataBeingReadSteps());
+
+    /// <summary>数订单角色的骨骼数据退回主线程解析的次数（看警告）；看到时先调 <see cref="Seen"/>，这时还没开始在主线程解析。</summary>
+    private sealed class RoleFallbacks : IDisposable
+    {
+        public int Count { get; private set; }
+        public Action Seen { get; set; }
+
+        public RoleFallbacks() => Application.logMessageReceived += OnLog;
+
+        public void Dispose() => Application.logMessageReceived -= OnLog;
+
+        private void OnLog(string message, string stack, LogType type)
+        {
+            if (type != LogType.Warning || !message.Contains("在工作线程解析失败"))
+                return;
+            Count++;
+            Seen?.Invoke();
+        }
+    }
+
+    private static IEnumerator OrderRoleAssetSharesTheDataBeingReadSteps()
+    {
+        yield return LoadLogin();
+        using var fallbacks = new RoleFallbacks();
+        var role = TbMergeOrderRoleConfig.DataMap[1];
+        int baseline = SkeletonDataRefs(role.SkeletonData);
+        var stage = OrderRoleStage(2);
+        var spines = stage.Mounts.Select(mount => new MergeOrderRoleSpine(mount, OrderRoleMaterial())).ToArray();
+        try
+        {
+            yield return spines[0].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            var asset = spines[0].Graphic.skeletonDataAsset;
+            foreach (int frames in new[] { 0, 1, 2, 3, 6 })
+            {
+                foreach (var spine in spines)
+                    spine.Clear();
+                yield return null;
+                asset.Clear();
+                var pending = Array.ConvertAll(spines, spine => spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default).Preserve());
+                for (int i = 0; i < frames; i++)
+                    yield return null;
+                spines[0].Clear();
+                foreach (var task in pending)
+                    yield return task.ToCoroutine();
+                yield return null;
+                Assert.That(stage.Mounts[0].GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, $"第 {frames} 帧清空的不留节点");
+                Assert.That(spines[1].Graphic.IsValid, Is.True, $"第 {frames} 帧清空，另一个照常显示");
+                Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline + 1), $"第 {frames} 帧清空的不占引用");
+            }
+
+            yield return spines[0].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            Assert.That(spines[0].Graphic.SkeletonData, Is.SameAs(spines[1].Graphic.SkeletonData), "共用一份骨骼数据");
+
+            Assert.That(fallbacks.Count, Is.Zero, "都在工作线程解析，没有退回主线程");
+
+            // 文本读不出来时工作线程会失败：打警告、退回主线程，角色照样出来。看到警告就换回好的文本，主线程才读得出来。
+            foreach (var spine in spines)
+                spine.Clear();
+            yield return null;
+            asset.Clear();
+            var json = asset.skeletonJSON;
+            asset.skeletonJSON = new TextAsset("{\"bones\":[");
+            fallbacks.Seen = () => asset.skeletonJSON = json;
+            try
+            {
+                yield return spines[0].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            }
+            finally
+            {
+                asset.skeletonJSON = json;
+            }
+            Assert.That(fallbacks.Count, Is.EqualTo(1), "解析失败时打一次警告");
+            Assert.That(spines[0].Graphic.IsValid, Is.True, "解析失败时角色照样显示");
+            Assert.That(OrderRoleTrack(spines[0].Graphic).Animation.Name, Is.EqualTo(role.IdleAnimation), "照样待机");
+        }
+        finally
+        {
+            foreach (var spine in spines)
+                spine.Clear();
+            UnityEngine.Object.Destroy(stage.Root);
+        }
+        Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline), "引用回到基线");
+    }
+
     /// <summary>缺资源、缺待机或缺反馈动作：不生成节点、不占引用，一条错误日志写明上下文、角色 ID、字段和值。</summary>
     [UnityTest]
     public IEnumerator OrderRoleAssetReportsBrokenRoles() => Run(OrderRoleAssetReportsBrokenRolesSteps());

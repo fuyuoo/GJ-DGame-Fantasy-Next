@@ -374,13 +374,38 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(session.State.Photos[2].Ink.Copy(), Is.EqualTo(ink), "第 3 天的笔迹字节与签名时一致");
         yield return PressStar("m_btnDay");
         yield return PressStar("m_btnStarAlbum");
-        yield return WaitFor(() => Exists("m_rimgThumb3"), "相册四张照片");
-        Assert.That(Enumerable.Range(0, 4).All(i => Exists("m_rimgThumb" + i)), Is.True, "前四格都有照片");
-        yield return PressStar("m_btnAlbumSlot2");
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4), "相册四张照片");
+        yield return PressAlbum(3);
         Assert.That(SignedImage(), Is.EqualTo(original), "相册第 3 张是签名合影");
-        yield return PressStar("m_btnStarAlt");
+        yield return PressStar("m_btnAlbumBack");
         yield return PressStar("m_btnStarAction");
 
+        AssertServerReplays(online, session, opening);
+
+        IEnumerator Relogin(string because)
+        {
+            yield return ReloginAndCompare(online, because);
+            session = OnlineSession();
+        }
+    }
+
+    /// <summary>等服务器确认完，回登录页用同一账号重登；重登后的棋盘与登出前服务器确认的状态一致。会话换新，之后取 <see cref="OnlineSession"/>。</summary>
+    private static IEnumerator ReloginAndCompare(OnlineFixture online, string because)
+    {
+        yield return WaitFor(() => online.Confirmed == online.Commits.Count && OnlineSession().PendingCount == 0, "等待服务器确认", 60);
+        var saved = online.ConfirmedState;
+        LoginNetMgr.Instance.ReturnToLogin();
+        yield return WaitFor(() => Exists("m_btnOpenLogin"), "返回登录页");
+        yield return online.SignIn();
+        yield return WaitFor(() => Exists("MergeCell0"), "同账号重新登录");
+        var session = OnlineSession();
+        yield return OpenBoard(session);
+        AssertServerMatchesPrediction(session, saved, because);
+    }
+
+    /// <summary>服务器没有拒绝任何指令；从 <paramref name="opening"/> 重放同一批指令，摘要与服务器一致。</summary>
+    private static void AssertServerReplays(OnlineFixture online, IMergeBoardSession session, byte[] opening)
+    {
         Assert.That(online.Commits.Any(commit => commit.Command.IsGm), Is.True, "快进经 GM 指令");
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
         var replay = MergeGame.Restore(session.Rules, opening);
@@ -388,18 +413,102 @@ public sealed partial class OnlineMergeBoardTests
         foreach (var item in online.Sent)
             replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
         Assert.That(replay.ComputeStateDigest(online.Confirmed), Is.EqualTo(online.ConfirmedDigest), "按同一批指令重放的摘要与服务器一致");
+    }
+
+    /// <summary>
+    /// 联机完成最后两天（spec #562 V9，票 #568）：第 5 天经界面手写签名、拍照，没领取就重登，回到结算，成片与笔迹不变，再领取；
+    /// 第 6 天到过侧台没选颜色、选了颜色各重登一次，都从本机草稿接着演；拍照后没领取就重登仍能领取，领完自动打开相册。
+    /// 全部完成后重登仍为全部完成，没有日程入口，相册里两张照片不变；服务器没有拒绝，重放的摘要与服务器一致。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PlayerFinishesTheLastTwoSchedulesOnline() => Run(PlayOnline(FinishTheLastTwo));
+
+    private static IEnumerator FinishTheLastTwo(OnlineFixture online)
+    {
+        // 用例隔离了本机存储，草稿改存在内存里，重登后换了棋盘页也读得到。
+        using var drafts = StarScheduleDraft.Store.OverrideForTests();
+        yield return FinishTheLastTwoSteps(online);
+    }
+
+    private static IEnumerator FinishTheLastTwoSteps(OnlineFixture online)
+    {
+        yield return online.Login();
+        var opening = online.OpeningState;
+        var session = online.BoardSession;
+        FastForwardTo(session, 5, ForwardStop.AllOrders);
+        yield return SkipForwardedPresentation();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_rectSigning"), "跳过到纪念卡");
+        yield return null;
+        yield return DrawStroke(new(220, 980), new(330, 1190), new(440, 960), new(560, 1180), new(700, 970));
+        yield return DrawStroke(new(260, 1250), new(820, 1220));
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
+        var signed = SignedImage("m_rimgSelfie");
+        yield return PressStar("m_btnShutter");
+        var ink = session.State.Photos.Last().Ink.Copy();
+        Assert.That(session.State.Photos.Last().Ink.Unpack(), Has.Count.EqualTo(2), "记下两笔手写");
+        yield return ReturnsToSettlement(5, signed);
+        Assert.That(session.State.Photos.Last().Ink.Copy(), Is.EqualTo(ink), "笔迹字节不变");
+        yield return PlayStep(session, MergeCommand.ClaimDayReward());
+        Assert.That(session.State.Day, Is.EqualTo(6));
+
+        FastForwardTo(session, 6, ForwardStop.AllOrders);
+        yield return SkipForwardedPresentation();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        AssertNoColor("跳过训练");
+        yield return Relogin("第 6 天的订单从服务器恢复");
+        yield return PressStar("m_btnStarEntry");
+        AssertNoColor("到过侧台后重登");
+        yield return PressStar("m_btnTone1");
+        yield return Relogin("选色只存在本机");
+        yield return PressStar("m_btnStarEntry");
+        yield return WaitFor(() => Exists("m_btnTone0") && Exists("m_btnStarAction"), "重登后回到侧台，颜色还在");
+        yield return PressStar("m_btnStarAction");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出后取景");
+        var concert = SignedImage("m_rimgSelfie");
+        yield return PressStar("m_btnShutter");
+        int color = session.State.Photos.Last().Choice;
+        Assert.That(color, Is.EqualTo(session.Rules.Schedules[6].Choices[1]), "照片是重登前选的颜色");
+        yield return ReturnsToSettlement(6, concert);
+        Assert.That(session.State.Photos.Last().Choice, Is.EqualTo(color), "颜色不变");
+        int diamond = session.State.Diamond;
+        yield return PlayStep(session, MergeCommand.ClaimDayReward());
+        Assert.That((session.State.Day, session.State.AllDaysCompleted), Is.EqualTo((6, true)), "领取后全部完成");
+        Assert.That(session.State.Diamond, Is.EqualTo(diamond + session.Rules.Days[5].Rewards
+            .Where(reward => reward.Type == RewardType.Diamond).Sum(reward => reward.Count)), "最后一天的钻石到账");
+
+        yield return Relogin("全部完成从服务器恢复");
+        yield return WaitForIdle();
+        Assert.That((session.State.Day, session.State.AllDaysCompleted), Is.EqualTo((6, true)), "重登后仍为全部完成");
+        Assert.That(Exists(nameof(StarScheduleUI)) || Exists("m_btnStarEntry"), Is.False, "不重演，也没有日程入口");
+        Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(new[] { 1, 2, 3, 4, 5, 6 }), "六张照片");
+        Assert.That(session.State.Photos[4].Ink.Copy(), Is.EqualTo(ink), "第 5 天的笔迹不变");
+        Assert.That(session.State.Photos[5].Choice, Is.EqualTo(color), "第 6 天的颜色不变");
+        yield return PressStar("m_btnDay");
+        yield return PressStar("m_btnStarAlbum");
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4, 5, 6), "相册六张照片");
+        Assert.That(AlbumImage(5), Is.EqualTo(signed), "第 5 张是签名合影");
+        Assert.That(AlbumImage(6), Is.EqualTo(concert), "第 6 张是所选颜色的合影");
+        yield return PressStar("m_btnStarAction");
+        AssertServerReplays(online, session, opening);
 
         IEnumerator Relogin(string because)
         {
-            yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0, "等待服务器确认", 60);
-            var saved = online.ConfirmedState;
-            LoginNetMgr.Instance.ReturnToLogin();
-            yield return WaitFor(() => Exists("m_btnOpenLogin"), "返回登录页");
-            yield return online.SignIn();
-            yield return WaitFor(() => Exists("MergeCell0"), "同账号重新登录");
+            yield return ReloginAndCompare(online, because);
             session = OnlineSession();
-            yield return OpenBoard(session);
-            AssertServerMatchesPrediction(session, saved, because);
+        }
+
+        IEnumerator ReturnsToSettlement(int day, byte[] photo)
+        {
+            Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True, $"第 {day} 天已拍照、还没领取");
+            yield return Relogin($"第 {day} 天的照片从服务器恢复");
+            yield return WaitFor(() => Exists("m_rimgPhotograph"), $"第 {day} 天重登回到待领结算");
+            Assert.That(SignedImage(), Is.EqualTo(photo), $"第 {day} 天成片不变");
+            Assert.That(session.State.Photos.Last().Day, Is.EqualTo(day));
         }
     }
 
@@ -577,10 +686,9 @@ public sealed partial class OnlineMergeBoardTests
         yield return CaptureSettled("bubble-day-unchecked");
         yield return ClickDetailButton(Find("m_btnConfirmBubble"));
         yield return WaitForIdle();
-        Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
-        yield return PlayStep(session, MergeCommand.CollectResource(cell));
+        Assert.That(session.State.States[cell], Is.EqualTo(CellState.Empty));
         yield return CompleteDayAndClaim(session, "bubble");
-        yield return online.AssertConfirmedAsPredicted("戳破后收取、交付和换天");
+        yield return online.AssertConfirmedAsPredicted("戳破后交付和换天");
         Assert.That(online.Commits.Count(item => item.Command.Kind == MergeCommandType.PopBubble), Is.EqualTo(1));
         yield return CaptureSettled("bubble-day-confirmed");
     }
@@ -803,19 +911,15 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.Commits[^1].Command, Is.EqualTo(MergeCommand.PopBubble(cell)));
         yield return online.AssertConfirmedAsPredicted("首次确认戳破");
 
-        yield return Tap(cell);
-        yield return WaitForIdle();
         yield return PutBubble(session, cell);
-        yield return online.AssertConfirmedAsPredicted("收取金币并放入下一个气泡");
+        yield return online.AssertConfirmedAsPredicted("放入下一个气泡");
         yield return ReconnectWithoutRebuild(online);
         yield return Tap(cell);
         yield return ClickDetailButton(Find("m_btnPopBubble"));
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
         yield return WaitForIdle();
-        Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
+        Assert.That(session.State.States[cell], Is.EqualTo(CellState.Empty));
         yield return CaptureSettled("online-bubble-skip-after-reconnect");
-        yield return Tap(cell);
-        yield return WaitForIdle();
         yield return PutBubble(session, cell);
         yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
             "重连后第二次戳破与新气泡通过服务器确认", 30);
@@ -1628,7 +1732,6 @@ public sealed partial class OnlineMergeBoardTests
         int bubble = commits[^1].Events[0].Target;
         Assert.That(session.State.States[bubble], Is.EqualTo(CellState.Bubble));
         Assert.That(session.State.Cells[bubble], Is.EqualTo(putBubble.OrderID));
-        Assert.That(session.State.BubbleEndTime(bubble), Is.EqualTo(session.State.LogicalTime + putBubble.Num));
         yield return WaitForPresentation(session);
         AssertBoard(session.State);
         Assert.That(BubbleActive(bubble), Is.True, "GM 生成的气泡显示在棋盘上");
@@ -1639,7 +1742,7 @@ public sealed partial class OnlineMergeBoardTests
         int releasePrice = MergeGame.BubbleReleasePrice(session.Rules, session.Project(), bubble);
         AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
         if (!offline)
-            Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble)), "气泡的说明是来源的固定文案");
+            Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble, session.Rules.Settings.BubblePopGold)), "气泡的说明写明戳破得到的金币");
         yield return Capture($"{prefix}-bubble-selected");
         var beforeRelease = session.State;
         yield return ClickDetailButton(Find("m_btnReleaseBubble"));
@@ -2159,7 +2262,7 @@ public sealed partial class OnlineMergeBoardTests
             AssertServerMatchesPrediction(session, ConfirmedState, $"服务器确认{what}后的状态与本地预测相同");
             Assert.That(Restores, Is.Zero, "全程没有快照恢复");
             Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
-            Assert.That(Feedback(), Does.Not.Contain("待同步"));
+            Assert.That(FeedbackIfShown(), Does.Not.Contain("待同步"));
         }
 
         public async FTask ConnectAndObserve()
@@ -2527,20 +2630,26 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(server.RewardDepot, Is.EqualTo(local.RewardDepot), because);
         Assert.That(server.Backpack, Is.EqualTo(local.Backpack), because);
         Assert.That(server.OrderDone, Is.EqualTo(local.OrderDone), because);
+        Assert.That(server.OrderFirstNeeds, Is.EqualTo(local.OrderFirstNeeds), because);
         Assert.That(server.DayRewardReady, Is.EqualTo(local.DayRewardReady), because);
+        Assert.That(server.AllDaysCompleted, Is.EqualTo(local.AllDaysCompleted), because);
+        Assert.That(server.FirstEmissionUsed, Is.EqualTo(local.FirstEmissionUsed), because);
+        Assert.That(server.PartyLevels, Is.EqualTo(local.PartyLevels), because);
         Assert.That(server.Photos, Is.EqualTo(local.Photos), because);
+        Assert.That((server.AssistStars, server.AssistBoxes, server.AssistBoxesToday),
+            Is.EqualTo((local.AssistStars, local.AssistBoxes, local.AssistBoxesToday)), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,
-                server.BubbleReleaseCount, server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,
+                server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,
                 server.UndoCell, server.UndoGold),
             Is.EqualTo((local.LogicalTime, local.Day, local.Stamina, local.Gold, local.Diamond, local.StaminaAnchor,
-                local.BubbleReleaseCount, local.SkipChargeCount, local.BackpackCapacity, local.UndoPiece,
+                local.SkipChargeCount, local.BackpackCapacity, local.UndoPiece,
                 local.UndoCell, local.UndoGold)), because);
         for (int cell = 0; cell < local.Cells.Count; cell++)
-        {
-            Assert.That(server.BubbleEndTime(cell), Is.EqualTo(local.BubbleEndTime(cell)), $"{because}：格 {cell} 的气泡到期时间");
             Assert.That(server.ChargeEndTime(cell), Is.EqualTo(local.ChargeEndTime(cell)), $"{because}：格 {cell} 的充能结束时间");
-        }
-        Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.RestoredReplay)), "客户端没有因为数据不一致丢弃本地操作");
+        Assert.That(FeedbackIfShown(), Is.Not.EqualTo(G.R(Texts.RestoredReplay)), "客户端没有因为数据不一致丢弃本地操作");
     }
+
+    /// <summary>信息栏的说明和会话状态；开着引导时没有状态就换成短句，这个节点收起，返回空串。</summary>
+    private static string FeedbackIfShown() => Exists("m_textFeedback") ? Feedback() : "";
 }

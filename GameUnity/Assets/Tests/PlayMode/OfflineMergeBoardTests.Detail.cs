@@ -61,7 +61,7 @@ public sealed partial class OfflineMergeBoardTests
             if (juiceOrder)
             {
                 var order = new MergeOrder(1, new[] { new PieceCount(301, 1), new PieceCount(302, 1) },
-                    new[] { new RewardEntry(RewardType.Gold, 0, 1) });
+                    Array.Empty<RewardEntry>());
                 tables.Orders = new[] { order };
                 tables.Days = new[] { new MergeDay(1, Array.Empty<RewardEntry>(), new[] { order.Id }) };
             }

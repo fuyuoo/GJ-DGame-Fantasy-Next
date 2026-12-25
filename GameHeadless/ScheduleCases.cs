@@ -4,7 +4,7 @@ using static CaseFixture;
 /// <summary>
 /// 明星日程的固定用例：受控配置，预期按 spec #434「规则与存档（共享核心）」推导。
 /// 受控表：2×2 棋盘四格都是棋子 1；订单 101 要 1×1、给 1 金币；经营日 1–5 每天一单 101、日奖励 1 钻石。
-/// 明星日程表（<see cref="FourDays"/>）同正式表的形状：第 1 天选项 1;2;3，第 2 天 1，第 3 天 1 且签名必填，第 4 天 1;2;3；第 5 天（最后一天）没有日程。
+/// 明星日程表（<see cref="FourDays"/>）取正式表前 4 天的形状：第 1 天选项 1;2;3，第 2 天 1，第 3 天 1 且签名必填，第 4 天 1;2;3；第 5 天（最后一天）故意不配日程，用来测没有日程的一天。
 /// 交付按 X、再按 Y 扣，第 1–4 天依次扣格 0、2、1、3。
 /// 每行状态为「day经营日 orders[当天各单是否完成] (ready) dia钻石 photos[经营日:选项(~笔迹)] (pending)」，
 /// ready 为日奖励可领取，pending 为最后一张照片是当天的（待领取）；笔迹 ~hand 为手写，~flower 为花签。
@@ -178,7 +178,7 @@ internal static class ScheduleCases
 
     /// <summary>
     /// 笔迹格式与指令构造：笔迹随指令往返不变、不受原数组改动影响；版本、格式、长度、笔数、点数、坐标越界都构造不出指令，
-    /// 非拍照指令不能带笔迹，异常文案写明笔迹无效；一批至多一条非空笔迹、每条不超过 MaxBytes（空数组不算）；签名日手写与花签的状态摘要不同；规则与指令版本为 r14 / p12。
+    /// 非拍照指令不能带笔迹，异常文案写明笔迹无效；一批至多一条非空笔迹、每条不超过 MaxBytes（空数组不算）；签名日手写与花签的状态摘要不同；规则与指令版本为 r16 / p14。
     /// </summary>
     private static FixedCase InkFormat()
     {
@@ -238,7 +238,7 @@ internal static class ScheduleCases
             [
                 "round trip", "immutable", "version format length", "bounds and empty strokes", "non photo", "one ink per batch",
                 "RecordSchedulePhoto has invalid schedule ink.", "ClaimDayReward has invalid schedule ink.",
-                "hand and flower differ", "versions r14 p12"
+                "hand and flower differ", "versions r19 p16"
             ],
             observed.ToArray());
     }
@@ -256,11 +256,13 @@ internal static class ScheduleCases
         CellStates = CellStates(),
         InitialCells = InitialCells(2, "1N 1N 1N 1N"),
         BackpackExpansions = [],
-        Orders = [new MergeOrder(Order, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Gold, 0, 1)])],
+        Orders = [new MergeOrder(Order, [new PieceCount(1, 1)], [])],
         Days = Enumerable.Range(1, 5).Select(day => new MergeDay(day, [new RewardEntry(RewardType.Diamond, 0, 1)], [Order]))
             .ToArray(),
         Schedules = schedules,
-        Shop = Shop()
+        Shop = Shop(),
+        Tools = Tools(),
+        Assist = Assist()
     });
 
     private sealed class Script(MergeRules rules) : CaseScript(rules)

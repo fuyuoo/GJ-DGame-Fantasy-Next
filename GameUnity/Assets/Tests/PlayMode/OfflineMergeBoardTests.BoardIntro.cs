@@ -81,16 +81,20 @@ public sealed partial class OfflineMergeBoardTests
         foreach (var card in intro.OrderNodes)
             Assert.That(card.localScale, Is.EqualTo(Vector3.zero), $"{when}：订单卡");
 
-        var avatar = (RectTransform)Find("m_btnDay").transform;
-        var design = (RectTransform)Find("m_rectDesign").transform;
-        var camera = avatar.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var corners = new Vector3[4];
-        avatar.GetWorldCorners(corners);
-        float lowest = corners.Min(corner => RectTransformUtility.WorldToScreenPoint(camera, corner).y);
-        design.GetWorldCorners(corners);
-        float top = corners.Max(corner => RectTransformUtility.WorldToScreenPoint(camera, corner).y);
-        Assert.That(lowest, Is.GreaterThanOrEqualTo(top - 0.5f), $"{when}：顶栏最低的头像在设计区域顶边之上");
+        var camera = Find("m_btnDay").GetComponentInParent<GraphicRaycaster>().eventCamera;
+        // 没解锁的应援礼盒不显示，但位移量照样按它算，所以从入口组件取，不按显示的节点找。
+        var lowest = new[] { (RectTransform)Find("m_btnDay").transform, (RectTransform)Find("m_btnBoardGm").transform, board.Assist.rectTransform }
+            .Select(node => (node.name, Bottom: Heights(node).Min())).OrderBy(node => node.Bottom).First();
+        Assert.That(lowest.Bottom, Is.GreaterThanOrEqualTo(Heights((RectTransform)Find("m_rectDesign").transform).Max() - 0.5f),
+            $"{when}：头像、GM 按钮、应援礼盒里最低的 {lowest.name} 在设计区域顶边之上");
         Assert.That(board.Idle, Is.False, $"{when}：藏起来时棋盘页不空闲");
+
+        IEnumerable<float> Heights(RectTransform node)
+        {
+            var corners = new Vector3[4];
+            node.GetWorldCorners(corners);
+            return corners.Select(corner => RectTransformUtility.WorldToScreenPoint(camera, corner).y);
+        }
     }
 
     private static int IntroTweens(MergeBoardUI board) => (DOTween.TweensByTarget(board.Intro) ?? new List<Tween>()).Count;
@@ -148,6 +152,35 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
         AssertIntroHidden(board, session.State, "刷新后");
         board.FinishIntro();
+    }
+
+    /// <summary>绿勾跟着棋子入场：藏起来时不可见，弹出中与棋子同样大，播完回到原大小。</summary>
+    [UnityTest]
+    public IEnumerator IntroScalesTheOrderTickWithThePiece() => Run(OnPointerBoard(IntroTickSteps, ArrangeBadgeBoard));
+
+    private static IEnumerator IntroTickSteps(IMergeBoardSession session)
+    {
+        var board = IntroBoard();
+        yield return WaitForPlacement();
+        var tick = OrderTick(BADGE_HALF);
+        Assert.That(tick.activeInHierarchy, Is.True, "只齐一件的画勾");
+        // 弹出会过冲，按棋盘的缩放换算成倍数。
+        float Scale() => tick.transform.lossyScale.x / Find("m_gridBoard").transform.lossyScale.x;
+        board.HideForIntro();
+        yield return null;
+        Assert.That(Scale(), Is.Zero, "藏起来时看不见");
+        var done = board.PlayIntro();
+        bool popping = false;
+        while (done.Status == UniTaskStatus.Pending)
+        {
+            float piece = board.Intro.PieceNode(BADGE_HALF).localScale.x;
+            Assert.That(Scale(), Is.EqualTo(piece).Within(1e-3f), "与棋子同样大");
+            popping |= piece > 0f && piece < 1f;
+            yield return null;
+        }
+        Assert.That(popping, Is.True, "取到了弹出的中间态");
+        Assert.That(Scale(), Is.EqualTo(1f).Within(1e-3f), "播完回到原大小");
+        Assert.That(tick.activeInHierarchy, Is.True, "播完仍有勾");
     }
 
     /// <summary>

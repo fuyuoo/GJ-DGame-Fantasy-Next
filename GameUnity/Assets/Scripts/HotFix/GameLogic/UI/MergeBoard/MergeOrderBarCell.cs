@@ -36,7 +36,14 @@ namespace GameLogic
         private Vector2 m_diaryPlusPosition;
         private MergeOrderRequirement[] m_requirements;
         private MergeOrderReward[] m_rewards;
+        // 整张订单卡的触区和点击，见 SetWholeClick。
+        private EmptyGraph m_wholeHit;
+        private Button m_wholeButton;
+        // 显示参数要不要应援星标，和星星是不是已经从这张卡飞走。
+        private bool m_assistStar, m_starLaunched, m_starHidden;
         private ParticleSystem[] m_readyParticles;
+        // 这次可交付播过光效。
+        private bool m_lit;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
         private RoleState m_roleState;
@@ -55,6 +62,18 @@ namespace GameLogic
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
+
+        /// <summary>这次可交付已经播过光效。</summary>
+        public bool Lit => m_lit;
+
+        /// <summary>订单卡的交付按钮（绿勾），不可交付时停用。</summary>
+        public RectTransform DeliverButton => (RectTransform)m_btnDeliver.transform;
+
+        /// <summary>临时奖励仓入口的按钮。</summary>
+        public RectTransform DepotButton => (RectTransform)m_btnDepot.transform;
+
+        /// <summary>进度卡。</summary>
+        public RectTransform ProgressCard => (RectTransform)m_goProgressCard.transform;
 
         /// <summary>订单卡的需求项，按模板顺序。</summary>
         public IReadOnlyList<MergeOrderRequirement> Requirements => m_requirements;
@@ -89,10 +108,12 @@ namespace GameLogic
         /// 来源 SetFinishBtnActive：可交付时显示交付按钮并循环纵向跳动；不可交付时停跳复位，两个可交付特效一起隐藏。
         /// 特效只由 <see cref="PlayBecameDeliverable"/> 打开，打开页面、恢复后已可交付的卡不补播（同来源门禁）。
         /// </summary>
-        public void ShowDeliverable(bool deliverable)
+        /// <param name="still">按钮先不跳：整段表现途中亮起的卡在聚焦，等整段结束再跳。</param>
+        public void ShowDeliverable(bool deliverable, bool still)
         {
             var button = m_btnDeliver.transform;
-            if (deliverable == button.gameObject.activeSelf)
+            bool jumps = deliverable && !still;
+            if (deliverable == button.gameObject.activeSelf && jumps == DOTween.IsTweening(button))
                 return;
 
             DOTween.Kill(button);
@@ -100,11 +121,17 @@ namespace GameLogic
             button.gameObject.SetActive(deliverable);
             if (!deliverable)
             {
+                // 还没到位的抖动和微笑也停下，不落到正在交付的卡上。
+                DOTween.Kill(m_rectCard);
+                m_rectCard.localScale = Vector3.one;
+                m_lit = false;
                 StopDeliverableEffects();
                 // 失去可交付（含交付锁定）：凑齐的微笑停下回待机；交付锁定时订单栏随后让角色再笑一次。
                 StopRoleFeedback();
                 return;
             }
+            if (still)
+                return;
 
             // 来源 StartFinishBtnLoop：6 段各 4 帧，停 2 秒再循环。
             var jump = DOTween.Sequence().SetTarget(button);
@@ -119,15 +146,45 @@ namespace GameLogic
         /// </summary>
         public void PlayBecameDeliverable()
         {
+            PlayReadyLight();
+            if (!DOTween.IsTweening(m_rectCard))
+                Shake(0);
+        }
+
+        /// <summary>整段表现途中亮起：只播光效，卡片在聚焦，不抖。</summary>
+        public void PlayReadyLight()
+        {
+            m_lit = true;
             StopDeliverableEffects();
             // 粒子启用时自己起播。
             m_goOrderReadyGlow.SetActive(true);
             m_goOrderReadyBurst.SetActive(true);
-            if (DOTween.IsTweening(m_rectCard))
-                return;
+        }
 
+        /// <summary>
+        /// 途中亮起的卡在整段结束后滑到前面：角色先回待机，<paramref name="delay"/> 秒后到位，抖一下、再笑一次；
+        /// 亮起时没露出来、没播过光效的这时补播，并调用 <paramref name="lit"/>。
+        /// </summary>
+        public void PlayCameForward(float delay, Action lit)
+        {
+            DOTween.Kill(m_rectCard);
+            Shake(delay);
+            StopRoleFeedback();
+            DOVirtual.DelayedCall(delay, () =>
+            {
+                if (!m_lit)
+                {
+                    PlayReadyLight();
+                    lit?.Invoke();
+                }
+                PlayRoleFeedback();
+            }, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
+        }
+
+        private void Shake(float delay)
+        {
             m_rectCard.localScale = Vector3.one;
-            DOTween.Sequence().SetTarget(m_rectCard)
+            DOTween.Sequence().SetTarget(m_rectCard).AppendInterval(delay)
                 .Append(m_rectCard.DOScale(s_shakeScale, 6 * FRAME_SECONDS))
                 .Append(m_rectCard.DOScale(Vector3.one, 10 * FRAME_SECONDS))
                 .SetLink(m_rectCard.gameObject);
@@ -256,6 +313,65 @@ namespace GameLogic
             m_role = new MergeOrderRoleSpine(m_imgRole.rectTransform, m_imgRole.material);
             m_goOrderHeartReward.SetActive(showHeartReward);
             m_rectCard.gameObject.SetActive(true);
+        }
+
+        /// <summary>奖励后面的应援星标；已经飞走的不再出现。</summary>
+        public void ShowAssistStar(bool shown)
+        {
+            m_assistStar = shown;
+            m_goOrderAssistStar.SetActive(shown && !m_starLaunched);
+        }
+
+        /// <summary>星标占着位置但看不见，位置照样有效；只改渲染器的不透明度。</summary>
+        public void HideAssistStar(bool hidden)
+        {
+            if (hidden == m_starHidden)
+                return;
+            m_starHidden = hidden;
+            foreach (var graphic in m_goOrderAssistStar.GetComponentsInChildren<Graphic>(true))
+                graphic.canvasRenderer.SetAlpha(hidden ? 0f : 1f);
+        }
+
+        /// <summary>星标飞走：收起它，给出图标的世界坐标；没有星标时返回 false。</summary>
+        public bool LaunchAssistStar(out Vector3 from)
+        {
+            if (!TryGetAssistStar(out from))
+                return false;
+            m_starLaunched = true;
+            ShowAssistStar(m_assistStar);
+            return true;
+        }
+
+        /// <summary>星标图标的世界坐标；没有星标时返回 false。</summary>
+        public bool TryGetAssistStar(out Vector3 position)
+        {
+            position = m_imgOrderAssistStar.transform.position;
+            return m_goOrderAssistStar.activeSelf;
+        }
+
+        /// <summary>跳到终态：交付被撤回时这张卡还在，星标照显示参数恢复。</summary>
+        public void ResetAssistStar()
+        {
+            m_starLaunched = false;
+            ShowAssistStar(m_assistStar);
+        }
+
+        /// <summary>
+        /// 打开时，点订单卡上没有按钮的地方（角色、托盘、奖励）也打开第一项需求的详情，需求图标和交付按钮照旧；
+        /// 平时这些地方不接点击。第一次打开时才加触区。
+        /// </summary>
+        public void SetWholeClick(bool on)
+        {
+            if (m_wholeButton == null)
+            {
+                if (!on)
+                    return;
+                m_wholeHit = m_rectCard.gameObject.AddComponent<EmptyGraph>();
+                m_wholeButton = m_rectCard.gameObject.AddComponent<Button>();
+                m_wholeButton.transition = Selectable.Transition.None;
+                m_wholeButton.onClick.AddListener(m_requirements[0].Open);
+            }
+            m_wholeHit.enabled = m_wholeButton.enabled = on;
         }
 
         /// <summary>已为某一单请求过角色（加载中、已显示或失败）：订单栏据此只在卡片第一次进入视口时请求。</summary>

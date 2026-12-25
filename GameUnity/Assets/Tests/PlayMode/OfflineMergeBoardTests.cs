@@ -97,10 +97,22 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
+            CloseErrorWindow();
 #if UNITY_EDITOR
             Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储");
 #endif
         }
+    }
+
+    /// <summary>未捕获的异常弹出的全屏报错窗口还开着：关掉，免得挡住后面用例的点击，并让当前用例失败。故意抛异常的用例自己关掉它。</summary>
+    private static void CloseErrorWindow()
+    {
+        var window = UIModule.IsValid ? UIModule.Instance.GetWindow<LogUI>() : null;
+        if (window == null)
+            return;
+        var error = window.UserData;
+        UIModule.Instance.CloseWindow(window);
+        Assert.Fail($"用例结束时报错窗口 LogUI 还开着，最后一条报错：{error}");
     }
 
     /// <summary>
@@ -588,7 +600,7 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = ProductionRules(production, skipChargePrices: new[] { 0 }, bubbleReleasePrices: new[] { 1 });
+            var config = ProductionRules(production, skipChargePrices: new[] { 0 });
             var rules = config.Rules;
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
             s_sessionField.SetValue(null, session);
@@ -636,7 +648,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Tap(second);
             yield return WaitFor(() => Exists("m_btnPopBubble"), "表现播完后，选中的气泡出现戳破按钮");
             int releasePrice = MergeGame.BubbleReleasePrice(rules, session.Project(), second);
-            Assert.That(releasePrice, Is.Positive, "受控价格序列第一次释放要花钻石");
+            Assert.That(releasePrice, Is.Positive, "第一次释放就要花钻石");
             AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
             var bubble = CellNode(second, "m_rectBubble");
             Assert.That(bubble.activeInHierarchy, Is.True);
@@ -670,21 +682,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled("gm-offline-bubble-confirm");
             yield return ClickDetailButton(Find("m_btnConfirmBubble"));
             Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
-            Assert.That(session.State.States[second], Is.EqualTo(CellState.Normal));
+            Assert.That(session.State.States[second], Is.EqualTo(CellState.Empty));
             Assert.That(session.State.Diamond, Is.EqualTo(diamonds), "戳破不走付费释放");
-            var coin = rules.Pieces[settings.BubbleExpirePieceId];
-            Assert.That(coin.ResourceType, Is.EqualTo(RewardType.Gold));
-            Assert.That(session.State.Cells[second], Is.EqualTo(coin.Id));
+            Assert.That(session.State.Gold, Is.EqualTo(gold + settings.BubblePopGold));
             yield return WaitForPresentation(session);
-            Assert.That(IconName(second), Is.EqualTo(TbMergePieceConfig.DataMap[coin.Id].Icon));
-            Assert.That(session.State.Gold, Is.EqualTo(gold));
+            Assert.That(IconName(second), Is.Null, "格子腾空");
+            Assert.That(BubbleActive(second), Is.False);
             AssertTopBar(session.State);
-            yield return CaptureSettled("gm-offline-bubble-coin");
-            yield return Tap(second);
-            yield return WaitForPresentation(session);
-            Assert.That(session.State.Cells[second], Is.Zero);
-            Assert.That(session.State.Gold, Is.EqualTo(gold + coin.ResourceValue));
-            AssertTopBar(session.State);
+            yield return CaptureSettled("gm-offline-bubble-popped");
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
 
@@ -707,11 +712,9 @@ public sealed partial class OfflineMergeBoardTests
                 return expected(skipPrice) && PriceText("m_tmpSkipPrice") == PriceLabel(skipPrice, Texts.Skip);
             }
             yield return WaitFor(() => ShowsSkipPrice(price => price > 0), "价格序列为空时按剩余时间计价");
-            AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return Capture("gm-offline-skip-priced");
             int before = skipPrice;
             yield return WaitFor(() => ShowsSkipPrice(price => price < before), "跳过价格随剩余时间逐秒更新");
-            AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1310,7 +1313,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// GM 表的「摆当天订单棋子」快捷项（触屏设备走完一天、领日奖励用）：按当天订单顺序在空格上摆出未交付订单还缺的棋子，
+    /// GM 表的 <c>merge_put_orders</c> 快捷项（触屏设备走完一天、领日奖励用）：按订单顺序在空格上摆出在场订单还缺的棋子，
     /// 已凑齐时再执行不多摆；交付一单后再执行，补上共用棋子被扣掉的那一单。受控配置见 <see cref="OrderRules"/>（大单 a×2+b，小单 a）。
     /// </summary>
     [UnityTest]
@@ -1539,16 +1542,27 @@ public sealed partial class OfflineMergeBoardTests
             float seconds = 0f;
             IEnumerator DeliverAndTimeTheSlide(bool refresh, float limit)
             {
+                using var trace = new SlideTrace((RectTransform)Find("MergeOrder1").transform);
                 yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-                yield return WaitFor(() => !Exists("MergeOrder0"), "完成动画播完后订单卡从栏里消失", 30);
+                yield return WaitFor(() =>
+                {
+                    trace.Sample();
+                    return !Exists("MergeOrder0");
+                }, "完成动画播完后订单卡从栏里消失", 30);
                 var sliding = (RectTransform)Find("MergeOrder1").transform;
                 Assert.That(sliding.anchoredPosition.x, Is.Not.EqualTo(front), "第二张卡正在滑动补位");
+                bool depot = Exists("MergeRewardDepot");
+                Assert.That(depot, Is.False, "滑动开始时仓入口还没出现" + trace.Report(!depot));
                 float start = Time.time;
                 for (int i = 0; !Mathf.Approximately(sliding.anchoredPosition.x, front) && Time.time - start < limit; i++)
+                {
                     yield return refresh ? Tap(i % 2 == 0 ? first : second) : null;
+                    trace.Sample();
+                }
                 seconds = Time.time - start;
                 Assert.That(sliding.anchoredPosition.x, Is.EqualTo(front).Within(0.01f),
-                    $"{(refresh ? "边刷新" : "不刷新")}：第二张卡在 {limit} 秒内滑到第一张卡原来的位置");
+                    $"{(refresh ? "边刷新" : "不刷新")}：第二张卡在 {limit} 秒内滑到第一张卡原来的位置" +
+                    trace.Report(Mathf.Abs(sliding.anchoredPosition.x - front) <= 0.01f));
             }
 
             yield return DeliverAndTimeTheSlide(false, 5f);
@@ -1680,31 +1694,38 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>订单此刻应有的内容：当前需求和交付得到的全部奖励。</summary>
+    private static MergeOrder CurrentOrder(IMergeBoardSession session, int orderId) => new MergeOrder(orderId,
+        MergeOrders.Needs(session.Rules, session.State, orderId), MergeOrders.Rewards(session.Rules, session.State, orderId));
+
     /// <summary>不经过订单卡，直接交付当天的全部订单，等进度卡变为可领取后点它，停在奖励弹窗打开的时刻。</summary>
     private static IEnumerator DeliverDayAndOpenRewardPopup(IMergeBoardSession session)
     {
         int day = session.State.Day;
         foreach (int orderId in session.Rules.Days[day - 1].OrderIds)
         {
-            PutOrderPieces(session, session.Rules.Orders[orderId]);
+            PutOrderPieces(session, CurrentOrder(session, orderId));
             Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(orderId), out var delivered) &&
                 delivered == MergeRejection.None, Is.True);
         }
         yield return WaitFor(ProgressClaimable, "订单动画全部结束后进度卡变为可领取", 30);
         yield return Click(Find("m_btnProgressGift"));
-        Assert.That(session.State.Day, Is.EqualTo(day + 1), "领取时逻辑立即换天");
+        bool final = day == session.Rules.Days.Count;
+        Assert.That((session.State.Day, session.State.AllDaysCompleted), Is.EqualTo((final ? day : day + 1, final)),
+            "领取时逻辑立即换天，最后一个配置日为全部完成");
         yield return WaitFor(() => Exists(nameof(MergeRewardPopupUI)), "弹出奖励弹窗");
     }
 
     /// <summary>
     /// 在正式配置上改出订单与日奖励（与正式数值不同，用来证明订单栏、进度卡和奖励弹窗读的是传入的配置）：
-    /// 把前 4 个普通遮罩格清空用来摆棋子。第 1 天两单：Big 要棋子 A×2 和棋子 B×1，给 7 金币和 1 个棋子 C；
-    /// Small 要棋子 A×1，给 3 金币。第 1 天的日奖励是 4 钻石、2 个棋子 C、6 体力。第 2 天一单，要棋子 B×2，给 5 金币。
-    /// 订单 ID 接在正式订单表后面；棋子取正式棋子表里的普通产品（优先取初始棋盘上没有的），图标照常显示。
+    /// 把前 4 个普通遮罩格清空用来摆棋子。第 1 天两单：Big 要棋子 A×2 和棋子 B×1，给 9 金币和 1 个棋子 C；
+    /// Small 要棋子 A×1，给 3 金币。第 1 天的日奖励是 4 钻石、2 个棋子 C、6 体力。第 2 天一单，要棋子 B×2，给 6 金币。
+    /// 订单 ID 接在正式订单表后面；棋子取正式棋子表里的 1 级普通产品（优先取初始棋盘上没有的），图标照常显示。
+    /// 订单金币单价 3，都是 1 级棋子，所以每件值 3 金币。
     /// </summary>
     /// <param name="oneOrderFirstDay">第 1 天只有 Small 一单。</param>
     /// <param name="shop">商城配置；不传时照正式配置。</param>
-    /// <param name="extraFirstDayOrder">第 1 天在 Big、Small 后面再加第三单 Extra：要棋子 B×1，给 2 金币。</param>
+    /// <param name="extraFirstDayOrder">第 1 天在 Big、Small 后面再加第三单 Extra：要棋子 B×1，给 3 金币。</param>
     private static (MergeRules Rules, MergeOrder Big, MergeOrder Small) OrderRules(MergeRules production,
         bool oneOrderFirstDay = false, MergeShopSettings shop = null, bool extraFirstDayOrder = false)
     {
@@ -1715,16 +1736,15 @@ public sealed partial class OfflineMergeBoardTests
             ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
             : cell).ToArray();
         var onBoard = changed.Select(cell => cell.PieceId).ToHashSet();
-        var products = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product)
+        var products = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Level == 1)
             .OrderBy(piece => onBoard.Contains(piece.Id)).ThenBy(piece => piece.Id).Take(3).Select(piece => piece.Id).ToArray();
         int a = products[0], b = products[1], c = products[2];
         int firstId = production.Orders.Keys.Max() + 1;
-        RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
         var big = new MergeOrder(firstId, new[] { new PieceCount(a, 2), new PieceCount(b, 1) },
-            new[] { Gold(7), new RewardEntry(RewardType.Piece, c, 1) });
-        var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, new[] { Gold(3) });
-        var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, new[] { Gold(5) });
-        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, new[] { Gold(2) });
+            new[] { new RewardEntry(RewardType.Piece, c, 1) });
+        var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, Array.Empty<RewardEntry>());
+        var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, Array.Empty<RewardEntry>());
+        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, Array.Empty<RewardEntry>());
         var days = new[]
         {
             new MergeDay(1, new[]
@@ -1732,9 +1752,12 @@ public sealed partial class OfflineMergeBoardTests
                 new RewardEntry(RewardType.Diamond, 0, 4), new RewardEntry(RewardType.Piece, c, 2),
                 new RewardEntry(RewardType.Stamina, 0, 6)
             }, oneOrderFirstDay ? new[] { small.Id } : extraFirstDayOrder ? new[] { big.Id, small.Id, extra.Id } : new[] { big.Id, small.Id }),
-            new MergeDay(2, new[] { Gold(9) }, new[] { next.Id })
+            new MergeDay(2, new[] { new RewardEntry(RewardType.Gold, 0, 9) }, new[] { next.Id })
         };
         var tables = ControlledTables(production, "order-test");
+        var defaults = production.Settings;
+        tables.Settings = BagSettings(defaults, defaults.BackpackInitialSlots, defaults.BackpackMaxSlots, defaults.InitialDiamond,
+            orderGold: 3);
         tables.InitialCells = changed;
         tables.Orders = extraFirstDayOrder ? new[] { big, small, next, extra } : new[] { big, small, next };
         tables.Days = days;
@@ -1754,13 +1777,13 @@ public sealed partial class OfflineMergeBoardTests
         var rules = session.Rules;
         int day = session.State.Day;
         var orderIds = rules.Days[day - 1].OrderIds;
-        Assert.That(day, Is.LessThan(rules.Days.Count), "不是最后一个配置日");
+        bool final = day == rules.Days.Count;
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
         AssertOrderBar(session);
         for (int index = 0; index < orderIds.Count; index++)
         {
-            var order = rules.Orders[orderIds[index]];
+            var order = CurrentOrder(session, orderIds[index]);
             bool last = index == orderIds.Count - 1;
             bool bagged = false;
             foreach (var need in order.Requirements)
@@ -1795,8 +1818,8 @@ public sealed partial class OfflineMergeBoardTests
             var before = session.State;
             yield return Click(button);
             Assert.That(session.State.OrderDone[index], Is.True, "交付在逻辑上立即完成");
-            Assert.That(session.State.Gold, Is.EqualTo(before.Gold + order.Rewards
-                .Where(reward => reward.Type == RewardType.Gold).Sum(reward => reward.Count)), "订单的金币奖励取订单表");
+            Assert.That(session.State.Gold, Is.EqualTo(before.Gold + rules.Settings.OrderGoldPerLevelOne *
+                order.Requirements.Sum(need => need.Count << (rules.Pieces[need.PieceId].Level - 1))), "订单的金币按棋子等级算");
             foreach (var need in order.Requirements)
                 Assert.That(session.State.Cells.Count(piece => piece == need.PieceId) +
                     session.State.Backpack.Count(piece => piece == need.PieceId),
@@ -1805,6 +1828,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => !Exists($"MergeOrder{index}"), "完成动画播完后订单卡从栏里消失", 30);
             yield return WaitForPresentation(session);
             yield return WaitForPlacement();
+            yield return CloseAssistPopup();
             AssertOrderBar(session);
         }
 
@@ -1812,12 +1836,11 @@ public sealed partial class OfflineMergeBoardTests
         {
             Assert.IsFalse(session.State.DayRewardReady, "活动日拍照前不能领取");
             if (beforeClaim != null) yield return beforeClaim();
-            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
-                schedule.RequiresInk ? ScheduleInk.Flower : null));
+            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule)));
             Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
             var photographed = session.State;
             yield return PlayStep(session, MergeCommand.ClaimDayReward());
-            Assert.AreEqual(day + 1, session.State.Day);
+            Assert.AreEqual((final ? day : day + 1, final), (session.State.Day, session.State.AllDaysCompleted));
             Assert.AreEqual(photographed.Diamond + rules.Days[day - 1].Rewards
                 .Where(r => r.Type == RewardType.Diamond).Sum(r => r.Count), session.State.Diamond);
             CollectionAssert.AreEqual(photographed.Photos, session.State.Photos);
@@ -1825,6 +1848,7 @@ public sealed partial class OfflineMergeBoardTests
             AssertTopBar(session.State);
             yield break;
         }
+        Assert.That(final, Is.False, "下面核对换天；没有日程的最后一天由进度弹窗的用例覆盖");
         Assert.That(session.State.DayRewardReady, Is.True, "当天订单全部完成后日奖励可领取");
         yield return WaitFor(ProgressClaimable, "最后一单的订单动画结束后进度卡变为可领取", 30);
         Assert.That(OrderCards(), Is.Empty);
@@ -1924,7 +1948,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 表现全部落地后的订单栏：每个未完成的订单一张卡，显示需求棋子图标、订单表的奖励图标和数量；
+    /// 表现全部落地后的订单栏：每个在场订单一张卡（候场的没有），显示当前需求的棋子图标、金币和额外奖励的图标与数量；
     /// 需求数量大于 1 的项显示「已有/需要」；凑齐的订单显示交付按钮并排在凑不齐的前面，同类按当天订单序列从左到右。
     /// </summary>
     internal static void AssertOrderBar(IMergeBoardSession session)
@@ -1932,18 +1956,20 @@ public sealed partial class OfflineMergeBoardTests
         var state = session.State;
         var rules = session.Rules;
         var orderIds = rules.Days[state.Day - 1].OrderIds;
-        var pending = Enumerable.Range(0, orderIds.Count).Where(index => !state.OrderDone[index]).ToArray();
+        var pending = MergeOrders.Active(rules, state);
         var cards = OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x).ToArray();
         int Owned(int pieceId) => Enumerable.Range(0, state.Cells.Count).Count(cell => state.Cells[cell] == pieceId &&
             rules.CellStates[state.States[cell]].CanSubmitOrder) + state.Backpack.Count(piece => piece == pieceId);
         // 两个需求项是同一种棋子时，数量合起来算。
-        bool Ready(int index) => rules.Orders[orderIds[index]].Requirements.GroupBy(need => need.PieceId)
+        bool Ready(int index) => CurrentOrder(session, orderIds[index]).Requirements.GroupBy(need => need.PieceId)
             .All(need => Owned(need.Key) >= need.Sum(item => item.Count));
-        Assert.That(cards.Select(card => card.name), Is.EqualTo(pending.OrderBy(index => Ready(index) ? 0 : 1)
-            .ThenBy(index => index).Select(index => $"MergeOrder{index}")), "订单卡的数量与顺序");
+        var names = pending.OrderBy(index => Ready(index) ? 0 : 1).ThenBy(index => index).Select(index => $"MergeOrder{index}");
+        // 刚解锁的追加单排最前，取决于交付先后，逻辑状态里没有；它在场时这里只核对数量，顺序由 GameClientTests 和 UnlockedOrderCardComesFirst 验。
+        bool unlocked = pending.Any(index => rules.Orders[orderIds[index]].AfterOrderId != 0);
+        Assert.That(cards.Select(card => card.name), unlocked ? Is.EquivalentTo(names) : Is.EqualTo(names), "订单卡的数量与顺序");
         foreach (int index in pending)
         {
-            var order = rules.Orders[orderIds[index]];
+            var order = CurrentOrder(session, orderIds[index]);
             var card = cards.Single(item => item.name == $"MergeOrder{index}");
             Assert.That(Find(card.gameObject, "m_btnDeliver").activeSelf, Is.EqualTo(Ready(index)), $"订单 {order.Id} 的交付按钮");
             var needs = OrderSlots(card.gameObject, "m_itemRequirement");
@@ -2080,26 +2106,27 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 在正式配置上改出一小块生产区：找一个带体力奖励的奖励遮罩，在它下面一行依次摆 空格、发射器、空格，
     /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 600 秒；
-    /// 这种棋子的合成结果必掉一个带 600 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
-    /// 跳过充能、释放气泡的价格序列和跳过充能系数不传时照正式配置。
+    /// 这种棋子的合成结果必掉一个带气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
+    /// 跳过充能的价格序列和系数不传时照正式配置。
     /// </summary>
     private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(
         MergeRules production, int? stamina = null, int? staminaRecoverSeconds = null,
-        IReadOnlyList<int> skipChargePrices = null, IReadOnlyList<int> bubbleReleasePrices = null,
-        int? skipChargeFactor = null, int? diamond = null, MergeShopSettings shop = null)
+        IReadOnlyList<int> skipChargePrices = null, int? skipChargeFactor = null, int? diamond = null, MergeShopSettings shop = null)
     {
-        const int chargeSeconds = 600, bubbleSeconds = 600;
+        const int chargeSeconds = 600;
         var defaults = production.Settings;
         var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
             staminaRecoverSeconds: staminaRecoverSeconds ?? defaults.StaminaRecoverSeconds,
             emitterStaminaCost: defaults.EmitterStaminaCost, autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost,
             initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
-            initialDiamond: diamond ?? defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
-            bubbleReleasePrices: bubbleReleasePrices ?? defaults.BubbleReleasePrices,
+            initialDiamond: diamond ?? defaults.InitialDiamond,
             skipChargePrices: skipChargePrices ?? defaults.SkipChargePrices,
             skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: defaults.BackpackInitialSlots,
             backpackMaxSlots: defaults.BackpackMaxSlots,
-            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
+            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds, activeOrderLimit: defaults.ActiveOrderLimit,
+            orderGoldPerLevelOne: defaults.OrderGoldPerLevelOne, bubblePopGold: defaults.BubblePopGold,
+            openingMerges: Array.Empty<OpeningMerge>(), firstEmission: null, partyUnlockDay: defaults.PartyUnlockDay,
+            partyTriggerLevel: defaults.PartyTriggerLevel, partyTargetLevel: defaults.PartyTargetLevel);
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
@@ -2124,7 +2151,7 @@ public sealed partial class OfflineMergeBoardTests
                 dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds,
                 skipChargeFactor: skipChargeFactor ?? piece.Emitter.SkipChargeFactor,
                 depletedPieceId: piece.Emitter.DepletedPieceId)) :
-            piece.Id == merged.Id ? WithRules(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
+            piece.Id == merged.Id ? WithRules(piece, new[] { new PieceDrop(resource.Id, 1, true) }, piece.Emitter) :
             piece).ToArray();
         var tables = ControlledTables(production, "production-test");
         tables.Settings = settings;
@@ -2146,7 +2173,8 @@ public sealed partial class OfflineMergeBoardTests
     private static MergeRuleSources ControlledTables(MergeRules production, string stateId) => new MergeRuleSources
     {
         Boards = new[] { new MergeBoardRow(1, production.Width, production.Height, stateId, "t1", production.Seed) },
-        Settings = production.Settings,
+        Settings = BagSettings(production.Settings, production.Settings.BackpackInitialSlots,
+            production.Settings.BackpackMaxSlots, production.Settings.InitialDiamond),
         Pieces = production.Pieces.Values.ToArray(),
         CellStates = production.CellStates.Values.ToArray(),
         InitialCells = production.InitialBoard,
@@ -2155,7 +2183,9 @@ public sealed partial class OfflineMergeBoardTests
         Orders = production.Orders.Values.ToArray(),
         Days = production.Days,
         Schedules = Array.Empty<MergeSchedule>(),
-        Shop = production.Shop
+        Shop = production.Shop,
+        Tools = production.Tools,
+        Assist = production.Assist
     };
 
     internal static IEnumerator LoadLogin()
@@ -2172,6 +2202,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Exists("m_btnGm") && Find("m_btnGm").GetComponent<Graphic>().depth >= 0, "默认打开登录窗口", 30);
         // 开场视频约 17 秒：现有联机、离线用例开局前预置“已播放”，不被视频拖慢；只有开场视频用例自己置 0 并还原。
         LoginSaveData.Get.OpeningVideoPlayed = 1;
+        // 棋盘引导默认关：开局三步会挡下别的操作。引导自己的用例打开（GuideOn），下一条用例又从这里关上。
+        BoardGuideSaveData.Get.GuideOn = false;
     }
 
     /// <summary>从 GM 面板打开离线棋盘页，等页面打开、图标加载完成。</summary>
@@ -2259,7 +2291,7 @@ public sealed partial class OfflineMergeBoardTests
         if (step.Kind == MergeCommandType.DeliverOrder)
             yield return WaitFor(() => !Exists($"MergeOrder{order}"), "完成动画播完后订单卡从栏里消失", 30);
         if (scheduledClaim)
-            yield return SkipNewDay();
+            yield return session.State.AllDaysCompleted ? LeaveFinalAlbum() : SkipNewDay();
         else if (step.Kind == MergeCommandType.ClaimDayReward)
         {
             yield return WaitFor(() => Exists("m_btnClaimReward") && Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(),
@@ -2270,12 +2302,15 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();
+        if (step.Kind == MergeCommandType.DeliverOrder)
+            yield return CloseAssistPopup();
 
         // 日程窗口与切镜时刚激活的按钮，在画布首帧重建前还没有可射线命中的绘制深度。
         // 与三档屏幕的日程用例相同，等一帧后再检查安全区、最上层命中，并从按下走到抬起。
         IEnumerator PressSchedule(string name)
         {
             yield return null;
+            yield return WaitForStarTap(name);
             var button = Find(name);
             Assert.IsTrue(button.GetComponent<Button>().IsInteractable(), name);
             ScreenPointer.Press(ScreenCenter(button), button).Release();
@@ -2343,7 +2378,9 @@ public sealed partial class OfflineMergeBoardTests
                         break;
                     }
                     yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
-                    if (shade > 0) yield return PressSchedule("m_btnTone" + shade);
+                    // 首演默认选中第一色；演唱会不选颜色不能点亮。
+                    if (shade > 0 || scheduleRow.Template == MergeScheduleTemplate.EncoreConcert)
+                        yield return PressSchedule("m_btnTone" + shade);
                     yield return PressSchedule("m_btnStarAction");
                     yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");
                     yield return PressSchedule("m_btnStarSkip");
@@ -2351,9 +2388,11 @@ public sealed partial class OfflineMergeBoardTests
                     yield return PressSchedule("m_btnShutter");
                     break;
                 case MergeCommandType.ClaimDayReward when scheduledClaim:
-                    yield return WaitFor(() => session.PendingCount == 0 && Exists("m_btnStarAction") &&
+                    // 按下快门后取景镜头还要淡出一会儿，这时的主按钮是取景的，等换到结算。
+                    yield return WaitFor(() => session.PendingCount == 0 && StarTaps() && Exists("m_btnStarAction") &&
                         Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "等待快门确认", 60);
                     yield return PressSchedule("m_btnStarAction");
+                    yield return WaitFor(() => committed.Count > 0, "停留结束后提交领取");
                     break;
                 case MergeCommandType.ClaimDayReward:
                     yield return WaitFor(ProgressClaimable, "订单动画结束后进度卡变为可领取", 30);
@@ -2566,7 +2605,7 @@ public sealed partial class OfflineMergeBoardTests
         var orderIds = rules.Days[state.Day - 1].OrderIds;
         foreach (var card in OrderCards())
         {
-            var order = rules.Orders[orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]];
+            var order = CurrentOrder(session, orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]);
             if (!Icons(card.gameObject, "m_itemRequirement", "m_btnIcon")
                     .SequenceEqual(order.Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon)) ||
                 !Icons(card.gameObject, "m_itemReward", "m_imgIcon").SequenceEqual(order.Rewards.Select(RewardIcon)))

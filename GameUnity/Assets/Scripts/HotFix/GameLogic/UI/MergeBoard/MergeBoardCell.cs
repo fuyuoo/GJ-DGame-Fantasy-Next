@@ -15,8 +15,6 @@ namespace GameLogic
     {
         // 来源 ItemViewMono.SetStatus：半遮罩棋子压暗。
         private static readonly Color s_halfMaskTint = new(0.666f, 0.666f, 0.666f, 1f);
-        // 订单底板没有默认图：第一次加载完成前不画，免得空图显示成白块。
-        private static readonly Action<Image> s_drawLoaded = image => image.enabled = true;
         private const float HINT_PUNCH = 0.2f;
         private const float HINT_PUNCH_SECONDS = 1f;
         private const int HINT_PUNCH_VIBRATO = 6;
@@ -57,6 +55,17 @@ namespace GameLogic
         private MergeCellEffect m_originHint;
         private MergeCellEffect m_canMerge;
         private MergeCellEffect m_mergeBurst;
+        private MergeCellEffect m_toolTile;
+        // 策划版 main.js 的 draw：合为一体的两台造型机左右各移 57 像素（一格 148）、各向外倾 0.26 弧度，大小从 1.08 变成 0.87。
+        private const float TWIN_OFFSET = 57f / 148f;
+        private const float TWIN_ANGLE = 0.26f * Mathf.Rad2Deg;
+        private const float TWIN_SCALE = 0.87f / 1.08f;
+        // 合为一体时右边那台，第一次用到时从模板克隆。
+        private Image m_twinPiece;
+        // 道具棋子的待机画面，代替图标显示：这一格第一次放道具、第一次合为一体时创建。
+        private MergeToolIdleMotion m_idleMotion;
+        private MergeToolIdle m_idle;
+        private MergeToolIdle m_twinIdle;
         // 发射器角标粒子，这一格第一次放发射器时创建。
         private MergeCellEmitterBadge m_emitterBadge;
         // 图标的点按反馈（Play_3）或普通落地回弹（Play_2），同一时间只播一个。
@@ -107,7 +116,6 @@ namespace GameLogic
             m_maskUnlockAnim = m_goMaskUnlockAnim.GetComponent<SpriteAnim>();
             m_canvasGroup = m_rectItem.GetComponent<CanvasGroup>();
             m_itemParent = m_rectItem.parent;
-            m_imgOrderBadge.enabled = false;
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
         }
 
@@ -125,6 +133,35 @@ namespace GameLogic
             m_mergeBurst = new MergeCellEffect(effects.MergeBurst, m_tfFX, m_canMerge);
         }
 
+        /// <summary>建格后、第一次显示前给出道具棋子的待机动效；不给时道具只显示图标。</summary>
+        internal void UseIdle(MergeToolIdleMotion motion) => m_idleMotion = motion;
+
+        // 道具棋子由待机画面代替图标，两者都在图标节点上：改图标缩放、旋转的动画照样作用。棋子换了、拿起、放下时调用。
+        private void ShowIdle()
+        {
+            if (m_idleMotion == null)
+                return;
+            var kind = m_idleMotion.KindOf(m_shownPiece, m_dragging);
+            ShowIdle(ref m_idle, m_imgPiece, kind);
+            if (kind != MergeToolIdleKind.None)
+                m_imgPiece.enabled = false;
+        }
+
+        private void ShowIdle(ref MergeToolIdle idle, Image piece, MergeToolIdleKind kind)
+        {
+            if (idle == null)
+            {
+                if (kind == MergeToolIdleKind.None)
+                    return;
+                idle = CreateWidgetByPrefab<MergeToolIdle>(m_idleMotion.Template, piece.transform, false);
+                idle.gameObject.name = m_idleMotion.Template.name;
+                idle.transform.SetAsFirstSibling();
+            }
+            idle.Show(m_idleMotion, kind);
+            // 棋子拿起时已经按手势参数放大，道具另有自己的大小。
+            idle.transform.localScale = Vector3.one * (m_dragging ? MergeToolIdleMotion.LiftOf(kind) / m_dragConfig.LiftScale : 1f);
+        }
+
         /// <summary>建格时按行列设置音乐图案，四角只翻转底板，图案、天数和奖励保持正向。</summary>
         internal void SetMaskArtwork(int index, int width, int count, Sprite[] patterns, Sprite corner)
         {
@@ -139,14 +176,13 @@ namespace GameLogic
         }
 
         // 棋子图标由棋盘格从图标缓存同步取图（落地当帧就有图），加载失败时不显示。
-        // 订单底板和奖励图标按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
+        // 奖励图标按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
 
-        /// <summary>来源 SlotViewMono.ApplyOrderBadge：订单需要的棋子所在的格子垫一块底板，空为不显示。</summary>
-        /// <param name="badge">底板图片地址。</param>
-        public void ShowOrderBadge(string badge)
+        /// <summary>这一格的订单标记：<see cref="MergeOrderBadge.Ready"/> 垫底板，<see cref="MergeOrderBadge.Tick"/> 在棋子右下角画绿勾。</summary>
+        internal void ShowOrderBadge(MergeOrderBadge badge)
         {
-            m_imgOrderBadge.gameObject.SetActive(badge != null);
-            m_imgOrderBadge.SetSprite(badge, callback: s_drawLoaded, cancellationToken: m_destroyToken);
+            m_imgOrderBadge.gameObject.SetActive(badge == MergeOrderBadge.Ready);
+            m_goOrderTick.SetActive(badge == MergeOrderBadge.Tick);
         }
 
         /// <param name="view">这一格的显示内容。</param>
@@ -175,6 +211,7 @@ namespace GameLogic
             Item.gameObject.SetActive(m_pieceShown);
             m_imgPiece.sprite = icon;
             m_imgPiece.enabled = icon != null;
+            ShowIdle();
             m_rectBubble.gameObject.SetActive(state == CellState.Bubble);
             m_goHalfMask.SetActive(state == CellState.HalfMask);
             m_imgPiece.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
@@ -343,13 +380,25 @@ namespace GameLogic
             PlayIconBounce(s_landedScaleX, s_landedScaleY, LANDED_SECONDS);
         }
 
-        // 图标按来源动画片段的 x、y 缩放曲线播一次，替换正在播的点按反馈或落地回弹；停下时回到 1 倍。
-        private void PlayIconBounce(AnimationCurve scaleX, AnimationCurve scaleY, float seconds)
+        /// <summary>
+        /// 从临时奖励仓取出的棋子落到这一格：图标按 <paramref name="scale"/>（落地后的秒数 → 倍数）放大一下。不锁格，打断同落地回弹。
+        /// </summary>
+        public void PlayTaken(Func<float, float> scale, float seconds) => PlayIconBounce(time =>
+        {
+            float size = scale(time);
+            return new Vector3(size, size, 1f);
+        }, seconds);
+
+        // 图标按来源动画片段的 x、y 缩放曲线播一次。
+        private void PlayIconBounce(AnimationCurve scaleX, AnimationCurve scaleY, float seconds) =>
+            PlayIconBounce(time => new Vector3(scaleX.Evaluate(time), scaleY.Evaluate(time), 1f), seconds);
+
+        // 替换正在播的点按反馈或落地回弹；停下时回到 1 倍。
+        private void PlayIconBounce(Func<float, Vector3> scale, float seconds)
         {
             m_iconBounce?.Kill();
             var piece = m_imgPiece.transform;
-            m_iconBounce = DOVirtual.Float(0f, seconds, seconds,
-                    time => piece.localScale = new Vector3(scaleX.Evaluate(time), scaleY.Evaluate(time), 1f))
+            m_iconBounce = DOVirtual.Float(0f, seconds, seconds, time => piece.localScale = scale(time))
                 .SetEase(Ease.Linear).SetTarget(piece).SetLink(gameObject).OnKill(() => piece.localScale = Vector3.one);
         }
 
@@ -468,6 +517,7 @@ namespace GameLogic
             m_iconBounce?.Kill();
             m_dragging = true;
             m_dragConfig = config;
+            ShowIdle();
             m_dragVelocity = Vector2.zero;
             m_canvasGroup.blocksRaycasts = false;
             AttachFly(flyLayer);
@@ -514,6 +564,47 @@ namespace GameLogic
             Item.localPosition = next;
         }
 
+        /// <summary>道具瞄准时棋子下面的高亮底。</summary>
+        /// <param name="template">高亮底的模板（<see cref="MergeToolPreview.Tile"/>）。</param>
+        public void ShowToolTile(bool shown, GameObject template)
+        {
+            m_toolTile ??= new MergeCellEffect(template, m_tfRearFX, null);
+            m_toolTile.SetActive(shown);
+        }
+
+        /// <summary>拿着的造型机与另一台合为一体：图标变成左右两台；为假时变回一台。</summary>
+        /// <param name="template">右边那台的模板（<see cref="MergeToolPreview.TwinPiece"/>），大小与格子里的棋子相同。</param>
+        public void ShowTwin(bool twin, Image template)
+        {
+            if (m_twinPiece == null)
+            {
+                if (!twin)
+                    return;
+                m_twinPiece = UnityEngine.Object.Instantiate(template, m_imgPiece.transform.parent, false);
+                m_twinPiece.name = template.name;
+                m_twinPiece.transform.SetSiblingIndex(m_imgPiece.transform.GetSiblingIndex() + 1);
+            }
+            m_twinPiece.sprite = m_imgPiece.sprite;
+            m_twinPiece.gameObject.SetActive(twin);
+            if (m_idleMotion != null)
+            {
+                m_twinPiece.enabled = false;
+                ShowIdle(ref m_twinIdle, m_twinPiece, twin ? MergeToolIdleKind.HeldStyler : MergeToolIdleKind.None);
+            }
+            Pose(m_imgPiece.rectTransform, -1);
+            Pose(m_twinPiece.rectTransform, 1);
+
+            void Pose(RectTransform piece, int side)
+            {
+                piece.anchoredPosition = new Vector2(twin ? side * TWIN_OFFSET * rectTransform.rect.width : 0f, 0f);
+                piece.localEulerAngles = new Vector3(0f, 0f, twin ? -side * TWIN_ANGLE : 0f);
+                piece.localScale = Vector3.one * (twin ? TWIN_SCALE : 1f);
+            }
+        }
+
+        /// <summary>这一格的造型机被拿走合为一体：棋子先不画，内容不变。</summary>
+        public void HidePiece(bool hidden) => m_canvasGroup.alpha = hidden ? 0f : 1f;
+
         /// <summary>棋子在格子外（拖动中、收拢中或合成吸引中，挂在飞行层）。</summary>
         public bool Detached => Item.parent != m_itemParent;
 
@@ -527,6 +618,7 @@ namespace GameLogic
             StopSettle();
             KillAttract();
             m_dragging = false;
+            ShowIdle();
             m_dragConfig = null;
             m_canvasGroup.blocksRaycasts = true;
             // 先回到格子取原大小，再挂到飞行层保持显示大小。
@@ -653,6 +745,7 @@ namespace GameLogic
                 return;
 
             m_dragging = false;
+            ShowIdle();
             m_dragConfig = null;
             AttachHome();
             m_canvasGroup.blocksRaycasts = true;

@@ -1,0 +1,40 @@
+[
+  {
+    "HandLastDay": 4,
+    "EmitterHandWaitSeconds": [
+      5,
+      8,
+      15
+    ],
+    "DepotHandIdleSeconds": 4,
+    "BoardFullIdleSeconds": 1.6,
+    "FirstOrderTipSeconds": 2.5,
+    "NewBagTipSeconds": 5.5,
+    "OpeningPieceIds": [
+      401,
+      402,
+      403
+    ],
+    "SuitcaseId": 404,
+    "DoubleSuitcaseId": 405,
+    "FirstBagId": 901,
+    "HatPieceIds": [
+      301,
+      302
+    ],
+    "BrushPieceIds": [
+      601,
+      602,
+      603
+    ],
+    "MakeupPouchId": 604,
+    "ToolNoticeSeconds": 2.4,
+    "ToolDemoSeconds": 9,
+    "MagnetDemoDistance": 2.6,
+    "StylerDemoReadyWeight": 10000,
+    "StylerDemoValueWeight": 100,
+    "StylerDemoDistanceCap": 3,
+    "AssistRevealSeconds": 4.05,
+    "AssistTapDelaySeconds": 0.2
+  }
+]

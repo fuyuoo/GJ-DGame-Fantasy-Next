@@ -127,9 +127,10 @@ namespace GameLogic
         }
 
         /// <summary>界面确认后才调用；只删本版本的槽位，删除失败时原档和当前棋盘都不变。</summary>
-        public void Clear()
+        /// <returns>是否清空了。</returns>
+        public bool Clear()
         {
-            Write(() =>
+            bool cleared = Write(() =>
             {
                 if (File.Exists(SlotPath))
                     File.Delete(SlotPath);
@@ -137,6 +138,7 @@ namespace GameLogic
                 m_unreadable = false;
             }, TEXT_CLEARED, TEXT_CLEAR_FAILED);
             GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
+            return cleared;
         }
 
         private static string SeparateSlotPrompt() => $"{G.R(PatchTexts.GM_SAVE_OTHER_VERSION)}\n{G.R(PatchTexts.GM_SAVE_CONFIRM_SEPARATE)}";

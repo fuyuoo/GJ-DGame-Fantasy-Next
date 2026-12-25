@@ -3,7 +3,10 @@ using UnityEngine;
 
 namespace GameLogic
 {
-    /// <summary>格子里的一个特效：第一次显示时从模板同步克隆到挂点下，之后复用，随格子销毁。没显示过时收起、停止都不创建。</summary>
+    /// <summary>
+    /// 棋盘页里一个粒子特效的起停。格子特效第一次显示时从模板同步克隆到挂点下，之后复用，随格子销毁，没显示过时收起、停止都不创建；
+    /// 背包按钮的光效直接用 Prefab 里的节点。
+    /// </summary>
     internal sealed class MergeCellEffect
     {
         private readonly GameObject m_template;
@@ -21,6 +24,21 @@ namespace GameLogic
             m_template = template;
             m_layer = layer;
             m_below = below;
+        }
+
+        /// <param name="instance">Prefab 里已有的特效节点，直接用它，不克隆。</param>
+        public MergeCellEffect(GameObject instance) => m_instance = instance;
+
+        /// <summary>一次性粒子播完的秒数：<paramref name="effect"/> 下各粒子系统 起播延迟 + 时长 + 最大寿命 的最大值（来源 BoardItemEffectPresentation）。</summary>
+        public static float OnceSeconds(GameObject effect)
+        {
+            float seconds = 0f;
+            foreach (var particle in effect.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var main = particle.main;
+                seconds = Mathf.Max(seconds, main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
+            }
+            return seconds;
         }
 
         /// <summary>正在显示。</summary>

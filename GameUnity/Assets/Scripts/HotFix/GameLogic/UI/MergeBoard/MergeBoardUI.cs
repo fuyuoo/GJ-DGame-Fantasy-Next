@@ -15,9 +15,11 @@ namespace GameLogic
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
-    /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，
+    /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，引导画面在 <see cref="MergeBoardGuide"/>（接线在 <c>MergeBoardUI.Guide.cs</c>），
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
-    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
+    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，
+    /// 应援礼盒的入口和弹窗在 <see cref="MergeAssistEntry"/>、<see cref="MergeAssistPopupUI"/>（接线在 <c>MergeBoardUI.Assist.cs</c>），
+    /// 发奖画面在 <see cref="MergeAssistGiftShow"/>（接线在 <c>MergeBoardUI.AssistGift.cs</c>），新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -100,8 +102,9 @@ namespace GameLogic
                 RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown,
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
-            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig());
-            // 链卡同步取订单底图。先缓存两种共用底图，避免同帧棋盘格的异步 SetSprite 尚未完成时重复注册。
+            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig(),
+                CreateGuideWatch(session), CreateAssistGuide());
+            // 链卡同步取订单底图，先缓存两种。
             m_icons.Get(MergeOrderBar.ORDER_PARTIAL);
             m_icons.Get(MergeOrderBar.ORDER_READY);
             m_detailPage = new MergePieceDetailPage
@@ -116,15 +119,15 @@ namespace GameLogic
             };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderScroll.GetComponent<ScrollRect>(), m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
-                TapOrderProgress, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
+                TapOrderProgress, m_viewLogic.OpenOrderDetail);
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
                 m_rectOrderScroll, m_rectScenery,
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
             var bag = new MergeBagButton((RectTransform)m_btnBag.transform, m_imgBagDoor, m_icons.Get(MergeBagButton.DOOR_OPEN),
                 m_goBagDropReady, m_goBagStore);
             m_backpackData = new MergeBackpackData { ViewLogic = m_viewLogic, BagButton = bag.Rect, Opened = bag.SetBackpackOpen };
-            m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
-                m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
+            m_grid = new MergeBoardGrid(this, m_rectBoard, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_orderBar.OrderAt,
+                m_viewLogic, m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
             var resourceTargets = new Dictionary<RewardType, Transform>
             {
                 [RewardType.Stamina] = m_tfEnergyImg,
@@ -139,9 +142,15 @@ namespace GameLogic
                 [RewardType.Gold] = m_goRewardFlyGold,
                 [RewardType.Diamond] = m_goRewardFlyDiamond
             }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons, LandDiaryOrder);
+            InitializeAssist();
             m_intro = new MergeBoardIntro(gameObject, m_grid, m_orderBar, (RectTransform)m_canvasTopBar.transform, m_rectDesign,
-                (RectTransform)m_btnDay.transform, () => m_viewData);
+                new[] { (RectTransform)m_btnDay.transform, (RectTransform)m_btnBoardGm.transform, m_assist.rectTransform }, () => m_viewData);
             InitializeDiary();
+            if (Rules.Tools.StylerPieceId != 0)
+            {
+                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, Rules.Tools.Butterfly.PieceId,
+                    gameObject.GetCancellationTokenOnDestroy()).Forget();
+            }
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -168,12 +177,12 @@ namespace GameLogic
 
         private void OpenShop()
         {
-            if (m_shop != null)
+            if (m_shop != null || !m_viewLogic.CanOpenPanels)
                 return;
 
             MergeSounds.PlayUI(SOUND_SHOP_OPEN);
             m_shopData.View = m_viewData;
-            // 顶栏和商城同以 1080 为设计宽。头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
+            // 顶栏和商城同以 1080 为设计宽。商城打开时 GM 按钮和应援礼盒隐藏，头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
             var topBar = (RectTransform)m_canvasTopBar.transform;
             m_shopData.TopBarHeight = -topBar.offsetMax.y - ((RectTransform)m_btnDay.transform).offsetMin.y;
             GameModule.UIModule.ShowWindow<MergeShopUI>(m_shopData);
@@ -188,6 +197,7 @@ namespace GameLogic
                 m_viewLogic.OnShopOpened();
             m_btnShop.gameObject.SetActive(shop == null);
             m_btnBoardGm.gameObject.SetActive(m_offline != null && shop == null);
+            m_assist.gameObject.SetActive(shop == null);
             m_canvasTopBar.overrideSorting = shop != null;
             SortTopBar();
         }
@@ -207,6 +217,13 @@ namespace GameLogic
         }
 
         void IMergeBoardView.OpenSchedule() => ShowSchedule(false);
+
+        // 领取可能还没被服务器确认，照样打开：被改判时快照恢复会关掉它。
+        void IMergeBoardView.ShowFinale(int finishedDay)
+        {
+            if (m_viewLogic.Session.Rules.Schedules.ContainsKey(finishedDay))
+                ShowSchedule(true);
+        }
 
         // 合成吸引的表现在棋盘格里。
         void IMergeBoardView.PlayAttract(int first, int second) => m_grid.PlayAttract(first, second);
@@ -228,9 +245,46 @@ namespace GameLogic
                 if (shot.ScheduleId == schedule.Id && shot.Stage == MergeShotStage.Result)
                 {
                     m_lobby = SoundConfigMgr.Instance.Play(shot.Music, DGame.AudioType.Music, false, false);
-                    if (m_lobby != null) m_lobby.IsLoop = true;
+                    if (m_lobby == null) return;
+                    m_lobby.IsLoop = true;
+                    if (m_musicHolds > 0) m_lobby.Pause();
                     return;
                 }
+        }
+
+        private int m_musicHolds;
+
+        /// <summary>
+        /// 暂停棋盘音乐，直到返回值被 Dispose；可以重叠持有，全部放开才从停下的地方接着播，重复 Dispose 无效。
+        /// 整段表现在 <see cref="MergeAsyncStage.PlayAsync"/> 里 <c>using var music = board.PauseMusic();</c>，
+        /// 播完、抛异常、Token 取消都会放开。期间换天换上的音乐同样停着；关页后再放开无作用。
+        /// </summary>
+        internal IDisposable PauseMusic()
+        {
+            m_musicHolds++;
+            m_lobby?.Pause();
+            return new MusicHold(this);
+        }
+
+        // 队列在前一段放开之后、同一次调用里才开始下一段：晚一帧恢复，接连播放时中间不会响一下。
+        private async UniTaskVoid ReleaseMusic()
+        {
+            m_musicHolds--;
+            await UniTask.Yield();
+            if (m_musicHolds == 0) m_lobby?.UnPause();
+        }
+
+        private sealed class MusicHold : IDisposable
+        {
+            private MergeBoardUI m_board;
+
+            public MusicHold(MergeBoardUI board) => m_board = board;
+
+            public void Dispose()
+            {
+                m_board?.ReleaseMusic().Forget();
+                m_board = null;
+            }
         }
 
         private void ShowSchedule(bool album)
@@ -240,6 +294,7 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<StarScheduleUI>(new StarScheduleData
             {
                 Board = m_viewLogic, Album = album, Origins = m_presenter.SetScheduleOrigins, Draft = m_starDraft,
+                BoardParts = new StarBoardParts { Backdrop = m_rimgOrderBackdrop, Floor = m_rectFloor, Avatar = (RectTransform)m_btnDay.transform },
                 Life = gameObject.GetCancellationTokenOnDestroy()
             });
         }
@@ -287,7 +342,11 @@ namespace GameLogic
             m_sceneryArt = null;
         }
 
-        private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
+        private partial void OnClickBagBtn()
+        {
+            if (m_viewLogic.CanOpenPanels)
+                GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
+        }
 
         private partial void OnClickRetryBtn() => m_viewLogic.Retry();
 
@@ -301,6 +360,8 @@ namespace GameLogic
         private partial void OnClickReleaseBubbleBtn() => m_viewLogic.ReleaseBubble();
 
         private partial void OnClickSkipChargeBtn() => m_viewLogic.SkipCharge();
+
+        private partial void OnClickSkipToolBtn() => m_viewLogic.SkipToolGuide();
 
         private partial void OnClickSellBtn() => m_viewLogic.Sell();
 
@@ -338,8 +399,12 @@ namespace GameLogic
                 SetConfirmClear(false);
                 return;
             }
-            if (m_confirmClear)
-                m_offline.Clear();
+            // 引导记录跟着这份进度一起清，再按没有记录重新判断。
+            if (m_confirmClear && m_offline.Clear())
+            {
+                m_guideWatch.Records.Clear();
+                m_viewLogic.Refresh();
+            }
             SetConfirmClear(!m_confirmClear);
         }
 
@@ -353,13 +418,25 @@ namespace GameLogic
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
 
-        // 体力倒计时、充能遮罩和气泡到期随逻辑时间变化。
+        // 体力倒计时和充能遮罩随逻辑时间变化。
         protected override void OnUpdate()
         {
             SortTopBar();
             m_intro.Keep();
-            m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle);
+            if (m_guideWatch != null)
+            {
+                m_guideWatch.Enabled = m_guideSave.GuideOn;
+                WatchPointer();
+                if (m_guideWatch.NeedsOrderBar)
+                    WatchOrderBar();
+            }
+            m_viewLogic.DepotTakes.Advance(Time.deltaTime);
+            m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
+            UpdateGuide(Time.unscaledDeltaTime);
+            ShowAssistGuide();
+            m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
+            ShowTakes();
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -375,7 +452,12 @@ namespace GameLogic
         {
             AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => m_viewLogic.Refresh());
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
-                (session, commit) => m_viewLogic.OnCommitted(session, commit));
+                (session, commit) =>
+                {
+                    if (session == m_viewLogic.Session)
+                        MarkTakeOrigin(commit);
+                    m_viewLogic.OnCommitted(session, commit);
+                });
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged,
                 session => m_viewLogic.OnBoardChanged(session));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
@@ -408,6 +490,8 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
             m_lobby?.Stop();
+            // 声道停下后会给别处用，关页后才放开的持有不能再碰它。
+            m_lobby = null;
             ReleaseOrderBackdrop();
             m_viewLogic?.Dispose();
             ReleaseDiaryPortrait();
@@ -445,12 +529,19 @@ namespace GameLogic
         }
 
         // 前台可见：没被全屏窗口盖住、应用没切到后台；自然恢复只在这期间判断。
-        private void ShowForeground() => m_viewLogic?.SetForeground(base.Visible && !m_paused);
+        private void ShowForeground()
+        {
+            bool foreground = base.Visible && !m_paused;
+            if (!foreground)
+                ReleasePointer();
+            m_viewLogic?.SetForeground(foreground);
+        }
 
         // 棋盘格和订单栏自己按差异更新；顶栏和信息栏直接设值，UGUI 的 Text.text 与 SetActive 在值不变时不改节点。
         void IMergeBoardView.Render(MergeBoardViewData data)
         {
             m_viewData = data;
+            m_railFrame = -1;
             m_staminaPopup.Changed?.Invoke(data);
             m_shopData.Changed?.Invoke(data);
             m_progressPopup.Changed?.Invoke(data.ProgressPopup);
@@ -464,10 +555,6 @@ namespace GameLogic
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
             m_goStaminaCountdown.SetActive(data.StaminaCountdown >= 0);
             ShowStaminaCountdown(data.StaminaCountdown);
-            // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
-            // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
-            m_goActions.SetActive(data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
-                                  data.CanDelete || data.CanUndo);
             m_btnSell.gameObject.SetActive(data.CanSell);
             m_btnDelete.gameObject.SetActive(data.CanDelete);
             m_btnUndo.gameObject.SetActive(data.CanUndo);
@@ -484,22 +571,51 @@ namespace GameLogic
             m_textGold.text = data.Gold.ToString();
             m_textDiamond.text = data.Diamond.ToString();
             RenderOrderBackdrop(data);
+            m_orderBar.Lock(!m_viewLogic.CanOpenPanels);
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
+            ShowAssist(data);
+            ShowAssistGuide();
             RefreshDiaryPreview(data);
             m_intro.Keep();
 
-            // 来源信息栏在没有选中时是空的。
-            m_goInfoTitle.SetActive(!string.IsNullOrEmpty(data.Title));
-            m_btnPieceDetail.gameObject.SetActive(data.DetailPiece != 0);
-            m_textInfoTitle.text = data.Title;
-            m_textFeedback.text = data.Description;
+            ShowInfoBar(data);
             m_textBagCount.text = MergeBagButton.CountText(data.BagCount, data.BagCapacity);
             if (m_offline != null)
                 SetConfirmClear(m_confirmClear);
             m_btnRetry.gameObject.SetActive(data.CanRetry);
             if (data.CanRetry)
                 m_textBoardRetry.text = G.R(TEXT_RETRY);
+        }
+
+        /// <summary>
+        /// 信息栏的标题、说明和按钮组显隐；道具、升级派对或引导有短句时只显示短句，引导还可能只换掉选中棋子的说明。随短句出现和收起，不必等整体重算。
+        /// </summary>
+        private void ShowInfoBar(MergeBoardViewData data)
+        {
+            m_shownNote = InfoNote;
+            m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
+            bool noted = m_shownNote != null;
+            // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
+            // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
+            m_goActions.SetActive(!noted && (data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
+                                             data.CanDelete || data.CanUndo));
+            // 来源信息栏在没有选中时是空的。
+            m_goInfoTitle.SetActive(!noted && !string.IsNullOrEmpty(data.Title));
+            m_btnPieceDetail.gameObject.SetActive(!noted && data.DetailPiece != 0);
+            m_textInfoTitle.text = data.Title;
+            m_textFeedback.gameObject.SetActive(!noted);
+            m_textFeedback.text = m_guideSelectedNote ?? data.Description;
+            m_textGuideNote.gameObject.SetActive(noted);
+            m_textGuideNote.text = m_shownNote;
+            // 教道具时短句给“跳过”让位，整条信息栏排到引导的压暗之上（策划版 toolStrip）。
+            bool skips = m_viewLogic.CanSkipToolGuide;
+            m_btnSkipTool.gameObject.SetActive(skips);
+            m_canvasInfoBar.overrideSorting = skips;
+            if (!skips)
+                return;
+            m_canvasInfoBar.sortingOrder = SortingOrder + 1;
+            m_textSkipTool.text = G.R(TEXT_SKIP);
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
@@ -521,6 +637,53 @@ namespace GameLogic
 
         void IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
+
+        /// <summary>
+        /// 测试换上的受控整段表现（<see cref="MergeAsyncStage"/>），优先于正式的；给空时按正式的来。
+        /// </summary>
+        internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
+
+        // 道具整段表现期间信息栏的一句，没有时为空。
+        private string m_toolNote;
+
+        /// <summary>信息栏整条换成的一句：道具生效的说明和发奖时的礼盒名称最优先，其余先后见 <see cref="MergeBoardViewLogic.InfoNote"/>。</summary>
+        private string InfoNote => m_toolNote ?? m_giftNote ?? m_viewLogic.InfoNote(m_partyNote);
+
+        /// <summary>道具整段表现期间换掉信息栏，给空时恢复。</summary>
+        internal void ShowToolNote(string note)
+        {
+            m_toolNote = note;
+            if (!IsDestroyed && m_viewData != null)
+                ShowInfoBar(m_viewData);
+        }
+
+        internal MergeRules Rules => m_viewLogic.Session.Rules;
+
+        /// <summary>订单栏，整段表现聚焦目标订单时用。</summary>
+        internal MergeOrderBar OrderBar => m_orderBar;
+
+        /// <summary>这一格现在显示的棋子，没有为 0。</summary>
+        internal int ShownPiece(int cell) => m_viewData.Cells[cell].Piece;
+
+        // 正式的整段表现接在这里：道具（#579）、领取应援礼盒（#588）、升级派对（#595）；一条指令至多命中一种。
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) =>
+            StageSource(commit) ?? MergeToolStage.Of(this, commit) ?? AssistStageOf(commit) ?? PartyStageOf(commit);
+
+        private MergeToolShow m_toolShow;
+
+        /// <summary>道具棋子的整段表现，盖在棋盘格上、飞行层下。</summary>
+        internal MergeToolShow ToolShow
+        {
+            get
+            {
+                if (m_toolShow == null)
+                {
+                    m_toolShow = CreateWidgetByPath<MergeToolShow>(m_rectBoard, nameof(MergeToolShow));
+                    m_toolShow.Initialize(m_icons, Rules.Width, Rules.Height);
+                }
+                return m_toolShow;
+            }
+        }
 
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。
@@ -591,6 +754,8 @@ namespace GameLogic
         void IMergeBoardView.CompleteAnimations()
         {
             CompleteDiaryAnimations();
+            m_assist.CompleteAnimations();
+            m_giftShow?.CutTakes();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)
@@ -608,7 +773,8 @@ namespace GameLogic
             m_bubble = request;
             if (request != null)
             {
-                MergeBubblePopupUI.Open(m_icons.Get(MergeIcons.Piece(request.Piece)), request.Confirm, request.Cancel);
+                MergeBubblePopupUI.Open(m_icons.Get(MergeIcons.Piece(request.Piece)), m_icons.Get(MergeIcons.Resource(RewardType.Gold).Icon),
+                    m_viewLogic.Session.Rules.Settings.BubblePopGold, request.Confirm, request.Cancel);
                 // 同步加载失败时框架直接移除窗口，OnCreate 还没接到取消回调。
                 if (GameModule.UIModule.GetWindow<MergeBubblePopupUI>() == null)
                     request.Cancel();
@@ -652,7 +818,7 @@ namespace GameLogic
         void IMergeBoardView.OpenProgressPopup()
         {
             m_progressPopup.View = m_viewData.ProgressPopup;
-            m_progressPopup.OpenAlbum = CanOpenStarAlbum() ? () => ShowSchedule(true) : null;
+            m_progressPopup.OpenAlbum = m_viewLogic.CanOpenAlbum ? () => ShowSchedule(true) : null;
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
@@ -681,7 +847,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
+        /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页、应援弹窗。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
         /// 新一天弹窗和气泡确认由跳到终态（<see cref="IMergeBoardView.CompleteAnimations"/>）关，不在这里。
         /// </summary>
         private static void CloseBoardPopups()
@@ -691,6 +857,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
             GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
+            GameModule.UIModule.CloseWindow<MergeAssistPopupUI>();
         }
 
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
@@ -721,7 +888,8 @@ namespace GameLogic
     public sealed class GmMergeBoardUI : MergeBoardUI
     {
         public override string AssetLocation => nameof(MergeBoardUI);
-        public override bool CanEscClose => true;
+        // 应援教学期间返回键是跳过教学。
+        public override bool CanEscClose => !TeachesAssist;
     }
 
     /// <summary>棋盘页文本来源的正式实现：文本模块与棋子表。</summary>
@@ -761,7 +929,7 @@ namespace GameLogic
     /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID；各窗口独有的留在窗口里）与播放入口。</summary>
     internal static class MergeSounds
     {
-        /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。</summary>
+        /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。应援弹窗的按钮也用它，与策划版的点击音是同一段。</summary>
         public const int BuyClick = 1100037;
         /// <summary>
         /// 不可购买。三处的播放条件照各自来源，有意不同：商城（来源 ShopInteractionAdapter）是钻石不足或点了售罄格，
@@ -777,10 +945,10 @@ namespace GameLogic
         public static void PlayUI(int soundId) => Play(soundId, DGame.AudioType.UISound);
 
         /// <summary>按给定类型播放，发起时在 <see cref="MergeFeedbackOutput.SoundRecorded"/> 记一条 <see cref="MergeSoundCause.Window"/>。</summary>
-        public static void Play(int soundId, DGame.AudioType type)
+        public static AudioSourceAgent Play(int soundId, DGame.AudioType type)
         {
             MergeFeedbackOutput.RecordWindow(soundId);
-            SoundConfigMgr.Instance.Play(soundId, type);
+            return SoundConfigMgr.Instance.Play(soundId, type);
         }
     }
 }

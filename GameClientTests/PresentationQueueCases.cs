@@ -10,6 +10,7 @@ internal static class PresentationQueueCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(EveryEventKindHasAPresentationClass), EveryEventKindHasAPresentationClass),
+        (nameof(ToolEventsLockTheirCellsAndCountTheDepot), ToolEventsLockTheirCellsAndCountTheDepot),
         (nameof(FaultedPresentationLandsTheRestAndUnlocks), FaultedPresentationLandsTheRestAndUnlocks),
         (nameof(LandingFailureOnCompletionLandsTheRestAndUnlocks), LandingFailureOnCompletionLandsTheRestAndUnlocks),
         (nameof(RefreshFailureOnFinishStillStartsTheSuccessor), RefreshFailureOnFinishStillStartsTheSuccessor),
@@ -17,8 +18,26 @@ internal static class PresentationQueueCases
         (nameof(SameCellSuccessorStartsWhenTheEarlierTaskCompletes), SameCellSuccessorStartsWhenTheEarlierTaskCompletes),
         (nameof(MaskBatchPlaysTogetherAndUnlocksCellByCell), MaskBatchPlaysTogetherAndUnlocksCellByCell),
         (nameof(FaultInAMaskBatchLandsTheRestAndIgnoresTheOthers), FaultInAMaskBatchLandsTheRestAndIgnoresTheOthers),
+        (nameof(AssistGiftsLockTheirCellsAndCountTowardsTheDepot), AssistGiftsLockTheirCellsAndCountTowardsTheDepot),
         (nameof(MergeShowsTheOldPiecesUntilItLands), MergeShowsTheOldPiecesUntilItLands)
     ];
+
+    /// <summary>
+    /// 应援礼盒：打开礼盒不等表现；发到棋盘的一件锁住落点格，进临时奖励仓的计入未落地件数，落地后才减。
+    /// </summary>
+    private static void AssistGiftsLockTheirCellsAndCountTowardsTheDepot()
+    {
+        var probe = new QueueProbe();
+        probe.Enqueue(new MergeEvent(MergeEventKind.AssistBoxOpened, -1, -1, 0, 1), new MergeEvent(MergeEventKind.AssistGiftGiven, -1, 3, 5, 0),
+            new MergeEvent(MergeEventKind.AssistGiftGiven, -1, -1, 7, 1));
+        Check.True(probe.Queue.IsLocked(3), "落点格锁定");
+        Check.Equal(1, probe.Queue.PendingDepot, "落地前未落地临时奖励仓件数");
+
+        probe.View.CompleteAll();
+        Check.Equal(3, probe.Landed.Count, "落地的事件数");
+        Check.True(probe.Queue.Idle && !probe.Queue.IsLocked(3), "播完后解锁");
+        Check.Equal(0, probe.Queue.PendingDepot, "播完后未落地临时奖励仓件数");
+    }
 
     /// <summary>遍历全部事件类型：都有表现分类（不抛），变化的格子不为负。</summary>
     private static void EveryEventKindHasAPresentationClass()
@@ -28,6 +47,28 @@ internal static class PresentationQueueCases
             var cells = MergePresentationQueue.ChangedCells(new MergeEvent(kind, 0, 1, 1, 1));
             Check.True(cells.All(cell => cell >= 0), $"{kind} 的变化格子有负数：[{string.Join(", ", cells)}]");
         }
+    }
+
+    /// <summary>
+    /// 道具的六种事件：用掉的道具、卷入的棋子锁所在的格，合成锁两格，产物和蝴蝶补件锁落点格，只作落点或来源的格不锁；
+    /// 进临时奖励仓的各记一件未落地。
+    /// </summary>
+    private static void ToolEventsLockTheirCellsAndCountTheDepot()
+    {
+        var probe = new QueueProbe();
+        probe.Enqueue(new MergeEvent(MergeEventKind.ToolUsed, 0, 8, 90, (int)MergeToolEffect.TwinWind),
+            new MergeEvent(MergeEventKind.SecondToolUsed, 1, 8, 90, 0),
+            new MergeEvent(MergeEventKind.ToolMerged, 2, 3, 7, 1),
+            new MergeEvent(MergeEventKind.PieceSwept, 4, 4, 5, 1),
+            new MergeEvent(MergeEventKind.ToolProduced, -1, 5, 7, 0),
+            new MergeEvent(MergeEventKind.ToolProduced, -1, -1, 7, 1),
+            new MergeEvent(MergeEventKind.ButterflyFilled, 8, 6, 7, 101),
+            new MergeEvent(MergeEventKind.ButterflyFilled, 8, -1, 7, 101));
+        Check.Sequence([0, 1, 2, 3, 4, 5, 6], Enumerable.Range(0, 9).Where(probe.Queue.IsLocked), "播放中锁定的格子");
+        Check.Equal(2, probe.Queue.PendingDepot, "落地前未落地临时奖励仓件数");
+        probe.View.Plays.Single().Complete(faulted: true);
+        Check.True(probe.Queue.Idle, "任务结束");
+        Check.Equal(0, probe.Queue.PendingDepot, "落地后未落地临时奖励仓件数");
     }
 
     /// <summary>表现以“出错”完成：本任务剩余事件直接落地（已落地的不重复、花费不落地），格子解锁，未落地收益清零。</summary>
@@ -316,7 +357,7 @@ internal static class PresentationQueueCases
                 FailNextLanding = false;
                 throw new ProbeFailure("落地");
             }
-        }, () =>
+        }, _ => { }, () =>
         {
             Refreshes++;
             if (FailNextRefresh)

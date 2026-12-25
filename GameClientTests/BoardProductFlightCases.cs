@@ -272,7 +272,7 @@ internal static class BoardProductFlightCases
         Check.Equal(MergeEventKind.PieceSpawned, drop.Event.Kind, "回弹后播掉落");
         Check.Equal(MergeCommandType.Drag, drop.Command.Kind, "掉落来自合成指令");
         Check.Equal(1, drop.Event.Source, "从合成目标格飞出");
-        Check.True(drop.Event.BubbleSeconds > 0, "掉落带气泡");
+        Check.True(drop.Event.IsBubble, "掉落带气泡");
         int target = drop.Event.Target;
         Check.Equal(0, target, "掉落落在腾空的源格（最近的空格）");
         Check.Equal(0, data.Cells[target].Piece, "掉落前不显示");

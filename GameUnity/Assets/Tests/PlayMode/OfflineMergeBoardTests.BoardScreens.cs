@@ -23,8 +23,11 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator BoardScreensKeepDropsUncoveredAndTheBagReachable() => Run(OnBoardScreens(BoardScreenSteps));
 
-    /// <summary>在 <see cref="s_boardScreens"/> 每一档屏幕上打开 BoardSnap 的受控棋盘，各跑一次 <paramref name="steps"/>。</summary>
-    private static IEnumerator OnBoardScreens(Func<IMergeBoardSession, RenderTexture, IEnumerator> steps)
+    /// <summary>
+    /// 在 <see cref="s_boardScreens"/> 每一档屏幕上打开受控棋盘（<paramref name="arrange"/> 不传时是 BoardSnap 的），各跑一次 <paramref name="steps"/>。
+    /// </summary>
+    private static IEnumerator OnBoardScreens(Func<IMergeBoardSession, RenderTexture, IEnumerator> steps,
+        Action<MergeRules, MergeRuleSources> arrange = null)
     {
         yield return LoadLogin();
         foreach (var size in s_boardScreens)
@@ -36,7 +39,7 @@ public sealed partial class OfflineMergeBoardTests
                 foreach (var camera in cameras)
                     camera.targetTexture = target;
                 yield return null;
-                yield return OnPointerBoard(session => steps(session, target), ArrangeSnapBoard);
+                yield return OnPointerBoard(session => steps(session, target), arrange ?? ArrangeSnapBoard);
             }
             finally
             {
@@ -167,9 +170,19 @@ public sealed partial class OfflineMergeBoardTests
         {
             var image = ReadTarget(target);
             File.WriteAllBytes($"{directory}/{name}.png", image.EncodeToPNG());
+            AssertPainted(image, name);
             Object.Destroy(image);
         }
         yield return null;
+    }
+
+    /// <summary>画面不是单一颜色：相机没有画到目标纹理上时，读回来是一整张黑图。</summary>
+    internal static void AssertPainted(Texture2D image, string what)
+    {
+        var pixels = image.GetPixels32();
+        var first = pixels[0];
+        Assert.That(pixels.Any(pixel => pixel.r != first.r || pixel.g != first.g || pixel.b != first.b), Is.True,
+            $"{what}：整张图只有一种颜色 {first}，没有画面");
     }
 
     internal static Texture2D ReadTarget(RenderTexture target)

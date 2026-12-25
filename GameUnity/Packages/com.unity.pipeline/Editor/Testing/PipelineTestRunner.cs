@@ -98,6 +98,10 @@ namespace Unity.Pipeline.Editor.Testing
                         $"playmode --async-tests) and poll the {CommandNames.TestStatus} command for results.");
                 }
 
+                // DGame 本地改动：编译没过时进不了 Play，请求文件会一直留着，之后的 test status 永远是 running。
+                if (EditorUtility.scriptCompilationFailed)
+                    return CreateErrorResponse("Scripts have compile errors, so no tests were started. Fix them and recompile first.");
+
                 var normalizedFilterType = filterType.ToString().ToLowerInvariant();
 
                 // Cancel any previous run
@@ -198,6 +202,10 @@ namespace Unity.Pipeline.Editor.Testing
                     else
                         InvalidatePreviousRun();
                     throw new PipelineTimeoutException(CommandNames.TestRun, timeout, started: true);
+                }
+                catch (UnmatchedFilterException ex)
+                {
+                    return CreateUsageErrorResponse(ex.Message);
                 }
                 catch (Exception ex)
                 {
@@ -308,6 +316,13 @@ namespace Unity.Pipeline.Editor.Testing
 
                     var testNames = CollectTestNames(rootTest, filter, filterType, includeExplicit);
 
+                    var unmatched = DescribeUnmatched(testNames, filter, filterType);
+                    if (unmatched != null)
+                    {
+                        tcs.SetException(new UnmatchedFilterException(unmatched));
+                        return;
+                    }
+
                     if (testNames.Count == 0)
                     {
                         Debug.Log("[PipelineTestRunner] No tests to run after filtering");
@@ -375,6 +390,15 @@ namespace Unity.Pipeline.Editor.Testing
                             return;
 
                         var testNames = CollectTestNames(rootTest, filter, filterType, includeExplicit);
+
+                        // An 'all' run's segments may match in its other half only.
+                        var unmatched = ReadRequest()?.allModes == true ? null : DescribeUnmatched(testNames, filter, filterType);
+                        if (unmatched != null)
+                        {
+                            UnregisterCollector(collector);
+                            FinishAsyncRun(JObject.FromObject(new { status = "error", message = unmatched }));
+                            return;
+                        }
 
                         if (testNames.Count == 0)
                         {
@@ -604,8 +628,7 @@ namespace Unity.Pipeline.Editor.Testing
                            assemblyName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
 
                 case "testname":
-                    return test.FullName != null &&
-                           test.FullName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+                    return test.FullName != null && NameSegments(filter).Any(segment => NameMatches(test.FullName, segment));
 
                 case "category":
                     return test.Categories != null &&
@@ -614,6 +637,25 @@ namespace Unity.Pipeline.Editor.Testing
                 default:
                     return true;
             }
+        }
+
+        // DGame 本地改动：testname 过滤支持 "A|B"（任一段命中即选中），有零匹配的段时一条都不跑，列出全部写错的段。
+        private static IEnumerable<string> NameSegments(string filter) =>
+            filter.Split('|').Select(segment => segment.Trim()).Where(segment => segment.Length > 0);
+
+        private static bool NameMatches(string fullName, string segment) =>
+            fullName.IndexOf(segment, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>Why a testname filter can't run (its segments that matched no test), or null when every segment matched.</summary>
+        private static string DescribeUnmatched(List<string> testNames, string filter, string filterType)
+        {
+            if (filterType != "testname" || string.IsNullOrEmpty(filter))
+                return null;
+            var unmatched = NameSegments(filter).Where(segment => !testNames.Any(name => NameMatches(name, segment))).ToList();
+            return unmatched.Count == 0
+                ? null
+                : $"No tests were run: no test name contains {string.Join(", ", unmatched.Select(s => $"'{s}'"))}. " +
+                  "[Explicit] tests need --include-explicit true.";
         }
 
         /// <summary>
@@ -951,6 +993,12 @@ namespace Unity.Pipeline.Editor.Testing
         }
 
         #endregion
+
+        /// <summary>A testname filter with segments that match no test; the message names them.</summary>
+        private sealed class UnmatchedFilterException : Exception
+        {
+            public UnmatchedFilterException(string message) : base(message) { }
+        }
 
         [Serializable]
         private class TestRequest

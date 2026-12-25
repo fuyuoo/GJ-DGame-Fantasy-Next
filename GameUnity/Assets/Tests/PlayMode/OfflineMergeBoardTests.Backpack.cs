@@ -79,10 +79,10 @@ public sealed partial class OfflineMergeBoardTests
             slot.Init(false, () => session.TrySubmit(MergeCommand.TakeFromBag(0), out _), null, null);
             var body = Find(slot.gameObject, "m_btnPiece");
             var icon = body.GetComponent<Image>();
-            slot.Show(true, true, previous, false, 0, default);
+            slot.Show(true, true, previous, true, false, 0, default);
             yield return WaitFor(() => icon.sprite?.name == TbMergePieceConfig.DataMap[previous].Icon, "旧棋子已显示");
             // 取消和失败都不会回调 SetSprite，复用格子后不能露出旧图或丢失取出触区。
-            slot.Show(true, true, current, false, 0, new System.Threading.CancellationToken(true));
+            slot.Show(true, true, current, true, false, 0, new System.Threading.CancellationToken(true));
             yield return null;
             yield return ClickDetailButton(body);
             Assert.That(session.State.Backpack, Is.Empty);
@@ -93,6 +93,36 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             slot.Destroy();
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+        }
+    }
+
+    /// <summary>背包里的道具棋子没有感叹号，原来感叹号的位置也归取出按钮；旁边的普通棋子照常有。</summary>
+    [UnityTest]
+    public IEnumerator BackpackToolPieceHasNoDetailButton() => Run(OnPointerBoard(CheckBagToolPiece, ArrangeBag));
+
+    private static IEnumerator CheckBagToolPiece(IMergeBoardSession session)
+    {
+        int tool = session.Rules.Pieces.Values.First(piece => piece.Kind == PieceKind.Tool).Id;
+        int cell = Enumerable.Range(0, session.State.Cells.Count).First(i => session.State.States[i] == CellState.Empty);
+        Submit(session, MergeCommand.GmPutPiece(cell, tool, 0), "GM 放道具");
+        Submit(session, MergeCommand.StoreToBag(cell), "道具入包");
+        Submit(session, MergeCommand.StoreToBag(0), "普通棋子入包");
+        yield return WaitForPresentation(session);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        try
+        {
+            yield return WaitFor(() => Exists("MergeBagSlot1"), "打开背包");
+            yield return WaitForIcons(session);
+            Assert.That(BagSlot(0, "m_btnBagInfo").activeInHierarchy, Is.False, "道具没有感叹号");
+            Assert.That(BagSlot(1, "m_btnBagInfo").activeInHierarchy, Is.True, "普通棋子有感叹号");
+            var piece = BagSlot(0, "m_btnPiece");
+            var corner = ScreenCenter(piece) + ScreenCenter(BagSlot(1, "m_btnBagInfo")) - ScreenCenter(BagSlot(1, "m_btnPiece"));
+            Assert.That(RaycastTop(corner), Is.EqualTo(piece), "感叹号的位置可以点按取出");
+            yield return CaptureSettled("backpack-tool");
+        }
+        finally
+        {
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
         }
     }
@@ -601,19 +631,19 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator BackpackJourneyFromStorageToShopUsesOneSave() =>
         Run(OnPointerBoard(BackpackJourney, ArrangeBackpackJourney));
 
-    // 901 还缺一件，首格限购一件。重复的候选由兜底池先补 902，保证买完仍有同链商品。
+    // 902 还缺一件，首格限购一件（低一级的 901 是 1 级，不上架）。重复的候选由兜底池先补 903，保证买完仍有同链商品。
     private static void ArrangeBackpackJourney(MergeRules production, MergeRuleSources tables)
     {
         tables.Settings = BagSettings(production.Settings, 31, 32, 1000);
         tables.BackpackExpansions = new[] { new MergeBackpackExpansion(32, 23) };
-        tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: new[] { 902 }.Concat(NonOrderPool()).Distinct().ToArray());
-        tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(901, 3) },
-            new[] { new RewardEntry(RewardType.Gold, 0, 1) }) };
+        tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: new[] { 903 }.Concat(NonOrderPool()).Distinct().ToArray());
+        tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(902, 3) },
+            System.Array.Empty<RewardEntry>()) };
         tables.Days = new[] { new MergeDay(1, System.Array.Empty<RewardEntry>(), new[] { 1 }) };
         ArrangeCells(production, tables, i => i switch
         {
             < 29 => (504, CellState.Normal),
-            29 or 30 => (901, CellState.Normal),
+            29 or 30 => (902, CellState.Normal),
             _ => (0, CellState.Empty)
         });
     }
@@ -622,7 +652,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
         var initial = session.State;
-        Assert.That(initial.ShelfPieces.Take(2), Is.EqualTo(new[] { 901, 902 }));
+        Assert.That(initial.ShelfPieces.Take(2), Is.EqualTo(new[] { 902, 903 }));
         int price = MergeGame.ShelfSlotPrice(session.Rules, initial, 0).Price;
         int expandedBalance = initial.Diamond - session.Rules.BackpackExpandPrices[32];
         var stored = initial.Cells.Take(31).ToArray();
@@ -651,13 +681,13 @@ public sealed partial class OfflineMergeBoardTests
         var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();
         var position = scroll.content.anchoredPosition;
         yield return CaptureSettled("bag-journey-stored");
-        yield return OpenBagDetail(30, 901);
+        yield return OpenBagDetail(30, 902);
         yield return ClickDetailButton(Find("m_btnDetailSource"));
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(405)));
         yield return CaptureSettled("bag-journey-source");
         yield return PressBoardEscape();
-        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(901)));
-        yield return ClickDetailButton(CountBadge(ChainCard(901), 2));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(902)));
+        yield return ClickDetailButton(CountBadge(ChainCard(902), 2));
         yield return WaitDetailClosed("点数量返回背包");
         yield return WaitFor(() => BagIcon(30).transform.localScale.x > 1.03f, "末排同类提示", 2);
         AssertBagHints(29, 30);
@@ -673,7 +703,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(BagSlot(30, "m_btnPiece"));
         yield return WaitForPresentation(session);
         Assert.That(Shown("m_textBagCount"), Is.EqualTo("30/32"));
-        Assert.That(session.State.Cells[0], Is.EqualTo(901), "取到第一个空格");
+        Assert.That(session.State.Cells[0], Is.EqualTo(902), "取到第一个空格");
         Assert.That(session.State.Backpack, Is.EqualTo(stored.Take(30)));
         Assert.That(session.State.Diamond, Is.EqualTo(expandedBalance));
         AssertBag(session);
@@ -681,18 +711,18 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(Find("m_btnCloseBag"));
 
         yield return StoreAndScroll(0);
-        yield return OpenBagDetail(30, 901);
-        var card = ChainCard(901);
+        yield return OpenBagDetail(30, 902);
+        var card = ChainCard(902);
         Assert.That(EnabledGraphic<Text>(Find(card, "m_textDetailCardPrice")).text, Is.EqualTo(price.ToString()));
         yield return ClickDetailButton(Find(card, "m_btnDetailCardBuy"));
         Assert.That(Shown("m_textDiamond"), Is.EqualTo((expandedBalance - price).ToString()));
         yield return WaitForPresentation(session);
         Assert.That(DepotCount(), Is.EqualTo(1));
-        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(901)));
-        Assert.That(Find(card, "m_btnDetailCardBuy").activeInHierarchy, Is.False);
-        yield return ClickDetailButton(Find(ChainCard(902), "m_btnDetailCard"));
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(902)));
-        Assert.That(Find(ChainCard(902), "m_btnDetailCardBuy").activeInHierarchy, Is.True);
+        Assert.That(Find(card, "m_btnDetailCardBuy").activeInHierarchy, Is.False);
+        yield return ClickDetailButton(Find(ChainCard(903), "m_btnDetailCard"));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(903)));
+        Assert.That(Find(ChainCard(903), "m_btnDetailCardBuy").activeInHierarchy, Is.True);
         yield return CaptureSettled("bag-journey-purchased");
         yield return ClickDetailButton(Find("m_btnDetailGoShop"));
         yield return WaitFor(() => !DetailShown() && Exists(nameof(MergeShopUI)), "详情退场并打开商城");
@@ -705,7 +735,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(DetailShown() || Exists(nameof(MergeBackpackUI)), Is.False);
         Assert.That(session.State.Diamond, Is.EqualTo(expandedBalance - price));
         Assert.That(session.State.ShelfRemaining, Is.EqualTo(new[] { 0 }.Concat(initial.ShelfRemaining.Skip(1))));
-        Assert.That(session.State.RewardDepot, Is.EqualTo(new[] { 901 }));
+        Assert.That(session.State.RewardDepot, Is.EqualTo(new[] { 902 }));
         Assert.That(session.State.Backpack, Is.EqualTo(stored));
         Assert.That(Shown("m_textBagCount"), Is.EqualTo("31/32"));
         Assert.That(DepotCount(), Is.EqualTo(1));
@@ -760,11 +790,16 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    private static MergeSettings BagSettings(MergeSettings defaults, int initial, int max, int diamonds) =>
+    /// <summary>受控棋盘会换掉发射器的掉落袋和开局棋子，所以不带教学合成和首件固定。</summary>
+    /// <param name="orderGold">订单金币单价，不传时照 <paramref name="defaults"/>。</param>
+    /// <param name="popGold">戳破气泡得到的金币，不传时照 <paramref name="defaults"/>。</param>
+    private static MergeSettings BagSettings(MergeSettings defaults, int initial, int max, int diamonds, int? orderGold = null,
+        int? popGold = null) =>
         new(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
             defaults.AutoEmitterStaminaCost, defaults.InitialStamina, defaults.InitialGold, diamonds,
-            defaults.BubbleExpirePieceId, defaults.BubbleReleasePrices, defaults.SkipChargePrices,
-            defaults.SkipChargeMinPrice, initial, max, defaults.CommandTimeToleranceSeconds);
+            defaults.SkipChargePrices, defaults.SkipChargeMinPrice, initial, max, defaults.CommandTimeToleranceSeconds, defaults.ActiveOrderLimit,
+            orderGold ?? defaults.OrderGoldPerLevelOne, popGold ?? defaults.BubblePopGold, System.Array.Empty<OpeningMerge>(), firstEmission: null,
+            defaults.PartyUnlockDay, defaults.PartyTriggerLevel, defaults.PartyTargetLevel);
 
     // 满盘、单格背包，钻石刚好够第一次扩容。
     private static void ArrangeFullBagBoard(MergeRules production, MergeRuleSources tables)

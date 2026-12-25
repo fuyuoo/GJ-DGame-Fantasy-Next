@@ -28,6 +28,49 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(actual, constraint, message + Diagnostics.Snapshot());
     }
 
+    /// <summary>
+    /// 订单卡滑动补位的逐帧记录，用来查 <see cref="RefreshingWhileAnOrderCardSlidesKeepsItsArrivalTime"/> 的偶发失败（#570）：
+    /// 卡片位置、仓入口与飞行图标何时出现、期间有没有切后台。内容和上一条相同的帧不重复记，最多 <see cref="MAX"/> 行。
+    /// </summary>
+    private sealed class SlideTrace : IDisposable
+    {
+        private const int MAX = 200;
+        private readonly RectTransform m_card;
+        private readonly List<string> m_lines = new();
+        private string m_last;
+
+        public SlideTrace(RectTransform card)
+        {
+            m_card = card;
+            DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnPause);
+        }
+
+        public void Sample() => Add($"第一张卡在={Exists("MergeOrder0")} 第二张卡 x={(m_card == null ? "已销毁" : m_card.anchoredPosition.x.ToString("0.0"))} " +
+                                    $"仓入口={Exists("MergeRewardDepot")} 飞行图标={FlyingIcons().Length} 有焦点={Application.isFocused}");
+
+        /// <summary>接在失败消息后面的记录；失败报告只留前几行，同时写一份进日志。<paramref name="passed"/> 时为空。</summary>
+        public string Report(bool passed)
+        {
+            if (passed)
+                return string.Empty;
+            string text = $"\n—— 滑动记录 ——\n{string.Join("\n", m_lines)}";
+            Debug.Log(text);
+            return text;
+        }
+
+        public void Dispose() => DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnPause);
+
+        private void OnPause(bool paused) => Add($"切后台={paused}");
+
+        private void Add(string content)
+        {
+            if (content == m_last || m_lines.Count == MAX)
+                return;
+            m_last = content;
+            m_lines.Add($"#{Time.frameCount} t={Time.time:0.000} dt={Time.deltaTime:0.000} {content}");
+        }
+    }
+
     internal static class Diagnostics
     {
         private const int FRAMES = 5;

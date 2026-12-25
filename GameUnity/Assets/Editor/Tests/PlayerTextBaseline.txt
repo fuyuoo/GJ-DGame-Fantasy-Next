@@ -1,4 +1,4 @@
-# GameLogic 中尚未迁到多语言表的玩家文案，由 PlayerTextTests 读取。
+# GameLogic 中尚未迁到多语言表的玩家文案，由 GameClientTests 的 PlayerTextCases 读取。
 # 每行“相对 GameLogic 的路径:文案”，同一文案出现几次写几行；文案迁到多语言表后删除对应行，不向这里新增。
 DataCenter/GameClient.cs:进入服务器失败，请重试
 Module/MergeBoard/OnlineMergeBoardSession.cs:连接已断开

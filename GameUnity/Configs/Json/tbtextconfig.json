@@ -295,21 +295,24 @@
     "ID": 40000001,
     "ArgNum": 0,
     "Content": [
-      "金币"
+      "金币",
+      "Coins"
     ]
   },
   {
     "ID": 40000002,
     "ArgNum": 0,
     "Content": [
-      "钻石"
+      "钻石",
+      "Diamonds"
     ]
   },
   {
     "ID": 40000003,
     "ArgNum": 0,
     "Content": [
-      "体力"
+      "体力",
+      "Stamina"
     ]
   },
   {
@@ -1422,7 +1425,7 @@
     "ID": 51100110,
     "ArgNum": 0,
     "Content": [
-      "蔷薇卡包",
+      "蔷薇零钱包",
       "Rose Wallet"
     ]
   },
@@ -1787,6 +1790,30 @@
     ]
   },
   {
+    "ID": 51100301,
+    "ArgNum": 0,
+    "Content": [
+      "星风造型机",
+      "Starwind Styler"
+    ]
+  },
+  {
+    "ID": 51100302,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶发夹",
+      "Butterfly Clip"
+    ]
+  },
+  {
+    "ID": 51100303,
+    "ArgNum": 0,
+    "Content": [
+      "爱心磁铁",
+      "Heart Magnet"
+    ]
+  },
+  {
     "ID": 51200006,
     "ArgNum": 0,
     "Content": [
@@ -2006,48 +2033,48 @@
     "ID": 51200038,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "排练休息，来份三明治吧。",
+      "Rehearsal break? Grab a sandwich."
     ]
   },
   {
     "ID": 51200039,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "可颂和三明治，路上吃刚好。",
+      "Croissants and sandwiches, just right for the road."
     ]
   },
   {
     "ID": 51200040,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "冰水配轻食，清爽一整天。",
+      "Ice water and light bites keep you fresh all day."
     ]
   },
   {
     "ID": 51200041,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "燕麦碗配鲜奶，开启活力早晨。",
+      "Oats and fresh milk for a lively morning."
     ]
   },
   {
     "ID": 51200042,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "左边放轻食，右边藏着蜜桃茶。",
+      "Light bites on the left, peach tea on the right."
     ]
   },
   {
     "ID": 51200043,
     "ArgNum": 0,
     "Content": [
-      "已达最高等级",
-      "Max level reached."
+      "满满一柜轻食，够全队分享。",
+      "A fridge full of light bites for the whole team."
     ]
   },
   {
@@ -2190,56 +2217,56 @@
     "ID": 51200061,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "合并同款，升级为手提衣箱。",
+      "Merge matching ones to get a Suitcase."
     ]
   },
   {
     "ID": 51200062,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "出门赶通告，挑顶帽子吧。",
+      "Off to a gig? Pick a hat to go."
     ]
   },
   {
     "ID": 51200063,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "上层放帽子，下层藏着零钱包。",
+      "Hats on top, a wallet tucked below."
     ]
   },
   {
     "ID": 51200064,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "拉开抽屉，挑顶帽子配个包。",
+      "Open a drawer, pick a hat and a bag to match."
     ]
   },
   {
     "ID": 51200065,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "帽子和包包，随手搭一套。",
+      "Hats and bags, an outfit in no time."
     ]
   },
   {
     "ID": 51200066,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "小背心配顶帽子，俏皮又清爽。",
+      "A tank top and a hat: playful and fresh."
     ]
   },
   {
     "ID": 51200067,
     "ArgNum": 0,
     "Content": [
-      "已达最高等级",
-      "Max level reached."
+      "从背心到挎包，搭出今日造型。",
+      "From tank top to shoulder bag, today's look is set."
     ]
   },
   {
@@ -2382,48 +2409,48 @@
     "ID": 51200085,
     "ArgNum": 0,
     "Content": [
-      "合成后提升至下一等级",
-      "Merge to upgrade to the next level."
+      "眉笔和香水小样，随身带着走。",
+      "A brow pencil and a perfume sample to go."
     ]
   },
   {
     "ID": 51200086,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "藏着眼线笔，也藏着淡淡花香。",
+      "Hides an eyeliner and a soft floral scent."
     ]
   },
   {
     "ID": 51200087,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "带上唇釉和香水，随时上镜。",
+      "Lip tint and perfume, camera-ready anytime."
     ]
   },
   {
     "ID": 51200088,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "对镜描好眉，再添一抹唇色。",
+      "Shape your brows, then add a touch of lip color."
     ]
   },
   {
     "ID": 51200089,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "灯光亮起，挑支唇釉试试色。",
+      "Lights on! Try a new lip tint."
     ]
   },
   {
     "ID": 51200090,
     "ArgNum": 0,
     "Content": [
-      "已达最高等级",
-      "Max level reached."
+      "备好底妆和香水，闪亮登台。",
+      "Foundation and perfume ready. Time to shine!"
     ]
   },
   {
@@ -2526,56 +2553,56 @@
     "ID": 51200103,
     "ArgNum": 0,
     "Content": [
-      "合成后提升至下一等级",
-      "Merge to upgrade to the next level."
+      "小盒一开，海蓝宝石闪闪发亮。",
+      "Open the little box and see the aquamarine sparkle."
     ]
   },
   {
     "ID": 51200104,
     "ArgNum": 0,
     "Content": [
-      "合成后提升至下一等级",
-      "Merge to upgrade to the next level."
+      "掀开盒盖，挑一对蓝心耳钉。",
+      "Lift the lid and pick a pair of blue heart studs."
     ]
   },
   {
     "ID": 51200105,
     "ArgNum": 0,
     "Content": [
-      "合成后提升至下一等级",
-      "Merge to upgrade to the next level."
+      "随身带着宝石和心爱的耳钉。",
+      "Gems and favorite studs, always with you."
     ]
   },
   {
     "ID": 51200106,
     "ArgNum": 0,
     "Content": [
-      "合成后提升至下一等级",
-      "Merge to upgrade to the next level."
+      "照照镜子，哪副耳钉更搭？",
+      "Check the mirror. Which earrings suit you better?"
     ]
   },
   {
     "ID": 51200107,
     "ArgNum": 0,
     "Content": [
-      "合成后提升至下一等级",
-      "Merge to upgrade to the next level."
+      "轻轻一转，耳坠闪出一抹蓝。",
+      "Give it a spin and the earrings flash blue."
     ]
   },
   {
     "ID": 51200108,
     "ArgNum": 0,
     "Content": [
-      "合成后提升至下一等级",
-      "Merge to upgrade to the next level."
+      "打开两扇小门，挑件闪亮耳饰。",
+      "Open the little doors and pick sparkling earrings."
     ]
   },
   {
     "ID": 51200109,
     "ArgNum": 0,
     "Content": [
-      "已达最高等级",
-      "Max level reached."
+      "一柜蓝宝石，点亮今晚的舞台。",
+      "A case of sapphires to light up tonight's stage."
     ]
   },
   {
@@ -2686,48 +2713,48 @@
     "ID": 51200123,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "还没缝完，就装上了应援棒。",
+      "Not fully sewn, but the light stick is already in."
     ]
   },
   {
     "ID": 51200124,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "隔着透明包，也能看见应援棒。",
+      "You can see the light stick right through the bag."
     ]
   },
   {
     "ID": 51200125,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "解开绑带，取出心爱的应援棒。",
+      "Untie the strap and take out your light stick."
     ]
   },
   {
     "ID": 51200126,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "别好徽章，装上应援棒。",
+      "Pin the badges on and pack your light stick."
     ]
   },
   {
     "ID": 51200127,
     "ArgNum": 0,
     "Content": [
-      "这是一个发射器，可合并升级",
-      "This is a generator and can be merged to upgrade."
+      "带上小卡和应援棒，前排见！",
+      "Photocards and light stick packed. See you up front!"
     ]
   },
   {
     "ID": 51200128,
     "ArgNum": 0,
     "Content": [
-      "已达最高等级",
-      "Max level reached."
+      "系好蝴蝶结，带上应援棒赴约！",
+      "Tie the bow, grab your light stick and go!"
     ]
   },
   {
@@ -2947,6 +2974,30 @@
     ]
   },
   {
+    "ID": 51200301,
+    "ArgNum": 0,
+    "Content": [
+      "把周围的闲置单品变成订单材料",
+      "Turns idle items nearby into order items."
+    ]
+  },
+  {
+    "ID": 51200302,
+    "ArgNum": 0,
+    "Content": [
+      "升级一件单品，补齐订单",
+      "Upgrades one item to complete an order."
+    ]
+  },
+  {
+    "ID": 51200303,
+    "ArgNum": 0,
+    "Content": [
+      "自动合成同款单品",
+      "Automatically merges matching items."
+    ]
+  },
+  {
     "ID": 51902001,
     "ArgNum": 0,
     "Content": [
@@ -3156,10 +3207,10 @@
   },
   {
     "ID": 51000015,
-    "ArgNum": 0,
+    "ArgNum": 1,
     "Content": [
-      "此棋子未解锁，等待或立即解锁",
-      "This item is locked. Wait or unlock it now."
+      "戳破得{0}金币，用钻石买棋子",
+      "Pop for {0} coins, or buy the piece with diamonds."
     ]
   },
   {
@@ -3766,8 +3817,8 @@
     "ID": 51000241,
     "ArgNum": 0,
     "Content": [
-      "原格的棋子会变成金币棋子，收取后金币才会到账。",
-      "A coin piece will replace this one on the same tile. Collect it to add coins to your balance."
+      "气泡和里面的棋子会消失，金币立即到账。",
+      "The bubble and its piece will disappear. You get the coins right away."
     ]
   },
   {
@@ -4083,6 +4134,510 @@
     ]
   },
   {
+    "ID": 51000480,
+    "ArgNum": 0,
+    "Content": [
+      "舞台助理 · 阿律",
+      "Stage Assistant · Lyu"
+    ]
+  },
+  {
+    "ID": 51000481,
+    "ArgNum": 0,
+    "Content": [
+      "一起准备首演吧！",
+      "Let's get ready to debut!"
+    ]
+  },
+  {
+    "ID": 51000482,
+    "ArgNum": 0,
+    "Content": [
+      "把两个衣架拖到一起。",
+      "Drag the two hangers together."
+    ]
+  },
+  {
+    "ID": 51000483,
+    "ArgNum": 0,
+    "Content": [
+      "漂亮！再合一次，",
+      "Nice! One more merge"
+    ]
+  },
+  {
+    "ID": 51000484,
+    "ArgNum": 0,
+    "Content": [
+      "就能拿到收纳盒啦！",
+      "makes a clothing box!"
+    ]
+  },
+  {
+    "ID": 51000485,
+    "ArgNum": 0,
+    "Content": [
+      "有波纹也能合！",
+      "Rippled items merge too!"
+    ]
+  },
+  {
+    "ID": 51000486,
+    "ArgNum": 0,
+    "Content": [
+      "拖到带波纹的收纳盒上。",
+      "Drag it onto the rippled box."
+    ]
+  },
+  {
+    "ID": 51000487,
+    "ArgNum": 0,
+    "Content": [
+      "今天的委托都完成啦！",
+      "Today's requests are done!"
+    ]
+  },
+  {
+    "ID": 51000488,
+    "ArgNum": 0,
+    "Content": [
+      "一起去拍照吧！",
+      "Let's go take photos!"
+    ]
+  },
+  {
+    "ID": 51000489,
+    "ArgNum": 0,
+    "Content": [
+      "别忘了领取今天的奖励！",
+      "Don't forget today's reward!"
+    ]
+  },
+  {
+    "ID": 51000490,
+    "ArgNum": 1,
+    "Content": [
+      "看，{0}！",
+      "Look! {0}!"
+    ]
+  },
+  {
+    "ID": 51000491,
+    "ArgNum": 0,
+    "Content": [
+      "继续合成粉丝要的双肩包吧！",
+      "Keep merging for the backpack!"
+    ]
+  },
+  {
+    "ID": 51000492,
+    "ArgNum": 1,
+    "Content": [
+      "粉丝想要{0}！",
+      "A fan wants: {0}!"
+    ]
+  },
+  {
+    "ID": 51000493,
+    "ArgNum": 0,
+    "Content": [
+      "点开新委托，看看怎么做。",
+      "Open the new request to see how."
+    ]
+  },
+  {
+    "ID": 51000494,
+    "ArgNum": 0,
+    "Content": [
+      "两把刷子到齐啦！",
+      "Both brushes are here!"
+    ]
+  },
+  {
+    "ID": 51000495,
+    "ArgNum": 0,
+    "Content": [
+      "把两把刷子拖到一起。",
+      "Drag the two brushes together."
+    ]
+  },
+  {
+    "ID": 51000496,
+    "ArgNum": 0,
+    "Content": [
+      "接下来合成花漾化妆刷组。",
+      "Next up: Bloom Brush Set."
+    ]
+  },
+  {
+    "ID": 51000497,
+    "ArgNum": 0,
+    "Content": [
+      "把两件同款拖到一起。",
+      "Drag the matching pair together."
+    ]
+  },
+  {
+    "ID": 51000498,
+    "ArgNum": 0,
+    "Content": [
+      "再合一次，解锁半月化妆包！",
+      "Merge once more for the pouch!"
+    ]
+  },
+  {
+    "ID": 51000499,
+    "ArgNum": 0,
+    "Content": [
+      "拖到带波纹的同款上。",
+      "Drag it onto the rippled match."
+    ]
+  },
+  {
+    "ID": 51000500,
+    "ArgNum": 0,
+    "Content": [
+      "刷子收在左下角的仓库里。",
+      "Brushes are in the backpack."
+    ]
+  },
+  {
+    "ID": 51000501,
+    "ArgNum": 1,
+    "Content": [
+      "打开仓库，取出{0}。",
+      "Open it and take: {0}."
+    ]
+  },
+  {
+    "ID": 51000502,
+    "ArgNum": 0,
+    "Content": [
+      "化妆刷还在奖励下面。",
+      "Brushes are under a reward."
+    ]
+  },
+  {
+    "ID": 51000503,
+    "ArgNum": 0,
+    "Content": [
+      "先点这里取出上面的奖励。",
+      "Tap here to take the top one."
+    ]
+  },
+  {
+    "ID": 51000504,
+    "ArgNum": 0,
+    "Content": [
+      "还差一把柔毛化妆刷！",
+      "One more Soft Makeup Brush!"
+    ]
+  },
+  {
+    "ID": 51000505,
+    "ArgNum": 0,
+    "Content": [
+      "再点一下临时仓库。",
+      "Tap the reward storage again."
+    ]
+  },
+  {
+    "ID": 51000506,
+    "ArgNum": 0,
+    "Content": [
+      "用刷子就能合出化妆包！",
+      "Brushes merge into a pouch!"
+    ]
+  },
+  {
+    "ID": 51000507,
+    "ArgNum": 1,
+    "Content": [
+      "点临时仓库，取出{0}。",
+      "Take {0} from storage."
+    ]
+  },
+  {
+    "ID": 51000508,
+    "ArgNum": 0,
+    "Content": [
+      "解锁了 4 级半月化妆包！",
+      "Lv. 4 Crescent Pouch unlocked!"
+    ]
+  },
+  {
+    "ID": 51000509,
+    "ArgNum": 0,
+    "Content": [
+      "先选中化妆包吧！",
+      "Select the pouch first!"
+    ]
+  },
+  {
+    "ID": 51000510,
+    "ArgNum": 0,
+    "Content": [
+      "点一下，试做彩妆吧！",
+      "Tap it to make some makeup!"
+    ]
+  },
+  {
+    "ID": 51000511,
+    "ArgNum": 0,
+    "Content": [
+      "单品备齐啦！",
+      "Everything's ready!"
+    ]
+  },
+  {
+    "ID": 51000512,
+    "ArgNum": 0,
+    "Content": [
+      "点绿勾，交给粉丝吧！",
+      "Tap the green check to deliver!"
+    ]
+  },
+  {
+    "ID": 51000513,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘满啦，先腾个空位。",
+      "Board's full! Let's make room."
+    ]
+  },
+  {
+    "ID": 51000514,
+    "ArgNum": 0,
+    "Content": [
+      "把这件拖进左下角的仓库。",
+      "Drag this to the backpack below."
+    ]
+  },
+  {
+    "ID": 51000515,
+    "ArgNum": 0,
+    "Content": [
+      "第一颗爱心到手！",
+      "You got your first heart!"
+    ]
+  },
+  {
+    "ID": 51000516,
+    "ArgNum": 0,
+    "Content": [
+      "再交两单就能拍照啦！",
+      "Two more orders till photo time!"
+    ]
+  },
+  {
+    "ID": 51000517,
+    "ArgNum": 0,
+    "Content": [
+      "第一单要一顶毛线帽。",
+      "The first order needs a beanie."
+    ]
+  },
+  {
+    "ID": 51000518,
+    "ArgNum": 0,
+    "Content": [
+      "把两顶同款帽子合起来吧！",
+      "Merge the two matching hats!"
+    ]
+  },
+  {
+    "ID": 51000519,
+    "ArgNum": 0,
+    "Content": [
+      "拖到带波纹的同款帽子上。",
+      "Drag it onto the rippled hat."
+    ]
+  },
+  {
+    "ID": 51000520,
+    "ArgNum": 0,
+    "Content": [
+      "衣箱里有做造型的单品。",
+      "The suitcase holds outfit items."
+    ]
+  },
+  {
+    "ID": 51000521,
+    "ArgNum": 0,
+    "Content": [
+      "先点一下衣箱。",
+      "Tap the suitcase first."
+    ]
+  },
+  {
+    "ID": 51000522,
+    "ArgNum": 0,
+    "Content": [
+      "点点衣箱，拿出帽子吧！",
+      "Tap it again to get a hat!"
+    ]
+  },
+  {
+    "ID": 51000523,
+    "ArgNum": 0,
+    "Content": [
+      "双层衣箱能做包袋啦！",
+      "Double Suitcase makes bags!"
+    ]
+  },
+  {
+    "ID": 51000524,
+    "ArgNum": 0,
+    "Content": [
+      "点一下新衣箱试试。",
+      "Give the new suitcase a tap."
+    ]
+  },
+  {
+    "ID": 51000525,
+    "ArgNum": 0,
+    "Content": [
+      "该升级衣箱啦！",
+      "Time to upgrade the suitcase!"
+    ]
+  },
+  {
+    "ID": 51000526,
+    "ArgNum": 0,
+    "Content": [
+      "把两台衣箱拖到一起。",
+      "Drag the two suitcases together."
+    ]
+  },
+  {
+    "ID": 51000527,
+    "ArgNum": 0,
+    "Content": [
+      "咱们再做一台衣箱。",
+      "Let's make another suitcase."
+    ]
+  },
+  {
+    "ID": 51000528,
+    "ArgNum": 0,
+    "Content": [
+      "把两个收纳盒合起来吧！",
+      "Merge the two clothing boxes!"
+    ]
+  },
+  {
+    "ID": 51000529,
+    "ArgNum": 0,
+    "Content": [
+      "临时仓里有新东西！",
+      "New items in reward storage!"
+    ]
+  },
+  {
+    "ID": 51000530,
+    "ArgNum": 0,
+    "Content": [
+      "点这里，取出收纳盒。",
+      "Tap here to take the box."
+    ]
+  },
+  {
+    "ID": 51000531,
+    "ArgNum": 0,
+    "Content": [
+      "点这里，取出奖励。",
+      "Tap here to take the reward."
+    ]
+  },
+  {
+    "ID": 51000532,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘引导已开启",
+      "Board guide on"
+    ]
+  },
+  {
+    "ID": 51000533,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘引导已关闭",
+      "Board guide off"
+    ]
+  },
+  {
+    "ID": 51000534,
+    "ArgNum": 0,
+    "Content": [
+      "完成委托，解锁拍摄",
+      "Finish requests to unlock photos"
+    ]
+  },
+  {
+    "ID": 51000535,
+    "ArgNum": 0,
+    "Content": [
+      "爱心已集满",
+      "All hearts collected"
+    ]
+  },
+  {
+    "ID": 51000536,
+    "ArgNum": 0,
+    "Content": [
+      "升级衣箱，解锁包袋",
+      "Upgrade the suitcase to unlock bags"
+    ]
+  },
+  {
+    "ID": 51000537,
+    "ArgNum": 0,
+    "Content": [
+      "拖到左下角，腾出空格",
+      "Drag to the bottom left to free a space"
+    ]
+  },
+  {
+    "ID": 51000538,
+    "ArgNum": 2,
+    "Content": [
+      "{0}  →  {1}",
+      "{0}  →  {1}"
+    ]
+  },
+  {
+    "ID": 51000539,
+    "ArgNum": 1,
+    "Content": [
+      "合成{0}",
+      "Merge into {0}"
+    ]
+  },
+  {
+    "ID": 51000540,
+    "ArgNum": 1,
+    "Content": [
+      "{0} · 彩妆与香水",
+      "{0} · Makeup & Perfume"
+    ]
+  },
+  {
+    "ID": 51000541,
+    "ArgNum": 0,
+    "Content": [
+      "订单已备齐",
+      "Ready for an order"
+    ]
+  },
+  {
+    "ID": 51000542,
+    "ArgNum": 1,
+    "Content": [
+      "拖动合成{0}",
+      "Drag to merge into {0}"
+    ]
+  },
+  {
     "ID": 51000600,
     "ArgNum": 0,
     "Content": [
@@ -4238,7 +4793,7 @@
     "ID": 51000619,
     "ArgNum": 0,
     "Content": [
-      "登台前一分钟",
+      "上台前一分钟",
       "One minute to showtime"
     ]
   },
@@ -4283,22 +4838,6 @@
     ]
   },
   {
-    "ID": 51000625,
-    "ArgNum": 0,
-    "Content": [
-      "上张",
-      "Previous"
-    ]
-  },
-  {
-    "ID": 51000626,
-    "ArgNum": 0,
-    "Content": [
-      "下张",
-      "Next"
-    ]
-  },
-  {
     "ID": 51000627,
     "ArgNum": 0,
     "Content": [
@@ -4326,8 +4865,8 @@
     "ID": 51000631,
     "ArgNum": 0,
     "Content": [
-      "第 1 场",
-      "Show 1"
+      "第   1   场",
+      "Show   1"
     ]
   },
   {
@@ -4379,14 +4918,6 @@
     ]
   },
   {
-    "ID": 51000638,
-    "ArgNum": 0,
-    "Content": [
-      "彩排服已备齐",
-      "Rehearsal outfits ready"
-    ]
-  },
-  {
     "ID": 51000640,
     "ArgNum": 0,
     "Content": [
@@ -4395,27 +4926,11 @@
     ]
   },
   {
-    "ID": 51000641,
-    "ArgNum": 0,
-    "Content": [
-      "预览",
-      "Preview"
-    ]
-  },
-  {
     "ID": 51000642,
     "ArgNum": 0,
     "Content": [
       "出门散心",
       "Head out"
-    ]
-  },
-  {
-    "ID": 51000643,
-    "ArgNum": 0,
-    "Content": [
-      "穿搭准备好啦",
-      "Outfits ready"
     ]
   },
   {
@@ -4512,14 +5027,6 @@
     "Content": [
       "开始签售",
       "Start signing"
-    ]
-  },
-  {
-    "ID": 51000661,
-    "ArgNum": 0,
-    "Content": [
-      "签售准备就绪",
-      "Meet & greet ready"
     ]
   },
   {
@@ -4643,14 +5150,6 @@
     ]
   },
   {
-    "ID": 51000677,
-    "ArgNum": 0,
-    "Content": [
-      "保存签名照",
-      "Save signed photo"
-    ]
-  },
-  {
     "ID": 51000678,
     "ArgNum": 0,
     "Content": [
@@ -4728,14 +5227,6 @@
     "Content": [
       "点亮快闪店",
       "Open pop-up"
-    ]
-  },
-  {
-    "ID": 51000694,
-    "ArgNum": 0,
-    "Content": [
-      "新品准备就绪",
-      "Ready for launch"
     ]
   },
   {
@@ -4822,8 +5313,8 @@
     "ID": 51000705,
     "ArgNum": 1,
     "Content": [
-      "香氛系列  /  {0}",
-      "Fragrance line  /  {0}"
+      "香氛系列    /    {0}",
+      "Fragrance line    /    {0}"
     ]
   },
   {
@@ -4832,14 +5323,6 @@
     "Content": [
       "拍摄品牌照",
       "Shoot campaign"
-    ]
-  },
-  {
-    "ID": 51000707,
-    "ArgNum": 0,
-    "Content": [
-      "保存品牌照",
-      "Save campaign photo"
     ]
   },
   {
@@ -5152,6 +5635,1350 @@
     "Content": [
       "还差 {0} 颗爱心，解锁今日拍摄",
       "Collect {0} more hearts to unlock the shoot"
+    ]
+  },
+  {
+    "ID": 51000730,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝见面会",
+      "Fan Meeting"
+    ]
+  },
+  {
+    "ID": 51000731,
+    "ArgNum": 0,
+    "Content": [
+      "前往见面会",
+      "Join the meeting"
+    ]
+  },
+  {
+    "ID": 51000733,
+    "ArgNum": 0,
+    "Content": [
+      "露台见面会",
+      "Terrace Meet-up"
+    ]
+  },
+  {
+    "ID": 51000734,
+    "ArgNum": 0,
+    "Content": [
+      "见面会大成功",
+      "What a fan meeting!"
+    ]
+  },
+  {
+    "ID": 51000735,
+    "ArgNum": 0,
+    "Content": [
+      "收下粉丝的心意，一起拍张合照吧！",
+      "Accept a gift from your fan and take a photo together!"
+    ]
+  },
+  {
+    "ID": 51000736,
+    "ArgNum": 0,
+    "Content": [
+      "可以把今天写下来吗？",
+      "Could you write something to remember today?"
+    ]
+  },
+  {
+    "ID": 51000737,
+    "ArgNum": 0,
+    "Content": [
+      "露台纪念卡",
+      "Terrace Keepsake"
+    ]
+  },
+  {
+    "ID": 51000738,
+    "ArgNum": 0,
+    "Content": [
+      "在卡片上写下你的名字",
+      "Write your name on the card"
+    ]
+  },
+  {
+    "ID": 51000739,
+    "ArgNum": 0,
+    "Content": [
+      "这张留给今天。",
+      "This one’s for today."
+    ]
+  },
+  {
+    "ID": 51000740,
+    "ArgNum": 0,
+    "Content": [
+      "重写",
+      "Rewrite"
+    ]
+  },
+  {
+    "ID": 51000741,
+    "ArgNum": 0,
+    "Content": [
+      "纪念卡合影   /   NO.005",
+      "Keepsake photo   /   NO.005"
+    ]
+  },
+  {
+    "ID": 51000742,
+    "ArgNum": 0,
+    "Content": [
+      "明天我们也来！",
+      "We’ll come back tomorrow!"
+    ]
+  },
+  {
+    "ID": 51000743,
+    "ArgNum": 0,
+    "Content": [
+      "重新签名",
+      "Sign again"
+    ]
+  },
+  {
+    "ID": 51000744,
+    "ArgNum": 0,
+    "Content": [
+      "签名合影已入册",
+      "Signed photo added to album"
+    ]
+  },
+  {
+    "ID": 51000745,
+    "ArgNum": 0,
+    "Content": [
+      "人气爆棚演唱会",
+      "Sold-Out Concert"
+    ]
+  },
+  {
+    "ID": 51000746,
+    "ArgNum": 0,
+    "Content": [
+      "前往训练室",
+      "To the studio"
+    ]
+  },
+  {
+    "ID": 51000747,
+    "ArgNum": 0,
+    "Content": [
+      "副歌再走一遍，跟我拍。",
+      "Chorus once more. Follow my beat!"
+    ]
+  },
+  {
+    "ID": 51000748,
+    "ArgNum": 0,
+    "Content": [
+      "满场应援",
+      "Full House Cheers"
+    ]
+  },
+  {
+    "ID": 51000749,
+    "ArgNum": 0,
+    "Content": [
+      "演唱会圆满结束",
+      "What a concert!"
+    ]
+  },
+  {
+    "ID": 51000750,
+    "ArgNum": 0,
+    "Content": [
+      "先去训练室合拍，再点亮全场！",
+      "Rehearse in the studio, then light up the arena!"
+    ]
+  },
+  {
+    "ID": 51000751,
+    "ArgNum": 0,
+    "Content": [
+      "训练室",
+      "Studio"
+    ]
+  },
+  {
+    "ID": 51000752,
+    "ArgNum": 1,
+    "Content": [
+      "副歌排练   ·   {0} / 3",
+      "Chorus rehearsal   ·   {0} / 3"
+    ]
+  },
+  {
+    "ID": 51000753,
+    "ArgNum": 0,
+    "Content": [
+      "跟着鼓点，点亮下一拍",
+      "Follow the beat, light the next step"
+    ]
+  },
+  {
+    "ID": 51000754,
+    "ArgNum": 0,
+    "Content": [
+      "训练完成",
+      "Rehearsal complete"
+    ]
+  },
+  {
+    "ID": 51000755,
+    "ArgNum": 0,
+    "Content": [
+      "起势",
+      "Pose"
+    ]
+  },
+  {
+    "ID": 51000756,
+    "ArgNum": 0,
+    "Content": [
+      "并步",
+      "Step"
+    ]
+  },
+  {
+    "ID": 51000757,
+    "ArgNum": 0,
+    "Content": [
+      "抬手",
+      "Reach"
+    ]
+  },
+  {
+    "ID": 51000758,
+    "ArgNum": 0,
+    "Content": [
+      "前往侧台",
+      "To the wings"
+    ]
+  },
+  {
+    "ID": 51000759,
+    "ArgNum": 0,
+    "Content": [
+      "选择应援棒颜色",
+      "Pick a light stick color"
+    ]
+  },
+  {
+    "ID": 51000760,
+    "ArgNum": 0,
+    "Content": [
+      "选一种颜色，点亮应援棒",
+      "Choose a color to light it up"
+    ]
+  },
+  {
+    "ID": 51000761,
+    "ArgNum": 0,
+    "Content": [
+      "点亮全场",
+      "Light up the arena"
+    ]
+  },
+  {
+    "ID": 51000762,
+    "ArgNum": 0,
+    "Content": [
+      "近区点亮   ·   1 / 3",
+      "Front rows   ·   1 / 3"
+    ]
+  },
+  {
+    "ID": 51000763,
+    "ArgNum": 0,
+    "Content": [
+      "中区点亮   ·   2 / 3",
+      "Middle rows   ·   2 / 3"
+    ]
+  },
+  {
+    "ID": 51000764,
+    "ArgNum": 0,
+    "Content": [
+      "全场点亮   ·   3 / 3",
+      "Whole arena   ·   3 / 3"
+    ]
+  },
+  {
+    "ID": 51000765,
+    "ArgNum": 1,
+    "Content": [
+      "应援棒   ·   {0}",
+      "Light stick   ·   {0}"
+    ]
+  },
+  {
+    "ID": 51000766,
+    "ArgNum": 1,
+    "Content": [
+      "{0}   /   NO.006",
+      "{0}   /   NO.006"
+    ]
+  },
+  {
+    "ID": 51000767,
+    "ArgNum": 1,
+    "Content": [
+      "{0}   ·   合影已入册",
+      "{0}   ·   Photo added to album"
+    ]
+  },
+  {
+    "ID": 51000768,
+    "ArgNum": 0,
+    "Content": [
+      "请在卡片内落笔",
+      "Please write inside the card"
+    ]
+  },
+  {
+    "ID": 51000769,
+    "ArgNum": 0,
+    "Content": [
+      "见面纪念",
+      "Meet-up Memory"
+    ]
+  },
+  {
+    "ID": 51000770,
+    "ArgNum": 0,
+    "Content": [
+      "安可舞台",
+      "Encore Stage"
+    ]
+  },
+  {
+    "ID": 51000800,
+    "ArgNum": 1,
+    "Content": [
+      "{0} 连击",
+      "{0} Combo"
+    ]
+  },
+  {
+    "ID": 51000801,
+    "ArgNum": 1,
+    "Content": [
+      "松手发动  ·  可获得 {0} 件单品",
+      "Release to use  ·  Items to get: {0}"
+    ]
+  },
+  {
+    "ID": 51000802,
+    "ArgNum": 0,
+    "Content": [
+      "无有效产出，松手保留道具",
+      "Nothing to gain. Release to keep the tool"
+    ]
+  },
+  {
+    "ID": 51000803,
+    "ArgNum": 2,
+    "Content": [
+      "松手吸合 · {0} × {1}",
+      "Release to merge · {0} × {1}"
+    ]
+  },
+  {
+    "ID": 51000804,
+    "ArgNum": 0,
+    "Content": [
+      "没有可吸合的同款，松手保留道具",
+      "No matching items. Release to keep the tool"
+    ]
+  },
+  {
+    "ID": 51000805,
+    "ArgNum": 0,
+    "Content": [
+      "双磁铁 · 全盘连锁吸合",
+      "Twin Magnets · Chain merge the whole board"
+    ]
+  },
+  {
+    "ID": 51000806,
+    "ArgNum": 1,
+    "Content": [
+      "磁力龙卷 · 可获得 {0} 件单品",
+      "Magnet Storm · Items to get: {0}"
+    ]
+  },
+  {
+    "ID": 51000807,
+    "ArgNum": 0,
+    "Content": [
+      "无有效产出，已保留道具",
+      "Nothing to gain. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000808,
+    "ArgNum": 0,
+    "Content": [
+      "没有可吸合的同款，已保留道具",
+      "No matching items. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000809,
+    "ArgNum": 0,
+    "Content": [
+      "请等单品落稳后再使用",
+      "Wait for the items to settle first"
+    ]
+  },
+  {
+    "ID": 51000810,
+    "ArgNum": 0,
+    "Content": [
+      "拖到棋盘上松手，把闲置单品变成委托材料",
+      "Drop it on the board to turn spare items into request items"
+    ]
+  },
+  {
+    "ID": 51000811,
+    "ArgNum": 0,
+    "Content": [
+      "拖到有同款的单品上，自动连续合成",
+      "Drag it onto an item with a match to chain merge"
+    ]
+  },
+  {
+    "ID": 51000812,
+    "ArgNum": 1,
+    "Content": [
+      "旋风造型  ·  {0} 件卷入",
+      "Whirlwind Styling  ·  {0} swept up"
+    ]
+  },
+  {
+    "ID": 51000813,
+    "ArgNum": 0,
+    "Content": [
+      "双磁铁",
+      "Twin Magnets"
+    ]
+  },
+  {
+    "ID": 51000814,
+    "ArgNum": 0,
+    "Content": [
+      "磁力龙卷",
+      "Magnet Storm"
+    ]
+  },
+  {
+    "ID": 51000815,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · {1} 连击",
+      "{0} · {1} Combo"
+    ]
+  },
+  {
+    "ID": 51000816,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 卷入 {1} 件",
+      "{0} · {1} swept up"
+    ]
+  },
+  {
+    "ID": 51000817,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 补单产物 {1} 件",
+      "{0} · Request items: {1}"
+    ]
+  },
+  {
+    "ID": 51000818,
+    "ArgNum": 1,
+    "Content": [
+      "补单 ×{0}",
+      "Request Items ×{0}"
+    ]
+  },
+  {
+    "ID": 51000820,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援礼盒",
+      "Fan Support Gift"
+    ]
+  },
+  {
+    "ID": 51000821,
+    "ArgNum": 0,
+    "Content": [
+      "应援礼盒<color=#D92962>到啦</color>",
+      "Fan gift <color=#D92962>is here!</color>"
+    ]
+  },
+  {
+    "ID": 51000822,
+    "ArgNum": 1,
+    "Content": [
+      "再交<color=#FFE48F>{0}单</color>，领取应援礼盒",
+      "<color=#FFE48F>{0} more</color> to claim the fan gift"
+    ]
+  },
+  {
+    "ID": 51000823,
+    "ArgNum": 1,
+    "Content": [
+      "领 {0} 件一级材料，合成后交单！",
+      "Get {0} Lv. 1 items to merge for orders!"
+    ]
+  },
+  {
+    "ID": 51000824,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝送来了合成材料！",
+      "Your fans sent merge items!"
+    ]
+  },
+  {
+    "ID": 51000825,
+    "ArgNum": 0,
+    "Content": [
+      "今日已领，星星保留到明天",
+      "Claimed today. Stars carry over."
+    ]
+  },
+  {
+    "ID": 51000826,
+    "ArgNum": 0,
+    "Content": [
+      "委托已备齐，应援星已保留",
+      "Orders are all set. Stars are saved."
+    ]
+  },
+  {
+    "ID": 51000827,
+    "ArgNum": 1,
+    "Content": [
+      "首盒 · {0} ×1",
+      "First gift · {0} ×1"
+    ]
+  },
+  {
+    "ID": 51000828,
+    "ArgNum": 2,
+    "Content": [
+      "第 {0} 盒 · {1} ×1",
+      "Gift {0} · {1} ×1"
+    ]
+  },
+  {
+    "ID": 51000829,
+    "ArgNum": 0,
+    "Content": [
+      "等概率随机 1 枚",
+      "1 at random, equal odds"
+    ]
+  },
+  {
+    "ID": 51000830,
+    "ArgNum": 1,
+    "Content": [
+      "权重 {0} · 随机 1 枚",
+      "Odds {0} · 1 at random"
+    ]
+  },
+  {
+    "ID": 51000831,
+    "ArgNum": 1,
+    "Content": [
+      "1级 ×{0}",
+      "Lv. 1 ×{0}"
+    ]
+  },
+  {
+    "ID": 51000832,
+    "ArgNum": 1,
+    "Content": [
+      "×{0}",
+      "×{0}"
+    ]
+  },
+  {
+    "ID": 51000833,
+    "ArgNum": 2,
+    "Content": [
+      "×{0}～{1}",
+      "×{0}–{1}"
+    ]
+  },
+  {
+    "ID": 51000834,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援到啦！",
+      "Fan support is here!"
+    ]
+  },
+  {
+    "ID": 51000835,
+    "ArgNum": 0,
+    "Content": [
+      "收下应援礼盒",
+      "Enjoy your fan gift"
+    ]
+  },
+  {
+    "ID": 51000836,
+    "ArgNum": 1,
+    "Content": [
+      "{0} 件已送入临时仓",
+      "Sent to reward storage: {0}"
+    ]
+  },
+  {
+    "ID": 51000837,
+    "ArgNum": 1,
+    "Content": [
+      "第 {0} 天解锁粉丝应援",
+      "Fan support unlocks on day {0}"
+    ]
+  },
+  {
+    "ID": 51000838,
+    "ArgNum": 0,
+    "Content": [
+      "今日礼盒已领，星星保留到明天",
+      "Today's gift is claimed. Stars carry over."
+    ]
+  },
+  {
+    "ID": 51000839,
+    "ArgNum": 0,
+    "Content": [
+      "助力未满",
+      "Not enough stars yet"
+    ]
+  },
+  {
+    "ID": 51000840,
+    "ArgNum": 0,
+    "Content": [
+      "当前委托均已备齐，礼盒留到下一批",
+      "Orders are all set. Save the gift for the next batch."
+    ]
+  },
+  {
+    "ID": 51000841,
+    "ArgNum": 0,
+    "Content": [
+      "暂无可赠送的一级材料，领取进度保留",
+      "No Lv. 1 items to give yet. Your stars are saved."
+    ]
+  },
+  {
+    "ID": 51000842,
+    "ArgNum": 0,
+    "Content": [
+      "先在棋盘上放置一台可用发射器",
+      "Place a usable generator on the board first"
+    ]
+  },
+  {
+    "ID": 51000843,
+    "ArgNum": 0,
+    "Content": [
+      "应援星已满，明天可领取",
+      "Stars are full. Claim tomorrow."
+    ]
+  },
+  {
+    "ID": 51000844,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援礼盒可领取",
+      "Fan gift ready to claim"
+    ]
+  },
+  {
+    "ID": 51000845,
+    "ArgNum": 0,
+    "Content": [
+      "知道了",
+      "Got it"
+    ]
+  },
+  {
+    "ID": 51000850,
+    "ArgNum": 1,
+    "Content": [
+      "升级派对  ·  {0} 件升级",
+      "Upgrade Party  ·  {0} upgraded"
+    ]
+  },
+  {
+    "ID": 51000851,
+    "ArgNum": 0,
+    "Content": [
+      "升级派对",
+      "Upgrade Party"
+    ]
+  },
+  {
+    "ID": 51000852,
+    "ArgNum": 1,
+    "Content": [
+      "低阶棋子升至 {0} 级",
+      "Low-level pieces rise to Lv.{0}"
+    ]
+  },
+  {
+    "ID": 51000853,
+    "ArgNum": 0,
+    "Content": [
+      "声波扩散中",
+      "Sound wave spreading"
+    ]
+  },
+  {
+    "ID": 51000854,
+    "ArgNum": 0,
+    "Content": [
+      "升级中",
+      "Upgrading"
+    ]
+  },
+  {
+    "ID": 51000855,
+    "ArgNum": 0,
+    "Content": [
+      "已升级",
+      "Upgraded"
+    ]
+  },
+  {
+    "ID": 51000856,
+    "ArgNum": 0,
+    "Content": [
+      "枚棋子",
+      "pieces"
+    ]
+  },
+  {
+    "ID": 51000857,
+    "ArgNum": 2,
+    "Content": [
+      "首次合成  ·  {0}  Lv.{1}",
+      "First merge  ·  {0}  Lv.{1}"
+    ]
+  },
+  {
+    "ID": 51000858,
+    "ArgNum": 0,
+    "Content": [
+      "MELODY LIVE",
+      "MELODY LIVE"
+    ]
+  },
+  {
+    "ID": 51000860,
+    "ArgNum": 1,
+    "Content": [
+      "松手升级为 {0}",
+      "Release to upgrade to {0}"
+    ]
+  },
+  {
+    "ID": 51000861,
+    "ArgNum": 1,
+    "Content": [
+      "双蝶追单 · 升级 {0} 件",
+      "Twin Butterflies · Upgrade {0} items"
+    ]
+  },
+  {
+    "ID": 51000862,
+    "ArgNum": 1,
+    "Content": [
+      "蝶舞旋风 · 补齐 {0} 件",
+      "Butterfly Whirl · Fill {0} items"
+    ]
+  },
+  {
+    "ID": 51000863,
+    "ArgNum": 1,
+    "Content": [
+      "吸合 4 件 · 获得 {0}",
+      "Merge 4 items · Get {0}"
+    ]
+  },
+  {
+    "ID": 51000864,
+    "ArgNum": 0,
+    "Content": [
+      "没有匹配的订单材料，松手保留道具",
+      "No matching order items. Release to keep the tool"
+    ]
+  },
+  {
+    "ID": 51000865,
+    "ArgNum": 0,
+    "Content": [
+      "在场订单已备齐，已保留道具",
+      "All current orders are ready. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000866,
+    "ArgNum": 0,
+    "Content": [
+      "需要 4 件比订单低三级的同款，已保留道具",
+      "Needs 4 matching items three levels below the order. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000867,
+    "ArgNum": 0,
+    "Content": [
+      "没有能补齐订单的 3×3 区域，已保留道具",
+      "No 3×3 area can fill an order. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000868,
+    "ArgNum": 0,
+    "Content": [
+      "没有匹配的订单材料，已保留道具",
+      "No matching order items. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000869,
+    "ArgNum": 0,
+    "Content": [
+      "升级！",
+      "Upgrade!"
+    ]
+  },
+  {
+    "ID": 51000870,
+    "ArgNum": 0,
+    "Content": [
+      "振翅追单",
+      "Butterfly takes flight"
+    ]
+  },
+  {
+    "ID": 51000871,
+    "ArgNum": 1,
+    "Content": [
+      "双蝶合体 · 追踪 {0} 件",
+      "Twin Butterflies · Tracking {0}"
+    ]
+  },
+  {
+    "ID": 51000872,
+    "ArgNum": 0,
+    "Content": [
+      "携带旋风 · 寻找密集区",
+      "Whirl in tow · Finding a spot"
+    ]
+  },
+  {
+    "ID": 51000873,
+    "ArgNum": 0,
+    "Content": [
+      "携带磁铁 · 寻找同款",
+      "Magnet in tow · Finding matches"
+    ]
+  },
+  {
+    "ID": 51000874,
+    "ArgNum": 1,
+    "Content": [
+      "锁定{0}",
+      "Locked on: {0}"
+    ]
+  },
+  {
+    "ID": 51000875,
+    "ArgNum": 1,
+    "Content": [
+      "锁定 {0} 件订单单品",
+      "Locked on {0} request items"
+    ]
+  },
+  {
+    "ID": 51000876,
+    "ArgNum": 2,
+    "Content": [
+      "旋风卷入 {0} 件，消耗 {1} 件",
+      "{0} swept up, {1} used"
+    ]
+  },
+  {
+    "ID": 51000877,
+    "ArgNum": 0,
+    "Content": [
+      "吸合 4 件同款，连续合成两级",
+      "4 matches merged up two levels"
+    ]
+  },
+  {
+    "ID": 51000878,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶俯冲，再升一级",
+      "Butterfly dives · One more level"
+    ]
+  },
+  {
+    "ID": 51000879,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 补齐 {1} 件",
+      "{0} · Filled: {1}"
+    ]
+  },
+  {
+    "ID": 51000880,
+    "ArgNum": 0,
+    "Content": [
+      "双蝶追单",
+      "Twin Butterflies"
+    ]
+  },
+  {
+    "ID": 51000881,
+    "ArgNum": 0,
+    "Content": [
+      "蝶舞旋风",
+      "Butterfly Whirl"
+    ]
+  },
+  {
+    "ID": 51000882,
+    "ArgNum": 0,
+    "Content": [
+      "蝶舞磁吸",
+      "Butterfly Magnet"
+    ]
+  },
+  {
+    "ID": 51000883,
+    "ArgNum": 0,
+    "Content": [
+      "补单！",
+      "Filled!"
+    ]
+  },
+  {
+    "ID": 51000890,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援已解锁",
+      "Fan Support Unlocked"
+    ]
+  },
+  {
+    "ID": 51000891,
+    "ArgNum": 0,
+    "Content": [
+      "完成带星委托，集星领礼盒",
+      "Complete starred requests for fan gifts"
+    ]
+  },
+  {
+    "ID": 51000892,
+    "ArgNum": 0,
+    "Content": [
+      "看看吧",
+      "Take a look"
+    ]
+  },
+  {
+    "ID": 51000893,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝应援已解锁！",
+      "Fan Support unlocked!"
+    ]
+  },
+  {
+    "ID": 51000894,
+    "ArgNum": 1,
+    "Content": [
+      "集满 {0} 颗星，领应援礼盒",
+      "Collect {0} stars for a fan gift"
+    ]
+  },
+  {
+    "ID": 51000895,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝送来了应援礼盒！",
+      "Your fans sent a gift box!"
+    ]
+  },
+  {
+    "ID": 51000896,
+    "ArgNum": 0,
+    "Content": [
+      "点一下，看看怎么拿星星。",
+      "Tap to see how to earn stars."
+    ]
+  },
+  {
+    "ID": 51000897,
+    "ArgNum": 0,
+    "Content": [
+      "每完成一份带星委托，",
+      "Each starred request you finish"
+    ]
+  },
+  {
+    "ID": 51000898,
+    "ArgNum": 0,
+    "Content": [
+      "就能收下 1 颗星！",
+      "earns you 1 star!"
+    ]
+  },
+  {
+    "ID": 51000899,
+    "ArgNum": 1,
+    "Content": [
+      "再交 {0} 单就能领礼盒！",
+      "{0} more to go for the gift!"
+    ]
+  },
+  {
+    "ID": 51000900,
+    "ArgNum": 0,
+    "Content": [
+      "点礼盒看看进度吧！",
+      "Tap the gift to see progress!"
+    ]
+  },
+  {
+    "ID": 51000901,
+    "ArgNum": 0,
+    "Content": [
+      "收到新道具啦！",
+      "You got a new tool!"
+    ]
+  },
+  {
+    "ID": 51000902,
+    "ArgNum": 0,
+    "Content": [
+      "造型机能帮你补齐委托！",
+      "The Styler helps fill requests!"
+    ]
+  },
+  {
+    "ID": 51000903,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶能帮你补齐委托！",
+      "Butterflies help fill requests!"
+    ]
+  },
+  {
+    "ID": 51000904,
+    "ArgNum": 0,
+    "Content": [
+      "磁铁能自动合成同款！",
+      "Magnets merge matches for you!"
+    ]
+  },
+  {
+    "ID": 51000905,
+    "ArgNum": 0,
+    "Content": [
+      "造型机在临时仓里。",
+      "The Styler is in storage."
+    ]
+  },
+  {
+    "ID": 51000906,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶发夹在临时仓里。",
+      "The Butterfly Clip is in storage."
+    ]
+  },
+  {
+    "ID": 51000907,
+    "ArgNum": 0,
+    "Content": [
+      "爱心磁铁在临时仓里。",
+      "The Heart Magnet is in storage."
+    ]
+  },
+  {
+    "ID": 51000908,
+    "ArgNum": 0,
+    "Content": [
+      "腾出空格后，点这里取出。",
+      "Free a space, then tap here."
+    ]
+  },
+  {
+    "ID": 51000909,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶已经找到材料了！",
+      "The butterfly found an item!"
+    ]
+  },
+  {
+    "ID": 51000910,
+    "ArgNum": 0,
+    "Content": [
+      "点蝴蝶，升级亮格里的单品。",
+      "Tap it to upgrade the lit item."
+    ]
+  },
+  {
+    "ID": 51000911,
+    "ArgNum": 0,
+    "Content": [
+      "看，亮格里有同款！",
+      "Look! The lit items match!"
+    ]
+  },
+  {
+    "ID": 51000912,
+    "ArgNum": 0,
+    "Content": [
+      "把磁铁拖到亮格上吧！",
+      "Drag the magnet onto the lit one!"
+    ]
+  },
+  {
+    "ID": 51000913,
+    "ArgNum": 0,
+    "Content": [
+      "点一下亮格就能合成。",
+      "Tap the lit item to merge."
+    ]
+  },
+  {
+    "ID": 51000914,
+    "ArgNum": 0,
+    "Content": [
+      "把造型机拖到亮格上，",
+      "Drag the Styler to the lit spot,"
+    ]
+  },
+  {
+    "ID": 51000915,
+    "ArgNum": 0,
+    "Content": [
+      "松手就能转换闲置单品！",
+      "then drop to convert spares!"
+    ]
+  },
+  {
+    "ID": 51000916,
+    "ArgNum": 0,
+    "Content": [
+      "松手，升级这件单品",
+      "Release to upgrade this item"
+    ]
+  },
+  {
+    "ID": 51000917,
+    "ArgNum": 0,
+    "Content": [
+      "松手，合成同款单品",
+      "Release to merge matching items"
+    ]
+  },
+  {
+    "ID": 51000918,
+    "ArgNum": 0,
+    "Content": [
+      "松手，转换框内闲置单品",
+      "Release to convert spares in the frame"
+    ]
+  },
+  {
+    "ID": 51000919,
+    "ArgNum": 0,
+    "Content": [
+      "移到有闲置单品的地方",
+      "Move to where there are spare items"
+    ]
+  },
+  {
+    "ID": 51000920,
+    "ArgNum": 0,
+    "Content": [
+      "委托已备齐，先留着吧",
+      "Requests are all set. Save it for later"
+    ]
+  },
+  {
+    "ID": 51000921,
+    "ArgNum": 0,
+    "Content": [
+      "取到棋盘后即可使用",
+      "Take it onto the board to use it"
+    ]
+  },
+  {
+    "ID": 51000922,
+    "ArgNum": 0,
+    "Content": [
+      "把闲置单品变成委托材料",
+      "Turns spares into request items"
+    ]
+  },
+  {
+    "ID": 51000923,
+    "ArgNum": 0,
+    "Content": [
+      "优先补齐能完成的高等级委托",
+      "Fills the top doable request"
+    ]
+  },
+  {
+    "ID": 51000924,
+    "ArgNum": 0,
+    "Content": [
+      "拖到有同款的单品上",
+      "Drag it onto an item with a match"
+    ]
+  },
+  {
+    "ID": 51000925,
+    "ArgNum": 0,
+    "Content": [
+      "转换 3×3 内的闲置单品",
+      "Converts spares in a 3×3 area"
+    ]
+  },
+  {
+    "ID": 51000926,
+    "ArgNum": 2,
+    "Content": [
+      "{0} → {1}",
+      "Upgrade to {1}"
+    ]
+  },
+  {
+    "ID": 51000927,
+    "ArgNum": 2,
+    "Content": [
+      "{0} × {1}  自动合成",
+      "Merge {0} × {1}"
+    ]
+  },
+  {
+    "ID": 51000928,
+    "ArgNum": 0,
+    "Content": [
+      "六日拍摄完成，打开相册重温吧",
+      "All six shoots done! Open the album."
+    ]
+  },
+  {
+    "ID": 51000929,
+    "ArgNum": 0,
+    "Content": [
+      "爱心集满，前往今日拍摄",
+      "Hearts are full. Go to today's shoot"
+    ]
+  },
+  {
+    "ID": 51000930,
+    "ArgNum": 1,
+    "Content": [
+      "可交付{0}",
+      "Deliver {0}"
+    ]
+  },
+  {
+    "ID": 51000931,
+    "ArgNum": 1,
+    "Content": [
+      "点{0}生产单品",
+      "Tap {0} to produce items"
+    ]
+  },
+  {
+    "ID": 51000932,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘已满，合成或收进背包腾出空格",
+      "Board full. Merge or store some items."
+    ]
+  },
+  {
+    "ID": 51000933,
+    "ArgNum": 0,
+    "Content": [
+      "点相机左侧领取奖励棋子",
+      "Tap left of the camera to claim rewards"
+    ]
+  },
+  {
+    "ID": 51000934,
+    "ArgNum": 0,
+    "Content": [
+      "点相机左侧仓库领取奖励棋子",
+      "Tap left of the camera for rewards"
+    ]
+  },
+  {
+    "ID": 51000935,
+    "ArgNum": 0,
+    "Content": [
+      "合成同款单品，完成顾客委托",
+      "Merge matching items to finish requests"
+    ]
+  },
+  {
+    "ID": 51000950,
+    "ArgNum": 1,
+    "Content": [
+      "首演合影已入册   ·   {0}",
+      "Debut photo added to album   ·   {0}"
+    ]
+  },
+  {
+    "ID": 51000951,
+    "ArgNum": 0,
+    "Content": [
+      "生活照已入册",
+      "Day-off photo added to album"
+    ]
+  },
+  {
+    "ID": 51000952,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝合影已入册",
+      "Fan photo added to album"
+    ]
+  },
+  {
+    "ID": 51000953,
+    "ArgNum": 1,
+    "Content": [
+      "品牌照已入册   ·   {0}",
+      "Campaign photo added to album   ·   {0}"
     ]
   }
 ]

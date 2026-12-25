@@ -105,6 +105,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForIdle();
         Assert.That(session.State.RewardDepot, Is.Empty, "领取成功");
         Assert.That(session.State.Cells[POINTER_A], Is.EqualTo(stored), "领到腾出的格子");
+        // 取出的一件落地效果播完前，信息栏写它的名称，没有处置按钮。
+        yield return WaitFor(() => !Exists("m_textGuideNote"), "取出的名称收起", 5);
         yield return FreeCell(POINTER_A);
         yield return ClickDetailButton(Find("m_btnBag"));
         try

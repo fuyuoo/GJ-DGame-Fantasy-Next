@@ -30,11 +30,13 @@ internal sealed class Board
 
     /// <param name="details">详情页的生产来源链与说明；默认是 <see cref="ControlledRules.Details"/>。</param>
     /// <param name="saved">登录时核对上次没同步完的操作的结果。</param>
+    /// <param name="guide">棋盘引导；默认不启用，只有引导自己的用例打开。</param>
+    /// <param name="assistGuide">应援教学；默认不启用，只有它自己的用例打开。</param>
     public Board(MergeRules rules, long openingTime = Fixture.OpeningTime, FakePieceDetails? details = null,
-        MergeSavedProgress? saved = null)
+        MergeSavedProgress? saved = null, MergeGuideWatch? guide = null, MergeAssistGuide? assistGuide = null)
     {
         Session = new FakeSession(rules, openingTime) { SavedProgress = saved };
-        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details());
+        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details(), guide, assistGuide);
         Session.Logic = Logic;
         Logic.Refresh();
     }
@@ -44,13 +46,17 @@ internal sealed class Board
 
     /// <summary>
     /// 调用若干次每帧的 <see cref="MergeBoardViewLogic.Tick"/>，每次的帧间隔为 <paramref name="deltaSeconds"/>；
-    /// 合成吸引的检查间隔取 <see cref="AttractInterval"/>，开局入场是否空闲取 <see cref="IntroIdle"/>。
+    /// 合成吸引的检查间隔取 <see cref="AttractInterval"/>，开局入场是否空闲取 <see cref="IntroIdle"/>，
+    /// 上面有没有弹窗取 <see cref="OverlayOpen"/>。
     /// </summary>
     public void Tick(int times = 1, float deltaSeconds = 0)
     {
         for (int i = 0; i < times; i++)
-            Logic.Tick(deltaSeconds, AttractInterval, IntroIdle);
+            Logic.Tick(deltaSeconds, AttractInterval, IntroIdle, OverlayOpen);
     }
+
+    /// <summary>宿主传给界面逻辑的“上面开着弹窗、全屏窗口或开场视频”；默认没有。</summary>
+    public bool OverlayOpen { get; set; }
 
     /// <summary>合成吸引的检查间隔（秒）；默认永远不到点，吸引自己的用例改成受控值。</summary>
     public float AttractInterval { get; set; } = float.PositiveInfinity;
@@ -164,12 +170,13 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     /// <summary>提交回调之后、紧跟的变化通知之前执行，用来摆出这期间会话状态变了的情形。</summary>
     public Action? BeforeChanged { get; set; }
 
-    /// <summary>提交一条必须被接受的指令但不通知界面逻辑：逻辑状态已变、界面显示的还是之前的值。</summary>
-    public void SubmitUnseen(MergeCommand command)
+    /// <summary>提交一条必须被接受的指令但不通知界面逻辑：逻辑状态已变、界面显示的还是之前的值。返回它的事件。</summary>
+    public MergeEvent[] SubmitUnseen(MergeCommand command)
     {
         var outcome = Game.Submit(command, _sequence + 1, LogicalTime, allowGm: true);
         Check.True(outcome.Accepted, $"不通知界面的 {command.Kind} 被接受（实际 {outcome.Rejection}）");
         _sequence++;
+        return outcome.Events;
     }
 
     /// <summary>同 GM 会话读档或成功清档，复用会话和界面，开启新的试玩。</summary>
@@ -201,10 +208,12 @@ internal sealed class FakeView : IMergeBoardView
     public List<string> Tips { get; } = [];
     /// <summary>每次 Render 收到的“刚变为可交付”订单卡的订单 ID，按收到的顺序累积；用例可清空后再看某一步。</summary>
     public List<int> BecameDeliverable { get; } = [];
+    /// <summary>每次 Render 收到的“排到前面”订单卡的订单 ID，按收到的顺序累积；订单栏据此滑回最前。</summary>
+    public List<int> ComesForward { get; } = [];
     /// <summary>每次 Render 收到的“交付刚被接受”订单卡的订单 ID，按收到的顺序累积。</summary>
     public List<int> DeliveryAccepted { get; } = [];
-    /// <summary>收到“新一天的订单播放入场”的 Render 次数。</summary>
-    public int OrderEntrances { get; private set; }
+    /// <summary>每次 Render 收到的“刚进入订单栏”订单卡的订单 ID，按收到的顺序累积。</summary>
+    public List<int> OrdersEntered { get; } = [];
     /// <summary>全部开始过的表现，按开始顺序。</summary>
     public List<FakePlayback> Plays { get; } = [];
     public bool CompletesAtOnce { get; set; }
@@ -219,11 +228,11 @@ internal sealed class FakeView : IMergeBoardView
     {
         Data = data;
         Renders++;
-        if (data.OrdersEntering)
-            OrderEntrances++;
+        OrdersEntered.AddRange(data.Orders.Where(order => order.Entering).Select(order => order.OrderId));
         if (data.BagHintPiece != 0)
             BagHints.Add(data.BagHintPiece);
         BecameDeliverable.AddRange(data.Orders.Where(order => order.BecameDeliverable).Select(order => order.OrderId));
+        ComesForward.AddRange(data.Orders.Where(order => order.ComesForward).Select(order => order.OrderId));
         DeliveryAccepted.AddRange(data.Orders.Where(order => order.DeliveryAccepted).Select(order => order.OrderId));
     }
 
@@ -245,6 +254,11 @@ internal sealed class FakeView : IMergeBoardView
         else if (LandsOnStart && item.Kind is MergeEventKind.PiecesMerged or MergeEventKind.PieceDelivered)
             play.Land();
     }
+
+    /// <summary>给出的整段表现，由用例设置；默认没有。</summary>
+    public IMergeStage? Stage { get; set; }
+
+    public IMergeStage StageOf(MergeCommitted commit) => Stage;
 
     /// <summary>收到的起飞与合成反馈，按收到的顺序；每条带收到时已开始的表现条数（反馈先于它那条表现）。</summary>
     public List<(MergeFeedback Feedback, int PlaysBefore)> Feedbacks { get; } = [];
@@ -283,6 +297,11 @@ internal sealed class FakeView : IMergeBoardView
             request.Complete();
     }
 
+    /// <summary>收到的“全部完成”收尾：经营日，与收到时棋盘是否已经可以操作。</summary>
+    public List<(int Day, bool Interactable)> Finales { get; } = [];
+
+    public void ShowFinale(int finishedDay) => Finales.Add((finishedDay, Data.CanInteract));
+
     /// <summary>逐条完成挂起的表现与新一天弹窗请求（完成可能开始新的表现或请求），直到没有挂起的。</summary>
     public void CompleteAll()
     {
@@ -315,6 +334,11 @@ internal sealed class FakeView : IMergeBoardView
     public int ProgressPopups { get; private set; }
 
     public void OpenProgressPopup() => ProgressPopups++;
+
+    /// <summary>收到“打开应援弹窗”的次数。</summary>
+    public int AssistPopups { get; private set; }
+
+    public void OpenAssistPopup() => AssistPopups++;
     public int SchedulesOpened { get; private set; }
     public void OpenSchedule() => SchedulesOpened++;
 

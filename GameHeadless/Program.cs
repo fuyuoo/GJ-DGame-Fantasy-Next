@@ -51,8 +51,11 @@ try
         : OrderPlaythrough.Play(rules, opening, fixedTime: fromState);
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
-        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(), .. ScheduleCases.Run(),
-            .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run()],
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
+            .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
+            .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
+            .. ToolCases.Run(), .. ToolWindCases.Run(), .. ToolMagnetCases.Run(), .. ToolButterflyCases.Run(),
+            .. ToolPreviewCases.Run(), .. PartyCases.Run(), .. AssistCases.Run(), .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -87,7 +90,7 @@ return difference == null ? 0 : 1;
 // 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
 // 正式配置下这几条会被拒绝（没在充能、不是资源棋子、不是气泡、仓里没有），用来核对每种指令在各端得到同一结果。
 // 然后用 GM 指令摆出自动发射器走一遍自动补位（成功一条、NothingToEmit 一条），
-// 再用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取，然后买两次体力（免费一次、付费一次）。
+// 再用 GM 指令生成两个气泡和一件临时奖励仓棋子，走通戳破、释放、收取、领取，然后买两次体力（免费一次、付费一次）。
 static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 {
     long time = opening.State.LogicalTime;
@@ -125,7 +128,7 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
              })
         Add(command);
 
-    // 正式数据下气泡、资源棋子和临时奖励仓难以自然到达：用 GM 指令摆出来，再走一遍释放、收取、领取的成功路径。
+    // 正式数据下气泡、资源棋子和临时奖励仓难以自然到达：用 GM 指令摆出来，再走一遍戳破、释放、收取、领取的成功路径。
     int resource = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Resource &&
         piece.ResourceType == RewardType.Stamina).Min(piece => piece.Id);
     // 点完发射器棋盘可能是满的，先合成一次腾出空格。
@@ -189,7 +192,8 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 
     foreach (var command in new[]
              {
-                 MergeCommand.GmPutPiece(empty, resource, 600), MergeCommand.ReleaseBubble(empty),
+                 MergeCommand.GmPutPiece(empty, resource, 1), MergeCommand.PopBubble(empty),
+                 MergeCommand.GmPutPiece(empty, resource, 1), MergeCommand.ReleaseBubble(empty),
                  MergeCommand.CollectResource(empty), MergeCommand.GmStoreReward(resource),
                  MergeCommand.ClaimReward(resource)
              })
@@ -202,13 +206,43 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     if (!freeBuy.Accepted || !paidBuy.Accepted)
         throw new InvalidOperationException($"买体力结果不符：免费 {freeBuy.Rejection}，付费 {paidBuy.Rejection}");
 
-    // 处置与背包：领到的资源棋子落在第一个空格，收掉后在这一格用 GM 指令摆出可出售、可删除的棋子，
+    // 道具指令的拒绝：源格不是道具；核对指令能编码、回放，各端结果相同。
+    foreach (var command in new[] { MergeCommand.UseStyler(empty, empty), MergeCommand.UseMagnet(empty, empty) })
+    {
+        if (Add(command).Accepted)
+            throw new InvalidOperationException($"格 {empty} 没有道具，{command.Kind} 却被接受");
+    }
+
+    // 造型机的成功路径：收掉这一格领到的资源棋子，用 GM 指令换成造型机，用在第一个有效、且产物正好填满被扣格子的落点。
+    // 这样用完后这一格仍是行优先第一个空格，后面的步骤照常复用。
+    Add(MergeCommand.CollectResource(empty));
+    Add(MergeCommand.GmPutPiece(empty, rules.Tools.StylerPieceId, 0));
+    int landing = Enumerable.Range(0, game.State.Cells.Count).Where(cell =>
+        MergeTools.PlanStyler(rules, game.State, empty, cell) is { Effective: true } plan &&
+        plan.Wind.Products.Count == plan.Wind.SpentCells.Count).DefaultIfEmpty(-1).First();
+    if (!Add(MergeCommand.UseStyler(empty, landing)).Accepted)
+        throw new InvalidOperationException($"格 {empty} 的造型机在棋盘上没有合适的落点");
+
+    // 单磁铁的成功路径：同一格换成磁铁，在后面的空格上用 GM 指令给棋盘上一件没留给订单的产品配一件同款，再吸到原来那件上。
+    // 用完后两格都空出来，这一格同样仍是第一个空格。
+    Add(MergeCommand.GmPutPiece(empty, rules.Tools.MagnetPieceId, 0));
+    var reserved = MergeOrders.Reserve(rules, game.State).Cells;
+    int attracted = Enumerable.Range(0, game.State.Cells.Count).FirstOrDefault(cell => game.State.States[cell] == CellState.Normal &&
+        rules.Pieces[game.State.Cells[cell]] is { Kind: PieceKind.Product, MergeResultId: not 0 } && !reserved.Contains(cell), -1);
+    if (attracted < 0)
+        throw new InvalidOperationException("棋盘上没有能给磁铁作目标的产品");
+    var paired = Add(MergeCommand.GmPutPiece(game.State.States.ToList().IndexOf(CellState.Empty), game.State.Cells[attracted], 0));
+    var pulled = Add(MergeCommand.UseMagnet(empty, attracted));
+    if (!paired.Accepted || !pulled.Accepted)
+        throw new InvalidOperationException($"格 {empty} 的磁铁用在格 {attracted} 结果不符：放置 {paired.Rejection}，使用 {pulled.Rejection}");
+
+    // 处置与背包：在腾出的那一格用 GM 指令摆出可出售、可删除的棋子，
     // 走一遍出售 → 撤销 → 入包 → 出包 → 扩容，以及删除 → 撤销；删除用在出售棋子上被拒绝。
     // 结束时背包里留一个棋子、撤销记录是最后一次删除，供重启后恢复的比对。
     int First(PieceDisposal disposal) => rules.Pieces.Values.Where(piece => piece.Disposal == disposal).Min(piece => piece.Id);
     foreach (var command in new[]
              {
-                 MergeCommand.CollectResource(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
+                 MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
                  MergeCommand.Sell(empty), MergeCommand.Undo(), MergeCommand.StoreToBag(empty),
                  MergeCommand.TakeFromBag(0), MergeCommand.ExpandBag(), MergeCommand.Delete(empty),
                  MergeCommand.Sell(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
@@ -220,16 +254,16 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     // 订单与换天：用 GM 指令在腾出的那一格摆出第 1 天每单要的棋子（每单最后一个留在棋盘，其余入包），逐单交付后领取日奖励；
     // 换天后再交付第 1 天的订单、再领取一次，两条都被拒绝。结束时是第 2 天。
     var firstDay = rules.Days[MergeGame.FirstDay - 1];
-    foreach (var order in firstDay.OrderIds.Select(id => rules.Orders[id]))
+    foreach (int orderId in firstDay.OrderIds)
     {
-        var needed = order.Requirements.SelectMany(need => Enumerable.Repeat(need.PieceId, need.Count)).ToArray();
+        var needed = MergeOrders.Needs(rules, game.State, orderId).SelectMany(need => Enumerable.Repeat(need.PieceId, need.Count)).ToArray();
         for (int i = 0; i < needed.Length; i++)
         {
             Add(MergeCommand.GmPutPiece(empty, needed[i], 0));
             if (i < needed.Length - 1)
                 Add(MergeCommand.StoreToBag(empty));
         }
-        Add(MergeCommand.DeliverOrder(order.Id));
+        Add(MergeCommand.DeliverOrder(orderId));
     }
     if (rules.Schedules.TryGetValue(firstDay.Day, out var schedule))
         Add(MergeCommand.RecordSchedulePhoto(firstDay.Day, schedule.Choices[0]));
@@ -406,7 +440,8 @@ static string PlaythroughText(PlaythroughReport report) =>
     $"脚本试玩 {report.Scenario} · 种子 {report.Seed} · 指令 {report.Steps.Length} · 结束于第 {report.End.Day} 天" +
     string.Concat(report.Days.Select(day =>
         $"\n  第 {day.Day} 天：操作 {day.Operations}，拒绝 {day.Rejected}，体力消耗 {day.StaminaSpent}，合成 {day.Merges}，" +
-        $"产出 {day.Spawns}，交付 {day.Deliveries}，逻辑时间 {day.Seconds} 秒，解开遮罩格 [{string.Join(", ", day.UnlockedCells)}]"));
+        $"产出 {day.Spawns}，交付 {day.Deliveries}，逻辑时间 {day.Seconds} 秒，解开遮罩格 [{string.Join(", ", day.UnlockedCells)}]，" +
+        $"升级派对等级 [{string.Join(", ", day.PartyLevels)}]"));
 
 static string EventsText(ReplayEvent[] events) =>
     $"[{string.Join("; ", events.Select(item => RuleCases.EventText(new MergeEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value))))}]";
@@ -417,7 +452,7 @@ static string MetricsText(ReplayMetrics metrics) =>
 
 /// <param name="Initial">执行指令前的状态，由输入的存档字节恢复。</param>
 /// <param name="RuleCases">受控配置的棋盘规则固定用例，每次运行都执行。</param>
-/// <param name="Playthrough">正式配置上的前 3 天脚本试玩，每次运行都执行；<c>--from-state</c> 时是固定时间变体。</param>
+/// <param name="Playthrough">正式配置上的 6 天脚本试玩，每次运行都执行；<c>--from-state</c> 时是固定时间变体。</param>
 sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
     ReplayMetrics Metrics, FixedCase[] RuleCases, FixedCase[] ConfigurationCases, PlaythroughReport Playthrough,
     string? FirstDifference = null);

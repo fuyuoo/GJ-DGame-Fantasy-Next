@@ -66,14 +66,6 @@ public partial class TbGameConfig
     /// </summary>
      public static int InitialDiamond => Instance._data.InitialDiamond;
     /// <summary>
-    /// 气泡到期或戳破后变成的棋子
-    /// </summary>
-     public static int BubbleExpirePieceId => Instance._data.BubbleExpirePieceId;
-    /// <summary>
-    /// 前 N 次释放气泡的钻石价格序列，用完后取棋子的气泡释放价
-    /// </summary>
-     public static int[] BubbleReleasePrices => Instance._data.BubbleReleasePrices;
-    /// <summary>
     /// 前 N 次跳过充能的钻石价格序列，用完后按剩余时间计算
     /// </summary>
      public static int[] SkipChargePrices => Instance._data.SkipChargePrices;
@@ -93,6 +85,42 @@ public partial class TbGameConfig
     /// 指令逻辑时间允许超前服务器收到时间的秒数
     /// </summary>
      public static int CommandTimeToleranceSeconds => Instance._data.CommandTimeToleranceSeconds;
+    /// <summary>
+    /// 同时在场的订单数上限
+    /// </summary>
+     public static int ActiveOrderLimit => Instance._data.ActiveOrderLimit;
+    /// <summary>
+    /// 订单金币单价：每件 1 级棋子的金币，每高一级翻倍
+    /// </summary>
+     public static int OrderGoldPerLevelOne => Instance._data.OrderGoldPerLevelOne;
+    /// <summary>
+    /// 戳破气泡得到的金币
+    /// </summary>
+     public static int BubblePopGold => Instance._data.BubblePopGold;
+    /// <summary>
+    /// 第 1 天教学合成：源格列,源格行,目标格列,目标格行,棋子；反向拖动也按正向结算。最后一组另有保底：第 1 天合出它的棋子时，目标格还盖着普通遮罩就解开
+    /// </summary>
+     public static System.Collections.Generic.List<MergeOpeningMerge> OpeningMerges => Instance._data.OpeningMerges;
+    /// <summary>
+    /// 首件固定：经营日,发射器,棋子；当天第一次点该发射器固定产出这个棋子
+    /// </summary>
+     public static MergeFirstEmission FirstEmission => Instance._data.FirstEmission;
+    /// <summary>
+    /// 升级派对开放日：经营日不小于它，亲手合出高级棋子才触发
+    /// </summary>
+     public static int PartyUnlockDay => Instance._data.PartyUnlockDay;
+    /// <summary>
+    /// 升级派对触发等级：合成结果不小于它，且这个等级还没触发过时触发，所有链共用
+    /// </summary>
+     public static int PartyTriggerLevel => Instance._data.PartyTriggerLevel;
+    /// <summary>
+    /// 升级派对目标等级：没留给在场订单、低于它的普通产品原位升到这一级，链不够高时到链顶
+    /// </summary>
+     public static int PartyTargetLevel => Instance._data.PartyTargetLevel;
+    /// <summary>
+    /// 相册照片格数
+    /// </summary>
+     public static int AlbumCapacity => Instance._data.AlbumCapacity;
     
     public void ResolveRef(Tables tables)
     {

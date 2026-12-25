@@ -181,8 +181,9 @@ DEFAULTS = {
     "script recompile": [rule({"status": "compiling"})],
     "script recompile_status": [rule(CLEAN)],
     "test run": [rule(touch=True)],
-    "test list": [rule([{"FullName": "OnlineMergeBoardTests.LoginOpensOneBoard", "Mode": "PlayMode",
-                         "Assembly": ASSEMBLY, "Explicit": False}])],
+    "test list": [rule([{"FullName": f"OnlineMergeBoardTests.{name}", "Mode": "PlayMode", "Assembly": ASSEMBLY,
+                         "Explicit": name == "HandRun"}
+                        for name in ("LoginOpensOneBoard", "ReconnectResends", "AlphaBroken", "Bravo", "Case1", "HandRun")])],
 }
 READS = {"editor status", "test status", "scene list_open", "build get_settings", "script recompile_status",
          "test list"}
@@ -496,8 +497,8 @@ class DiagnosticsTests(OnlineScriptTestCase):
         result = self.online({}, "-TestFilter", "LoginOpens|ReconnectResends")
         self.assertPassed(result, 2, 2)
         self.assertEqual(list(self.stages(result)), ["预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode"])
-        # 每次核对 3 次查询，预检多读一次活动平台；编译与每段 PlayMode 各等一次状态与一次 editor status。
-        for stage, polls in {"预检": 4, "编译": 2, "编译后核对": 3, "服务启动": 0, "服务启动后核对": 3, "PlayMode": 10}.items():
+        # 每次核对 3 次查询，预检多读一次活动平台，编译后带过滤时多读一次用例清单；编译与每段 PlayMode 各等一次状态与一次 editor status。
+        for stage, polls in {"预检": 4, "编译": 2, "编译后核对": 4, "服务启动": 0, "服务启动后核对": 3, "PlayMode": 10}.items():
             self.assertCounts(result, stage, polls, 0, 0)
         self.assertDiagnosticsFile(result, "passed")
         self.assertIsNone(result.diagnostics["lastFailure"])
@@ -646,7 +647,7 @@ class ModeTests(OnlineScriptTestCase):
 
     def test_usage_errors_exit_2_without_a_run(self):
         cases = {"非法模式": ["-Mode", "Fast"], "缺版本": ["-Mode", "SkipCompile"],
-                 "多给版本": ["-Mode", "Full", "-ExpectCodeLoadCount", "7"]}
+                 "多给版本": ["-Mode", "Full", "-ExpectCodeLoadCount", "7"], "空过滤": ["-TestFilter", " | "]}
         for label, args in cases.items():
             with self.subTest(label):
                 result = self.online({}, *args)
@@ -714,13 +715,13 @@ class FailureTests(OnlineScriptTestCase):
                 self.assertIn("script recompile 未确认启动", self.assertBlocked(result, "编译"))
                 self.assertEqual(result.started, [])
 
-    def test_failed_skipped_or_unmatched_runs_fail(self):
+    def test_failed_skipped_or_empty_runs_fail(self):
         broken = finished(("OnlineMergeBoardTests.Broken", "Failed"), ("OnlineMergeBoardTests.Fine", "Passed"))
         skipped = finished(("OnlineMergeBoardTests.Skipped", "Skipped"))
         cases = {
             "失败": (broken, 6, "FAIL OnlineMergeBoardTests.Broken: expected 1"),
             "跳过": (skipped, 0, "跳过 1"),
-            "零匹配": (finished(total=0), 2, "未匹配任何 PlayMode 用例"),
+            "零用例": (finished(total=0), 2, "Unity 联机验收未通过：通过 0/0"),
         }
         for label, (status, code, text) in cases.items():
             with self.subTest(label):
@@ -736,7 +737,7 @@ class FailureTests(OnlineScriptTestCase):
 
 
 class SegmentDetailTests(OnlineScriptTestCase):
-    """失败详情、每段结果文件、过滤通过时的耗时列表与零匹配删库。"""
+    """失败详情、每段结果文件、过滤通过时的耗时列表与开跑前的零匹配检查。"""
 
     def segments(self, *statuses, failures=None):
         """第 n 段 test run 之后 test status 回 statuses[n-1]（(状态, 退出码)），--detail failures 回 failures 里同段的值。"""
@@ -749,7 +750,7 @@ class SegmentDetailTests(OnlineScriptTestCase):
         return {"test status": rules + details}
 
     def test_failure_lines_carry_the_message_and_two_asset_frames(self):
-        """FailureDetail：Expected / But was 进续行，超过 6 行注明剩余，Windows 风格 Assets\\ 栈帧取前两条。"""
+        """FailureDetail：Expected / But was 进续行，超过 6 行注明剩余行数和完整结果的路径，Windows 风格 Assets\\ 栈帧取前两条。"""
         message = "\x1b[31m等待超时\x1b[0m\n  Expected: 3\n  But was:  2\n\n" + "\n".join(f"  第 {n} 行" for n in range(1, 7))
         stack = ("at Wait () [0x0] in D:\\W\\GameUnity\\Assets\\Tests\\PlayMode\\Fixture.cs:88\n"
                  "at Library.Run () [0x0] in <0>:0\n"
@@ -762,31 +763,30 @@ class SegmentDetailTests(OnlineScriptTestCase):
         self.assertEqual(result.code, 1, result.output)
         start = result.lines.index("FAIL OnlineMergeBoardTests.Broken: 等待超时")
         self.assertEqual(result.lines[start + 1:start + 10], [
-            "  Expected: 3", "  But was:  2", "  第 1 行", "  第 2 行", "  第 3 行", "  第 4 行", "  （另 2 行）",
+            "  Expected: 3", "  But was:  2", "  第 1 行", "  第 2 行", "  第 3 行", "  第 4 行",
+            f"  （另 2 行）{result.run_dir / 'results-1.json'}",
             r"  at Wait () [0x0] in D:\W\GameUnity\Assets\Tests\PlayMode\Fixture.cs:88",
             r"  at Case () [0x0] in D:\W\GameUnity\Assets\Tests\PlayMode\OnlineMergeBoardTests.cs:232",
         ])
         self.assertNotIn("Other.cs", result.output)
         self.assertNotIn("\x1b", result.output)
 
-    def test_earlier_segment_failures_survive_a_later_zero_match_or_block(self):
-        """SegmentResultsKept：A 失败、B 零匹配或 blocked，A 的 FAIL 行照样打印，每段结果写进 results-<段号>.json。"""
+    def test_each_segment_writes_its_results_and_earlier_failures_survive_a_later_block(self):
+        """SegmentResultsKept：A 失败后接着跑 B，或 B blocked，A 的 FAIL 行照样打印，每段结果写进 results-<段号>.json。"""
         broken = finished(("OnlineMergeBoardTests.AlphaBroken", "Failed"))
-        unmatched = self.online(self.segments((broken, 6), (finished(total=0), 0)), "-TestFilter", "Alpha|Bravo|Charlie")
-        self.assertEqual(unmatched.code, 1, unmatched.output)
-        self.assertIn("FAIL OnlineMergeBoardTests.AlphaBroken: expected 1", unmatched.lines)
-        self.assertIn("-TestFilter 'Bravo' 未匹配任何 PlayMode 用例", unmatched.output)
-        self.assertIsNone(self.first_blocked(unmatched))
-        self.assertEqual([entry[3] for entry in unmatched.unity if entry[1] == "test run"], ["Alpha", "Bravo"])
-        first = json.loads((unmatched.run_dir / "results-1.json").read_text(encoding="utf-8"))
+        both = self.online(self.segments((broken, 6), (PASSED, 0)), "-TestFilter", "Alpha|Bravo")
+        self.assertEqual(both.code, 1, both.output)
+        self.assertIn("FAIL OnlineMergeBoardTests.AlphaBroken: expected 1", both.lines)
+        self.assertIsNone(self.first_blocked(both))
+        self.assertEqual([entry[3] for entry in both.unity if entry[1] == "test run"], ["Alpha", "Bravo"])
+        first = json.loads((both.run_dir / "results-1.json").read_text(encoding="utf-8"))
         self.assertEqual((first["segment"], first["filter"]), (1, "Alpha"))
         self.assertEqual([(case["fullName"], case["duration"]) for case in first["status"]["results"]],
                          [("OnlineMergeBoardTests.AlphaBroken", 1.5)])
         self.assertEqual(first["failures"]["results"][0]["message"], "expected 1\n  but was 2")
         self.assertNotIn("Activity", first["status"])
-        second = json.loads((unmatched.run_dir / "results-2.json").read_text(encoding="utf-8"))
-        self.assertEqual((second["filter"], second["status"]["summary"]["total"], second["failures"]), ("Bravo", 0, None))
-        self.assertFalse((unmatched.run_dir / "results-3.json").exists())
+        second = json.loads((both.run_dir / "results-2.json").read_text(encoding="utf-8"))
+        self.assertEqual((second["filter"], second["status"]["summary"]["passed"], second["failures"]), ("Bravo", 1, None))
 
         stuck = self.online(self.segments((broken, 6), ({"status": "paused"}, 0)), "-TestFilter", "Alpha|Bravo")
         self.assertIn("Unity 测试状态未知：paused", self.assertBlocked(stuck, "PlayMode"))
@@ -794,24 +794,20 @@ class SegmentDetailTests(OnlineScriptTestCase):
         self.assertLess(fail, stuck.lines.index(self.first_blocked(stuck)))
         self.assertTrue((stuck.run_dir / "results-1.json").is_file())
 
-    def test_only_zero_matches_drop_the_database_and_real_failures_keep_it(self):
-        """ZeroMatchCleans：只有零匹配时删除 database/，同时有真失败时保留；消息与退出码不变。"""
-        reason = "-TestFilter 'NoSuchCase' 未匹配任何 PlayMode 用例；MergeAuthority 用例在 Run-Isolated.ps1 里跑"
-        only = self.online(self.segments((PASSED, 0), (finished(total=0), 0)), "-TestFilter", "LoginOpens|NoSuchCase")
-        self.assertEqual(only.code, 1, only.output)
-        self.assertIn(reason, only.output)
-        self.assertIn("mongod start", only.started)
-        self.assertFalse((only.run_dir / "database").exists())
-        self.assertIn(f"过滤零匹配，删除 MongoDB 数据目录：{only.run_dir / 'database'}", only.output)
-        self.assertNotIn("保留 MongoDB 数据目录", only.output)
-        self.assertFalse(self.fixture.exists())
-
-        broken = finished(("OnlineMergeBoardTests.Broken", "Failed"))
-        mixed = self.online(self.segments((broken, 6), (finished(total=0), 0)), "-TestFilter", "Broken|NoSuchCase")
-        self.assertEqual(mixed.code, 1, mixed.output)
-        self.assertIn(reason, mixed.output)
-        self.assertTrue((mixed.run_dir / "database").is_dir())
-        self.assertIn("保留 MongoDB 数据目录", mixed.output)
+    def test_unmatched_segments_are_all_listed_before_anything_starts(self):
+        """任一段零匹配就在编译后失败：列出全部写错的段（[Explicit] 用例不算匹配），不起服务也不跑测试。"""
+        for args in ([], ["-Mode", "SkipCompile", "-ExpectCodeLoadCount", "7"]):
+            with self.subTest(args):
+                result = self.online({}, "-TestFilter", "loginopens|NoSuchCase | HandRun", *args)
+                self.assertEqual(result.code, 1, result.output)
+                self.assertIn("-TestFilter 有 2 段未匹配任何 PlayMode 用例：'NoSuchCase'、'HandRun'", result.output)
+                self.assertIsNone(self.first_blocked(result))
+                self.assertNotIn("test run", result.calls)
+                self.assertEqual((result.started, result.databases), ([], []))
+                self.assertEqual(result.diagnostics["outcome"], "failed")
+        lost = self.online({"test list": [rule(LOST, exit=1)]}, "-TestFilter", "LoginOpens")
+        self.assertIn("读不到 PlayMode 用例清单", self.assertBlocked(lost, "编译后核对"))
+        self.assertEqual(lost.started, [])
 
     def test_filtered_passes_list_every_duration_and_full_runs_the_slowest_five(self):
         names = [f"OnlineMergeBoardTests.Case{n}" for n in range(1, 8)]

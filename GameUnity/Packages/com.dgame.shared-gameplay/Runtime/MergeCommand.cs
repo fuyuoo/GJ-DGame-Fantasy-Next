@@ -35,7 +35,7 @@ namespace DGame.SharedGameplay
         NotInDepot,
         /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
         GmNotAllowed,
-        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、气泡秒数为负。</summary>
+        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、是否气泡不是 0 或 1、道具棋子带气泡、加星颗数小于 1 或星已满。</summary>
         GmInvalid,
         /// <summary>棋子的处置方式不是这条指令要的那一种（不可处置，或出售与删除用错）。</summary>
         CannotDispose,
@@ -57,7 +57,7 @@ namespace DGame.SharedGameplay
         OrderCompleted,
         /// <summary>棋盘上可交付的格子加背包凑不齐订单需求。</summary>
         NotEnoughPieces,
-        /// <summary>日奖励还不能领取：当天订单没有全部完成，或已是最后一个配置日。</summary>
+        /// <summary>日奖励还不能领取：当天订单没有全部完成，有明星日程时还没拍照，或已经全部完成（见 <see cref="IMergeQuery.AllDaysCompleted"/>）。</summary>
         DayRewardNotReady,
         /// <summary>自动补位一件都没产出：没有可补位的自动发射器（邻格满、次数用尽、格子不可激活）或体力不够第一件。</summary>
         NothingToEmit,
@@ -74,7 +74,29 @@ namespace DGame.SharedGameplay
         /// <summary>货架这一格的剩余可买数为 0。</summary>
         SoldOut,
         ScheduleNotReady,
-        InvalidPhotoChoice
+        InvalidPhotoChoice,
+        /// <summary>这个订单还是候场订单（见 <see cref="MergeOrders.Active"/>），不能交付。</summary>
+        OrderNotActive,
+        /// <summary>源格是道具棋子：道具不能移动、交换或合成，只能用道具指令使用。</summary>
+        ToolNotMovable,
+        /// <summary>道具用在这里没有效果：道具保留，状态不变。</summary>
+        ToolNoEffect,
+        /// <summary>蝴蝶：在场订单没有缺件。以下四种都保留道具，状态不变。</summary>
+        ToolNoMissing,
+        /// <summary>蝶加磁铁：没有够 4 件的低三级同款。</summary>
+        ToolNoMergeMaterial,
+        /// <summary>蝶加造型机：没有能补齐订单的区域。</summary>
+        ToolNoWindArea,
+        /// <summary>蝴蝶：没有匹配的材料，包括目标是空格、指定的订单在候场或已备齐。</summary>
+        ToolNoMaterial,
+        /// <summary>粉丝应援未解锁，或已经全部完成（见 <see cref="MergeAssist.IsUnlocked"/>）。</summary>
+        AssistLocked,
+        /// <summary>今天领取的应援礼盒已到每日上限。</summary>
+        AssistDayLimitReached,
+        /// <summary>应援星没攒到目标。</summary>
+        NotEnoughStars,
+        /// <summary>礼盒没有可发的内容：首盒取不到一级材料，或后续礼盒没有缺件（也没有发射器）。</summary>
+        AssistNothingToGive
     }
 
     /// <summary>
@@ -105,7 +127,12 @@ namespace DGame.SharedGameplay
         SettleShop = 20,
         BuyShelfPiece = 21,
         RefreshShelf = 22,
-        RecordSchedulePhoto = 23
+        RecordSchedulePhoto = 23,
+        UseStyler = 24,
+        UseMagnet = 25,
+        ClaimAssistBox = 26,
+        GmAddAssistStars = 28,
+        UseButterfly = 29
     }
 
     /// <summary>
@@ -117,6 +144,10 @@ namespace DGame.SharedGameplay
     {
         /// <summary><see cref="TakeFromBag"/>、<see cref="GmPutPiece"/> 的目标格取这个值时，放到行优先第一个空格。</summary>
         public const int FirstEmptyCell = -1;
+        /// <summary><see cref="UseStyler"/> 只用一台造型机时，另一台所在格取这个值。</summary>
+        public const int NoOtherStyler = -1;
+        /// <summary><see cref="UseButterfly"/> 不指定订单时，订单 ID 取这个值。</summary>
+        public const int AnyOrder = 0;
 
         public MergeCommandType Kind { get; }
         public int A { get; }
@@ -124,7 +155,8 @@ namespace DGame.SharedGameplay
         public int C { get; }
         public ScheduleInk Ink { get; }
         /// <summary>GM 指令用来直接生成验收所需的局面，宿主不允许时被拒绝。</summary>
-        public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward;
+        public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward ||
+            Kind == MergeCommandType.GmAddAssistStars;
 
         private MergeCommand(MergeCommandType kind, int a, int b, int c, ScheduleInk ink)
         {
@@ -145,6 +177,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.ClaimDayReward:
                 case MergeCommandType.AutoEmit:
                 case MergeCommandType.SettleShop:
+                case MergeCommandType.ClaimAssistBox:
                     return 0;
                 case MergeCommandType.TapEmitter:
                 case MergeCommandType.SkipCharge:
@@ -159,12 +192,16 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.DeliverOrder:
                 case MergeCommandType.BuyStamina:
                 case MergeCommandType.RefreshShelf:
+                case MergeCommandType.GmAddAssistStars:
                     return 1;
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
                 case MergeCommandType.BuyShelfPiece:
                 case MergeCommandType.RecordSchedulePhoto:
+                case MergeCommandType.UseMagnet:
                     return 2;
+                case MergeCommandType.UseStyler:
+                case MergeCommandType.UseButterfly:
                 case MergeCommandType.GmPutPiece:
                     return 3;
                 default:
@@ -215,10 +252,10 @@ namespace DGame.SharedGameplay
         /// <summary>花钻石补满发射器最快恢复的那一层。</summary>
         public static MergeCommand SkipCharge(int cell) => Create(MergeCommandType.SkipCharge, cell);
 
-        /// <summary>花钻石释放气泡，保留原棋子。</summary>
+        /// <summary>花钻石释放气泡，保留原棋子；价格见 <see cref="MergeGame.BubbleReleasePrice"/>。</summary>
         public static MergeCommand ReleaseBubble(int cell) => Create(MergeCommandType.ReleaseBubble, cell);
 
-        /// <summary>戳破气泡，变成替换棋子。</summary>
+        /// <summary>戳破气泡：清空格子，得到 <see cref="MergeSettings.BubblePopGold"/> 金币。</summary>
         public static MergeCommand PopBubble(int cell) => Create(MergeCommandType.PopBubble, cell);
 
         /// <summary>收取资源棋子。</summary>
@@ -251,10 +288,10 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// GM：在空格 <paramref name="cell"/> 上生成一个棋子，<see cref="FirstEmptyCell"/> 为行优先第一个空格；
-        /// <paramref name="bubbleSeconds"/> 大于 0 时是这么多秒后到期的气泡。
+        /// <paramref name="bubble"/> 为 1 时带气泡，0 为不带，其他值拒绝。
         /// </summary>
-        public static MergeCommand GmPutPiece(int cell, int pieceId, int bubbleSeconds) =>
-            Create(MergeCommandType.GmPutPiece, cell, pieceId, bubbleSeconds);
+        public static MergeCommand GmPutPiece(int cell, int pieceId, int bubble) =>
+            Create(MergeCommandType.GmPutPiece, cell, pieceId, bubble);
 
         /// <summary>GM：往临时奖励仓放一个棋子。</summary>
         public static MergeCommand GmStoreReward(int pieceId) => Create(MergeCommandType.GmStoreReward, pieceId);
@@ -266,7 +303,7 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。
-        /// 有明星日程的经营日要先拍下当天照片，照片随换天转为收藏。
+        /// 有明星日程的经营日要先拍下当天照片，照片随领取转为收藏。最后一个配置日只发日奖励并标记全部完成，不换天。
         /// </summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
 
@@ -277,7 +314,7 @@ namespace DGame.SharedGameplay
         public static MergeCommand RecordSchedulePhoto(int day, int choice, ScheduleInk ink = null) =>
             Create(MergeCommandType.RecordSchedulePhoto, day, choice, 0, ink?.Copy());
 
-        /// <summary>这条指令会换天（领取日奖励）。</summary>
+        /// <summary>这条指令领取日奖励：换天，最后一个配置日为全部完成。</summary>
         public bool AdvancesDay => Kind == MergeCommandType.ClaimDayReward;
 
         /// <summary>
@@ -293,7 +330,7 @@ namespace DGame.SharedGameplay
         public static MergeCommand BuyStamina(int productId) => Create(MergeCommandType.BuyStamina, productId);
 
         /// <summary>
-        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按当天订单缺口重新生成货架，
+        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按在场订单缺口重新生成货架，
         /// 版本加 1、所属刷新点取当前值、付费刷新次数归零。离线跨多个刷新点也只生成一次。
         /// 不是玩家输入：宿主在货架已解锁且过期时提交。
         /// </summary>
@@ -313,6 +350,36 @@ namespace DGame.SharedGameplay
         /// 判定顺序：货架未解锁 → 货架已变化（过期或版本不对）→ 钻石不足。
         /// </summary>
         public static MergeCommand RefreshShelf(int revision) => Create(MergeCommandType.RefreshShelf, revision);
+
+        /// <summary>
+        /// 把 <paramref name="source"/> 的星风造型机用在 <paramref name="target"/>（空格或有棋子的格都可以）；
+        /// <paramref name="other"/> 是叠放的另一台造型机所在格，只用一台时为 <see cref="NoOtherStyler"/>。
+        /// </summary>
+        public static MergeCommand UseStyler(int source, int target, int other = NoOtherStyler) =>
+            Create(MergeCommandType.UseStyler, source, target, other);
+
+        /// <summary>
+        /// 把 <paramref name="source"/> 的爱心磁铁用在 <paramref name="target"/>；与造型机叠放时谁叠谁都用这条指令。
+        /// </summary>
+        public static MergeCommand UseMagnet(int source, int target) => Create(MergeCommandType.UseMagnet, source, target);
+
+        /// <summary>
+        /// 使用蝴蝶发夹，把低级材料升成在场订单缺的那件。<paramref name="target"/> 等于 <paramref name="source"/> 时自动选材料，
+        /// 是普通棋子时只用那一件，是另一件道具时叠放（两格里至少一格是发夹，谁叠谁都行）。
+        /// <paramref name="orderId"/> 指定补哪张订单，此时 <paramref name="target"/> 须等于 <paramref name="source"/>；
+        /// 不指定时为 <see cref="AnyOrder"/>。
+        /// </summary>
+        public static MergeCommand UseButterfly(int source, int target, int orderId = AnyOrder) =>
+            Create(MergeCommandType.UseButterfly, source, target, orderId);
+
+        /// <summary>
+        /// 领取应援礼盒：材料和一件道具依次放行优先第一个空格，放不下的进临时奖励仓；星数清零。
+        /// 能不能领、为什么不能见 <see cref="MergeAssist.CheckClaim"/>。
+        /// </summary>
+        public static MergeCommand ClaimAssistBox() => Create(MergeCommandType.ClaimAssistBox);
+
+        /// <summary>GM：加 <paramref name="count"/> 颗应援星，加满为止；应援未解锁或已满时拒绝。</summary>
+        public static MergeCommand GmAddAssistStars(int count) => Create(MergeCommandType.GmAddAssistStars, count);
 
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C && Equals(Ink, other.Ink);
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
@@ -337,12 +404,12 @@ namespace DGame.SharedGameplay
         ResourceChanged = 5,
         /// <summary>Value 个棋子 Piece 进入临时奖励仓；Source 是来源格，没有为 -1。</summary>
         RewardStored = 6,
-        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格），GM 生成的为 -1。Value 大于 0 时是气泡，值为气泡秒数。</summary>
+        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格），GM 生成的为 -1。Value 为 1 时带气泡。</summary>
         PieceSpawned = 7,
         /// <summary>Target 的气泡被释放，原棋子 Piece 留下。</summary>
         BubbleReleased = 8,
-        /// <summary>Target 的气泡变成替换棋子 Piece；Value 为 1 是到期，0 是戳破。</summary>
-        BubbleEnded = 9,
+        /// <summary>Target 的气泡被戳破，连同里面的棋子 Piece 消失；得到的金币事件紧随其后。</summary>
+        BubblePopped = 9,
         /// <summary>Source 的棋子 Piece 被收取。</summary>
         PieceCollected = 10,
         /// <summary>临时奖励仓的棋子 Piece 领取到 Target。</summary>
@@ -372,7 +439,34 @@ namespace DGame.SharedGameplay
         /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
         ShelfRefreshed = 23,
         /// <summary>拍下第 Source 个经营日的日程照片，Value 是选项；日奖励可领取事件紧随其后。</summary>
-        SchedulePhotoRecorded = 24
+        SchedulePhotoRecorded = 24,
+        /// <summary>领取了最后一个配置日（第 Source 个经营日）的日奖励，全部完成，经营日仍为 Value；日奖励的事件紧随其后，不发换天事件。</summary>
+        AllDaysCompleted = 25,
+        /// <summary>道具生效：Source 的道具 Piece（被拖的那件）用在 Target，Value 是效果种类（<see cref="MergeToolEffect"/>）。</summary>
+        ToolUsed = 40,
+        /// <summary>叠放的第二件道具 Piece 一起用掉：Source 是它所在的格，Target 是落点格。</summary>
+        SecondToolUsed = 41,
+        /// <summary>道具把 Source 的棋子合进 Target，Piece 是合成结果，Value 是第几轮（从 1 起）。</summary>
+        ToolMerged = 42,
+        /// <summary>Source（同 Target）的棋子 Piece 被卷入：Value 为 1 时被扣掉，0 时飞回原格。</summary>
+        PieceSwept = 43,
+        /// <summary>道具产出棋子 Piece 到 Target，进临时奖励仓时 Target 为 -1；Value 是序号。入仓只发这一条，不另发 <see cref="RewardStored"/>。</summary>
+        ToolProduced = 44,
+        /// <summary>
+        /// 蝴蝶补件：Source 的材料变成订单 Value 缺的棋子 Piece，落在 Target。
+        /// 蝶加造型机时 Source 是区域中心格，进临时奖励仓时 Target 为 -1，不另发 <see cref="ToolProduced"/>、<see cref="RewardStored"/>。
+        /// </summary>
+        ButterflyFilled = 70,
+        /// <summary>升级派对：Source 是触发的格子，Piece 是合成结果，Value 是升级件数（可以为 0）；每件的升级事件紧随其后。</summary>
+        PartyStarted = 60,
+        /// <summary>升级派对把 Target 的棋子 Value 换成 Piece；Source 是触发的格子。</summary>
+        PartyPieceUpgraded = 61,
+        /// <summary>应援星增加：Piece 是当前星数，Value 是目标星数。交付订单时排在订单奖励之后。</summary>
+        AssistStarAdded = 50,
+        /// <summary>打开了累计第 Value 盒应援礼盒；每件内容的发放事件紧随其后。</summary>
+        AssistBoxOpened = 51,
+        /// <summary>应援礼盒的第 Value 件（从 0 起）棋子 Piece 放到 Target；Target 为 -1 表示进了临时奖励仓。</summary>
+        AssistGiftGiven = 52
     }
 
     /// <summary>
@@ -391,12 +485,10 @@ namespace DGame.SharedGameplay
         public RewardType ResourceType => (RewardType)Piece;
         /// <summary>资源变化：变化量，负数为花费；入临时奖励仓：件数。</summary>
         public int Amount => Value;
-        /// <summary>棋子出现：气泡秒数，0 为不是气泡。</summary>
-        public int BubbleSeconds => Value;
+        /// <summary>棋子出现：是否带气泡。</summary>
+        public bool IsBubble => Value == 1;
         /// <summary>格子状态变化：新状态。</summary>
         public CellState NewState => (CellState)Value;
-        /// <summary>气泡结束：到期为 true，戳破为 false。</summary>
-        public bool Expired => Value == 1;
         /// <summary>处置：出售得到的金币，删除为 0。</summary>
         public int SoldGold => Value;
         /// <summary>交换：到达 Source 的棋子。</summary>
@@ -411,12 +503,34 @@ namespace DGame.SharedGameplay
         public int OrderIndex => Value;
         /// <summary>日奖励可领：完成的经营日；换天：新的经营日。</summary>
         public int Day => Value;
-        /// <summary>换天：领取日奖励的经营日。</summary>
+        /// <summary>换天、全部完成：领取日奖励的经营日。</summary>
         public int FinishedDay => Source;
         /// <summary>货架刷新：新的货架版本。</summary>
         public int ShelfRevision => Value;
         /// <summary>货架刷新：付费刷新为 true，商城结算为 false。</summary>
         public bool PaidRefresh => Piece == 1;
+        /// <summary>道具生效：效果种类。</summary>
+        public MergeToolEffect ToolEffect => (MergeToolEffect)Value;
+        /// <summary>道具合成：第几轮，从 1 起。</summary>
+        public int MergeRound => Value;
+        /// <summary>卷入：被扣掉为 true，飞回原格为 false。</summary>
+        public bool SweptAway => Value == 1;
+        /// <summary>道具产物：序号。</summary>
+        public int ProductIndex => Value;
+        /// <summary>蝴蝶补件：补的是哪张订单。</summary>
+        public int FilledOrderId => Value;
+        /// <summary>升级派对：升级件数。</summary>
+        public int UpgradeCount => Value;
+        /// <summary>派对升级一件：升级前的棋子。</summary>
+        public int UpgradedFrom => Value;
+        /// <summary>应援加星：加完后的星数。</summary>
+        public int AssistStars => Piece;
+        /// <summary>应援加星：目标星数。</summary>
+        public int AssistTarget => Value;
+        /// <summary>打开礼盒：累计第几盒。</summary>
+        public int AssistBox => Value;
+        /// <summary>礼盒发放：第几件，从 0 起。</summary>
+        public int GiftIndex => Value;
 
         public MergeEvent(MergeEventKind kind, int source, int target, int piece, int value)
         {

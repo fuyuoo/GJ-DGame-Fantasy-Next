@@ -24,6 +24,7 @@ internal static class LedgerCases
         (nameof(LedgerNeedsNoReplayWhenNothingWasPending), LedgerNeedsNoReplayWhenNothingWasPending),
         (nameof(LedgerAdoptsTheFirstSnapshot), LedgerAdoptsTheFirstSnapshot),
         (nameof(LedgerTakesAtMostOneBatch), LedgerTakesAtMostOneBatch),
+        (nameof(LedgerRejectsEveryGmCommandOnline), LedgerRejectsEveryGmCommandOnline),
         (nameof(LedgerSendsOneInkPerBatch), LedgerSendsOneInkPerBatch),
         (nameof(LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap), LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap),
         (nameof(LedgerResumesFromASavedBacklog), LedgerResumesFromASavedBacklog),
@@ -87,6 +88,17 @@ internal static class LedgerCases
         Check.Sequence(expected.Cells, actual.Cells, $"{what}：格子");
         Check.Sequence(expected.States, actual.States, $"{what}：格子状态");
         Check.Equal(expected.LogicalTime, actual.LogicalTime, $"{what}：逻辑时间");
+    }
+
+    /// <summary>内测在线（账本不接受 GM）：每种名字带 Gm 的指令都在预测前被拒，不进待确认。</summary>
+    private static void LedgerRejectsEveryGmCommandOnline()
+    {
+        var (ledger, _) = Opened();
+        var kinds = Enum.GetValues<MergeCommandType>().Where(kind => kind.ToString().StartsWith("Gm")).ToArray();
+        Check.Sequence([MergeCommandType.GmPutPiece, MergeCommandType.GmStoreReward, MergeCommandType.GmAddAssistStars], kinds, "GM 指令");
+        foreach (var kind in kinds)
+            Check.Equal(MergeRejection.GmNotAllowed, ledger.Submit(MergeCommand.Create(kind, 1), T1).Rejection, $"{kind} 的提交结果");
+        Check.Equal(0, ledger.PendingCount, "没有待确认的指令");
     }
 
     /// <summary>序号从已确认序号起连续；一批确认一致时出队、推进已确认序号，确认期间新提交的指令留在待确认里排在后面。</summary>
@@ -293,7 +305,7 @@ internal static class LedgerCases
     /// </summary>
     private static void LedgerSendsOneInkPerBatch()
     {
-        MergeOrder Order(int id, int piece) => new(id, [new PieceCount(piece, 1)], [Gold(1)]);
+        MergeOrder Order(int id, int piece) => new(id, [new PieceCount(piece, 1)], []);
         var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E",
             orders: [Order(101, Plain), Order(102, Other), Order(103, Other), Order(104, Plain)],
             days: [new(1, [], [101]), new(2, [], [102]), new(3, [], [103]), new(4, [], [104])],
@@ -414,8 +426,8 @@ internal static class LedgerCases
         }
 
         // 带笔迹的拍照原样写进文件、原样读出。
-        MergeOrder order = new(101, [new PieceCount(Plain, 1)], [Gold(1)]);
-        var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E", orders: [order, new(102, [new PieceCount(Other, 1)], [Gold(1)])],
+        MergeOrder order = new(101, [new PieceCount(Plain, 1)], []);
+        var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E", orders: [order, new(102, [new PieceCount(Other, 1)], [])],
             days: [new(1, [], [101]), new(2, [], [102])],
             schedules: [new(1, 1, [1], requiresInk: true)]);
         var (signed, signedServer) = Opened(rules);

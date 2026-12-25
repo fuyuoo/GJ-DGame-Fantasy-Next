@@ -7,8 +7,8 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import (checks, editor_open, editor_wait, fixture_db, gate, host, improvement_queue, luban, wait,
-                          worktree_env)
+from workflow_lib import (checks, editor_open, editor_wait, fixture_db, gate, host, improvement_queue, luban, playmode,
+                          wait, worktree_env)
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -18,11 +18,27 @@ LUBAN_NEXT_STEP = ("在 Unity Editor 依次执行 test_status → script_recompi
                    "最后运行 python -X utf8 .agents/scripts/workflow.py verify --profile code")
 
 
-def non_negative(text):
-    value = int(text)
+def non_negative(text, kind=int):
+    value = kind(text)
     if value < 0:
         raise argparse.ArgumentTypeError(f"must be 0 or greater: {text}")
     return value
+
+
+def gigabytes(text):
+    return non_negative(text, float)
+
+
+def approval_path(text):
+    if not text.strip():  # Path("") 是当前目录，读它只会报权限错误
+        raise argparse.ArgumentTypeError("审批路径为空；用 approve 输出的“下一步”整行")
+    return Path(text)
+
+
+def name_filter(text):
+    if not playmode.fragments(text):
+        raise argparse.ArgumentTypeError("没有用例名片段")
+    return text
 
 
 def parser():
@@ -53,7 +69,7 @@ def parser():
     preview.add_argument("--mode", choices=("lazyload", "standard"), default="lazyload")
     apply = sub.add_parser("apply", help="Apply an approved production export plan.")
     apply.add_argument("--plan", type=Path, required=True)
-    apply.add_argument("--approval", type=Path, required=True)
+    apply.add_argument("--approval", type=approval_path, required=True)
     fixture = commands.add_parser("clean-fixture-db",
                                   help="Preview MergeAuthority fixture MongoDB data directories under .agents/runs.")
     fixture.add_argument("--apply", action="store_true",
@@ -78,11 +94,19 @@ def parser():
                                   "one, then wait like editor-wait. Run it in the main session, not in a subagent.")
     opening.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                          help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED}: send the same command again.")
+    playing = commands.add_parser("playmode", help="Compile, run the matching PlayMode tests in this checkout's Editor and "
+                                  "print every result with failure details. No server: online cases are skipped.")
+    playing.add_argument("--filter", type=name_filter, required=True, metavar="A|B",
+                         help="Test name fragments (case-insensitive); one that matches nothing fails before the run.")
+    playing.add_argument("--no-compile", action="store_true", help="Only check the Editor, do not compile first.")
+    playing.add_argument("--shots", action="store_true", help=f"Create GameUnity/{playmode.SHOTS} so the tests save screenshots.")
+    playing.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
+                         help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED}: send the same command again.")
     machine = commands.add_parser("host", help="Free memory, CPU, Unity Editors (PID, project, batchmode) and the "
                                   "worktrees holding a Workflow lock or online fixture (no report directory, no lock).")
     machine.add_argument("--wait", action="store_true", help="First wait until --free and --commit are both met.")
-    machine.add_argument("--free", type=non_negative, default=5, metavar="GB", help="Free memory; default 5.")
-    machine.add_argument("--commit", type=non_negative, default=10, metavar="GB", help="Commit headroom; default 10.")
+    machine.add_argument("--free", type=gigabytes, default=5, metavar="GB", help="Free memory; default 5.")
+    machine.add_argument("--commit", type=gigabytes, default=10, metavar="GB", help="Commit headroom; default 10.")
     machine.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                          help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when still not met.")
     env = commands.add_parser("worktree-env", help="List gitignored environment files this worktree lacks "
@@ -92,15 +116,24 @@ def parser():
                           "replace old skill copies and links to another checkout with links to this checkout.")
     queue = commands.add_parser("queue", help=f"Improvement queue, issue #{improvement_queue.ISSUE} "
                                 "(no report directory, no lock).")
-    adding = queue.add_subparsers(dest="action", required=True).add_parser(
-        "add", help="Append one row; exit 2 without writing when a similar open row exists.")
+    actions = queue.add_subparsers(dest="action", required=True)
+    ticking = actions.add_parser("done", help="Tick open rows and append where they went.")
+    ticking.add_argument("--row", action="append", required=True, metavar="LINE|KEYWORD",
+                         help="An open row, by line number or a keyword only it contains; repeatable.")
+    ticking.add_argument("--note", required=True, help="Commit, issue or reason, e.g. '维护收尾 #530：`1a2b3c4d`'.")
+    ageing = actions.add_parser("age", help="Maintenance round: add 1 to the idle count of every open row; "
+                                f"rows reaching {improvement_queue.EXPIRES} are ticked and struck out.")
+    ageing.add_argument("--keep", action="append", default=[], metavar="LINE|KEYWORD",
+                        help="Leave this open row's count unchanged; repeatable.")
+    adding = actions.add_parser("add", help="Append one row; exit 2 without writing when a similar open row exists.")
     adding.add_argument("--source", required=True, help="Source ticket or PR, e.g. '#497'.")
     adding.add_argument("--text", help="One-sentence description; required unless --same is given.")
     decision = adding.add_mutually_exclusive_group()
     decision.add_argument("--same", metavar="LINE|KEYWORD",
                           help="Same problem: only add the source to this open row (its line number or a keyword).")
     decision.add_argument("--new", action="store_true", help="A different problem despite the listed candidates.")
-    adding.add_argument("--dry-run", action="store_true", help="Print the resulting row without writing.")
+    for action in (ticking, ageing, adding):
+        action.add_argument("--dry-run", action="store_true", help="Print the resulting rows without writing.")
     return root
 
 
@@ -114,7 +147,13 @@ def dispatch(run, args):
     elif args.command == "verify":
         checks.verify(run, args.profile)
     elif args.command == "approve":
-        run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
+        entry = run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
+        if entry["status"] == "passed":
+            # 正斜杠加引号：Git Bash 与 PowerShell 里都能原样执行。
+            run.data["next"] = (f'python .agents/scripts/workflow.py luban apply --plan "{args.plan.resolve().as_posix()}"'
+                                f' --approval "{Path(entry["result"]["approval"]).as_posix()}"')
+    elif args.command == "playmode":
+        playmode.playmode(run, args.filter, not args.no_compile, args.shots, args.timeout)
     elif args.command == "clean-fixture-db":
         run.step("fixture-db-clean" if args.apply else "fixture-db-preview",
                  lambda: fixture_db.clean(run, args.apply, args.run, args.keep_latest))
@@ -132,12 +171,12 @@ def dispatch(run, args):
                     plan = entry["result"]["plan"]
                     run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by \"<入口> #<issue号>\" --reason <授权来源>"
                                         "（入口取 feature-build 或 对话，repo-maintain 中经用户确认的导表写 对话），"
-                                        f"再 python .agents/scripts/workflow.py luban apply --plan {plan} --approval <approve 输出的 approval.json>")
+                                        "再执行它输出的“下一步”（luban apply 整行）")
             else:
                 plan = read_json(args.plan)
                 export = run.step("luban-export", lambda: luban.apply(run, plan, args.approval))
                 if export["status"] == "passed":
-                    # 只有合并门槛（verify --profile gate）驱动 Editor；导表后的编译与测试由 Agent 用 unity-cli 完成。
+                    # 导表不驱动 Editor（只有合并门槛和 playmode 驱动）；导表后的编译与测试由 Agent 完成。
                     run.data["next"] = LUBAN_NEXT_STEP
 
 
@@ -149,6 +188,10 @@ def main(argv=None):
     if args.command == "wait":
         return wait.wait(args.log, args.timeout)
     if args.command == "queue":
+        if args.action == "done":
+            return improvement_queue.done(args.row, args.note, args.dry_run)
+        if args.action == "age":
+            return improvement_queue.age(args.keep, args.dry_run)
         return improvement_queue.add(args.source, args.text, args.same, args.new, args.dry_run)
     try:
         context = Context(args.project)
@@ -182,7 +225,7 @@ def main(argv=None):
         print(run.data["summary"])
     if run.data.get("next"):
         print(f"下一步：{run.data['next']}")
-    return code
+    return wait.UNFINISHED if run.data.get("unfinished") else code
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ namespace GameLogic
 
     /// <summary>
     /// 进度弹窗，按来源工程 UI_PopTodayProgress 还原：第几天、今日目标、目标说明、x/y 进度条、日奖励列表与礼包按钮（切换奖励区，默认展开）。
-    /// 只读，不提交指令；显示参数由棋盘页给，今日进度变化时跟着刷新，最后一个配置日隐藏目标说明、奖励区和礼包按钮。
+    /// 只读，不提交指令；显示参数由棋盘页给，今日进度变化时跟着刷新，全部完成后隐藏目标说明、奖励区和礼包按钮。
     /// 开关照来源播迁入的 Legacy 片段：打开 Root 的 Recorded_2；关闭 Root 的 Recorded_3 与整页透明度 fx_ani_yjcl_close 同时播，都播完才移除；
     /// 奖励区展开 Recorded_5、收起 Recorded_6 后隐藏。音效打开 1100046、关闭 1100044（来源 DefaultOperatingDayProgressPageHost）。
     /// 切后台不关；快照恢复与关闭棋盘页时由棋盘页直接关掉。节点引用来自生成的 <c>MergeProgressPopupUI_Gen.g.cs</c>，奖励项见 <see cref="MergeProgressReward"/>。

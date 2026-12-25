@@ -1,93 +1,176 @@
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
+using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
+    // 第 4 天品牌快闪：片名、对白、试色、试香、喷雾和取景。坐标和颜色取自策划版 index.html 里第 4 天的演出脚本，单位是 1080 × 2400 设计坐标。
     public sealed partial class StarLights
     {
-        float m_elapsed, m_switched;
-
-        public void Campaign(MergeShotStage stage, float clock, float elapsed, int choice, Color[] palette, float switched)
+        /// <summary>第 4 天一帧画面里由日程窗口决定的部分。</summary>
+        internal struct CampaignFrame
         {
-            m_elapsed = elapsed;
-            m_switched = switched;
-            m_index = choice;
-            m_palette = palette;
-            Sunlight(stage, clock, 0, 1, 1);
+            public Stage Stage;
+            /// <summary>当前镜头的秒数。</summary>
+            public float Age;
+            /// <summary>色球、喷头光圈的不透明度。</summary>
+            public float Panel;
+            /// <summary>选中的色号，和换色时色球一胀的程度。</summary>
+            public int Pick;
+            public float Pulse;
+            /// <summary>三个色球各自的上、中、下三段渐变。</summary>
+            public Color[] Tops, Middles, Bottoms;
+            /// <summary>抹唇色的闪星：位置、大小和不透明度，跟着镜面缩放。</summary>
+            public Vector2 Brush;
+            public float BrushSize, BrushAlpha;
+            /// <summary>取景框的缩放。</summary>
+            public float Viewfinder;
+            /// <summary>取景背景的三段渐变。</summary>
+            public Color Top, Middle, Bottom;
+            public StarShowSettings.Launch Style;
         }
 
-        void ShadeSwatches(VertexHelper v)
+        internal const float SHADE_GAP = 288, SHADE_Y = 1742, SHUTTER_Y = 1761, PHOTO_Y = 1010;
+        // 喷头光圈的中心。
+        static readonly Vector2 s_pump = new(498, 987);
+
+        CampaignFrame m_campaign;
+
+        /// <summary><paramref name="front"/> 为假时画照片后面的一层，只有取景用。</summary>
+        internal void Campaign(in CampaignFrame frame, float clock, bool front)
         {
-            Shade(v, 1400, 2050, Color.clear, new Color(.12f,.04f,.1f,.74f));
-            Shade(v, 2050, 2400, new Color(.12f,.04f,.1f,.74f), Color.clear);
-            float pulse = Mathf.Sin(Mathf.PI * Mathf.Clamp01((m_time - m_switched)/.48f));
-            for (int i = 0; i < m_palette.Length; i++)
-            {
-                int x = 240 + i*300;
-                float size = i == m_index ? 91 + 5*pulse : 83;
-                if (i == m_index) Glow(v, x, 1742, 151, new Color(1,.87f,.52f,.76f));
-                Glow(v, x, 1742, size, i == m_index ? new Color(1,.95f,.73f) : new Color(1,1,1,.69f), true, 48);
-                Glow(v, x, 1742, size-10, m_palette[i], true, 48);
-                Glow(v, x-25, 1702, 43, new Color(1,1,1,.52f));
-                if (i != m_index) continue;
-                Band(v,x-28,1745,x-5,1769,6,6,Color.white,Color.white);
-                Band(v,x-5,1769,x+33,1723,6,6,Color.white,Color.white);
-            }
-            if (pulse > 0)
-                Glow(v, 524 + 187 * Mathf.Clamp01((m_time-m_switched)/.48f), 1060, 49, Alpha(Color.white,pulse));
+            m_look = Look.Campaign;
+            m_campaign = frame;
+            m_time = clock;
+            m_front = front;
+            SetVerticesDirty();
         }
 
-        void PumpHalo(VertexHelper v)
+        void Campaign(VertexHelper v)
         {
-            for (int n = 0; n < 2; n++)
+            switch (m_campaign.Stage)
             {
-                float u = Mathf.Repeat(m_time * .86f + n*.5f,1);
-                var color = new Color(1,.97f,.8f,1-u);
-                int start = v.currentVertCount;
-                for (int i = 0; i <= 56; i++)
-                {
-                    float a = i*Mathf.PI/28;
-                    float r = 103+106*u;
-                    Vertex(v, 498+Mathf.Cos(a)*r, 987+Mathf.Sin(a)*r, color);
-                    Vertex(v, 498+Mathf.Cos(a)*(r+6), 987+Mathf.Sin(a)*(r+6), color);
-                    if (i == 0) continue;
-                    int j = start + 2*i;
-                    v.AddTriangle(j-2,j-1,j);
-                    v.AddTriangle(j-1,j,j+1);
-                }
+                case Stage.Reveal: PopUpShop(v); break;
+                case Stage.Fitting: Fitting(v); break;
+                case Stage.Bottle:
+                case Stage.Mist: Perfume(v); break;
+                case Stage.Campaign:
+                    if (m_front) CampaignFront(v);
+                    else
+                    {
+                        Backdrop(v, m_campaign.Top, m_campaign.Middle, m_campaign.Bottom);
+                        WindowLight(v);
+                        Floating(v);
+                    }
+                    break;
             }
+        }
+
+        // 左上角缓缓移动的暖光。
+        void WindowLight(VertexHelper v) =>
+            Aura(v, 64 + 58 * Mathf.Sin(m_time), 59, 657, Rgb(0xffc777, .42f + .12f * Mathf.Sin(2.2f * m_time)), 32);
+
+        // 快闪店从青绿的暗场亮起来，顶上五盏灯依次一闪。
+        void PopUpShop(VertexHelper v)
+        {
+            var style = m_campaign.Style;
+            float age = m_campaign.Age;
+            var dark = Rgb(0x123c43, .52f * (1 - style.Dark.Smooth(age)));
+            if (dark.a > 0) Shade(v, 0, 2400, dark, dark);
+            for (int i = 0; i < 5; i++)
+            {
+                float lit = Mathf.Sin(Mathf.PI * style.Lamp.Linear(age - style.LampStep * i));
+                if (lit > 0) Aura(v, 110 + 214 * i, 91 + 70 * Mathf.Sin(i), 268, Rgb(0xfff0b6, lit), 32);
+            }
+            WindowLight(v);
+            Floating(v);
+            DrawBubbles(v);
+            Spark(v, 602, 1613, 1, .6f + .3f * Mathf.Sin(4 * m_time), m_time, WIDE_WAIST);
+        }
+
+        void Fitting(VertexHelper v)
+        {
+            Shade(v, 0, 343, Rgb(0x3f2c39, .533f), Rgb(0x381a22, 0));
+            Shade(v, 1440, 1920, Rgb(0x2e1625, 0), Rgb(0x291426, .573f));
+            Shade(v, 1920, 2400, Rgb(0x291426, .573f), Rgb(0x211527, .929f));
+            if (m_campaign.BrushAlpha > 0)
+                WhiteSpark(v, m_campaign.Brush.x, m_campaign.Brush.y, m_campaign.BrushSize, m_campaign.BrushAlpha, m_time);
+            float alpha = m_campaign.Panel;
+            for (int i = 0; i < m_campaign.Tops.Length && alpha > 0; i++)
+            {
+                float x = 540 + (i - 1) * SHADE_GAP;
+                bool on = i == m_campaign.Pick;
+                float k = on ? 1.09f + .04f * m_campaign.Pulse : 1;
+                if (on) Aura(v, x, SHADE_Y, 136 * k, Rgb(0xffe49e, .6f * alpha), 32);
+                var plate = on ? Rgb(0xfff1bc, alpha) : Rgb(0xffffff, .325f * alpha);
+                Round(v, x, SHADE_Y, 166 * k, 166 * k, 83 * k, plate, plate);
+                Ring(v, x, SHADE_Y, 166 * k, 166 * k, 83 * k, 4 * k, on ? Rgb(0xfffbe2, alpha) : Rgb(0xffffff, .6f * alpha));
+                Swatch(v, x, SHADE_Y, 142 * k, Alpha(m_campaign.Tops[i], alpha), Alpha(m_campaign.Middles[i], alpha), Alpha(m_campaign.Bottoms[i], alpha),
+                    Rgb(0xfff8db, .678f * alpha), 3 * k);
+                Oval(v, x - 22 * k, SHADE_Y - 33 * k, 29 * k, 10 * k, -.48f, Rgb(0xffffff, .376f * alpha));
+                if (on)
+                    Check(v, x, SHADE_Y, new Vector2(-26, 7) * k, new Vector2(-4, 27) * k, new Vector2(30, -15) * k, 4.5f * k, Rgb(0xfffbe6, alpha));
+            }
+            Spark(v, 943, 958, 1.18f, Mathf.Max(0, .47f + .5f * Mathf.Sin(3 * m_time)), m_time, WIDE_WAIST);
         }
 
         void Perfume(VertexHelper v)
         {
-            float t = m_elapsed;
-            var cool = new Color(.74f,.98f,1);
-            var warm = new Color(1,.85f,.74f);
-            Glow(v,443,993,190,Alpha(cool,Mathf.Sin(Mathf.PI*Mathf.Clamp01(t/.43f))));
-            for (int i = 0; i < 94; i++)
+            WindowLight(v);
+            Floating(v);
+            if (m_campaign.Panel > 0) PumpHalo(v);
+            Spark(v, 712, 1281, .95f, .57f + .39f * Mathf.Cos(4 * m_time), m_time, WIDE_WAIST);
+        }
+
+        // 喷头两圈往外散的光。
+        void PumpHalo(VertexHelper v)
+        {
+            for (int n = 0; n < 2; n++)
             {
-                float u = Mathf.Clamp01((t - Seed(i+3)*.4f)/1.42f);
-                float z = 1-(1-u)*(1-u);
-                float theta = -.99f + (Seed(i+62)-.5f)*1.64f;
-                float x = 443 + z*(790*theta+(Seed(i+811)-.5f)*1680*u+920*u*u);
-                float y = 993 - z*640 + u*u*1850*(Seed(i+101)-.36f);
-                Glow(v,x,y,58+u*558,Alpha(i%4==0 ? warm : cool,Mathf.Min(.22f,u*.7f)*(.68f+Seed(i)*.32f)));
+                float u = Mathf.Repeat(.86f * m_time + .5f * n, 1), size = 2 * (103 + 106 * u), alpha = (1 - u) * m_campaign.Panel;
+                Ring(v, s_pump.x, s_pump.y, size, size, .5f * size, 6, Rgb(0xfffacd, alpha));
+                Color soft = Rgb(0xffecb5, .4f * alpha), rim = Alpha(soft, 0);
+                Hoop(v, s_pump.y, size, size, .5f * size, 14, 3, rim, soft, s_pump.x);
+                Hoop(v, s_pump.y, size, size, .5f * size, -3, -14, soft, rim, s_pump.x);
             }
-            for (int i = 0; i < 475; i++)
+        }
+
+        // 抹唇色的闪星比别处的白，角短一些；香雾里的星光同样，见 StarMist。
+        static void WhiteSpark(VertexHelper v, float x, float y, float size, float alpha, float angle)
+        {
+            Aura(v, x, y, 28 * size, Rgb(0xfffae0, .6f * alpha), 16);
+            var core = Rgb(0xffffff, alpha);
+            Vector2 arm = 18 * size * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), waist = WIDE_WAIST * size * new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle));
+            for (int i = 0; i < 4; i++)
             {
-                float u = (t-.41f*Seed(i+105))/1.25f;
-                if (u < 0 || u > 1) continue;
-                float z = 1-Mathf.Pow(1-u,3);
-                float angle = Seed(i+80)*1.05f-.08f, length = 140+1020*Seed(i+200);
-                float x = 443-z*Mathf.Cos(angle)*length+u*u*820*(.52f+Seed(i+441));
-                float y = 993-z*Mathf.Sin(angle)*length+u*u*(Seed(i+330)-.48f)*730;
-                Glow(v,x,y,(Seed(i+140)*5+1.6f)*2.3f,Alpha(i%3==0 ? warm : cool,(1-u)*2));
+                int n = v.currentVertCount;
+                Vertex(v, x - waist.x, y - waist.y, core);
+                Vertex(v, x + waist.x, y + waist.y, core);
+                Vertex(v, x + arm.x, y + arm.y, core);
+                v.AddTriangle(n, n + 1, n + 2);
+                arm = new Vector2(-arm.y, arm.x);
+                waist = new Vector2(-waist.y, waist.x);
             }
-            var fog = Alpha(new Color(.93f,1,1), .72f*Mathf.SmoothStep(0,1,(t-.1f)/1.24f));
-            Shade(v, 0, 2400, fog, fog);
-            var flash = Alpha(new Color(1,.98f,.92f),Mathf.SmoothStep(0,1,(t-1.02f)/.52f));
-            Shade(v, 0, 2400, flash, flash);
+        }
+
+        void CampaignFront(VertexHelper v)
+        {
+            float zoom = m_campaign.Viewfinder;
+            var cream = Rgb(0xfff9e2);
+            Vector2 At(float x, float y) => new(540 + x * zoom, PHOTO_Y + y * zoom);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int end = -1; end <= 1; end += 2)
+                {
+                    var corner = At(470 * side, 470 * end);
+                    Line(v, At(470 * side, 380 * end), corner, 3.5f * zoom, cream);
+                    Line(v, corner, At(380 * side, 470 * end), 3.5f * zoom, cream);
+                }
+            }
+            Spark(v, 938, 858, 1.3f, .57f + .42f * Mathf.Sin(4 * m_time), m_time, WIDE_WAIST);
+            Round(v, 540, SHUTTER_Y, 146, 146, 73, Rgb(0x204547, .467f), Rgb(0x204547, .467f));
+            Ring(v, 540, SHUTTER_Y, 146, 146, 73, 6, Color.white);
+            Round(v, 540, SHUTTER_Y, 110, 110, 55, Color.white, Color.white);
         }
     }
 }
