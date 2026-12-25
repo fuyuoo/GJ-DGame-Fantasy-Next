@@ -480,7 +480,7 @@ async FTask HandwrittenSignature()
     await SaveCheck.MeasureBatches(gate, role, version, reopened.Branch, fill[^1].Sequence, now);
 }
 
-// 蝴蝶发夹（spec #607）：另注册账号，合成腾出空格后用 GM 摆局，在第 1 天的三张订单上依次用单蝶、双蝶，并各种拒绝一次。
+// 蝴蝶发夹（spec #607）：另注册账号，合成腾出空格后用 GM 摆局，在第 1 天的三张订单上依次用单蝶、双蝶、蝶加磁铁、蝶加造型机，四种拒绝原因各一次。
 // 每条指令的拒绝原因、事件和状态摘要都与本地重放一致；使用发夹的几条另按订单和摆放的格子写出预期事件。
 async FTask ButterflyTool()
 {
@@ -541,10 +541,66 @@ async FTask ButterflyTool()
     ]);
     await Play(MergeCommand.GmPutPiece(tool, butterfly, 0));
     await Play(MergeCommand.UseButterfly(tool, tool), MergeRejection.ToolNoMissing, []);
+
+    // 两种组合要更多空格：卖掉棋盘上补好的两件，后两张订单又各缺一件（第一张要的在包里）；再合开两个半遮罩，合成结果也卖掉。
+    var (magnet, styler, width) = (rules.Tools.MagnetPieceId, rules.Tools.StylerPieceId, game.State.Width);
+    await Play(MergeCommand.Sell(second));
+    await Play(MergeCommand.Sell(third));
+    var cleared = new List<int>();
+    while (cleared.Count < 2)
+    {
+        int masked = Enumerable.Range(0, game.State.Cells.Count).First(cell => game.State.States[cell] == CellState.HalfMask &&
+            rules.Pieces[game.State.Cells[cell]] is { Kind: PieceKind.Product, MergeResultId: > 0 } piece &&
+            rules.Pieces[piece.MergeResultId].Disposal == PieceDisposal.Sell);
+        await Play(MergeCommand.GmPutPiece(material, game.State.Cells[masked], 0));
+        await Play(MergeCommand.Drag(material, masked));
+        await Play(MergeCommand.Sell(masked));
+        cleared.Add(masked);
+    }
+    // 蝶加磁铁：第二张订单缺的那件，低三级的同款只有三件时拒绝；放上第四件，都合进离磁铁最近的一格，同距按列、再按行。
+    int low = rules.LowerLevelOf(rules.LowerLevelOf(rules.LowerLevelOf(orders[1].Need)));
+    int first = rules.Pieces[low].MergeResultId;
+    int[] four = [.. new[] { second, third }.Concat(cleared)
+        .OrderBy(cell => Math.Abs(cell % width - material % width) + Math.Abs(cell / width - material / width))
+        .ThenBy(cell => cell % width).ThenBy(cell => cell)];
+    await Play(MergeCommand.GmPutPiece(material, magnet, 0));
+    foreach (int cell in four[..3])
+        await Play(MergeCommand.GmPutPiece(cell, low, 0));
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.ToolNoMergeMaterial, []);
+    await Play(MergeCommand.GmPutPiece(four[3], low, 0));
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.None,
+    [
+        new(MergeEventKind.ToolUsed, tool, material, butterfly, (int)MergeToolEffect.ButterflyMagnet),
+        new(MergeEventKind.SecondToolUsed, material, material, magnet, 0),
+        new(MergeEventKind.ToolMerged, four[3], four[0], first, 1),
+        new(MergeEventKind.ToolMerged, four[2], four[1], first, 1),
+        new(MergeEventKind.ToolMerged, four[1], four[0], rules.Pieces[first].MergeResultId, 2),
+        new(MergeEventKind.ButterflyFilled, four[0], four[0], orders[1].Need, orders[1].Id)
+    ]);
+    // 蝶加造型机：没有能卷入的棋子时拒绝；放上一件别的链、与第二张订单同级的棋子，预算正好够补后两张订单。
+    // 造型机的格子就是中心：第一件放被扣的格子，第二件放第一个空格（用掉的道具腾出的也算）。
+    await Play(MergeCommand.Sell(four[0]));
+    await Play(MergeCommand.GmPutPiece(tool, butterfly, 0));
+    await Play(MergeCommand.GmPutPiece(material, styler, 0));
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.ToolNoWindArea, []);
+    var goal = rules.Pieces[orders[1].Need];
+    int fuel = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Level == goal.Level && piece.ChainId != goal.ChainId)
+        .Min(piece => piece.Id);
+    await Play(MergeCommand.GmPutPiece(third, fuel, 0));
+    int vacant = Enumerable.Range(0, game.State.Cells.Count)
+        .First(cell => cell == tool || cell == material || game.State.States[cell] == CellState.Empty);
+    await Play(MergeCommand.UseButterfly(tool, material), MergeRejection.None,
+    [
+        new(MergeEventKind.ToolUsed, tool, material, butterfly, (int)MergeToolEffect.ButterflyWind),
+        new(MergeEventKind.SecondToolUsed, material, material, styler, 0),
+        new(MergeEventKind.PieceSwept, third, third, fuel, 1),
+        new(MergeEventKind.ButterflyFilled, material, third, orders[1].Need, orders[1].Id),
+        new(MergeEventKind.ButterflyFilled, material, vacant, orders[2].Need, orders[2].Id)
+    ]);
     using var reopened = await Open(gate, version);
     Require(reopened.Status == MergePlayStatus.Success && reopened.Snapshot.ConfirmedSequence == sequence &&
         reopened.Snapshot.State.AsSpan().SequenceEqual(game.SaveState()) && reopened.Snapshot.Digest == game.ComputeStateDigest(sequence),
-        $"蝴蝶-GM 摆局后单蝶、双蝶各成功一次，没有材料、没有缺件各拒绝一次，{sequence} 条指令的事件和状态摘要与本地一致，重开后状态相同");
+        $"蝴蝶-GM 摆局后单蝶、双蝶、蝶加磁铁、蝶加造型机各成功一次，四种原因各拒绝一次，{sequence} 条指令的事件和状态摘要与本地一致，重开后状态相同");
 }
 
 // 满额手写笔迹：MaxStrokes 笔、共 MaxPoints 点，相邻点不重复、坐标不越界。

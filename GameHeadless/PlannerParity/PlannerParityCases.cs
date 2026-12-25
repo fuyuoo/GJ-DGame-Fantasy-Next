@@ -104,11 +104,35 @@ internal static class PlannerParityCases
         int target = Number(butterfly, "j");
         var tools = butterfly.GetProperty("tools");
         string variant = butterfly.GetProperty("variant").GetString()!;
-        yield return $"Tool {(variant == "single" ? "Butterfly" : "TwinButterfly")} {tools[0]} {Number(butterfly, "i")}>{target}";
+        string effect = variant switch
+        {
+            "single" => "Butterfly", "double" => "TwinButterfly", "wind" => "ButterflyWind", "magnet" => "ButterflyMagnet",
+            _ => throw new JsonException($"对照数据里有未知的蝴蝶效果 {variant}")
+        };
+        yield return $"Tool {effect} {tools[0]} {Number(butterfly, "i")}>{target}";
         if (variant != "single")
             yield return $"Tool2 {tools[1]} {target}>{target}";
+        if (variant == "magnet")
+        {
+            // 四合二、二合一：第 4 件并入第 1 件，第 3 件并入第 2 件，第 2 件并入第 1 件；steps 是材料和两次合成的结果。
+            var (source, steps) = (butterfly.GetProperty("source"), butterfly.GetProperty("steps"));
+            yield return $"ToolMerge r1 {source[3]}>{source[0]} ={steps[1]}";
+            yield return $"ToolMerge r1 {source[2]}>{source[1]} ={steps[1]}";
+            yield return $"ToolMerge r2 {source[1]}>{source[0]} ={steps[2]}";
+        }
+        int? center = null;
+        if (variant == "wind")
+        {
+            var wind = butterfly.GetProperty("wind");
+            center = Number(wind, "center");
+            foreach (string item in PlannedSweep(wind))
+                yield return item;
+        }
         foreach (var item in butterfly.GetProperty("results").EnumerateArray())
-            yield return $"Fill {Number(item, "id")} {Number(item, "i")}>{Number(item, "i")} #{Number(item, "order")}";
+        {
+            int landing = Number(item, "i");
+            yield return $"Fill {Number(item, "id")} {center ?? landing}>{(landing < 0 ? "depot" : landing)} #{Number(item, "order")}";
+        }
     }
 
     /// <summary>策划版的一条磁铁事件，写成工程依次发出的事件。</summary>
@@ -148,12 +172,18 @@ internal static class PlannerParityCases
     /// <summary>策划版事件里造型机结算的部分：卷入和产物。</summary>
     private static IEnumerable<string> PlannedConversion(JsonElement wind)
     {
-        var back = wind.GetProperty("back").EnumerateArray().Select(item => Number(item, "i")).ToHashSet();
-        foreach (var item in wind.GetProperty("list").EnumerateArray())
-            yield return $"Sweep {Number(item, "from")} from {Number(item, "i")}{(back.Contains(Number(item, "i")) ? " back" : "")}";
+        foreach (string item in PlannedSweep(wind))
+            yield return item;
         int index = 0;
         foreach (var item in wind.GetProperty("goods").EnumerateArray())
             yield return $"Produce {index++} {Number(item, "id")}>{(Number(item, "i") < 0 ? "depot" : Number(item, "i"))}";
+    }
+
+    private static IEnumerable<string> PlannedSweep(JsonElement wind)
+    {
+        var back = wind.GetProperty("back").EnumerateArray().Select(item => Number(item, "i")).ToHashSet();
+        foreach (var item in wind.GetProperty("list").EnumerateArray())
+            yield return $"Sweep {Number(item, "from")} from {Number(item, "i")}{(back.Contains(Number(item, "i")) ? " back" : "")}";
     }
 
     /// <summary>每个局面一行：没有差异为“一致”。</summary>

@@ -18,6 +18,7 @@ internal static class ToolDragCases
         (nameof(ToolDragPreviewsEveryMagnetCombination), ToolDragPreviewsEveryMagnetCombination),
         (nameof(ToolDragNeverMovesATool), ToolDragNeverMovesATool),
         (nameof(ToolDragLeavesTheButterflyAlone), ToolDragLeavesTheButterflyAlone),
+        (nameof(ToolButterflyCombosPlayThroughTheStage), ToolButterflyCombosPlayThroughTheStage),
         (nameof(ToolDragWaitsForOtherPresentations), ToolDragWaitsForOtherPresentations),
         (nameof(ToolDragLocksTheBoardWhileItPlays), ToolDragLocksTheBoardWhileItPlays),
         (nameof(ToolDragAimsAtTheCellUnderThePointer), ToolDragAimsAtTheCellUnderThePointer)
@@ -244,6 +245,56 @@ internal static class ToolDragCases
         used.View.CompleteAll();
         used.AssertShows(used.Session.State, "播完");
         Check.Sequence([0, 0, 3, 3, 0, 0, 0, 0], used.Session.State.Cells, "补了两件");
+    }
+
+    /// <summary>
+    /// 直接提交的蝴蝶组合，事件逐条落地：没有漏处理的，播完棋盘、临时奖励仓与逻辑状态一致，指令之前的内容到落地才变。
+    /// 蝶加造型机：满盘一件 3（预算 6）换四件 5，三件落格、一件入仓，入仓的到最后一条才计入。
+    /// 蝶加磁铁：四件 83 合两级再升成 86，合成目标依次显示 84、84、85、86。
+    /// </summary>
+    private static void ToolButterflyCombosPlayThroughTheStage()
+    {
+        MergeEventKind[] tools = [MergeEventKind.ToolUsed, MergeEventKind.SecondToolUsed];
+        const MergeEventKind merged = MergeEventKind.ToolMerged, filled = MergeEventKind.ButterflyFilled;
+        foreach (var (cells, need, kinds, watched, shown, expected, depot) in new[]
+        {
+            ("82N 81N 80N 80N 3N 80N 80N 80N 80N", new PieceCount(Plain, 4),
+                new[] { MergeEventKind.PieceSwept, filled, filled, filled, filled }, 4, new[] { 3, 3, 0, 5, 5, 5, 5 },
+                new[] { 5, 5, 80, 80, 5, 80, 80, 80, 80 }, 1),
+            ("82N 80N 83N 83N 83N 83N", new PieceCount(DeepTop, 1),
+                new[] { merged, merged, merged, filled }, 4, new[] { 83, 83, 84, 84, 85, 86 },
+                new[] { 0, 0, 0, 0, 86, 0 }, 0)
+        })
+        {
+            var board = new Board(Build(3, cells, orders: [new MergeOrder(1, [need], [])]));
+            var stage = new StageCases.TimelineStage { LocksBoard = true, DelaysDeliverable = true };
+            board.View.Stage = stage;
+            Check.True(board.Session.TrySubmit(MergeCommand.UseButterfly(0, 1), out _), "组合生效");
+            var events = stage.Run.Events;
+            Check.Sequence([.. tools, .. kinds], events.Select(item => item.Kind), "事件次序");
+            Check.Equal(Butterfly, board.View.Data.Cells[0].Piece, "落地前仍是原来的棋盘");
+
+            var seen = new List<int>();
+            for (int i = 0; i < events.Count; i++)
+            {
+                var item = events[i];
+                Check.Equal(0, board.View.Data.DepotCount, "入仓的一件还没落地");
+                stage.Run.Land(i, item.Kind switch
+                {
+                    merged => [MergeStageCell.Empty(item.Source), new MergeStageCell(item.Target, item.Piece)],
+                    filled => [],
+                    _ => [MergeStageCell.Empty(item.Source)]
+                });
+                seen.Add(board.View.Data.Cells[watched].Piece);
+            }
+            Check.Sequence(shown, seen, $"格 {watched} 逐条落地后显示的棋子");
+            board.View.Stage = null;
+            stage.Run.Complete();
+            Check.Sequence(expected, board.Session.State.Cells, "结算后的棋盘");
+            Check.Equal(depot, board.View.Data.DepotCount, "临时奖励仓件数");
+            board.AssertShows(board.Session.State, "播完");
+            Check.True(board.Logic.Idle, "播完没有剩下的表现");
+        }
     }
 
     /// <summary>别的表现还在播时，拖动和点选都不提交，道具留在原格并提示；播完就能用。</summary>

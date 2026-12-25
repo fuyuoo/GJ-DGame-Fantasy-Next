@@ -69,9 +69,9 @@ namespace DGame.SharedGameplay
     /// <summary>蝴蝶补上的一件，字段含义同 <see cref="MergeEventKind.ButterflyFilled"/>。</summary>
     public readonly struct MergeToolFill
     {
-        /// <summary>材料所在的格。</summary>
+        /// <summary>材料所在的格；蝶加造型机为区域中心格。</summary>
         public int Source { get; }
-        /// <summary>补上的棋子落在哪一格。</summary>
+        /// <summary>补上的棋子落在哪一格，进临时奖励仓时为 -1。</summary>
         public int Target { get; }
         /// <summary>补上的棋子 ID。</summary>
         public int PieceId { get; }
@@ -109,27 +109,135 @@ namespace DGame.SharedGameplay
             var reservation = MergeOrders.Reserve(rules, state);
             if (reservation.Missing.Count == 0)
                 return Refuse(effect.Value, MergeRejection.ToolNoMissing);
-            switch (effect.Value)
-            {
-                // 两种组合的计算还没有接上（#609），先当作没有合适的材料、区域。
-                case MergeToolEffect.ButterflyMagnet:
-                    return Refuse(effect.Value, MergeRejection.ToolNoMergeMaterial);
-                case MergeToolEffect.ButterflyWind:
-                    return Refuse(effect.Value, MergeRejection.ToolNoWindArea);
-            }
+            var orders = MissingByOrder(rules, state, reservation.Missing, orderId);
+            if (effect == MergeToolEffect.ButterflyWind)
+                return PlanButterflyWind(rules, state, source, target, orders, reservation.Cells);
 
             var materials = Materials(rules, state, reservation.Cells);
+            if (effect == MergeToolEffect.ButterflyMagnet)
+                return PlanButterflyMagnet(rules, state, target, orders, materials);
             if (effect == MergeToolEffect.Butterfly && target != source)
                 materials.RemoveAll(cell => cell != target);
-            var fills = PlanFills(rules, state, MissingByOrder(rules, state, reservation.Missing, orderId), materials,
-                effect == MergeToolEffect.TwinButterfly);
+            var fills = PlanFills(rules, state, orders, materials, effect == MergeToolEffect.TwinButterfly);
             return new MergeToolPlan(effect.Value, fills.Count > 0 ? MergeRejection.None : MergeRejection.ToolNoMaterial, null,
                 fills: fills);
 
             static MergeToolPlan Refuse(MergeToolEffect effect, MergeRejection rejection) => new MergeToolPlan(effect, rejection, null);
         }
 
-        /// <summary>执行蝴蝶指令：先清空道具的格子，再按 <see cref="PlanButterfly"/> 的结果把材料原位换成缺的那件。</summary>
+        /// <summary>
+        /// 蝶加造型机：在能放下完整单风范围的中心格里选一块。各块按 <paramref name="orders"/> 的次序收下预算内的整单，
+        /// 先比收下的第一张单的名次，再比评分，再比中心格到目标格的格距，最后取下标小的。扣件和落位同造型机。
+        /// </summary>
+        private static MergeToolPlan PlanButterflyWind(MergeRules rules, IMergeQuery state, int source, int target,
+            List<List<MergeMissingPiece>> orders, IReadOnlyList<int> reserved)
+        {
+            var tools = rules.Tools;
+            int radius = tools.WindRadius;
+            var costs = orders.ConvertAll(order => order.Sum(item => Value(rules.Pieces[item.PieceId].Level)));
+            int center = -1;
+            int bestRank = 0;
+            int bestSteps = 0;
+            long bestScore = 0;
+            long bestCost = 0;
+            MergeToolArea bestArea = default;
+            WindSweep bestSweep = default;
+            List<MergeMissingPiece> bestItems = null;
+            for (int y = radius; y < state.Height - radius; y++)
+            {
+                for (int x = radius; x < state.Width - radius; x++)
+                {
+                    int cell = y * state.Width + x;
+                    var area = new MergeToolArea(state.Width, state.Height, cell, radius, radius);
+                    var sweep = Sweep(rules, state.Width, state.Cells, state.States, area, reserved);
+                    long budget = Budget(tools, sweep.Total);
+                    long cost = 0;
+                    int rank = -1;
+                    var items = new List<MergeMissingPiece>();
+                    for (int i = 0; i < orders.Count; i++)
+                    {
+                        if (cost + costs[i] > budget)
+                            continue;
+                        if (rank < 0)
+                            rank = i;
+                        cost += costs[i];
+                        items.AddRange(orders[i]);
+                    }
+                    if (rank < 0)
+                        continue;
+
+                    long score = checked((long)items.Count * tools.Butterfly.WindFillWeight +
+                        (long)sweep.Cells.Count * tools.Butterfly.WindSweptWeight + (long)sweep.Total * tools.Butterfly.WindValueWeight);
+                    int steps = Steps(cell, target, state.Width);
+                    bool better = center < 0 || (rank != bestRank ? rank < bestRank
+                        : score != bestScore ? score > bestScore : steps < bestSteps);
+                    if (!better)
+                        continue;
+                    center = cell;
+                    bestRank = rank;
+                    bestSteps = steps;
+                    bestScore = score;
+                    bestCost = cost;
+                    bestArea = area;
+                    bestSweep = sweep;
+                    bestItems = items;
+                }
+            }
+            if (center < 0)
+                return new MergeToolPlan(MergeToolEffect.ButterflyWind, MergeRejection.ToolNoWindArea, null);
+
+            var wind = SettleWind(tools, bestArea, bestSweep, bestItems.ConvertAll(item => item.PieceId), bestCost, state.Cells);
+            // 落点同 ApplyWind：先放被扣的格子，再放用掉道具之后的第一个空格。
+            var states = state.States.ToArray();
+            states[source] = CellState.Empty;
+            states[target] = CellState.Empty;
+            var fills = new List<MergeToolFill>();
+            foreach (var item in bestItems)
+            {
+                int landing = fills.Count < wind.SpentCells.Count ? wind.SpentCells[fills.Count] : Array.IndexOf(states, CellState.Empty);
+                if (landing >= 0)
+                    states[landing] = CellState.Normal;
+                fills.Add(new MergeToolFill(center, landing, item.PieceId, item.OrderId));
+            }
+            return new MergeToolPlan(MergeToolEffect.ButterflyWind, MergeRejection.None, wind, fills: fills);
+        }
+
+        /// <summary>
+        /// 蝶加磁铁：第一张恰好缺一件普通产品、且有 4 件低三级同款的订单。取离目标格最近的 4 件，两两合成、再合成一次，
+        /// 都合进最近的一格，最后由蝴蝶升成缺的那件。
+        /// </summary>
+        private static MergeToolPlan PlanButterflyMagnet(MergeRules rules, IMergeQuery state, int target,
+            List<List<MergeMissingPiece>> orders, List<int> materials)
+        {
+            foreach (var missing in orders)
+            {
+                if (missing.Count != 1 || rules.Pieces[missing[0].PieceId].Kind != PieceKind.Product)
+                    continue;
+                int second = rules.LowerLevelOf(missing[0].PieceId);
+                int first = second == 0 ? 0 : rules.LowerLevelOf(second);
+                int low = first == 0 ? 0 : rules.LowerLevelOf(first);
+                if (low == 0)
+                    continue;
+                var nearest = materials.Where(cell => state.Cells[cell] == low)
+                    .OrderBy(cell => Steps(cell, target, state.Width)).Take(4).ToArray();
+                if (nearest.Length < 4)
+                    continue;
+
+                int into = nearest[0];
+                var rounds = new IReadOnlyList<MergeToolPair>[]
+                {
+                    new[] { new MergeToolPair(nearest[3], into, first), new MergeToolPair(nearest[2], nearest[1], first) },
+                    new[] { new MergeToolPair(nearest[1], into, second) }
+                };
+                return new MergeToolPlan(MergeToolEffect.ButterflyMagnet, MergeRejection.None, null, rounds,
+                    new[] { new MergeToolFill(into, into, missing[0].PieceId, missing[0].OrderId) });
+            }
+            return new MergeToolPlan(MergeToolEffect.ButterflyMagnet, MergeRejection.ToolNoMergeMaterial, null);
+        }
+
+        /// <summary>
+        /// 执行蝴蝶指令：先清空道具的格子，再按 <see cref="PlanButterfly"/> 的结果合成（蝶加磁铁）、卷入（蝶加造型机），最后补上各件。
+        /// </summary>
         internal static MergeRejection UseButterfly(MergeRules rules, MergeState state, int source, int target, int orderId,
             List<MergeEvent> events)
         {
@@ -144,9 +252,12 @@ namespace DGame.SharedGameplay
                 events.Add(new MergeEvent(MergeEventKind.SecondToolUsed, target, target, state.Pieces[target], 0));
                 state.Put(target, 0, CellState.Empty);
             }
+            ApplyRounds(state, plan.Rounds, events);
+            if (plan.Wind != null)
+                ApplySweep(state, plan.Wind, events);
             foreach (var fill in plan.Fills)
             {
-                state.Put(fill.Target, fill.PieceId, CellState.Normal);
+                PutProduct(state, fill.Target, fill.PieceId);
                 events.Add(new MergeEvent(MergeEventKind.ButterflyFilled, fill.Source, fill.Target, fill.PieceId, fill.OrderId));
             }
             return MergeRejection.None;

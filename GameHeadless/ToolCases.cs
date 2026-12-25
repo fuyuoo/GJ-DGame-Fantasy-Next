@@ -59,7 +59,9 @@ internal static class ToolCases
         if (outcome.Accepted)
         {
             var swept = outcome.Events.Where(item => item.Kind == MergeEventKind.PieceSwept).ToArray();
-            var products = outcome.Events.Where(item => item.Kind == MergeEventKind.ToolProduced).Select(item => item.Piece).ToArray();
+            // 蝶加造型机的产物按蝴蝶补件发出。
+            var produced = plan.Effect == MergeToolEffect.ButterflyWind ? MergeEventKind.ButterflyFilled : MergeEventKind.ToolProduced;
+            var products = outcome.Events.Where(item => item.Kind == produced).Select(item => item.Piece).ToArray();
             Check("效果", plan.Effect, outcome.Events[0].ToolEffect);
             Check("配对", string.Join(" ", plan.Rounds.SelectMany((pairs, round) =>
                     pairs.Select(pair => $"r{round + 1} {pair.Source}>{pair.Target}={pair.Result}"))),

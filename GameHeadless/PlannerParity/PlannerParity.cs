@@ -176,7 +176,8 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
     }
 
     /// <summary>
-    /// 道具编号是 <c>export.mjs</c> 换成的工程编号。双蝶的件数、参考格和分散在策划版里写死在 <c>butterflyPlan</c>，这里照抄。
+    /// 道具编号是 <c>export.mjs</c> 换成的工程编号。双蝶的件数、参考格和分散，蝶加造型机的评分权重（用 <see cref="CaseFixture.Butterfly"/>
+    /// 的默认值），在策划版里都写死在 <c>butterflyPlan</c>，这里照抄。
     /// </summary>
     private static MergeToolSettings Tools(PlannerWind wind, PlannerButterfly? butterfly)
     {
