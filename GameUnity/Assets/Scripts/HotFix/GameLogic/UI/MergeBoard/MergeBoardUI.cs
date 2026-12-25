@@ -575,6 +575,22 @@ namespace GameLogic
 
         IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit);
 
+        private MergeToolShow m_toolShow;
+
+        /// <summary>道具棋子的整段表现，第一次用到时创建，盖在棋盘格上、飞行层下。</summary>
+        internal MergeToolShow ToolShow
+        {
+            get
+            {
+                if (m_toolShow == null)
+                {
+                    m_toolShow = CreateWidgetByPath<MergeToolShow>(m_rectBoard, nameof(MergeToolShow));
+                    m_toolShow.Initialize(m_icons, m_viewLogic.Session.Rules.Width);
+                }
+                return m_toolShow;
+            }
+        }
+
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。
         private async UniTaskVoid PlayEvent(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,

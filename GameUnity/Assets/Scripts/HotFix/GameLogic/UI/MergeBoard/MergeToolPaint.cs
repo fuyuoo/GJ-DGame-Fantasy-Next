@@ -1,0 +1,295 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GameLogic
+{
+    /// <summary>道具特效图集 <c>MergeToolFx</c> 的小图，4×4 一格一张，下标从左上角起。</summary>
+    internal enum MergeToolSprite
+    {
+        /// <summary>较实的柔光。</summary>
+        Glow = 0,
+
+        /// <summary>中心更收的柔光。</summary>
+        SoftGlow = 1,
+
+        /// <summary>四角星，画布是星长的 1.28 倍。</summary>
+        Star = 2,
+
+        /// <summary>带柔光的金色闪光。</summary>
+        Twinkle = 4,
+
+        /// <summary>纯白。</summary>
+        Solid = 8,
+
+        /// <summary>线条截面，上下边缘柔化。</summary>
+        Line = 9,
+
+        /// <summary>电弧截面：外圈淡、中间实。</summary>
+        Arc = 10
+    }
+
+    /// <summary>
+    /// 道具表现的矢量层：每帧把柔光、弧线、电弧、拖尾画成一张网格，只用一张图集、一个批次。
+    /// 坐标是棋盘像素，左上角为原点、向下为正，节点的 pivot 在左上角。画法：<see cref="Begin"/> → 各图形 → <see cref="End"/>。
+    /// 顶点多的风柱不在这里画，见 <see cref="MergeToolCyclone"/>。
+    /// </summary>
+    [RequireComponent(typeof(CanvasRenderer))]
+    public sealed class MergeToolPaint : MaskableGraphic
+    {
+        private const int COLUMNS = 4;
+        private const float TAU = Mathf.PI * 2;
+        // 弧线每段的最大长度（像素）。
+        private const float ARC_STEP = 26f;
+
+        private static readonly Vector2 s_solid = CellCenter(MergeToolSprite.Solid);
+
+        [SerializeField] private Texture m_sheet;
+
+        private readonly List<Vector3> m_vertices = new();
+        private readonly List<Vector2> m_uvs = new();
+        private readonly List<Color32> m_colors = new();
+        private readonly List<int> m_triangles = new();
+        private Mesh m_shape;
+        // 上一个折线点，没有时宽度小于 0。
+        private Vector2 m_from;
+        private float m_fromWidth = -1;
+        private Color32 m_fromColor;
+        private bool m_joined;
+
+        public override Texture mainTexture => m_sheet;
+
+        /// <summary>上一次画的顶点数，取证用。</summary>
+        internal int VertexCount => m_vertices.Count;
+
+        protected override void UpdateGeometry()
+        {
+            if (m_shape == null)
+                m_shape = new Mesh { name = nameof(MergeToolPaint), hideFlags = HideFlags.HideAndDontSave };
+            m_shape.Clear();
+            m_shape.SetVertices(m_vertices);
+            m_shape.SetUVs(0, m_uvs);
+            m_shape.SetColors(m_colors);
+            m_shape.SetTriangles(m_triangles, 0);
+            canvasRenderer.SetMesh(m_shape);
+        }
+
+        protected override void OnDestroy()
+        {
+            if (m_shape != null)
+                DestroyImmediate(m_shape);
+            base.OnDestroy();
+        }
+
+        internal void Begin()
+        {
+            m_vertices.Clear();
+            m_uvs.Clear();
+            m_colors.Clear();
+            m_triangles.Clear();
+        }
+
+        internal void End() => SetVerticesDirty();
+
+        /// <summary>中心在 (<paramref name="x"/>, <paramref name="y"/>) 的一张小图，<paramref name="angle"/> 是顺时针弧度。</summary>
+        internal void Sprite(MergeToolSprite sprite, float x, float y, float width, float height, float angle, Color32 color, float alpha)
+        {
+            if (alpha <= 0 || width <= 0 || height <= 0)
+                return;
+            float cos = Mathf.Cos(angle) / 2, sin = Mathf.Sin(angle) / 2;
+            float ax = width * cos, ay = width * sin, bx = -height * sin, by = height * cos;
+            var tint = Fade(color, alpha);
+            int cell = (int)sprite;
+            float left = cell % COLUMNS / (float)COLUMNS, top = 1 - cell / COLUMNS / (float)COLUMNS;
+            const float size = 1f / COLUMNS;
+            int first = m_vertices.Count;
+            Add(x - ax - bx, y - ay - by, left, top, tint);
+            Add(x + ax - bx, y + ay - by, left + size, top, tint);
+            Add(x + ax + bx, y + ay + by, left + size, top - size, tint);
+            Add(x - ax + bx, y - ay + by, left, top - size, tint);
+            Quad(first, first + 1, first + 2, first + 3);
+        }
+
+        internal void Glow(float x, float y, float radius, Color32 color, float alpha) =>
+            Sprite(MergeToolSprite.Glow, x, y, radius * 2, radius * 2, 0, color, alpha);
+
+        internal void SoftGlow(float x, float y, float radius, Color32 color, float alpha) =>
+            Sprite(MergeToolSprite.SoftGlow, x, y, radius * 2, radius * 2, 0, color, alpha);
+
+        internal void Star(float x, float y, float radius, Color32 color, float alpha, float angle = 0) =>
+            Sprite(MergeToolSprite.Star, x, y, radius * 2.56f, radius * 2.56f, angle, color, alpha);
+
+        /// <summary>闪光自带颜色；<paramref name="scale"/> 为 1 时画布 114 像素。</summary>
+        internal void Twinkle(float x, float y, float scale, float alpha, float angle) =>
+            Sprite(MergeToolSprite.Twinkle, x, y, 114 * scale, 114 * scale, angle, new Color32(255, 255, 255, 255), alpha);
+
+        /// <summary>折线的下一个点；第一个点前先 <see cref="Lift"/>。</summary>
+        internal void LineTo(float x, float y, float width, Color32 color, float alpha, MergeToolSprite profile = MergeToolSprite.Line)
+        {
+            var to = new Vector2(x, y);
+            var tint = Fade(color, alpha);
+            if (m_fromWidth >= 0)
+            {
+                var along = to - m_from;
+                float length = along.magnitude;
+                if (length < 1e-3f)
+                    return;
+                float nx = -along.y / length, ny = along.x / length;
+                var uv = CellCenter(profile);
+                const float half = 0.5f / COLUMNS;
+                int first = m_vertices.Count;
+                if (!m_joined)
+                {
+                    Add(m_from.x - nx * m_fromWidth, m_from.y - ny * m_fromWidth, uv.x, uv.y + half, m_fromColor);
+                    Add(m_from.x + nx * m_fromWidth, m_from.y + ny * m_fromWidth, uv.x, uv.y - half, m_fromColor);
+                }
+                else
+                {
+                    first -= 2;
+                }
+                Add(x - nx * width / 2, y - ny * width / 2, uv.x, uv.y + half, tint);
+                Add(x + nx * width / 2, y + ny * width / 2, uv.x, uv.y - half, tint);
+                Quad(first, first + 2, first + 3, first + 1);
+                m_joined = true;
+            }
+            m_from = to;
+            m_fromWidth = width / 2;
+            m_fromColor = tint;
+        }
+
+        /// <summary>折线断开，下一个 <see cref="LineTo"/> 是新的起点。</summary>
+        internal void Lift()
+        {
+            m_fromWidth = -1;
+            m_joined = false;
+        }
+
+        internal void Line(float x, float y, float toX, float toY, float width, Color32 color, float alpha)
+        {
+            Lift();
+            LineTo(x, y, width, color, alpha);
+            LineTo(toX, toY, width, color, alpha);
+        }
+
+        /// <summary>从 <paramref name="from"/> 顺时针画 <paramref name="sweep"/> 弧度，默认整圈。</summary>
+        internal void Ring(float x, float y, float radius, float width, Color32 color, float alpha, float from = 0, float sweep = TAU)
+        {
+            if (radius <= 0 || alpha <= 0 || width <= 0)
+                return;
+            int steps = Mathf.Clamp(Mathf.CeilToInt(radius * sweep / ARC_STEP), 6, 64);
+            Lift();
+            for (int i = 0; i <= steps; i++)
+            {
+                float angle = from + sweep * i / steps;
+                LineTo(x + Mathf.Cos(angle) * radius, y + Mathf.Sin(angle) * radius, width, color, alpha);
+            }
+        }
+
+        /// <summary>从中心散开的 <paramref name="count"/> 道光。</summary>
+        internal void Rays(float x, float y, float radius, int count, float angle, Color32 color, float alpha)
+        {
+            if (radius <= 0 || alpha <= 0)
+                return;
+            var tint = Fade(color, alpha);
+            for (int i = 1; i <= count; i++)
+            {
+                float turn = angle + TAU * i / count, cos = Mathf.Cos(turn) * radius, sin = Mathf.Sin(turn) * radius;
+                int first = m_vertices.Count;
+                Add(x, y, s_solid.x, s_solid.y, tint);
+                Add(x + 0.96f * cos + 0.078f * sin, y + 0.96f * sin - 0.078f * cos, s_solid.x, s_solid.y, tint);
+                Add(x + cos - 0.078f * sin, y + sin + 0.078f * cos, s_solid.x, s_solid.y, tint);
+                Triangle(first, first + 1, first + 2);
+            }
+        }
+
+        /// <summary>圆角矩形填色。</summary>
+        internal void Panel(float x, float y, float width, float height, float radius, Color32 color, float alpha)
+        {
+            if (alpha <= 0)
+                return;
+            const int steps = 5;
+            var tint = Fade(color, alpha);
+            int center = m_vertices.Count;
+            Add(x + width / 2, y + height / 2, s_solid.x, s_solid.y, tint);
+            for (int i = 0; i < 4 * (steps + 1); i++)
+            {
+                var (px, py) = Corner(x, y, width, height, radius, i, steps);
+                Add(px, py, s_solid.x, s_solid.y, tint);
+                Triangle(center, center + 1 + i, center + 1 + (i + 1) % (4 * (steps + 1)));
+            }
+        }
+
+        /// <summary>圆角矩形描边。</summary>
+        internal void Frame(float x, float y, float width, float height, float radius, float line, Color32 color, float alpha)
+        {
+            const int steps = 5;
+            Lift();
+            for (int i = 0; i <= 4 * (steps + 1); i++)
+            {
+                var (px, py) = Corner(x, y, width, height, radius, i % (4 * (steps + 1)), steps);
+                LineTo(px, py, line, color, alpha);
+            }
+        }
+
+        /// <summary>沿矩形四边顺时针滚动的虚线。</summary>
+        internal void Dashes(float x, float y, float width, float height, float dash, float gap, float offset, float line, Color32 color)
+        {
+            float period = dash + gap;
+            for (int side = 0; side < 4; side++)
+            {
+                float length = side % 2 == 0 ? width : height;
+                for (float at = Mathf.Repeat(offset, period) - period; at < length; at += period)
+                {
+                    float from = Mathf.Max(0, at), to = Mathf.Min(length, at + dash);
+                    if (from >= to)
+                        continue;
+                    switch (side)
+                    {
+                        case 0: Line(x + from, y, x + to, y, line, color, 1); break;
+                        case 1: Line(x + width, y + from, x + width, y + to, line, color, 1); break;
+                        case 2: Line(x + width - from, y + height, x + width - to, y + height, line, color, 1); break;
+                        default: Line(x, y + height - from, x, y + height - to, line, color, 1); break;
+                    }
+                }
+                offset -= length;
+            }
+        }
+
+        private static (float X, float Y) Corner(float x, float y, float width, float height, float radius, int index, int steps)
+        {
+            int corner = index / (steps + 1);
+            float angle = Mathf.PI + (corner + index % (steps + 1) / (float)steps) * Mathf.PI / 2;
+            float cx = corner is 0 or 3 ? x + radius : x + width - radius, cy = corner < 2 ? y + radius : y + height - radius;
+            return (cx + Mathf.Cos(angle) * radius, cy + Mathf.Sin(angle) * radius);
+        }
+
+        private static Vector2 CellCenter(MergeToolSprite sprite) =>
+            new(((int)sprite % COLUMNS + 0.5f) / COLUMNS, 1 - ((int)sprite / COLUMNS + 0.5f) / COLUMNS);
+
+        private static Color32 Fade(Color32 color, float alpha)
+        {
+            color.a = (byte)(color.a * Mathf.Clamp01(alpha));
+            return color;
+        }
+
+        private void Add(float x, float y, float u, float v, Color32 color)
+        {
+            m_vertices.Add(new Vector3(x, -y));
+            m_uvs.Add(new Vector2(u, v));
+            m_colors.Add(color);
+        }
+
+        private void Quad(int a, int b, int c, int d)
+        {
+            Triangle(a, b, c);
+            Triangle(a, c, d);
+        }
+
+        private void Triangle(int a, int b, int c)
+        {
+            m_triangles.Add(a);
+            m_triangles.Add(b);
+            m_triangles.Add(c);
+        }
+    }
+}

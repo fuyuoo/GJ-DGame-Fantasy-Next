@@ -57,6 +57,10 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/PerfRecordFlow.cs" Link="Client/PerfRecordFlow.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/PerfRecordBoard.cs" Link="Client/PerfRecordBoard.cs" />
     <Compile Include="../GameServer/Tools/InviteDeploy/LubanRowWriter.cs" Link="Luban/LubanRowWriter.cs" />
+    <!-- 道具表现的排期与样片局面：只依赖基础类库。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolWindPlan.cs" Link="Client/MergeToolWindPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolMagnetPlan.cs" Link="Client/MergeToolMagnetPlan.cs" />
+    <Compile Include="../GameUnity/Assets/Tests/PlayMode/MergeToolSampleData.cs" Link="MergeToolSampleData.cs" />
     <!-- 局面查找与 PlayMode 用例、Headless 是同一份。 -->
     <Compile Include="../GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs" Link="ProductionStepPicker.cs" />
   </ItemGroup>
