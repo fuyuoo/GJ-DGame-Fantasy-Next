@@ -158,6 +158,8 @@ namespace GameLogic
                 idle.transform.SetAsFirstSibling();
             }
             idle.Show(m_idleMotion, kind);
+            // 棋子拿起时已经按手势参数放大，道具另有自己的大小。
+            idle.transform.localScale = Vector3.one * (m_dragging ? MergeToolIdleMotion.LiftOf(kind) / m_dragConfig.LiftScale : 1f);
         }
 
         /// <summary>建格时按行列设置音乐图案，四角只翻转底板，图案、天数和奖励保持正向。</summary>
@@ -514,8 +516,8 @@ namespace GameLogic
             StopSettle();
             m_iconBounce?.Kill();
             m_dragging = true;
-            ShowIdle();
             m_dragConfig = config;
+            ShowIdle();
             m_dragVelocity = Vector2.zero;
             m_canvasGroup.blocksRaycasts = false;
             AttachFly(flyLayer);

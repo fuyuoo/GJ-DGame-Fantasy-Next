@@ -16,6 +16,9 @@ namespace GameLogic
         private const float RING_FILL = 0.88f;
         private const float CELL = MergeToolWindPlan.CELL;
 
+        // 白色和奶油色的粒子不转金。粒子的颜色读不回来（见 Emit），发射时给它们这一点纵深作记号，画面上看不出。
+        private const float KEEP_COLOR_Z = 0.01f;
+
         private static readonly Color32 s_cream = new(255, 251, 226, 255);
 
         [SerializeField] private ParticleSystem m_glow;
@@ -103,14 +106,11 @@ namespace GameLogic
                 int count = system.GetParticles(m_particles);
                 for (int i = 0; i < count; i++)
                 {
-                    var color = m_particles[i].startColor;
-                    if (!Same(color, s_white) && !Same(color, s_cream))
+                    if (m_particles[i].position.z == 0)
                         m_particles[i].startColor = s_gold;
                 }
                 system.SetParticles(m_particles, count);
             }
-
-            static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
         }
 
         /// <summary>停下并清掉全部粒子。</summary>
@@ -121,20 +121,27 @@ namespace GameLogic
         }
 
         // 位移按 1 − (1 − t)³ 走完：初速是平均速度，速度倍率曲线在各系统的 Velocity over Lifetime 上。
+        // 安装包 b3-a1 裁掉了 EmitParams 的全部赋值、Particle.rotation 和读 startColor，所以自己填好整颗粒子，用旧的 Emit(Particle) 发。
         private static void Emit(ParticleSystem system, Vector2 position, Vector2 travel, float size, float angle, Color32 color, float seconds)
         {
-            var parameters = new ParticleSystem.EmitParams
+            bool keepColor = Same(color, s_white) || Same(color, s_cream);
+            var particle = new ParticleSystem.Particle
             {
-                position = new Vector3(position.x, -position.y),
+                position = new Vector3(position.x, -position.y, keepColor ? KEEP_COLOR_Z : 0),
                 velocity = new Vector3(travel.x, -travel.y) / seconds,
                 startLifetime = seconds,
+                remainingLifetime = seconds,
                 startSize = size,
-                rotation = angle * Mathf.Rad2Deg,
+                rotation3D = new Vector3(0, 0, angle * Mathf.Rad2Deg),
                 startColor = color
             };
-            system.Emit(parameters, 1);
+#pragma warning disable CS0618
+            system.Emit(particle);
+#pragma warning restore CS0618
             // 粒子由 UIParticle 每帧推进；发射会让系统自己也播起来，不停下就多走一帧，连着迸发时越走越快。
             system.Pause(false);
+
+            static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
         }
     }
 }

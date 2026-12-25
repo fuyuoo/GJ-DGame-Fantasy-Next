@@ -213,6 +213,10 @@ namespace GameLogic
         /// <summary>有整段表现要求推迟可交付反馈（见 <see cref="IMergeStage.DelaysDeliverable"/>）。</summary>
         public bool DelaysDeliverable => m_tasks.Exists(task => task.Stage is { DelaysDeliverable: true });
 
+        /// <summary>推迟可交付反馈的整段表现正在给这张订单补件（蝴蝶补件）。</summary>
+        public bool Fills(int orderId) => m_tasks.Exists(task => task.Stage is { DelaysDeliverable: true } &&
+            Array.Exists(task.Events, item => item.Kind == MergeEventKind.ButterflyFilled && item.FilledOrderId == orderId));
+
         /// <summary>还没落地的临时奖励仓件数。</summary>
         public int PendingDepot { get; private set; }
 
