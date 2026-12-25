@@ -6321,5 +6321,13 @@
       "没有匹配的订单材料，已保留道具",
       "No matching order items. Tool kept"
     ]
+  },
+  {
+    "ID": 51000869,
+    "ArgNum": 0,
+    "Content": [
+      "升级！",
+      "Upgrade!"
+    ]
   }
 ]
