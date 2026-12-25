@@ -163,6 +163,19 @@ namespace GameLogic
         public bool Contains(Vector2 screenPoint, Camera camera) =>
             RectTransformUtility.RectangleContainsScreenPoint(m_scroll.viewport, screenPoint, camera);
 
+        /// <summary>屏幕上这一点的订单卡的订单 ID，没有为 0；只认卡片在视口里露出的部分。</summary>
+        public int OrderAt(Vector2 screenPoint, Camera camera)
+        {
+            if (!Contains(screenPoint, camera))
+                return 0;
+            foreach (var pair in m_cards)
+            {
+                if (RectTransformUtility.RectangleContainsScreenPoint(pair.Value.Body, screenPoint, camera))
+                    return pair.Key;
+            }
+            return 0;
+        }
+
         /// <summary>玩家按住了订单栏：滑向引导目标的就地停下，让给手指。订单刚备齐时回到最前的那种滑动不受影响。</summary>
         public void StopSlide() => m_slide?.Kill();
 

@@ -124,8 +124,8 @@ namespace GameLogic
             var bag = new MergeBagButton((RectTransform)m_btnBag.transform, m_imgBagDoor, m_icons.Get(MergeBagButton.DOOR_OPEN),
                 m_goBagDropReady, m_goBagStore);
             m_backpackData = new MergeBackpackData { ViewLogic = m_viewLogic, BagButton = bag.Rect, Opened = bag.SetBackpackOpen };
-            m_grid = new MergeBoardGrid(this, m_rectBoard, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
-                m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
+            m_grid = new MergeBoardGrid(this, m_rectBoard, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_orderBar.OrderAt,
+                m_viewLogic, m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
             var resourceTargets = new Dictionary<RewardType, Transform>
             {
                 [RewardType.Stamina] = m_tfEnergyImg,

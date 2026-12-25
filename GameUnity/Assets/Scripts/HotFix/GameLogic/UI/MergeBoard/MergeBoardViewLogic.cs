@@ -142,6 +142,10 @@ namespace GameLogic
         private const int TEXT_TOOL_WAIT = 51000809;
         private const int TEXT_STYLER_SELECTED = 51000810;
         private const int TEXT_MAGNET_SELECTED = 51000811;
+        private const int TEXT_BUTTERFLY_NO_MISSING = 51000865;
+        private const int TEXT_BUTTERFLY_NO_MERGE_MATERIAL = 51000866;
+        private const int TEXT_BUTTERFLY_NO_AREA = 51000867;
+        private const int TEXT_BUTTERFLY_NO_MATERIAL = 51000868;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -945,7 +949,7 @@ namespace GameLogic
         /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
         /// 返回这次点按是否有效（棋盘可浏览且格子在棋盘内），界面只给有效的点按播点击反馈。
         /// 开局教学期间有棋子的格子只能点教学的两格，先后点选两格就是合成。
-        /// 选中磁铁后点别的棋子是使用（<see cref="TapsMagnet"/>），没有点击反馈，返回假。
+        /// 点蝴蝶发夹（<see cref="TapsButterfly"/>）、选中磁铁后点别的棋子（<see cref="TapsMagnet"/>）是使用，没有点击反馈，返回假。
         /// </summary>
         public bool Tap(int cell)
         {
@@ -966,10 +970,11 @@ namespace GameLogic
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
             ClearNotice();
             var now = m_session.Project();
-            if (TapsMagnet(now, cell))
+            int user = TapsButterfly(now, cell) ? SelectedTool(now) ?? cell : TapsMagnet(now, cell) ? m_shown.Selected : -1;
+            if (user >= 0)
             {
-                var aim = new MergeToolAim(m_session.Rules, m_texts, m_shown.Selected, now.Cells[m_shown.Selected]);
-                aim.MoveTo(cell, m_session.State, m_session.Project, 0);
+                var aim = new MergeToolAim(m_session.Rules, m_texts, user, now.Cells[user]);
+                aim.TapOn(cell, m_session.State, m_session.Project);
                 UseTool(aim);
                 return false;
             }
@@ -997,6 +1002,18 @@ namespace GameLogic
             return true;
         }
 
+        /// <summary>点到蝴蝶发夹：先选中了另一件道具时两件组合，否则直接使用。不可操作时照常选中。</summary>
+        private bool TapsButterfly(IMergeQuery now, int cell) => CanInteract && m_shown.ShowsLogic(now, cell) &&
+            now.States[cell] == CellState.Normal && now.Cells[cell] == m_session.Rules.Tools.Butterfly.PieceId;
+
+        /// <summary>选中的道具棋子所在的格，选中的不是道具时为空。</summary>
+        private int? SelectedTool(IMergeQuery now)
+        {
+            int selected = m_shown.Selected;
+            return selected >= 0 && m_shown.ShowsLogic(now, selected) && now.States[selected] == CellState.Normal &&
+                m_session.Rules.Pieces[now.Cells[selected]].Kind == PieceKind.Tool ? selected : null;
+        }
+
         /// <summary>先选中了磁铁再点别的棋子，或先选中了造型机再点磁铁：点选等于拖过去松手。</summary>
         private bool TapsMagnet(IMergeQuery now, int cell)
         {
@@ -1021,25 +1038,34 @@ namespace GameLogic
         {
             var now = m_session.Project();
             int piece = now.Cells[cell];
+            var tools = m_session.Rules.Tools;
             ToolAim = now.States[cell] == CellState.Normal && piece != 0 &&
-                (piece == m_session.Rules.Tools.StylerPieceId || piece == m_session.Rules.Tools.MagnetPieceId)
+                (piece == tools.StylerPieceId || piece == tools.MagnetPieceId || piece == tools.Butterfly.PieceId)
                 ? new MergeToolAim(m_session.Rules, m_texts, cell, piece) : null;
             return ToolAim != null;
         }
 
-        /// <summary>拿着的道具移到 <paramref name="target"/> 格上，不在棋盘上为 -1；不提交任何指令。</summary>
-        public void AimTool(int target, double time) => ToolAim?.MoveTo(target, m_session.State, m_session.Project, time);
+        /// <summary>
+        /// 拿着的道具移到 <paramref name="target"/> 格上，不在棋盘上为 -1；不提交任何指令。
+        /// <paramref name="orderId"/> 是手指下面的订单卡，没有为 <see cref="MergeCommand.AnyOrder"/>；不在订单栏里的订单（候场）不算落点。
+        /// </summary>
+        public void AimTool(int target, double time, int orderId = MergeCommand.AnyOrder)
+        {
+            bool onBar = orderId != MergeCommand.AnyOrder && m_data.Orders.Exists(order => order.OrderId == orderId);
+            ToolAim?.MoveTo(target, m_session.State, m_session.Project, time, onBar ? orderId : MergeCommand.AnyOrder);
+        }
 
         /// <summary>造型机停在另一台上的计时，<paramref name="holdSeconds"/> 是合为一体要停的秒数。</summary>
         public void HoldTool(double time, float holdSeconds) => ToolAim?.Hold(time, holdSeconds);
 
         /// <summary>
-        /// 拿着的道具在 <paramref name="target"/> 格松手：有效果就提交，返回是否用掉。盘外、磁铁放回原格时什么也不发生；
+        /// 拿着的道具在 <paramref name="target"/> 格或订单卡 <paramref name="orderId"/> 上松手（参数同 <see cref="AimTool"/>）：
+        /// 有效果就提交，返回是否用掉。没有落点、磁铁或发夹放回原格时什么也不发生；
         /// 别的表现还在播、没有效果时不提交，只提示。
         /// </summary>
-        public bool DropTool(int target, double time)
+        public bool DropTool(int target, double time, int orderId = MergeCommand.AnyOrder)
         {
-            AimTool(target, time);
+            AimTool(target, time, orderId);
             var aim = ToolAim;
             ReleaseTool();
             return aim is { Plan: not null } && UseTool(aim);
@@ -1052,21 +1078,35 @@ namespace GameLogic
         {
             if (!CanInteract)
                 return false;
-            bool magnetic = MergeToolAim.Magnetic(aim.Plan.Effect);
-            // 磁铁用没用成都取消选中，免得下一次点选误用。
-            if (magnetic && m_shown.Selected >= 0)
-            {
-                m_shown.Selected = -1;
-                Refresh();
-            }
+            bool magnetic = MergeToolAim.Magnetic(aim.Plan.Effect), winged = MergeToolAim.Winged(aim.Plan.Effect);
             int tip = !m_queue.Idle ? TEXT_TOOL_WAIT
                 : aim.Plan.Effective ? 0
+                : winged ? ButterflyTip(aim.Plan.Rejection)
                 : magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT;
+            // 磁铁和发夹用没用成都取消选中，免得下一次点选误用；发夹没用成时改为选中它，看得到名称和说明。
+            if (magnetic || winged)
+            {
+                bool keeps = tip != 0 && m_session.State.Cells[aim.Source] == m_session.Rules.Tools.Butterfly.PieceId;
+                int selected = keeps ? aim.Source : -1;
+                if (m_shown.Selected != selected)
+                {
+                    m_shown.Selected = selected;
+                    Refresh();
+                }
+            }
             if (tip == 0)
                 return Submit(aim.Command);
             m_view.ShowTip(m_texts.Text(tip));
             return false;
         }
+
+        private static int ButterflyTip(MergeRejection rejection) => rejection switch
+        {
+            MergeRejection.ToolNoMissing => TEXT_BUTTERFLY_NO_MISSING,
+            MergeRejection.ToolNoMergeMaterial => TEXT_BUTTERFLY_NO_MERGE_MATERIAL,
+            MergeRejection.ToolNoWindArea => TEXT_BUTTERFLY_NO_AREA,
+            _ => TEXT_BUTTERFLY_NO_MATERIAL
+        };
 
         /// <summary>一次戳破的目标和回调。弹窗保留这次请求，迟到的回调不能操作下一个目标。</summary>
         public sealed class BubbleConfirmation
