@@ -152,9 +152,6 @@ namespace GameLogic
         {
             var product = m_butterfly.Wind.Products[index];
             var fill = m_butterfly.Fills[index];
-            // 仓里还没有棋子时入口是收起的，起飞时让它先出现。
-            if (fill.Cell < 0 && ButterflyReached(product.Send, t))
-                m_orders?.ShowDepotIncoming();
             if (t <= product.Send || t >= product.Land)
                 return;
             float k = Step(product.Send, product.Land, t), bend = Mathf.Sin(Mathf.PI * k);
