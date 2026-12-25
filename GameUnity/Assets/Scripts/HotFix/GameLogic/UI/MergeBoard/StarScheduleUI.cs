@@ -542,7 +542,7 @@ namespace GameLogic
 
         Texture2D GetPrint(SchedulePhoto record, MergeScheduleConfig row)
         {
-            var image = m_prints.Find(record);
+            var image = m_prints.Of(record);
             if (image != null) return image;
             var plate = m_assets.Get(row.Photo);
             if (plate == null) return null;

@@ -90,7 +90,7 @@ namespace GameLogic
                     continue;
                 }
                 m_slots[i].ShowPhoto(Row(photo), day == state.Day);
-                var print = m_host.Prints.Find(photo);
+                var print = m_host.Prints.Of(photo);
                 m_slots[i].ShowPrint(print);
                 if (print == null) m_unprinted[day] = photo;
             }

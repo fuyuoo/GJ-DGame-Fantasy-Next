@@ -12,7 +12,7 @@ namespace GameLogic
         private readonly Dictionary<int, (SchedulePhoto Record, Texture2D Image)> m_images = new();
 
         /// <summary>这张照片的成片，没有合成过为空。</summary>
-        public Texture2D Find(SchedulePhoto record) =>
+        public Texture2D Of(SchedulePhoto record) =>
             m_images.TryGetValue(record.Day, out var print) && print.Record.Equals(record) ? print.Image : null;
 
         public void Add(SchedulePhoto record, Texture2D image)
