@@ -372,8 +372,10 @@ public sealed partial class OfflineMergeBoardTests
                 yield return null;
             yield return WaitForIdle();
             var cards = OrderCards();
+            // 第一次显示的角色在工作线程解析骨骼，途中已借出、还没有节点。
+            yield return WaitFor(() => baseline.Keys.Sum(SkeletonDataRefs) == baseline.Values.Sum() + SceneOrderRoles().Length,
+                $"{what}：横滑到 {position} 后引用 = 角色节点数", 5);
             Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(cards.Length), $"{what}：角色节点不多于订单卡");
-            AssertOrderRoleRefs(baseline, SceneOrderRoles().Length, $"{what}：横滑到 {position} 后引用 = 角色节点数");
         }
     }
 
