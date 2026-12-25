@@ -44,6 +44,8 @@ namespace GameLogic
         private MergeOrderBadge[] m_orderBadges = Array.Empty<MergeOrderBadge>();
         private int m_columns;
         private int m_selected = -1;
+        // 这次拿起的棋子跟着手指走。
+        private bool m_floating;
         // 拖动中最后的原始指针（屏幕坐标）、相机和最上层射线命中：状态变化时按它重新求合成提示。
         private Vector2 m_pointerPosition;
         private Camera m_pointerCamera;
@@ -87,11 +89,14 @@ namespace GameLogic
         /// <summary>已创建的格子数；第一次显示前为 0。</summary>
         public int CellCount => m_cells.Count;
 
+        /// <summary>拿起后跟手的棋子所在的格子，没有为 -1；不跟手的手势（<see cref="MergeBoardViewLogic.Floats"/>）也是 -1。</summary>
+        public int LiftedCell => m_pointer.Lifted && m_floating ? m_pointer.Cell : -1;
+
         /// <summary>每帧推进拿起棋子的跟手平滑（不受时间缩放影响）。</summary>
         public void Tick(float unscaledDeltaTime)
         {
-            if (m_pointer.Lifted)
-                m_cells[m_pointer.Cell].FollowDrag(unscaledDeltaTime);
+            if (LiftedCell >= 0)
+                m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
         }
 
         /// <summary>切后台或恢复快照时，中断未松手的手势并收起格子和背包按钮的一次性特效。</summary>
@@ -141,7 +146,7 @@ namespace GameLogic
             if (m_columns != data.Width || m_cells.Count != cells.Length)
                 CreateCells(data.Width, cells.Length);
 
-            int lifted = m_pointer.Lifted ? m_pointer.Cell : -1;
+            int lifted = LiftedCell;
             for (int i = 0; i < cells.Length; i++)
             {
                 if (cells[i] != m_shownCells[i])
@@ -173,7 +178,7 @@ namespace GameLogic
         /// </summary>
         private void ShowOrderBadges()
         {
-            int lifted = m_pointer.Lifted ? m_pointer.Cell : -1;
+            int lifted = LiftedCell;
             for (int i = 0; i < m_orderBadges.Length; i++)
             {
                 var badge = i == lifted ? MergeOrderBadge.None : m_orderBadges[i];
@@ -222,7 +227,7 @@ namespace GameLogic
         /// <summary>选中框移到选中的格子上并呼吸缩放；拿起棋子后不显示。</summary>
         private void ShowSelection(int selected)
         {
-            bool visible = selected >= 0 && selected < m_cells.Count && !m_pointer.Lifted;
+            bool visible = selected >= 0 && selected < m_cells.Count && LiftedCell < 0;
             if (visible && (selected != m_selected || !m_tfChoose.gameObject.activeSelf))
             {
                 // 格子由布局组件排位，先排好再取位置。
@@ -319,11 +324,15 @@ namespace GameLogic
             var step = m_pointer.Move(pointer.pointerId, pointer.position.x, pointer.position.y);
             if (step == MergePointerStep.Lifted)
             {
-                ShowSelection(m_selected);
-                ShowOrderBadges();
-                cell.BeginDrag(m_tfFly, BoardGestureConfigMgr.Instance.Config);
+                m_floating = m_viewLogic.Floats(m_pointer.Cell);
+                if (m_floating)
+                {
+                    ShowSelection(m_selected);
+                    ShowOrderBadges();
+                    cell.BeginDrag(m_tfFly, BoardGestureConfigMgr.Instance.Config);
+                }
             }
-            if (step is not (MergePointerStep.Lifted or MergePointerStep.Dragged))
+            if (step is not (MergePointerStep.Lifted or MergePointerStep.Dragged) || !m_floating)
                 return;
 
             m_pointerPosition = pointer.position;
@@ -360,8 +369,8 @@ namespace GameLogic
         /// </summary>
         public void CancelGesture()
         {
-            if (m_pointer.Lifted)
-                m_cells[m_pointer.Cell].ReturnHome();
+            if (LiftedCell >= 0)
+                m_cells[LiftedCell].ReturnHome();
             m_pointer.Cancel();
             ShowOrderBadges();
             HideDragHint();
@@ -375,7 +384,7 @@ namespace GameLogic
         private void RefreshMergeHint()
         {
             int target = -1;
-            var zone = m_pointer.Lifted ? Zone(m_pointerTop, m_pointerPosition, m_pointerCamera) : DropZone.Blocked;
+            var zone = LiftedCell >= 0 ? Zone(m_pointerTop, m_pointerPosition, m_pointerCamera) : DropZone.Blocked;
             if (zone == DropZone.Board)
             {
                 target = Snap(m_pointer.Cell, m_pointerPosition, m_pointerCamera, out bool merge);
@@ -437,6 +446,7 @@ namespace GameLogic
         /// 移动、交换立即兑现，棋子从松手前的可见位置收拢到新格（交换时另一枚从它原来的可见位置收拢）；
         /// 没有落点、被拒或入包失败时只有源棋子收拢回原格；合成和入包成功时源棋子直接回到原格，结果由表现播放。
         /// 入包成功时背包按钮播一次存入光效（不进表现队列），被拒时只有原提示。
+        /// 不跟手的手势（开局教学的半遮罩格）没有棋子要收拢，只在能合成时提交。
         /// </summary>
         private void OnDrop(int source, PointerEventData pointer)
         {
@@ -448,7 +458,16 @@ namespace GameLogic
             var camera = pointer.pressEventCamera;
             void Back() => dragged.SettleFrom(visible, m_tfFly, config);
 
-            switch (Zone(pointer.pointerCurrentRaycast.gameObject, pointer.position, camera))
+            var zone = Zone(pointer.pointerCurrentRaycast.gameObject, pointer.position, camera);
+            if (!m_floating)
+            {
+                // 棋子没有离开原位：落在能合成的格子上就提交，其余什么也不发生。
+                if (zone == DropZone.Board && Snap(source, pointer.position, camera, out bool merges) is var other && merges)
+                    m_viewLogic.Drag(source, other);
+                return;
+            }
+
+            switch (zone)
             {
                 case DropZone.Blocked:
                     Back();

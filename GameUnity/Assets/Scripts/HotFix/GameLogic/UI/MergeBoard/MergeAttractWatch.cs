@@ -33,6 +33,9 @@ namespace GameLogic
             m_merges = merges;
         }
 
+        /// <summary>有一对在播，从开始到下一次检查；中间的尾停也算。</summary>
+        public bool Playing => m_playing != null;
+
         /// <summary>累计一帧；满 <paramref name="interval"/> 秒时清零并返回真，由界面逻辑接着调 <see cref="Check"/>。</summary>
         public bool Advance(float deltaSeconds, float interval)
         {
@@ -100,6 +103,20 @@ namespace GameLogic
             m_cursor = index + 1;
             m_playing = pairs[index];
             m_view.PlayAttract(pairs[index].First, pairs[index].Second);
+        }
+
+        /// <summary>一次检查，只播引导正在教的这一对（顺序不限）；它现在不能合成（如格子在播表现）时停播。不动游标。</summary>
+        public void PlayOnly(IMergeQuery now, int from, int to)
+        {
+            if (!Merges(now, from, to))
+            {
+                Stop(false);
+                return;
+            }
+
+            var pair = (First: Math.Min(from, to), Second: Math.Max(from, to));
+            m_playing = pair;
+            m_view.PlayAttract(pair.First, pair.Second);
         }
 
         /// <summary>状态变了：在播的一对不再成立时停掉，仍成立时不打断。</summary>

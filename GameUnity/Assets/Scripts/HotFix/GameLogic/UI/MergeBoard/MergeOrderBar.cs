@@ -55,7 +55,7 @@ namespace GameLogic
         private readonly MergeOrderBarCell m_depot;
         private readonly CancellationToken m_destroyToken;
         private readonly Action<int> m_deliver;
-        private readonly Action<int> m_openRequirement;
+        private readonly Action<int, int> m_openRequirement;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
         private readonly MergeOrderBarCell m_progress;
@@ -70,6 +70,10 @@ namespace GameLogic
         // 临时奖励仓入口和进度卡上次排到的位置，见 Place。
         private float m_depotX = float.NaN;
         private float m_progressX = float.NaN;
+        // 第一张订单排到的位置。
+        private float m_firstCardX;
+        // 滑向引导目标的补间，还没滑过时为空；播完或被中断后再停它无效。
+        private Tween m_slide;
         private bool m_rendered;
         // 上一次显示的数据，“将到”时按它重新排位。
         private MergeBoardViewData m_last;
@@ -84,9 +88,9 @@ namespace GameLogic
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
         /// <param name="tapProgress">点进度卡，去向由界面逻辑按进度卡状态决定。</param>
-        /// <param name="openRequirement">点订单卡的需求图标，参数是需求棋子 ID（打开详情页）。</param>
+        /// <param name="openRequirement">点订单卡的需求图标，参数是订单 ID 和需求棋子 ID（打开详情页）。</param>
         public MergeOrderBar(UIBase owner, GameObject template, ScrollRect scroll, RectTransform content, CancellationToken destroyToken,
-            Action claimReward, Action<int> deliver, Action tapProgress, Action<int> openRequirement)
+            Action claimReward, Action<int> deliver, Action tapProgress, Action<int, int> openRequirement)
         {
             m_owner = owner;
             m_template = owner.CreateWidget<MergeOrderBarCell>(template);
@@ -117,6 +121,72 @@ namespace GameLogic
 
         /// <summary>订单卡的位置：交付的棋子飞向它，完成时它弹一下再缩小。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
+
+        /// <summary>引导目标在订单栏里的节点：整张卡、交付按钮、第一项需求、仓入口或进度卡。订单不在栏里时为空，节点可能没有显示。</summary>
+        public RectTransform GuideNode(MergeGuideTarget target)
+        {
+            switch (target.Kind)
+            {
+                case MergeGuideTargetKind.Depot:
+                    return m_depot.DepotButton;
+                case MergeGuideTargetKind.ProgressCard:
+                    return m_progress.ProgressCard;
+            }
+            if (!m_cards.TryGetValue(target.Id, out var card))
+                return null;
+            return target.Kind switch
+            {
+                MergeGuideTargetKind.OrderDeliver => card.Widget.DeliverButton,
+                MergeGuideTargetKind.OrderNeed => card.Widget.Requirements[0].rectTransform,
+                _ => card.Body
+            };
+        }
+
+        /// <summary>订单栏正在滑动：自动滑动、惯性或订单卡补位还没结束。</summary>
+        public bool Sliding
+        {
+            get
+            {
+                // 按住再松手后，ScrollRect 会留着一个接近 0 的速度不清掉。
+                if (Mathf.Abs(m_scroll.velocity.x) >= 1f || DOTween.IsTweening(m_content))
+                    return true;
+                foreach (var card in m_cards.Values)
+                {
+                    if (DOTween.IsTweening(card.Cell))
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>屏幕上的这一点落在订单栏里。</summary>
+        public bool Contains(Vector2 screenPoint, Camera camera) =>
+            RectTransformUtility.RectangleContainsScreenPoint(m_scroll.viewport, screenPoint, camera);
+
+        /// <summary>玩家按住了订单栏：滑向引导目标的就地停下，让给手指。订单刚备齐时回到最前的那种滑动不受影响。</summary>
+        public void StopSlide() => m_slide?.Kill();
+
+        /// <summary>
+        /// 滑到引导目标：订单滑到第一张订单平时的位置，临时奖励仓和进度卡滑回最前（策划版 scrollOrders）。已经在位时不动。
+        /// </summary>
+        public void SlideTo(MergeGuideTarget target, float seconds, Ease ease)
+        {
+            float offset = m_cards.TryGetValue(target.Id, out var card) ? card.X - m_firstCardX : 0f;
+            float to = -Mathf.Clamp(offset, 0f, Mathf.Max(0f, m_content.rect.width - m_scroll.viewport.rect.width));
+            if (Mathf.Abs(to - m_content.anchoredPosition.x) <= 1f)
+                return;
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+        }
+
+        /// <summary>只有订单 <paramref name="orderId"/> 整张卡都能点开详情，为空时都只有需求图标能点。</summary>
+        public void OpenWholeCard(int? orderId)
+        {
+            foreach (var pair in m_cards)
+                pair.Value.Widget.SetWholeClick(pair.Key == orderId);
+        }
+
         /// <summary>数据里各订单卡的根节点，按订单顺序；不在栏里的订单跳过。开局入场缩放它们。</summary>
         public List<RectTransform> CardBodies(MergeBoardViewData data)
         {
@@ -245,6 +315,7 @@ namespace GameLogic
                 x += PROGRESS_WIDTH + 4f;
             }
 
+            m_firstCardX = x;
             int entering = 0;
             bool scrollToFront = false;
             // 这次重算里刚变为可交付或交付刚被接受的卡：排位定下后，本次自动排位途中进入视口的让角色笑一次。
@@ -393,8 +464,8 @@ namespace GameLogic
         private Card CreateCard(MergeOrderViewData order, bool showHeartReward)
         {
             var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH);
-            int index = order.Index;
-            cell.OpenCard(() => m_deliver(index), m_openRequirement, showHeartReward);
+            int index = order.Index, orderId = order.OrderId;
+            cell.OpenCard(() => m_deliver(index), piece => m_openRequirement(orderId, piece), showHeartReward);
             return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
         }
 

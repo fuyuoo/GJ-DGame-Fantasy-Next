@@ -15,7 +15,7 @@ namespace GameLogic
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
-    /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，
+    /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，引导画面在 <see cref="MergeBoardGuide"/>（接线在 <c>MergeBoardUI.Guide.cs</c>），
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
     /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
     /// </summary>
@@ -100,7 +100,8 @@ namespace GameLogic
                 RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown,
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
-            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig());
+            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig(),
+                CreateGuideWatch(session));
             // 链卡同步取订单底图。先缓存两种共用底图，避免同帧棋盘格的异步 SetSprite 尚未完成时重复注册。
             m_icons.Get(MergeOrderBar.ORDER_PARTIAL);
             m_icons.Get(MergeOrderBar.ORDER_READY);
@@ -116,7 +117,7 @@ namespace GameLogic
             };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderScroll.GetComponent<ScrollRect>(), m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
-                TapOrderProgress, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
+                TapOrderProgress, m_viewLogic.OpenOrderDetail);
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
                 m_rectOrderScroll, m_rectScenery,
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
@@ -349,8 +350,12 @@ namespace GameLogic
                 SetConfirmClear(false);
                 return;
             }
-            if (m_confirmClear)
-                m_offline.Clear();
+            // 引导记录跟着这份进度一起清，再按没有记录重新判断。
+            if (m_confirmClear && m_offline.Clear())
+            {
+                m_guideWatch.Records.Clear();
+                m_viewLogic.Refresh();
+            }
             SetConfirmClear(!m_confirmClear);
         }
 
@@ -369,8 +374,16 @@ namespace GameLogic
         {
             SortTopBar();
             m_intro.Keep();
-            m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle);
+            if (m_guideWatch != null)
+            {
+                m_guideWatch.Enabled = m_guideSave.GuideOn;
+                WatchPointer();
+                if (m_guideWatch.HandsOpen)
+                    WatchOrderBar();
+            }
+            m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
+            UpdateGuide(Time.unscaledDeltaTime);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -456,12 +469,19 @@ namespace GameLogic
         }
 
         // 前台可见：没被全屏窗口盖住、应用没切到后台；自然恢复只在这期间判断。
-        private void ShowForeground() => m_viewLogic?.SetForeground(base.Visible && !m_paused);
+        private void ShowForeground()
+        {
+            bool foreground = base.Visible && !m_paused;
+            if (!foreground)
+                ReleasePointer();
+            m_viewLogic?.SetForeground(foreground);
+        }
 
         // 棋盘格和订单栏自己按差异更新；顶栏和信息栏直接设值，UGUI 的 Text.text 与 SetActive 在值不变时不改节点。
         void IMergeBoardView.Render(MergeBoardViewData data)
         {
             m_viewData = data;
+            m_railFrame = -1;
             m_staminaPopup.Changed?.Invoke(data);
             m_shopData.Changed?.Invoke(data);
             m_progressPopup.Changed?.Invoke(data.ProgressPopup);
@@ -475,10 +495,6 @@ namespace GameLogic
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
             m_goStaminaCountdown.SetActive(data.StaminaCountdown >= 0);
             ShowStaminaCountdown(data.StaminaCountdown);
-            // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
-            // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
-            m_goActions.SetActive(data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
-                                  data.CanDelete || data.CanUndo);
             m_btnSell.gameObject.SetActive(data.CanSell);
             m_btnDelete.gameObject.SetActive(data.CanDelete);
             m_btnUndo.gameObject.SetActive(data.CanUndo);
@@ -500,17 +516,35 @@ namespace GameLogic
             RefreshDiaryPreview(data);
             m_intro.Keep();
 
-            // 来源信息栏在没有选中时是空的。
-            m_goInfoTitle.SetActive(!string.IsNullOrEmpty(data.Title));
-            m_btnPieceDetail.gameObject.SetActive(data.DetailPiece != 0);
-            m_textInfoTitle.text = data.Title;
-            m_textFeedback.text = data.Description;
+            ShowInfoBar(data);
             m_textBagCount.text = MergeBagButton.CountText(data.BagCount, data.BagCapacity);
             if (m_offline != null)
                 SetConfirmClear(m_confirmClear);
             m_btnRetry.gameObject.SetActive(data.CanRetry);
             if (data.CanRetry)
                 m_textBoardRetry.text = G.R(TEXT_RETRY);
+        }
+
+        /// <summary>
+        /// 信息栏的标题、说明和按钮组显隐；引导有短句时只显示短句，选中棋子时可能只换掉说明。随引导出现和收起，不必等整体重算。
+        /// </summary>
+        private void ShowInfoBar(MergeBoardViewData data)
+        {
+            m_guideNote = m_viewLogic.GuideNote;
+            m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
+            bool noted = m_guideNote != null;
+            // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
+            // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
+            m_goActions.SetActive(!noted && (data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
+                                             data.CanDelete || data.CanUndo));
+            // 来源信息栏在没有选中时是空的。
+            m_goInfoTitle.SetActive(!noted && !string.IsNullOrEmpty(data.Title));
+            m_btnPieceDetail.gameObject.SetActive(!noted && data.DetailPiece != 0);
+            m_textInfoTitle.text = data.Title;
+            m_textFeedback.gameObject.SetActive(!noted);
+            m_textFeedback.text = m_guideSelectedNote ?? data.Description;
+            m_textGuideNote.gameObject.SetActive(noted);
+            m_textGuideNote.text = m_guideNote;
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。

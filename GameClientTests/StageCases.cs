@@ -297,7 +297,7 @@ internal static class StageCases
         Check.Sequence(pieces, board.View.Data.Cells.Select(cell => cell.Piece), what);
 
     /// <summary>按受控时钟执行脚本的整段表现；时钟到点的步骤在 <see cref="Advance"/> 里按顺序执行。</summary>
-    private sealed class TimelineStage : IMergeStage
+    internal sealed class TimelineStage : IMergeStage
     {
         private int _next;
         private double _time;

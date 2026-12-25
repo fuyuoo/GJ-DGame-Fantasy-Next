@@ -36,6 +36,9 @@ namespace GameLogic
         private Vector2 m_diaryPlusPosition;
         private MergeOrderRequirement[] m_requirements;
         private MergeOrderReward[] m_rewards;
+        // 整张订单卡的触区和点击，见 SetWholeClick。
+        private EmptyGraph m_wholeHit;
+        private Button m_wholeButton;
         private ParticleSystem[] m_readyParticles;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
@@ -55,6 +58,15 @@ namespace GameLogic
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
+
+        /// <summary>订单卡的交付按钮（绿勾），不可交付时停用。</summary>
+        public RectTransform DeliverButton => (RectTransform)m_btnDeliver.transform;
+
+        /// <summary>临时奖励仓入口的按钮。</summary>
+        public RectTransform DepotButton => (RectTransform)m_btnDepot.transform;
+
+        /// <summary>进度卡。</summary>
+        public RectTransform ProgressCard => (RectTransform)m_goProgressCard.transform;
 
         /// <summary>订单卡的需求项，按模板顺序。</summary>
         public IReadOnlyList<MergeOrderRequirement> Requirements => m_requirements;
@@ -256,6 +268,24 @@ namespace GameLogic
             m_role = new MergeOrderRoleSpine(m_imgRole.rectTransform, m_imgRole.material);
             m_goOrderHeartReward.SetActive(showHeartReward);
             m_rectCard.gameObject.SetActive(true);
+        }
+
+        /// <summary>
+        /// 打开时，点订单卡上没有按钮的地方（角色、托盘、奖励）也打开第一项需求的详情，需求图标和交付按钮照旧；
+        /// 平时这些地方不接点击。第一次打开时才加触区。
+        /// </summary>
+        public void SetWholeClick(bool on)
+        {
+            if (m_wholeButton == null)
+            {
+                if (!on)
+                    return;
+                m_wholeHit = m_rectCard.gameObject.AddComponent<EmptyGraph>();
+                m_wholeButton = m_rectCard.gameObject.AddComponent<Button>();
+                m_wholeButton.transition = Selectable.Transition.None;
+                m_wholeButton.onClick.AddListener(m_requirements[0].Open);
+            }
+            m_wholeHit.enabled = m_wholeButton.enabled = on;
         }
 
         /// <summary>已为某一单请求过角色（加载中、已显示或失败）：订单栏据此只在卡片第一次进入视口时请求。</summary>

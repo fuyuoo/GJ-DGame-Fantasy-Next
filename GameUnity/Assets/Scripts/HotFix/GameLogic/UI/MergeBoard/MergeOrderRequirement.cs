@@ -31,6 +31,9 @@ namespace GameLogic
             m_goShopBadge.SetActive(shopBadge && !enough && !ready);
         }
 
-        private partial void OnClickIconBtn() => m_clicked(m_pieceId);
+        /// <summary>打开这项需求棋子的详情，和点它的图标一样。</summary>
+        public void Open() => m_clicked(m_pieceId);
+
+        private partial void OnClickIconBtn() => Open();
     }
 }

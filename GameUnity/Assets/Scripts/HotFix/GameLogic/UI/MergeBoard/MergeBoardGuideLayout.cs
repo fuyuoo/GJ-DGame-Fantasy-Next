@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+
+namespace GameLogic
+{
+    /// <summary>引导画面里的一个矩形：<see cref="X"/>、<see cref="Y"/> 是中心，设计像素（宽 1080），左上原点、y 向下。</summary>
+    internal readonly struct MergeGuideBox
+    {
+        public readonly float X;
+        public readonly float Y;
+        public readonly float Width;
+        public readonly float Height;
+        /// <summary>目标所在栏的缩放：短屏的棋盘和订单栏会等比缩小，箭头、圆角和手指跟着缩。</summary>
+        public readonly float Scale;
+
+        public MergeGuideBox(float x, float y, float width, float height, float scale = 1f)
+        {
+            X = x;
+            Y = y;
+            Width = width;
+            Height = height;
+            Scale = scale;
+        }
+
+        public float Left => X - Width / 2;
+        public float Right => X + Width / 2;
+        public float Top => Y - Height / 2;
+        public float Bottom => Y + Height / 2;
+    }
+
+    /// <summary>手指的摆放：指尖位置和图宽，设计像素。</summary>
+    internal readonly struct MergeGuideHandPose
+    {
+        public readonly float X;
+        public readonly float Y;
+        public readonly float Width;
+
+        public MergeGuideHandPose(float x, float y, float width)
+        {
+            X = x;
+            Y = y;
+            Width = width;
+        }
+    }
+
+    /// <summary>
+    /// 棋盘引导的摆放计算：高亮框外扩与合并、对话框位置、手指大小与偏移、对话本体的点击范围。
+    /// 数值照策划版 <c>src/onboarding.js</c>（1080 宽设计像素），不引用 Unity。
+    /// </summary>
+    internal static class MergeBoardGuideLayout
+    {
+        public const float WIDTH = 1080f;
+        /// <summary>对话框整组的高度，含投影。</summary>
+        public const float DIALOGUE_HEIGHT = 350f;
+        /// <summary>手指图的高宽比，和指尖在图里的位置（从左上算）。</summary>
+        public const float HAND_ASPECT = 172f / 156f;
+        public const float HAND_TIP_X = 0.09f;
+        public const float HAND_TIP_Y = 0.08f;
+
+        // 对话在上方时，整组上沿到目标上沿的距离；在下方时，目标下沿到整组上沿的距离。
+        private const float ABOVE = 405f;
+        private const float BELOW = 45f;
+        private const float MARGIN = 8f;
+        // 轻点动画会把手指向右下推，靠边时要给它留出来。
+        private const float HAND_MARGIN = 12f;
+
+        /// <summary>高亮框比目标节点每边多出的宽、高。</summary>
+        public static (float X, float Y) Padding(MergeGuideTargetKind kind) => kind switch
+        {
+            MergeGuideTargetKind.Cell => (2.5f, 2.5f),
+            MergeGuideTargetKind.Order => (3.5f, 10f),
+            MergeGuideTargetKind.OrderDeliver => (13.5f, 15f),
+            MergeGuideTargetKind.OrderNeed => (24f, 24f),
+            MergeGuideTargetKind.Depot => (8f, 10.5f),
+            MergeGuideTargetKind.ProgressCard => (0f, 2f),
+            MergeGuideTargetKind.Schedule => (12f, 12f),
+            _ => (0f, 0f)
+        };
+
+        /// <summary>两格同行或同列紧挨着，合成一个框。</summary>
+        public static bool Joined(MergeGuideBox a, MergeGuideBox b)
+        {
+            float dx = Math.Abs(a.X - b.X), dy = Math.Abs(a.Y - b.Y);
+            return Math.Min(dx, dy) < 1f && Math.Max(dx, dy) <= a.Width;
+        }
+
+        /// <summary>包住两个框的框。</summary>
+        public static MergeGuideBox Union(MergeGuideBox a, MergeGuideBox b)
+        {
+            float left = Math.Min(a.Left, b.Left), right = Math.Max(a.Right, b.Right);
+            float top = Math.Min(a.Top, b.Top), bottom = Math.Max(a.Bottom, b.Bottom);
+            return new MergeGuideBox((left + right) / 2, (top + bottom) / 2, right - left, bottom - top, a.Scale);
+        }
+
+        /// <summary>对话先放下方的目标：订单、临时奖励仓、进度卡、日程入口，以及新包袋（带订单需求格）。</summary>
+        public static bool PrefersBelow(IReadOnlyList<MergeGuideTarget> focus)
+        {
+            // 本页的计算每帧都来，按下标遍历：对接口 foreach 会分配枚举器。
+            for (int i = 0; i < focus.Count; i++)
+            {
+                if (focus[i].Kind is not (MergeGuideTargetKind.Cell or MergeGuideTargetKind.Bag))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 对话框整组的上沿。先试 <paramref name="below"/> 指定的一侧，放不下换另一侧；两侧都放不下时放在空间大的一侧并夹在画面内。
+        /// </summary>
+        /// <param name="top">可用区域的上沿（避开刘海）。</param>
+        /// <param name="bottom">可用区域的下沿。</param>
+        public static float DialogueTop(IReadOnlyList<MergeGuideBox> boxes, bool below, float top, float bottom)
+        {
+            float high = float.MaxValue, low = float.MinValue;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                high = Math.Min(high, boxes[i].Top);
+                low = Math.Max(low, boxes[i].Bottom);
+            }
+            float above = high - ABOVE, under = low + BELOW;
+            float first = top + MARGIN, last = bottom - MARGIN - DIALOGUE_HEIGHT;
+            bool fitsAbove = above >= first, fitsUnder = under <= last;
+            if (below ? fitsUnder : !fitsAbove && fitsUnder)
+                return under;
+            if (fitsAbove)
+                return above;
+            return high - top > bottom - low ? first : last;
+        }
+
+        /// <summary>
+        /// 手指的指尖与大小：指尖落在目标中心右下，图向右下伸出，不盖目标中心。靠右时缩小，整只手连同轻点动画都留在画面里。
+        /// </summary>
+        /// <param name="box">手指目标的高亮框。</param>
+        /// <param name="alone">没有对话，只有手指提示。</param>
+        /// <param name="bottom">画面下沿。</param>
+        public static MergeGuideHandPose Hand(MergeGuideTargetKind kind, MergeGuideBox box, bool alone, float bottom)
+        {
+            var (dx, dy, width) = kind switch
+            {
+                MergeGuideTargetKind.Cell => (14f, 12f, 96f),
+                MergeGuideTargetKind.Order => (27f, 132f, 129.6f),
+                MergeGuideTargetKind.Depot when alone => (12f, 16f, 112f),
+                // 比策划版小一圈（原为 129.6）：对话紧挨在仓下面，再大会碰到阿律的头顶。
+                MergeGuideTargetKind.Depot => (27f, 14f, 106f),
+                _ => (27f, 14f, 129.6f)
+            };
+            float x = box.X + dx * box.Scale, y = box.Y + dy * box.Scale;
+            float right = (WIDTH - HAND_MARGIN - x) / (1 - HAND_TIP_X);
+            float down = (bottom - HAND_MARGIN - y) / ((1 - HAND_TIP_Y) * HAND_ASPECT);
+            return new MergeGuideHandPose(x, y, Math.Min(width * box.Scale, Math.Min(right, down)));
+        }
+
+        /// <summary>对话框里的一点（左上原点、y 向下）是否落在头像、名字条或气泡上；其余透明处的点击交给棋盘。</summary>
+        public static bool DialogueContains(float x, float y) =>
+            Inside(x, y, 165f, 202f, 270f, 270f, 135f) || Inside(x, y, 565f, 77f, 400f, 84f, 42f) ||
+            Inside(x, y, 682.5f, 197.5f, 727f, 223f, 61f);
+
+        private static bool Inside(float x, float y, float centerX, float centerY, float width, float height, float radius)
+        {
+            float dx = Math.Max(0, Math.Abs(x - centerX) - width / 2 + radius);
+            float dy = Math.Max(0, Math.Abs(y - centerY) - height / 2 + radius);
+            return dx * dx + dy * dy <= radius * radius;
+        }
+    }
+}

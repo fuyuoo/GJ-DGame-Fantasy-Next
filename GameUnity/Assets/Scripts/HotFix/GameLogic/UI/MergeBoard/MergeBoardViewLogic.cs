@@ -106,6 +106,7 @@ namespace GameLogic
     /// 本页自己提交的点击发射器、自动补位和拖拽合成按提交前的状态推算反馈意图（<see cref="MergeFeedback"/>），随任务在起飞、回弹时交给界面。
     /// 拒绝声、跳过充能声和前台可见区间里的自然恢复声（<see cref="MergeChargeWatch"/>）当下经 <see cref="IMergeBoardView.Cue"/> 给出。
     /// 玩家停手时的合成吸引由 <see cref="MergeAttractWatch"/> 选对和计时；这里判断能不能播，并给出“会合成”判定、投影和订单底板。
+    /// 棋盘引导该说哪一句、开局教学哪一对由 <see cref="MergeGuideWatch"/> 判断；这里判断能不能显示，并挡下开局教学以外的操作。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -198,10 +199,20 @@ namespace GameLogic
         // 已判过“会合成”的目标格，只对这一个逻辑状态、逻辑时间和源格成立（见 CanMerge）。
         private readonly Dictionary<int, bool> m_judged = new();
         private (IMergeQuery State, long LogicalTime, int Source) m_judgedKey;
+        // 棋盘引导，没有启用时为空。
+        private readonly MergeGuideWatch m_guide;
+        // 上一帧宿主没有挡住引导的东西（开局入场、弹窗、全屏窗口、开场视频）。
+        private bool m_hostClear;
+        // 画面任意处有手指按着；订单栏在滑动；临时奖励仓入口完整可见。都由画面告知，只给引导用。
+        private bool m_pointerDown, m_railSliding, m_depotVisible;
+        // 上次重算时信息栏里的会话状态文字，没有时为空。
+        private string m_status;
 
+        /// <param name="guide">棋盘引导；为空时不启用，操作和表现与没有引导时完全相同。</param>
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
-            IMergePieceDetailConfig detailConfig)
+            IMergePieceDetailConfig detailConfig, MergeGuideWatch guide = null)
         {
+            m_guide = guide;
             m_session = session;
             m_view = view;
             m_texts = texts;
@@ -233,6 +244,26 @@ namespace GameLogic
         /// <summary>空闲：表现任务全部播完（没有锁定的格子和订单卡），棋盘接受输入。只读，不影响显示和操作。</summary>
         public bool Idle => CanInteract && m_queue.Idle;
 
+        /// <summary>
+        /// 现在要显示的引导，没有时为空：表现播放中、换天过场、开局入场、有弹窗或全屏窗口、页面不在前台时都不显示，结束后恢复。
+        /// 界面每帧 <see cref="Tick"/> 之后取一次交给画面部件；同一句的 <see cref="MergeGuideLine.Key"/> 不变。
+        /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。
+        /// </summary>
+        public MergeGuideLine GuideLine => GuideClear && m_queue.Idle ? m_guide?.Line : null;
+
+        /// <summary>
+        /// 引导显示时底部信息栏换成的短句（策划版 board.js bottom），没有时为空、信息栏照旧。
+        /// 会话状态、选中的棋子和撤销提示优先，新包袋那一句例外（<see cref="MergeGuideLine.NoteFirst"/>）。
+        /// </summary>
+        public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
+            (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
+
+        /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 board.js:664）；不用换时为空。</summary>
+        public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
+
+        /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
+        private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
+
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
         public void Refresh() => Refresh(bagHintPiece: 0);
 
@@ -249,6 +280,7 @@ namespace GameLogic
                 data.Description = StatusText();
                 data.CanRetry = m_session.CanRetry;
                 m_nextChange = long.MinValue;
+                m_guide?.Clear();
                 m_view.Render(data);
                 m_attract.Stop(false);
                 return;
@@ -346,9 +378,10 @@ namespace GameLogic
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
             m_syncDelayed = m_session.SyncDelayed;
-            string status = StatusText();
-            if (!string.IsNullOrEmpty(status))
-                data.Description = status;
+            m_status = StatusText();
+            if (!string.IsNullOrEmpty(m_status))
+                data.Description = m_status;
+            m_guide?.Judge(now, rules, data);
             m_view.Render(data);
             m_idleSubmitDue = true;
             if (CanInteract)
@@ -410,12 +443,16 @@ namespace GameLogic
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点，或会话开始、不再同步得慢时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
         /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
+        /// 对白或发射器手指显示时停播，只有第 2 天教合手提衣箱时播那一对；开局教学的对白没显示时也只播教学的一对；
+        /// 临时奖励仓手指该出现时和它轮流，各占一个检查间隔。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
         /// <param name="attractCheckInterval">合成吸引的检查间隔（秒），由宿主从配置读出。</param>
         /// <param name="introIdle">开局入场没有在藏起来或播放（入场状态在宿主侧，界面逻辑拿不到）。</param>
-        public void Tick(float deltaSeconds, float attractCheckInterval, bool introIdle)
+        /// <param name="overlayOpen">棋盘页上面开着弹窗、全屏窗口或开场视频，这期间不显示引导；不影响合成吸引。</param>
+        public void Tick(float deltaSeconds, float attractCheckInterval, bool introIdle, bool overlayOpen)
         {
+            m_hostClear = introIdle && !overlayOpen;
             m_commitShown = false;
             if (m_session.State == null)
             {
@@ -429,15 +466,27 @@ namespace GameLogic
                 m_idleSubmitDue = false;
                 SubmitIdleCommands();
             }
+            m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
+                m_railSliding, m_depotVisible);
 
-            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束。
-            if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle)
+            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示对白（教合手提衣箱的除外）或发射器手指。
+            if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle &&
+                (m_guide is { AttractsWhileTalking: true } ||
+                 GuideLine is null or { Text: null, Hand: { Kind: MergeGuideTargetKind.Depot } }))
             {
                 if (m_attract.Advance(deltaSeconds, attractCheckInterval))
-                    m_attract.Check(m_session.Project(), m_session.Rules, m_data.OrderBadges);
+                {
+                    if (m_guide?.AttractPair is { } pair)
+                        m_attract.PlayOnly(m_session.Project(), pair.From, pair.To);
+                    else if (m_attract.Playing && m_guide is { DepotHandDue: true })
+                        m_attract.Stop(false);
+                    else
+                        m_attract.Check(m_session.Project(), m_session.Rules, m_data.OrderBadges);
+                }
             }
             else
                 m_attract.Interrupt();
+            m_guide?.OnAttract(m_attract.Playing);
 
             if (m_session.SyncDelayed != m_syncDelayed)
             {
@@ -514,6 +563,7 @@ namespace GameLogic
             m_charges.Stop();
             // 被盖住时不再有每帧调用，这里先停。
             m_attract.Interrupt();
+            m_guide?.OnHidden();
         }
 
         /// <summary>
@@ -545,6 +595,7 @@ namespace GameLogic
         {
             m_pressing = true;
             m_attract.Interrupt();
+            m_guide?.OnPressed();
         }
 
         /// <summary>棋盘格手势结束（点按抬起；拖动放下、回源、入包、被中断）：累计清零，再满一个间隔才检查。</summary>
@@ -552,6 +603,33 @@ namespace GameLogic
         {
             m_pressing = false;
             m_attract.Restart();
+        }
+
+        /// <summary>
+        /// 画面任意处按下或全部抬起（含订单栏、按钮；棋盘格另有 <see cref="OnCellPressed"/>，两边都告知也可以）：
+        /// 按下立刻藏起引导的手指并重新计停手。只影响引导。
+        /// </summary>
+        public void SetPointerDown(bool down)
+        {
+            m_pointerDown = down;
+            if (down)
+                m_guide?.OnPressed();
+        }
+
+        /// <summary>订单栏的现状，每帧 <see cref="Tick"/> 之前告知；只影响引导的手指。</summary>
+        /// <param name="sliding">在滑动：两种手指都让开。</param>
+        /// <param name="depotVisible">临时奖励仓入口完整露出；没告知过时按没有，不出现指向它的手指。</param>
+        public void SetOrderBar(bool sliding, bool depotVisible)
+        {
+            m_railSliding = sliding;
+            m_depotVisible = depotVisible;
+        }
+
+        /// <summary>画面上引导的手指真的出现了，发射器手指据此计次；手指还在时重复告知不多算。</summary>
+        public void OnGuideHandShown()
+        {
+            if (GuideLine != null)
+                m_guide.OnHandShown();
         }
 
         /// <summary>商城打开：下一帧判一次空闲提交（货架过期时提交商城结算）。</summary>
@@ -800,18 +878,33 @@ namespace GameLogic
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
         /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
         /// 返回这次点按是否有效（棋盘可浏览且格子在棋盘内），界面只给有效的点按播点击反馈。
+        /// 开局教学期间有棋子的格子只能点教学的两格，先后点选两格就是合成。
         /// </summary>
         public bool Tap(int cell)
         {
             if (!CanBrowse || (uint)cell >= (uint)m_shown.Pieces.Length)
                 return false;
 
+            if (m_guide?.Opening is { } pair && m_shown.States[cell] != CellState.Empty)
+            {
+                if (cell != pair.From && cell != pair.To)
+                {
+                    StressGuide();
+                    return false;
+                }
+                if (m_shown.Selected == (cell == pair.From ? pair.To : pair.From))
+                    return Drag(pair.From, pair.To);
+            }
+
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
             ClearNotice();
             var now = m_session.Project();
-            if (cell == m_shown.Selected && m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell))
+            var piece = m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell)
+                ? m_session.Rules.Pieces[now.Cells[cell]] : null;
+            if (piece?.Kind == PieceKind.Emitter)
+                m_guide?.OnEmitterTapped();
+            if (cell == m_shown.Selected && piece != null)
             {
-                var piece = m_session.Rules.Pieces[now.Cells[cell]];
                 Submit(piece.Kind == PieceKind.Resource ? MergeCommand.CollectResource(cell) : MergeCommand.TapEmitter(cell), cell);
                 return true;
             }
@@ -896,8 +989,11 @@ namespace GameLogic
                 Submit(MergeCommand.Undo(), state.UndoCell);
         }
 
-        /// <summary>把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。</summary>
-        public bool StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
+        /// <summary>
+        /// 把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。
+        /// 开局教学期间不入包，也不提示（策划版 input.js:234）。
+        /// </summary>
+        public bool StoreToBag(int cell) => m_guide?.Opening == null && Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
         public void TakeFromBag(int bagIndex) => Submit(MergeCommand.TakeFromBag(bagIndex));
@@ -945,6 +1041,21 @@ namespace GameLogic
 
             m_detail.Open(pieceId, context);
             Refresh();
+        }
+
+        /// <summary>从订单栏点开订单 <paramref name="orderId"/> 的需求棋子 <paramref name="pieceId"/>；开局教学期间不打开。</summary>
+        public void OpenOrderDetail(int orderId, int pieceId)
+        {
+            if (!CanOpenDetail)
+                return;
+            if (m_guide?.Opening != null)
+            {
+                StressGuide();
+                return;
+            }
+
+            m_guide?.OnOrderOpened(orderId);
+            OpenDetail(pieceId, MergeDetailContext.Order);
         }
 
         /// <summary>信息栏的详情按钮：打开按钮对应的棋子（见 <see cref="MergeBoardViewData.DetailPiece"/>）。</summary>
@@ -1076,6 +1187,11 @@ namespace GameLogic
             rejection = MergeRejection.None;
             if (!CanInteract)
                 return false;
+            if (m_guide != null && m_guide.Blocks(command))
+            {
+                StressGuide();
+                return false;
+            }
             foreach (int cell in cells)
             {
                 if (cell < 0 || m_queue.IsLocked(cell))
@@ -1090,11 +1206,16 @@ namespace GameLogic
             }
             ShowRejection(rejection);
             CueRejection(command, rejection);
+            if (rejection == MergeRejection.BoardFull)
+                m_guide?.OnBoardFull();
             // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
             if (rejection == MergeRejection.ShelfChanged)
                 Refresh();
             return rejection == MergeRejection.None;
         }
+
+        /// <summary>开局教学挡下一次操作：把当前这句再提示一遍（同策划版），对话收起或表现播放中也看得到。</summary>
+        private void StressGuide() => m_view.ShowTip(m_guide.Line.Text);
 
         /// <summary>清掉快照恢复提示并立即重新显示：被拒绝的提交不会触发整体重算。</summary>
         private void ClearNotice()
@@ -1156,9 +1277,14 @@ namespace GameLogic
                 m_view.Cue(cause.Value, 0);
         }
 
-        /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现。</summary>
+        /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现；开局教学的目标格是半遮罩也能拿起，往源格拖。</summary>
         public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
-            MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
+            (m_guide?.Opening?.To == cell || MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell));
+
+        /// <summary>
+        /// 拿起这一格时棋子跟着手指走。开局教学第三步的半遮罩格不跟手：棋子留在原位，只认拖到源格上的手势（策划版 input.js:224-227）。
+        /// </summary>
+        public bool Floats(int cell) => m_shown.States[cell] != CellState.HalfMask;
 
         /// <summary>
         /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
@@ -1169,6 +1295,9 @@ namespace GameLogic
         {
             if (!CanInteract || AnyLocked(source, target))
                 return false;
+            // 开局教学期间只有教学的一对会合成，两个方向都算。
+            if (m_guide?.Opening is { } pair)
+                return (source, target) == pair || (target, source) == pair;
 
             var key = (m_session.State, m_session.LogicalTime, source);
             if (!key.Equals(m_judgedKey))
@@ -1187,8 +1316,21 @@ namespace GameLogic
         private bool Merges(IMergeQuery now, int source, int target) => !AnyLocked(source, target) &&
             MergeCellAccess.CanMerge(m_session.Rules, now, source, target);
 
-        /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>
-        public bool Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
+        /// <summary>
+        /// 提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。
+        /// 开局教学的一对反向拖时按正向提交；没有拖到别的格子时只是放回，不提示。
+        /// </summary>
+        public bool Drag(int source, int target)
+        {
+            if (m_guide?.Opening is { } pair)
+            {
+                if (target < 0 || target == source)
+                    return false;
+                if ((target, source) == pair)
+                    (source, target) = pair;
+            }
+            return Submit(MergeCommand.Drag(source, target), source, target);
+        }
 
         public void OnCommitted(IMergeBoardSession session, MergeCommitted commit)
         {
@@ -1199,6 +1341,7 @@ namespace GameLogic
             long operation = m_before == null ? 0 : ++m_operations;
             // 截止秒不晚于这条提交的恢复先报（截止秒当秒的点击或自动补位，恢复声先于这次起飞），再按生效后的状态重新跟踪。
             WatchCharges();
+            m_guide?.OnCommitted(commit);
             m_charges.Track(commit.After);
             foreach (var item in commit.Events)
             {
@@ -1258,6 +1401,7 @@ namespace GameLogic
             if (session != m_session)
                 return;
 
+            m_guide?.OnPendingChanged(m_session.PendingCount);
             bool shown = m_commitShown && m_shownSession.Matches(new SessionStamp(m_session));
             m_commitShown = false;
             if (!shown)
@@ -1297,6 +1441,7 @@ namespace GameLogic
             SkipToLatest();
             // 恢复、读档、清空：之前的观察作废，从恢复后的时间重新开始，已错过的恢复不补。
             m_charges.Stop();
+            m_guide?.OnRestored(discarded: m_session.NeedsReplay == true);
             m_shown.Selected = -1;
             // 快照恢复（有分歧）、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
             m_detail.Clear();
