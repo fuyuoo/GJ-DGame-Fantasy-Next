@@ -27,10 +27,21 @@ public sealed partial class OfflineMergeBoardTests
         return Vector2Int.FloorToInt(mirror.GetComponentInParent<GraphicRaycaster>().eventCamera.WorldToScreenPoint(mirror.TransformPoint(local)));
     }
 
-    /// <summary>等镜头停稳、唇色抹完，从画面上取唇色。</summary>
+    /// <summary>唇色抹到哪里，试妆图的横坐标，从 425 到 590。</summary>
+    private static float LipEdge() => ((RectTransform)Find("m_rimgLip").transform).anchorMax.x * 887;
+
+    /// <summary>等唇色抹完、换色的闪星收掉、镜头停稳，从画面上取唇色。</summary>
     private static IEnumerator ReadLip(RenderTexture target, Action<Color32> read)
     {
-        yield return WaitRealtime(.8f);
+        // 点下颜色那一帧唇色已经收回到没涂，读到“抹到最右”就是新颜色。
+        float last = 0;
+        yield return WaitFor(() =>
+        {
+            float zoom = Find("m_rimgMirror").transform.localScale.x;
+            bool still = zoom == last;
+            last = zoom;
+            return still && Exists("m_rimgLip") && LipEdge() > 589.5f && SparkCount("m_goAudience", 0xfffae0) == 0;
+        }, "唇色抹完、镜头停稳");
         yield return new WaitForEndOfFrame();
         var image = ReadTarget(target);
         var at = MirrorPoint(s_lipSample);
