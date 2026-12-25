@@ -88,7 +88,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### Python 回归
 
-`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。它的输入没有未提交的改动、相对最近一次真跑也没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
+`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。它的输入没有未提交的改动、相对最近一次真跑也没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录和 `GLOSSARY.md` 外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
 
 ```powershell
 python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py

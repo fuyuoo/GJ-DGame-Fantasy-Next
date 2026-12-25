@@ -84,7 +84,7 @@
 
 1. **位置**：委派给出的 checkout 绝对路径和集成分支，不建分支或 worktree，不 `cd` 到别的 checkout。
 2. **领域**：按 AGENTS.md「技能路由」读领域技能。Unity 操作按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md)，只连本线 Editor（`projectPath` 核对），新 worktree 先跑 `workflow.py worktree-env --apply`；导表按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply；协议按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 一次导出两端；取图与截图对比按 dgame-dev [asset-import](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤)。生成产物不手改。
-3. **测试**：写测试前读[编码与评审约定](coding-standards.md#测试约束)。只跑本票受影响的用例，命令见 [验证选择](../../.agents/README.md#验证选择) 和[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；不跑不带过滤的全量。
+3. **测试**：写测试前读[编码与评审约定](coding-standards.md#测试约束)。只跑本票受影响的用例，命令见 [验证选择](../../.agents/README.md#验证选择) 和[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；不跑不带过滤的全量。票内 `verify` 只用 `--profile commit`，导表后“下一步”提示的 `--profile code` 也不在票内跑，编译以本线 Editor 为准。
 4. **改文件与提交**：仓库文件只用 Edit / Write 改，Bash 只往 `.agents/runs/` 写；等后台命令用 `workflow.py wait`，不写 `sleep` 循环；其余见 [代理的 Shell 与文件约定](../../.agents/README.md#代理的-shell-与文件约定)。只暂存本票文件，中文提交信息带会话要求的署名，不用 `--no-verify`，做完一个能单独通过提交检查的部分就提交。
 5. **收尾**：在票下贴证据评论（命令、结果、耗时、偏差、blocked 原因），勾选有证据的验收项。spec 前提被最小实测推翻时停下回报，不照旧实现；本票造成的退化修好再交，修不了就停下回报。本分支改到的模块里的小问题直接修；其余值得处理的问题写进「另行处理」，脚本、CLI、文档的不便写成 `工具摩擦：` 行（附复发次数与代价）。issue 由编排者关闭。
 
