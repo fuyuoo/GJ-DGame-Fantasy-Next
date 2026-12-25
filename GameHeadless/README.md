@@ -30,7 +30,7 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 | `ruleCases` | 受控配置的道具棋子：不能移动、交换、合成，别的棋子能与它交换（`ToolCases.cs`） | `tool-not-draggable` |
 | `ruleCases` | 受控配置的星风造型机：范围裁切、订单保留与不吸入的棋子、预算与降级、扣件、溢出落位和拒绝；每一步先预览再执行，两者须一致（`ToolWindCases.cs`） | `tool-wind-area`、`tool-wind-reserve`、`tool-wind-budget`、`tool-wind-cost`、`tool-wind-rejected`、`tool-wind-overflow` |
 | `ruleCases` | 受控配置的爱心磁铁：单磁铁、双磁铁、磁力龙卷的逐轮配对与订单保留、奇数留件、两种叠放、等距时的先后、不解遮罩不掉落和拒绝；同样先预览再执行（`ToolMagnetCases.cs`） | `tool-magnet-single`、`tool-magnet-double`、`tool-magnet-storm`、`tool-magnet-quiet`、`tool-magnet-order`、`tool-magnet-rejected` |
-| `ruleCases` | 受控配置的升级派对：触发等级取两组、每级一次、跨天和存读档保留，不触发的操作，升级范围与订单保留、短链封顶、没有目标，先掉落后派对，存档恢复校验（`PartyCases.cs`） | `party-trigger`、`party-quiet`、`party-upgrade`、`party-after-drop`、`party-bad-save-rejected` |
+| `ruleCases` | 受控配置的升级派对：触发等级取两组、每级一次、跨天和存读档保留，不触发的操作（含磁铁合出、造型机换来触发等级），升级范围与订单保留、短链封顶、没有目标，先掉落后派对，存档恢复校验（`PartyCases.cs`） | `party-trigger`、`party-quiet`、`party-tools-quiet`、`party-upgrade`、`party-after-drop`、`party-bad-save-rejected` |
 | `ruleCases` | 与策划版逐项比对，预期来自导出的数据，见[策划版规则对照](#策划版规则对照)（`PlannerParity/PlannerParityCases.cs`） | `planner-random-stream`、`order-planner-parity`、`planner-parity-finds-cell`、`tool-planner-parity`、`party-planner-parity` |
 | `configurationCases` | 规则配置装配的缺项报告，含明星日程表缺表与六种行错误（`ConfigurationCases.cs`） | `config-*`（日程表为 `config-schedule-*`） |
 
