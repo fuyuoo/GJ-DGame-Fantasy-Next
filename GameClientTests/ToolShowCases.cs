@@ -32,8 +32,24 @@ internal static class ToolShowCases
         (nameof(ToolShowButterflyWindIntoTheDepotFollowsThePlannerSchedule), ToolShowButterflyWindIntoTheDepotFollowsThePlannerSchedule),
         (nameof(ToolShowButterflyWindKeepsOnlyTheLatestAtTheDepot), ToolShowButterflyWindKeepsOnlyTheLatestAtTheDepot),
         (nameof(ToolShowButterflyWindSpendingEverythingFollowsThePlannerSchedule), ToolShowButterflyWindSpendingEverythingFollowsThePlannerSchedule),
-        (nameof(ToolShowRevealsTheNearestTargetOrder), ToolShowRevealsTheNearestTargetOrder)
+        (nameof(ToolShowRevealsTheNearestTargetOrder), ToolShowRevealsTheNearestTargetOrder),
+        (nameof(OrderReorderFollowsThePlanner), OrderReorderFollowsThePlanner)
     ];
+
+    /// <summary>
+    /// 凑齐的订单换到最前：时长随移动最远的卡位数，最多算 4 个；被越过的卡离前移的卡 0.2 个卡位以内完全透明，0.96 个以外不透明，
+    /// 几张一起前移时按最近的一张。预期是策划版 <c>board.js</c> 算式的取样。
+    /// </summary>
+    private static void OrderReorderFollowsThePlanner()
+    {
+        Near([0, 0.35f, 0.38f, 0.44f, 0.56f, 0.56f], new[] { 0, 0.5f, 1, 2, 4, 7 }.Select(MergeOrderReorder.Seconds), "时长");
+        Near([0, 0.156f, 0.5f, 0.844f, 1], new[] { 0, 0.25f, 0.5f, 0.75f, 1 }.Select(MergeOrderReorder.Ease), "位置缓动");
+        Near([0, 0, 0.156f, 0.5f, 1, 1], new[] { 2, 2.2f, 2.39f, 2.58f, 2.96f, 4 }.Select(slot => MergeOrderReorder.Opacity(slot, [2])),
+            "在前移的卡右边");
+        Near([0, 0.5f, 1], new[] { 1.9f, 1.42f, 1 }.Select(slot => MergeOrderReorder.Opacity(slot, [2])), "在左边一样");
+        Near(0.5f, MergeOrderReorder.Opacity(1, [3, 1.58f]), "按最近的一张");
+        Near(1, MergeOrderReorder.Opacity(1, []), "没有卡前移");
+    }
 
     /// <summary>
     /// 视口 1080、卡宽 341、间距 19、第一张在 200，共 8 张：目标都没完整露出时滑到最近的一张，刚好露出；

@@ -90,10 +90,14 @@ namespace GameLogic
             EndLayers();
         }
 
-        /// <summary>收起。<paramref name="cut"/> 为中途打断，连还在播的声音一起停。重复调用无效。</summary>
+        /// <summary>收起。<paramref name="cut"/> 为中途打断，连还在播的声音一起停，画面还没备好时也停。重复调用无效。</summary>
         internal void EndUnlock(bool cut)
         {
-            if (IsDestroyed || !Unlocking)
+            if (IsDestroyed)
+                return;
+            if (cut)
+                StopSounds();
+            if (!Unlocking)
                 return;
             m_unlockHome = null;
             m_unlockStars = null;
@@ -103,8 +107,6 @@ namespace GameLogic
             m_textGiftCaption.rectTransform.anchoredPosition = m_unlockRest.Caption;
             m_textGiftCaption.rectTransform.localScale = Vector3.one;
             m_textGiftCaption.color = m_unlockRest.Ink;
-            if (cut)
-                StopSounds();
             gameObject.SetActive(false);
         }
 

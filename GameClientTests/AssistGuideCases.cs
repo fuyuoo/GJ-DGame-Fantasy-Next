@@ -224,6 +224,7 @@ internal static class AssistGuideCases
                      ("入场没结束", board => board.IntroIdle = false, board => board.IntroIdle = true),
                      ("开着弹窗", board => board.OverlayOpen = true, board => board.OverlayOpen = false),
                      ("按着棋盘", board => board.Logic.OnCellPressed(), board => board.Logic.OnGestureEnded()),
+                     ("按着订单栏", board => board.Logic.SetPointerDown(true), board => board.Logic.SetPointerDown(false)),
                      ("页面在后台", board => board.Logic.SetForeground(false), board => board.Logic.SetForeground(true)),
                      ("会话不能提交", board => board.Session.CanSubmit = false, board => board.Session.CanSubmit = true)
                  })

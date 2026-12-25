@@ -169,7 +169,8 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 从临时奖励仓连取一件道具和一件普通棋子：各从仓的位置起飞、按配置的时长落地，落地前格子是空的；图标落地后放大一下再复原。
-    /// 起飞各一声，只有道具落地有提示音。名称写到道具的闪光播完，画面随后收起，期间棋盘空闲。各件在飞和在闪光时切后台都当场收起。
+    /// 起飞各一声，只有道具落地有提示音。名称写到道具的闪光播完，画面随后收起，期间棋盘空闲。各件在飞和在闪光时切后台都当场收起，
+    /// 画面已经收起、提示音还在响时切后台，声音也停。
     /// 排期与引导让开由 GameClientTests 的同名用例验证。
     /// </summary>
     [UnityTest]
@@ -263,6 +264,15 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(GiftGraphics(), Is.Empty, "不再重播");
             }
             AssertBoard(session.State);
+
+            // 画面已经收起、提示音还没放完时切后台，声音也停。
+            LeaveEmpty(session, 1);
+            yield return Store();
+            Take();
+            yield return WaitFor(() => GiftSounds().Length > 0 && GiftGraphics().Length == 0, "闪光收起，提示音还在播", 3);
+            SimulatePause(true);
+            SimulatePause(false);
+            Assert.That(GiftSounds(), Is.Empty, "画面收起后切后台，声音停下");
 
             IEnumerator Store()
             {
@@ -551,7 +561,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static string[] PlayingSounds(params int[] ids)
     {
-        var clips = ids.Select(id => TbSoundConfig.GetOrDefault(id).Location.Split('.')[0]).ToArray();
+        var clips = ids.Select(id => TbSoundConfig.GetOrDefault(id).Location).ToArray();
         return UnityEngine.Object.FindObjectsOfType<AudioSource>().Where(source => source.isPlaying && source.clip != null && clips.Contains(source.clip.name))
             .Select(source => source.clip.name).ToArray();
     }

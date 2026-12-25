@@ -6942,6 +6942,22 @@
     ]
   },
   {
+    "ID": 51000936,
+    "ArgNum": 0,
+    "Content": [
+      "暂时不能操作，请看棋盘下方的说明",
+      "Not available right now. See the note below the board"
+    ]
+  },
+  {
+    "ID": 51000937,
+    "ArgNum": 0,
+    "Content": [
+      "暂时不能操作",
+      "Not available right now"
+    ]
+  },
+  {
     "ID": 51000950,
     "ArgNum": 1,
     "Content": [

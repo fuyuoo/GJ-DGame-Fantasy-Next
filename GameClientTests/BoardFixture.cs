@@ -313,6 +313,9 @@ internal sealed class FakeView : IMergeBoardView
 
     public void ShowTip(string text) => Tips.Add(text);
 
+    /// <summary>阿律的对话正显示着，由用例设置。</summary>
+    public bool DialogueShown { get; set; }
+
     /// <summary>收到“打开体力不足弹窗”的次数。</summary>
     public int StaminaPopups { get; private set; }
 
