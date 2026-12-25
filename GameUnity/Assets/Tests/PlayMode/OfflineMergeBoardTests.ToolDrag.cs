@@ -158,8 +158,9 @@ public sealed partial class OfflineMergeBoardTests
                     string what = $"{target.name} {name} {locale}";
                     var pointer = ScreenPointer.Press(CellCenter(BUTTERFLY), Find($"MergeCell{BUTTERFLY}"));
                     pointer.MoveTo(cell < 0 ? ButterflyOrderCard() : CellCenter(cell));
-                    // 棋子平滑追上指针。
-                    yield return new WaitForSecondsRealtime(0.4f);
+                    // 一帧更新预览，再一帧排好文字。
+                    yield return null;
+                    yield return null;
 
                     var plan = cell < 0 ? MergeTools.PlanButterfly(session.Rules, session.State, BUTTERFLY, BUTTERFLY, BUTTERFLY_ORDER)
                         : MergeTools.PlanButterfly(session.Rules, session.State, BUTTERFLY, cell);
@@ -182,6 +183,9 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.That(Find("m_textGuideNote").GetComponent<Text>().cachedTextGenerator.characterCountVisible,
                         Is.GreaterThanOrEqualTo(message.Length), $"{what}：提示截断");
                     Assert.That(Exists("m_rectToolArea"), Is.EqualTo(effect == MergeToolEffect.ButterflyWind), $"{what}：范围框");
+                    // 取图时等棋子平滑追上指针。
+                    if (Shooting)
+                        yield return new WaitForSecondsRealtime(0.4f);
                     yield return CaptureTarget(target, $"{target.name}-butterfly-{name}-{locale}");
 
                     // 顶栏既不是棋盘也不是订单卡。
@@ -252,14 +256,17 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator ButterflyPlaySteps()
     {
-        foreach (var (target, effect) in new[]
+        // 502 只能补第二张订单；四件 301 连合两级再升一级补第一张；双蝶各补一件；3×3 围住四件 301 和 502，够换两件。
+        foreach (var (target, effect, orders) in new[]
         {
-            (BUTTERFLY_MATERIAL, MergeToolEffect.Butterfly), (BUTTERFLY_OTHER, MergeToolEffect.TwinButterfly),
-            (BUTTERFLY_STYLER, MergeToolEffect.ButterflyWind), (BUTTERFLY_MAGNET, MergeToolEffect.ButterflyMagnet)
+            (BUTTERFLY_MATERIAL, MergeToolEffect.Butterfly, new[] { BUTTERFLY_ORDER }),
+            (BUTTERFLY_OTHER, MergeToolEffect.TwinButterfly, new[] { 1, BUTTERFLY_ORDER }),
+            (BUTTERFLY_STYLER, MergeToolEffect.ButterflyWind, new[] { 1, BUTTERFLY_ORDER }),
+            (BUTTERFLY_MAGNET, MergeToolEffect.ButterflyMagnet, new[] { 1 })
         })
-            yield return OnPointerBoard(session => Use(session, target, effect), ArrangeButterflyBoard);
+            yield return OnPointerBoard(session => Use(session, target, effect, orders), ArrangeButterflyBoard);
 
-        static IEnumerator Use(IMergeBoardSession session, int target, MergeToolEffect effect)
+        static IEnumerator Use(IMergeBoardSession session, int target, MergeToolEffect effect, int[] orders)
         {
             var board = IntroBoard();
             var plan = MergeTools.PlanButterfly(session.Rules, session.State, BUTTERFLY, target);
@@ -269,8 +276,8 @@ public sealed partial class OfflineMergeBoardTests
             pointer.Release();
 
             Assert.That(session.State.Cells[BUTTERFLY], Is.Not.EqualTo(BUTTERFLY_PIECE), $"{effect}：松手用掉");
-            foreach (var fill in plan.Fills)
-                Assert.That(session.State.Cells[fill.Target], Is.EqualTo(fill.PieceId), $"{effect}：补上的棋子");
+            Assert.That(new[] { 1, BUTTERFLY_ORDER }.Where(order => MergeGame.OrderProgress(session.Rules, session.State, order).Deliverable),
+                Is.EqualTo(orders), $"{effect}：补齐的订单");
             Assert.That(board.Idle || BoardShows(session.State), Is.False, $"{effect}：整盘锁定，还没显示最终结果");
             yield return WaitFor(() => board.Idle, $"{effect}：播完解锁", 10);
             AssertBoard(session.State);

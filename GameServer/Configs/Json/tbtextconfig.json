@@ -6462,6 +6462,118 @@
     ]
   },
   {
+    "ID": 51000870,
+    "ArgNum": 0,
+    "Content": [
+      "振翅追单",
+      "Butterfly takes flight"
+    ]
+  },
+  {
+    "ID": 51000871,
+    "ArgNum": 1,
+    "Content": [
+      "双蝶合体 · 追踪 {0} 件",
+      "Twin Butterflies · Tracking {0}"
+    ]
+  },
+  {
+    "ID": 51000872,
+    "ArgNum": 0,
+    "Content": [
+      "携带旋风 · 寻找密集区",
+      "Whirl in tow · Finding a spot"
+    ]
+  },
+  {
+    "ID": 51000873,
+    "ArgNum": 0,
+    "Content": [
+      "携带磁铁 · 寻找同款",
+      "Magnet in tow · Finding matches"
+    ]
+  },
+  {
+    "ID": 51000874,
+    "ArgNum": 1,
+    "Content": [
+      "锁定{0}",
+      "Locked on: {0}"
+    ]
+  },
+  {
+    "ID": 51000875,
+    "ArgNum": 1,
+    "Content": [
+      "锁定 {0} 件订单单品",
+      "Locked on {0} request items"
+    ]
+  },
+  {
+    "ID": 51000876,
+    "ArgNum": 2,
+    "Content": [
+      "旋风卷入 {0} 件，消耗 {1} 件",
+      "{0} swept up, {1} used"
+    ]
+  },
+  {
+    "ID": 51000877,
+    "ArgNum": 0,
+    "Content": [
+      "吸合 4 件同款，连续合成两级",
+      "4 matches merged up two levels"
+    ]
+  },
+  {
+    "ID": 51000878,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶俯冲，再升一级",
+      "Butterfly dives · One more level"
+    ]
+  },
+  {
+    "ID": 51000879,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 补齐 {1} 件",
+      "{0} · Filled: {1}"
+    ]
+  },
+  {
+    "ID": 51000880,
+    "ArgNum": 0,
+    "Content": [
+      "双蝶追单",
+      "Twin Butterflies"
+    ]
+  },
+  {
+    "ID": 51000881,
+    "ArgNum": 0,
+    "Content": [
+      "蝶舞旋风",
+      "Butterfly Whirl"
+    ]
+  },
+  {
+    "ID": 51000882,
+    "ArgNum": 0,
+    "Content": [
+      "蝶舞磁吸",
+      "Butterfly Magnet"
+    ]
+  },
+  {
+    "ID": 51000883,
+    "ArgNum": 0,
+    "Content": [
+      "补单！",
+      "Filled!"
+    ]
+  },
+  {
     "ID": 51000890,
     "ArgNum": 0,
     "Content": [

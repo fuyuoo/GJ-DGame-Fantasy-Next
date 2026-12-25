@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 
 namespace GameLogic
@@ -13,7 +14,7 @@ namespace GameLogic
     {
         // 整段缩到看不见：不能缩到 0，否则遮罩为空，风柱不会真的画，着色器仍留到第一次使用时才准备。
         private const float WARM_SCALE = 1e-4f;
-        // 满盘的双风、磁力龙卷和双蝶各走一遍，每帧一步。
+        // 满盘的双风、磁力龙卷、双蝶和蝶加造型机各走一遍，每帧一步。
         private const int WARM_FRAMES = 30;
 
         // 要提前载入的音效；命中音和破空声各占连着的几个编号，与 PlayCues 的取法一致。
@@ -65,7 +66,13 @@ namespace GameLogic
                 };
                 for (int row = 1; row <= 3; row++)
                     events.Add(new MergeEvent(MergeEventKind.ButterflyFilled, row * 2 * m_columns, row * 2 * m_columns, styler, 0));
-                PrepareButterfly(MergeToolButterflyPlan.Of(m_columns, events, _ => styler, _ => styler), butterfly);
+                PrepareButterfly(MergeToolButterflyPlan.Of(m_columns, m_rows, events, _ => styler, _ => styler, TbMergeToolConfig.ShowSpeed),
+                    butterfly);
+                await Walk(m_butterfly.Seconds, DrawButterfly);
+            }
+            if (m_warming && butterfly != 0)
+            {
+                PrepareButterfly(WarmCyclone(styler, butterfly), butterfly);
                 await Walk(m_butterfly.Seconds, DrawButterfly);
             }
             if (m_warming)
@@ -89,6 +96,8 @@ namespace GameLogic
                 // 都设为后台解码，不占主线程。
                 clip.LoadAudioData();
             }
+            // 播放的路径也走一遍：同一帧就停，听不到。
+            SoundConfigMgr.Instance.Play(SOUND_BUTTERFLY_START, DGame.AudioType.UISound, false)?.Stop();
 
             async UniTask Walk(float seconds, Action<float> draw)
             {

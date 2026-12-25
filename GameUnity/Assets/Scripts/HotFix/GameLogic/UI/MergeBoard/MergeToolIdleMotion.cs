@@ -28,8 +28,9 @@ namespace GameLogic
     {
         private const float CELL = MergeToolWindPlan.CELL;
         private const float TAU = Mathf.PI * 2;
-        // 策划版盘上发夹、磁铁和造型机的大小；拿起时的放大由手势参数给。
+        // 策划版盘上发夹、磁铁和造型机的大小；拿起时比盘上大多少（策划版 main.js 的 draw：1.14 倍，造型机画成 1.08）。
         private const float TOKEN = 0.91f, STYLER = 0.93f;
+        private const float TOKEN_LIFT = 1.14f, STYLER_LIFT = 1.08f / STYLER;
 
         private static readonly Color32 s_white = new(255, 255, 255, 255);
         private static readonly Color32 s_gold = new(255, 208, 40, 255);
@@ -83,6 +84,9 @@ namespace GameLogic
                 return MergeToolIdleKind.Magnet;
             return piece != m_rules.StylerPieceId ? MergeToolIdleKind.None : held ? MergeToolIdleKind.HeldStyler : MergeToolIdleKind.Styler;
         }
+
+        /// <summary>拿在手里时是盘上的几倍大。</summary>
+        public static float LiftOf(MergeToolIdleKind kind) => kind == MergeToolIdleKind.HeldStyler ? STYLER_LIFT : TOKEN_LIFT;
 
         /// <summary>每帧推进：重画盘上有的种类。</summary>
         public void Tick(float time)

@@ -42,6 +42,8 @@ namespace GameLogic
         // 显示参数要不要应援星标，和星星是不是已经从这张卡飞走。
         private bool m_assistStar, m_starLaunched, m_starHidden;
         private ParticleSystem[] m_readyParticles;
+        // 这次可交付播过光效。
+        private bool m_lit;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
         private RoleState m_roleState;
@@ -103,10 +105,12 @@ namespace GameLogic
         /// 来源 SetFinishBtnActive：可交付时显示交付按钮并循环纵向跳动；不可交付时停跳复位，两个可交付特效一起隐藏。
         /// 特效只由 <see cref="PlayBecameDeliverable"/> 打开，打开页面、恢复后已可交付的卡不补播（同来源门禁）。
         /// </summary>
-        public void ShowDeliverable(bool deliverable)
+        /// <param name="still">按钮先不跳：整段表现途中亮起的卡在聚焦，等整段结束再跳。</param>
+        public void ShowDeliverable(bool deliverable, bool still)
         {
             var button = m_btnDeliver.transform;
-            if (deliverable == button.gameObject.activeSelf)
+            bool jumps = deliverable && !still;
+            if (deliverable == button.gameObject.activeSelf && jumps == DOTween.IsTweening(button))
                 return;
 
             DOTween.Kill(button);
@@ -114,11 +118,17 @@ namespace GameLogic
             button.gameObject.SetActive(deliverable);
             if (!deliverable)
             {
+                // 还没到位的抖动和微笑也停下，不落到正在交付的卡上。
+                DOTween.Kill(m_rectCard);
+                m_rectCard.localScale = Vector3.one;
+                m_lit = false;
                 StopDeliverableEffects();
                 // 失去可交付（含交付锁定）：凑齐的微笑停下回待机；交付锁定时订单栏随后让角色再笑一次。
                 StopRoleFeedback();
                 return;
             }
+            if (still)
+                return;
 
             // 来源 StartFinishBtnLoop：6 段各 4 帧，停 2 秒再循环。
             var jump = DOTween.Sequence().SetTarget(button);
@@ -133,15 +143,42 @@ namespace GameLogic
         /// </summary>
         public void PlayBecameDeliverable()
         {
+            PlayReadyLight();
+            if (!DOTween.IsTweening(m_rectCard))
+                Shake(0);
+        }
+
+        /// <summary>整段表现途中亮起：只播光效，卡片在聚焦，不抖。</summary>
+        public void PlayReadyLight()
+        {
+            m_lit = true;
             StopDeliverableEffects();
             // 粒子启用时自己起播。
             m_goOrderReadyGlow.SetActive(true);
             m_goOrderReadyBurst.SetActive(true);
-            if (DOTween.IsTweening(m_rectCard))
-                return;
+        }
 
+        /// <summary>
+        /// 途中亮起的卡在整段结束后滑到前面：角色先回待机，<paramref name="delay"/> 秒后到位，抖一下、再笑一次；
+        /// 亮起时没露出来、没播过光效的这时补播。
+        /// </summary>
+        public void PlayCameForward(float delay)
+        {
+            DOTween.Kill(m_rectCard);
+            Shake(delay);
+            StopRoleFeedback();
+            DOVirtual.DelayedCall(delay, () =>
+            {
+                if (!m_lit)
+                    PlayReadyLight();
+                PlayRoleFeedback();
+            }, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
+        }
+
+        private void Shake(float delay)
+        {
             m_rectCard.localScale = Vector3.one;
-            DOTween.Sequence().SetTarget(m_rectCard)
+            DOTween.Sequence().SetTarget(m_rectCard).AppendInterval(delay)
                 .Append(m_rectCard.DOScale(s_shakeScale, 6 * FRAME_SECONDS))
                 .Append(m_rectCard.DOScale(Vector3.one, 10 * FRAME_SECONDS))
                 .SetLink(m_rectCard.gameObject);

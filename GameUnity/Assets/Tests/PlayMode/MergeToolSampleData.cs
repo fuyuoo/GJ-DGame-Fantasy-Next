@@ -162,6 +162,13 @@ internal static class MergeToolSampleData
         .Concat(TwinButterflyFills.Select(fill => new MergeEvent(MergeEventKind.ButterflyFilled, fill.Cell, fill.Cell, fill.Piece, fill.Order)))
         .ToArray();
 
+    /// <summary>同一局面点一下 <see cref="Source"/> 格的发夹：最左一列的 302 升成订单缺的 305。</summary>
+    public static MergeEvent[] SingleButterflyEvents => new[]
+    {
+        new MergeEvent(MergeEventKind.ToolUsed, Source, Source, Butterfly, (int)MergeToolEffect.Butterfly),
+        new MergeEvent(MergeEventKind.ButterflyFilled, 35, 35, 305, 30053)
+    };
+
     /// <inheritdoc cref="TwinButterflyEvents"/>
     public static MergeEvent[] ButterflyMagnetEvents => new[]
     {
@@ -231,7 +238,7 @@ internal static class MergeToolSampleData
 
     /// <summary>蝴蝶表现的排期；样片里的棋子编号都是链号加等级，低一级就是减一。</summary>
     public static MergeToolButterflyPlan ButterflyPlan(MergeEvent[] events) =>
-        MergeToolButterflyPlan.Of(Columns, events, cell => ButterflyBoard[cell], piece => piece - 1, Speed);
+        MergeToolButterflyPlan.Of(Columns, Rows, events, cell => ButterflyBoard[cell], piece => piece - 1, Speed);
 
     private static MergeToolPair[][] Pairs(System.Collections.Generic.IEnumerable<string> rounds) => rounds.Select(round =>
         round.Split(',').Select(pair => pair.Split(' ').Select(int.Parse).ToArray())
