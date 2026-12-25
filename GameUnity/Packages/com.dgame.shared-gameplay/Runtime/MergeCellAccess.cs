@@ -57,7 +57,7 @@ namespace DGame.SharedGameplay
         public static bool CanDispose(MergeRules rules, IMergeQuery state, int cell, PieceDisposal disposal) =>
             CheckDispose(rules, state, cell, disposal) == MergeRejection.None;
 
-        /// <summary>可拖起：格上有棋子，格子允许拖起和移动。</summary>
+        /// <summary>可拖起：格上有棋子，格子允许拖起和移动。道具棋子也能拖起（拖动即使用），但拖拽指令拒绝它，见 <see cref="CheckDrag"/>。</summary>
         public static bool CanDrag(MergeRules rules, IMergeQuery state, int cell) =>
             CheckDragSource(rules, state, cell) == MergeRejection.None;
 
@@ -174,7 +174,7 @@ namespace DGame.SharedGameplay
                 : MergeRejection.SourceLocked;
         }
 
-        /// <summary>拖拽的准入：两格都在棋盘内且不同，源格可拖起，目标格允许作为目标。之后按移动 → 合成 → 交换判定。</summary>
+        /// <summary>拖拽的准入：两格都在棋盘内且不同，源格可拖起且不是道具棋子，目标格允许作为目标。之后按移动 → 合成 → 交换判定。</summary>
         internal static MergeRejection CheckDrag(MergeRules rules, IMergeQuery state, int source, int target)
         {
             int count = state.Cells.Count;
@@ -185,6 +185,8 @@ namespace DGame.SharedGameplay
             var rejection = CheckDragSource(rules, state, source);
             if (rejection != MergeRejection.None)
                 return rejection;
+            if (rules.Pieces[state.Cells[source]].Kind == PieceKind.Tool)
+                return MergeRejection.ToolNotMovable;
             return Allows(rules, state.States[target], CellAction.Target)
                 ? MergeRejection.None
                 : MergeRejection.TargetLocked;

@@ -39,8 +39,10 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
     /// <param name="command">把操作换成指令。</param>
     /// <param name="compareEvents">比对这种操作的事件，不同时调用第三个参数；为 null 时不比事件。</param>
     /// <param name="rejection">把策划版的拒绝提示换成拒绝原因；为 null 时只比是否拒绝。</param>
+    /// <param name="plan">道具的预览查询，在执行前调用，与执行结果比对；不是道具时为 null。</param>
     public IReadOnlyList<string> Differences(PlannerScene scene, Func<JsonElement, MergeCommand> command,
-        Action<JsonElement[], MergeEvent[], Action<string>>? compareEvents = null, Func<string, MergeRejection>? rejection = null)
+        Action<JsonElement[], MergeEvent[], Action<string>>? compareEvents = null, Func<string, MergeRejection>? rejection = null,
+        Func<MergeGame, MergeCommand, MergeToolPlan>? plan = null)
     {
         var differences = new List<string>();
         MergeGame game;
@@ -54,7 +56,11 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         }
 
         Compare("操作前", scene.Before, game, differences);
-        var outcome = game.Submit(command(scene.Operation), scene.Sequence, scene.Time);
+        var submitted = command(scene.Operation);
+        var planned = plan?.Invoke(game, submitted);
+        var outcome = game.Submit(submitted, scene.Sequence, scene.Time);
+        if (planned != null && ToolCases.PlanDifference(game.Rules, planned, outcome) is { Length: > 0 } previewed)
+            differences.Add(previewed);
         if (outcome.Accepted != scene.Accepted)
             differences.Add($"结果 策划版 {(scene.Accepted ? "通过" : "拒绝")} 工程 {outcome.Rejection}");
         else if (rejection != null && scene.Reason != null && outcome.Rejection != rejection(scene.Reason))
@@ -87,6 +93,7 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         Check("体力", $"{expected.Stamina}", $"{state.Stamina}");
         Check("金币", $"{expected.Gold}", $"{state.Gold}");
         Check("钻石", $"{expected.Diamond}", $"{state.Diamond}");
+        Check("已触发派对的等级", List(expected.Extra?.PartyLevels ?? []), List(state.PartyLevels));
 
         var orderIds = rules.Days[state.Day - 1].OrderIds;
         var active = MergeOrders.Active(rules, state);
@@ -151,13 +158,15 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
                          (SavedField.AssistBoxesToday, assist.Today) })
                 saved = CaseFixture.Changed(saved, game.State, field, value);
         }
-        return MergeGame.Restore(rules, CaseFixture.WithOrders(saved, game.State, before.Day, orders));
+        saved = CaseFixture.WithOrders(saved, game.State, before.Day, orders);
+        return MergeGame.Restore(rules, CaseFixture.WithPartyLevels(saved, game.State, before.Extra?.PartyLevels ?? []));
     }
 
     private MergeRules Rules(PlannerScene scene, MergeInitialCell[] initial)
     {
         var days = scene.Days ?? Days;
         var before = scene.Before;
+        var party = scene.Plan.Party ?? new PlannerParty(CaseFixture.PartyLockedDay, 7, 3);
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, Width, initial.Length / Width, "planner-parity", "v1", scene.Seed)],
@@ -165,7 +174,8 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
                 emitterStaminaCost: Settings.EmitterStaminaCost, autoEmitterStaminaCost: Settings.AutoEmitterStaminaCost,
                 initialStamina: before.Stamina, initialGold: before.Gold, initialDiamond: before.Diamond,
                 backpackInitialSlots: Settings.BackpackSlots, backpackMaxSlots: Settings.BackpackSlots,
-                activeOrderLimit: scene.Plan.OrderLimit, orderGoldPerLevelOne: scene.Plan.OrderGoldPerLevelOne),
+                activeOrderLimit: scene.Plan.OrderLimit, orderGoldPerLevelOne: scene.Plan.OrderGoldPerLevelOne,
+                partyUnlockDay: party.UnlockDay, partyTriggerLevel: party.Trigger, partyTargetLevel: party.Target),
             Pieces = Pieces.Select(piece => new MergePiece(id: piece.Id, kind: piece.Kind, resourceType: piece.Resource?.Type,
                 level: piece.Level, chainId: piece.Chain, mergeResultId: piece.Next, resourceValue: piece.Resource?.Value ?? 0,
                 bubbleReleasePrice: piece.BubblePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
@@ -181,8 +191,19 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
             Days = days.Select(day => new MergeDay(day.Day, Rewards(day.Rewards), day.Orders.Select(order => order.Id).ToArray())).ToArray(),
             Schedules = [],
             Shop = CaseFixture.Shop(),
+            Tools = scene.Plan.Wind is { } wind ? Tools(wind) : CaseFixture.Tools(),
             Assist = (scene.Plan.Assist ?? Assist)?.Settings() ?? CaseFixture.Assist()
         });
+    }
+
+    /// <summary>道具编号是 <c>export.mjs</c> 换成的工程编号。</summary>
+    private static MergeToolSettings Tools(PlannerWind wind)
+    {
+        if (wind.Range[0] != wind.Range[1])
+            throw new InvalidDataException($"单风横纵半径不同（{wind.Range[0]}、{wind.Range[1]}），工程的配置只有一个半径");
+        return CaseFixture.Tools(stylerPieceId: 1601, magnetPieceId: 1603, windRadius: wind.Range[0],
+            twinWindColumns: wind.DualRange[0], twinWindRows: wind.DualRange[1], sweepMaxLevel: wind.MaxLevel,
+            valueNumerator: wind.Numerator, valueDenominator: wind.Denominator);
     }
 
     private static PieceCount[] Counts(int[][] items) => items.Select(item => new PieceCount(item[0], item[1])).ToArray();
@@ -236,11 +257,23 @@ internal sealed record PlannerScene(string Name, int Seed, long Sequence, long T
     JsonElement Operation, bool Accepted, JsonElement[] Events, PlannerState After, PlannerDay[]? Days = null, string? Reason = null);
 
 /// <param name="Assist">这个局面自己的应援参数，null 为用数据开头的。</param>
-internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerAssist? Assist = null);
+/// <param name="Wind">造型机的参数，只有用道具的局面才有。</param>
+/// <param name="Party">null 为这组局面不涉及升级派对，按不开放摆。</param>
+internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerWind? Wind = null, PlannerParty? Party = null,
+    PlannerAssist? Assist = null);
+
+/// <param name="Range">单风横、纵半径。</param>
+/// <param name="DualRange">双风横、纵半径。</param>
+internal sealed record PlannerWind(int[] Range, int[] DualRange, int MaxLevel, int Numerator, int Denominator);
+
+internal sealed record PlannerParty(int UnlockDay, int Trigger, int Target);
+
+/// <summary>局面模块的 <c>extra</c> 另外导出的状态。</summary>
+internal sealed record PlannerExtra(int[] PartyLevels);
 
 /// <param name="Board">每行一串格子，写法同固定用例：棋子 ID 加状态字母（<see cref="CaseFixture.StateLetters"/>）。</param>
 internal sealed record PlannerState(int Day, int Stamina, int Gold, int Diamond, string[] Board, int[] Bag, int[] Depot,
-    PlannerOrderView[] Orders, PlannerReserve Reserve, PlannerAssistState? Assist = null)
+    PlannerOrderView[] Orders, PlannerReserve Reserve, PlannerExtra? Extra = null, PlannerAssistState? Assist = null)
 {
     /// <summary>按格子下标排列的格子。</summary>
     public string[] Tokens => string.Join(' ', Board).Split(' ');

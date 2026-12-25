@@ -391,6 +391,7 @@ internal static class AutoEmitterCases
             Days = Days(),
             Schedules = [],
             Shop = Shop(),
+            Tools = Tools(),
             Assist = Assist()
         });
     }

@@ -161,6 +161,7 @@ internal static class TeachingCases
             Days = Enumerable.Range(1, 3).Select(day => new MergeDay(day, [], [Order])).ToArray(),
             Schedules = [],
             Shop = Shop(),
+            Tools = Tools(),
             Assist = Assist()
         });
     }

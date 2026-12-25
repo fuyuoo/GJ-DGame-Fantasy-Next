@@ -21,6 +21,8 @@ internal static class AssistCases
         (nameof(AssistPopupShownFullIsNotOpenedAgain), AssistPopupShownFullIsNotOpenedAgain),
         (nameof(AssistPopupDoesNotWaitForProducts), AssistPopupDoesNotWaitForProducts),
         (nameof(AssistPopupOpensOnceWhenFull), AssistPopupOpensOnceWhenFull),
+        (nameof(AssistPopupWaitsForPartyAndTools), AssistPopupWaitsForPartyAndTools),
+        (nameof(AssistGiftedToolWorksOnceItLands), AssistGiftedToolWorksOnceItLands),
         (nameof(AssistGiftsAreScheduledFromTheConfig), AssistGiftsAreScheduledFromTheConfig),
         (nameof(AssistGiftsCountWhenTheyLand), AssistGiftsCountWhenTheyLand)
     ];
@@ -315,16 +317,16 @@ internal static class AssistCases
         }
 
         MergeAssistSettings Settings(int firstCount, WeightedPiece[] weights, params WeightedValue[] counts) => new(unlockDay: 1,
-            firstTarget: 1, laterTarget: 1, firstMaterialCount: firstCount, fixedTools: [Tool, Tool], toolWeights: weights,
+            firstTarget: 1, laterTarget: 1, firstMaterialCount: firstCount, fixedTools: [Styler, Styler], toolWeights: weights,
             laterCounts: counts, laterLevels: [new(1, 1)], dayClaimLimits: [], needMissingFromDay: 99);
-        var range = Settings(3, [new(Tool, 1), new(Tool, 1)], new(2, 1), new(4, 5), new(9, 0));
-        ExpectRewards(range, 0, [Tool], $"#{MergeAssistPopupView.TEXT_FIRST_TOOL}(name{Tool})", [Plain],
+        var range = Settings(3, [new(Styler, 1), new(Styler, 1)], new(2, 1), new(4, 5), new(9, 0));
+        ExpectRewards(range, 0, [Styler], $"#{MergeAssistPopupView.TEXT_FIRST_TOOL}(name{Styler})", [Plain],
             $"#{MergeAssistPopupView.TEXT_FIRST_MATERIALS}(3)");
-        ExpectRewards(range, 1, [Tool], $"#{MergeAssistPopupView.TEXT_FIXED_TOOL}(2,name{Tool})", Samples,
+        ExpectRewards(range, 1, [Styler], $"#{MergeAssistPopupView.TEXT_FIXED_TOOL}(2,name{Styler})", Samples,
             $"#{MergeAssistPopupView.TEXT_MATERIAL_RANGE}(2,4)");
-        ExpectRewards(range, 2, [Tool, Tool], $"#{MergeAssistPopupView.TEXT_EQUAL_TOOLS}", Samples,
+        ExpectRewards(range, 2, [Styler, Styler], $"#{MergeAssistPopupView.TEXT_EQUAL_TOOLS}", Samples,
             $"#{MergeAssistPopupView.TEXT_MATERIAL_RANGE}(2,4)");
-        ExpectRewards(Settings(5, [new(Tool, 3), new(Tool, 0), new(Tool, 1)], new WeightedValue(6, 1)), 2, [Tool, Tool],
+        ExpectRewards(Settings(5, [new(Styler, 3), new(Styler, 0), new(Styler, 1)], new WeightedValue(6, 1)), 2, [Styler, Styler],
             $"#{MergeAssistPopupView.TEXT_WEIGHTED_TOOLS}(3∶1)", Samples, $"#{MergeAssistPopupView.TEXT_MATERIALS}(6)");
     }
 
@@ -461,6 +463,86 @@ internal static class AssistCases
         Check.Equal(0, Popups(board), "快照恢复后不弹");
     }
 
+    /// <summary>
+    /// 攒满星后紧接着开了升级派对，或在弹窗轮到之前用掉一件道具：弹窗等锁整盘的那一段播完才弹，只弹一次。
+    /// 星星还在飞时道具用不了，只提示稍后。
+    /// </summary>
+    private static void AssistPopupWaitsForPartyAndTools()
+    {
+        void Expect(Board board, StageCases.TimelineStage stage, string what)
+        {
+            Check.True(stage.Run != null && !board.Logic.CanOpenPanels, $"{what}：在播，锁住整盘");
+            board.View.CompleteAll();
+            board.Tick(3);
+            Check.Equal((2, 0), (board.View.Data.Assist.Stars, board.View.AssistPopups), $"{what}：星星已落地，不弹");
+            stage.Run.Complete();
+            board.Tick(3);
+            Check.Equal(1, board.View.AssistPopups, $"{what}：播完弹一次");
+        }
+
+        Board Filling(int extra)
+        {
+            var board = Open(OpenAssist(), 2, 4);
+            Put(board, extra);
+            Put(board, extra);
+            board.Logic.DeliverOrder(0);
+            board.View.CompleteAll();
+            DeliverUntilTheStarFlies(board, 1);
+            return board;
+        }
+
+        // 派对由拖动合成触发，规则与画面的衔接见 PartyPlanCases；这里只取它锁整盘、推迟可交付反馈的一段。
+        var party = new StageCases.TimelineStage { LocksBoard = true, DelaysDeliverable = true };
+        var merging = Filling(Produced);
+        merging.View.Stage = party;
+        Check.True(merging.Session.TrySubmit(MergeCommand.Drag(2, 3), out var rejection) && rejection == MergeRejection.None, "合成被接受");
+        Expect(merging, party, "派对");
+
+        var tool = new StageCases.TimelineStage { LocksBoard = true, DelaysDeliverable = true };
+        var holding = Filling(Magnet);
+        holding.Logic.LiftTool(2);
+        Check.True(!holding.Logic.DropTool(3, 0), "星星在飞，道具用不了");
+        Check.Equal("#51000809", holding.View.Tips[^1], "提示稍后");
+        Put(holding, Plain);
+        Put(holding, Plain);
+        holding.View.Stage = tool;
+        holding.Logic.LiftTool(2);
+        Check.True(holding.Logic.DropTool(3, 0), "播完就能用");
+        Expect(holding, tool, "道具");
+    }
+
+    /// <summary>礼盒发到棋盘的道具：发奖期间拿不起来，播完就能瞄准；礼盒的一段和道具的一段先后接上，棋盘与逻辑一致。</summary>
+    private static void AssistGiftedToolWorksOnceItLands()
+    {
+        // 棋盘先放一枚磁铁和一对同款：首盒固定发磁铁，两枚叠放必定有效。
+        var assist = new MergeAssistSettings(unlockDay: 1, firstTarget: 1, laterTarget: 1, firstMaterialCount: 1, fixedTools: [Magnet],
+            toolWeights: [new(Magnet, 1)], laterCounts: [new(1, 1)], laterLevels: [new(1, 1)], dayClaimLimits: [], needMissingFromDay: 99);
+        var board = Open(assist, 0, 2);
+        foreach (int piece in new[] { Magnet, Produced, Produced })
+            Put(board, piece);
+        AddStars(board, 1);
+        var gifts = new StageCases.TimelineStage { LocksBoard = true };
+        board.View.Stage = gifts;
+        board.Logic.TapAssist();
+        int gifted = board.Session.Committed[^1].Events.Single(item => item.Kind == MergeEventKind.AssistGiftGiven && item.Piece == Magnet).Target;
+        Check.Equal((3, 0), (gifted, board.View.Data.Cells[gifted].Piece), "道具发到第一个空格，落地前不显示");
+        for (int index = 1; index < gifts.Run.Events.Count; index++)
+            gifts.Run.Land(index);
+        Check.Equal(Magnet, board.View.Data.Cells[gifted].Piece, "落地后显示");
+        Check.True(!board.Logic.CanDrag(gifted) && !board.Logic.Tap(gifted), "整段没播完，拿不起来");
+
+        var used = new StageCases.TimelineStage { LocksBoard = true, DelaysDeliverable = true };
+        gifts.Run.Complete();
+        board.View.Stage = used;
+        Check.True(board.Logic.CanDrag(gifted), "播完就能拿");
+        board.Logic.LiftTool(gifted);
+        Check.True(board.Logic.DropTool(0, 0), "叠到另一枚磁铁上用掉");
+        Check.True(used.Run != null && !board.Logic.CanOpenPanels, "道具的一段接上");
+        used.Run.Complete();
+        Check.True(board.Logic.Idle, "播完解锁");
+        board.AssertShows(board.Session.State, "播完");
+    }
+
     /// <summary>排期：第 i 件在起飞时刻加 i 个间隔起飞，落点越低飞得越久（有上限），落到棋盘的道具闪光更久；两组时刻各算一次。</summary>
     private static void AssistGiftsAreScheduledFromTheConfig()
     {
@@ -480,7 +562,7 @@ internal static class AssistCases
             void Near(float expected, float actual, string what) => Check.True(Math.Abs(expected - actual) < 1e-4f, $"{what}：{expected}，实际 {actual}");
 
             var plan = Plan(5000);
-            Check.Sequence([(0, Tool, true), (-1, Produced, false)], plan.Gifts.Select(gift => (gift.Cell, gift.Piece, gift.Tool)), "发放次序");
+            Check.Sequence([(0, Styler, true), (-1, Produced, false)], plan.Gifts.Select(gift => (gift.Cell, gift.Piece, gift.Tool)), "发放次序");
             Check.Sequence([1, 2], plan.Gifts.Select(gift => gift.Event), "对应的事件");
             Check.Equal(1, plan.Stored, "入仓件数");
             Near(launch, plan.Gifts[0].Launch, "第一件起飞");
@@ -503,8 +585,8 @@ internal static class AssistCases
         // 订单要两件 5。发射器占一格，首盒（道具和发射器那条链的一件）占两格；第二盒发道具和三件 5，剩三格，最后一件入仓。
         Board Claimed(out StageCases.TimelineStage stage)
         {
-            var assist = new MergeAssistSettings(unlockDay: 1, firstTarget: 1, laterTarget: 1, firstMaterialCount: 1, fixedTools: [Tool, Tool],
-                toolWeights: [new(Tool, 1)], laterCounts: [new(3, 1)], laterLevels: [new(1, 1)], dayClaimLimits: [], needMissingFromDay: 99);
+            var assist = new MergeAssistSettings(unlockDay: 1, firstTarget: 1, laterTarget: 1, firstMaterialCount: 1, fixedTools: [Styler, Styler],
+                toolWeights: [new(Styler, 1)], laterCounts: [new(3, 1)], laterLevels: [new(1, 1)], dayClaimLimits: [], needMissingFromDay: 99);
             var board = new Board(Build(6, $"{Emitter}N 0E 0E 0E 0E 0E", orders: [new MergeOrder(101, [new(Plain, 2)], [])],
                 days: [new MergeDay(1, [Gold(1)], [101])], assist: assist));
             AddStars(board, 1);

@@ -4,7 +4,7 @@ using static ControlledRules;
 
 /// <summary>
 /// 整段表现（#577）：一条指令的全部事件由 <see cref="IMergeStage"/> 决定何时起播与落地，可以锁住整盘、推迟可交付反馈。
-/// 用例不用正式界面的整段表现，由假界面给出受控的一段（<see cref="TimelineStage"/>）。
+/// 正式界面里领取应援礼盒（#588）、道具（#579）和升级派对（#595）在用；这里验通用行为，由假界面给出受控的一段（<see cref="TimelineStage"/>）。
 /// </summary>
 internal static class StageCases
 {
@@ -231,8 +231,9 @@ internal static class StageCases
     }
 
     /// <summary>
-    /// 订单 201 要 12、202 要 9（开局已凑齐，排在前面）。整段表现里放下 12：结束前 201 的已有数量、绿勾、排序和底板都不变，
-    /// 202 仍可交付；结束时 201 排到前面、反馈播一次。中途跳到终态时直接显示已凑齐，不补播。
+    /// 订单 201 要 12、202 要 9（开局已凑齐，排在前面）。整段表现里放下 12：结束前 201 的已有数量、绿勾和排序都不变，
+    /// 只有 12 所在格子的底板立即变成已凑齐（策划版换图后立即变，#597 调度结论）；202 仍可交付；结束时 201 排到前面、反馈播一次。
+    /// 中途跳到终态时直接显示已凑齐，不补播。
     /// </summary>
     private static void QueueStageDelaysDeliverableFeedback()
     {
@@ -251,7 +252,7 @@ internal static class StageCases
             Check.Sequence([ready, waiting], data.Orders.Select(order => order.OrderId), "结束前排序不变");
             Check.True(data.Orders[0] is { Ready: true, Deliverable: true }, "本来可交付的订单不受影响");
             Check.True(data.Orders[1] is { Ready: false, Deliverable: false } && data.Orders[1].Owned[0] == 0, "结束前没有绿勾、不可交付");
-            Check.Equal(MergeOrderBadge.Needed, data.OrderBadges[put], "结束前的订单底板");
+            Check.Equal(MergeOrderBadge.Ready, data.OrderBadges[put], "格子的订单底板不推迟");
             Check.Sequence([], view.BecameDeliverable, "结束前没有反馈");
             Check.True(board.Logic.CanOpenPanels && data.CanInteract, "只推迟反馈的整段表现不锁整盘");
 

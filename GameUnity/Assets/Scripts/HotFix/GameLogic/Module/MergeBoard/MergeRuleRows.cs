@@ -33,7 +33,10 @@ namespace GameLogic
             bubblePopGold: row.BubblePopGold,
             openingMerges: row.OpeningMerges.ConvertAll(merge =>
                 new OpeningMerge(merge.SourceX, merge.SourceY, merge.TargetX, merge.TargetY, merge.PieceId)),
-            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId));
+            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId),
+            partyUnlockDay: row.PartyUnlockDay,
+            partyTriggerLevel: row.PartyTriggerLevel,
+            partyTargetLevel: row.PartyTargetLevel);
 
         public static MergePiece Piece(MergePieceConfig row) => new(
             id: row.Id,
@@ -94,6 +97,15 @@ namespace GameLogic
                 discountSlotWeights: row.ShelfDiscountSlotWeights,
                 discounts: row.ShelfDiscounts.ConvertAll(discount => new ShelfDiscount(discount.Discount, discount.Weight))));
 
+        public static MergeToolSettings Tools(MergeToolConfig row) => new(
+            stylerPieceId: row.StylerPieceId,
+            magnetPieceId: row.MagnetPieceId,
+            windRadius: row.WindRadius,
+            twinWindColumns: row.TwinWindColumns,
+            twinWindRows: row.TwinWindRows,
+            sweepMaxLevel: row.SweepMaxLevel,
+            valueNumerator: row.ValueNumerator,
+            valueDenominator: row.ValueDenominator);
         public static MergeAssistSettings Assist(MergeAssistConfig row) => new(
             unlockDay: row.UnlockDay,
             firstTarget: row.FirstTarget,

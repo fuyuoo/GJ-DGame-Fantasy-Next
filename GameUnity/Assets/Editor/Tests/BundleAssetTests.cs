@@ -12,7 +12,8 @@ namespace DGame.Tests
     public class BundleAssetTests
     {
         private const string RAW_FOLDER = "Assets/BundleAssets/UIRaw/Raw";
-        private static readonly string[] s_uiRawFolders = { "Assets/BundleAssets/UIRaw/Atlas", RAW_FOLDER };
+        private const string ATLAS_FOLDER = "Assets/BundleAssets/UIRaw/Atlas";
+        private static readonly string[] s_uiRawFolders = { ATLAS_FOLDER, RAW_FOLDER };
 
         private static IEnumerable<string> FilesUnder(params string[] folders) =>
             AssetDatabase.FindAssets("", folders).Distinct().Select(AssetDatabase.GUIDToAssetPath)
@@ -70,6 +71,10 @@ namespace DGame.Tests
         {
             var importers = FilesUnder(RAW_FOLDER).Select(AssetImporter.GetAtPath).OfType<TextureImporter>().ToList();
             Assert.That(importers, Is.Not.Empty, "UIRaw/Raw 下没有检查到图片");
+            // Atlas 目录下路径含排除关键词的图不进图集（同图集工具的判断），要和 Raw 图一样自己压缩。
+            importers.AddRange(FilesUnder(ATLAS_FOLDER)
+                .Where(path => AtlasConfig.Instance.excludeKeywords.Any(key => path.IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0))
+                .Select(AssetImporter.GetAtPath).OfType<TextureImporter>());
             var violations = importers.Select(BundleAssetRules.AndroidCompressionViolation).Where(v => v != null).ToList();
             Assert.That(violations, Is.Empty, "加 Android 压缩设置，做法与例外见 asset-import.md：\n" + string.Join("\n", violations));
         }

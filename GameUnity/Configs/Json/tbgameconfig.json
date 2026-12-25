@@ -44,6 +44,9 @@
       "Day": 2,
       "EmitterId": 405,
       "PieceId": 901
-    }
+    },
+    "PartyUnlockDay": 4,
+    "PartyTriggerLevel": 7,
+    "PartyTargetLevel": 3
   }
 ]

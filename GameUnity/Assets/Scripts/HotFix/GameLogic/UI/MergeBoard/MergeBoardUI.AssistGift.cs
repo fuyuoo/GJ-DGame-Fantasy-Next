@@ -25,9 +25,6 @@ namespace GameLogic
         /// <summary>发奖画面；第一次待领之前为空。</summary>
         internal MergeAssistGiftShow AssistGift => m_giftShow;
 
-        /// <summary>信息栏的短句：发奖时写礼盒名称，优先于引导。</summary>
-        private string InfoNote => m_giftNote ?? m_viewLogic.GuideNote;
-
         private IMergeStage AssistStageOf(MergeCommitted commit) =>
             commit.Command.Kind == MergeCommandType.ClaimAssistBox ? new MergeAssistGiftStage(PlayGifts) : null;
 

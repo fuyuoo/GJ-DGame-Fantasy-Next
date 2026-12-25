@@ -10,6 +10,7 @@ internal static class PresentationQueueCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(EveryEventKindHasAPresentationClass), EveryEventKindHasAPresentationClass),
+        (nameof(ToolEventsLockTheirCellsAndCountTheDepot), ToolEventsLockTheirCellsAndCountTheDepot),
         (nameof(FaultedPresentationLandsTheRestAndUnlocks), FaultedPresentationLandsTheRestAndUnlocks),
         (nameof(LandingFailureOnCompletionLandsTheRestAndUnlocks), LandingFailureOnCompletionLandsTheRestAndUnlocks),
         (nameof(RefreshFailureOnFinishStillStartsTheSuccessor), RefreshFailureOnFinishStillStartsTheSuccessor),
@@ -46,6 +47,25 @@ internal static class PresentationQueueCases
             var cells = MergePresentationQueue.ChangedCells(new MergeEvent(kind, 0, 1, 1, 1));
             Check.True(cells.All(cell => cell >= 0), $"{kind} 的变化格子有负数：[{string.Join(", ", cells)}]");
         }
+    }
+
+    /// <summary>
+    /// 道具的五种事件：用掉的道具、卷入的棋子锁所在的格，合成锁两格，产物锁落点格，只作落点的格不锁；进临时奖励仓的产物记一件未落地。
+    /// </summary>
+    private static void ToolEventsLockTheirCellsAndCountTheDepot()
+    {
+        var probe = new QueueProbe();
+        probe.Enqueue(new MergeEvent(MergeEventKind.ToolUsed, 0, 8, 90, (int)MergeToolEffect.TwinWind),
+            new MergeEvent(MergeEventKind.SecondToolUsed, 1, 8, 90, 0),
+            new MergeEvent(MergeEventKind.ToolMerged, 2, 3, 7, 1),
+            new MergeEvent(MergeEventKind.PieceSwept, 4, 4, 5, 1),
+            new MergeEvent(MergeEventKind.ToolProduced, -1, 5, 7, 0),
+            new MergeEvent(MergeEventKind.ToolProduced, -1, -1, 7, 1));
+        Check.Sequence([0, 1, 2, 3, 4, 5], Enumerable.Range(0, 9).Where(probe.Queue.IsLocked), "播放中锁定的格子");
+        Check.Equal(1, probe.Queue.PendingDepot, "落地前未落地临时奖励仓件数");
+        probe.View.Plays.Single().Complete(faulted: true);
+        Check.True(probe.Queue.Idle, "任务结束");
+        Check.Equal(0, probe.Queue.PendingDepot, "落地后未落地临时奖励仓件数");
     }
 
     /// <summary>表现以“出错”完成：本任务剩余事件直接落地（已落地的不重复、花费不落地），格子解锁，未落地收益清零。</summary>

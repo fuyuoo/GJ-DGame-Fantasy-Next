@@ -30,9 +30,9 @@ function Resolve-MongoExe([string] $MongoExe) {
 }
 
 # `test status --detail failures --format json` 解析后的状态 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，
-# 后跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）”），再跟前两条 `Assets/` 或 `Assets\` 栈帧
+# 后跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）<完整结果文件 $ResultsPath>”），再跟前两条 `Assets/` 或 `Assets\` 栈帧
 # （第一条常是共用等待方法本身）；续行与栈帧缩进两格，去掉 ANSI 转义。
-function Format-TestFailures($Status) {
+function Format-TestFailures($Status, [string] $ResultsPath) {
     # 查询失败（$null）或没有 results 时不输出，免得异常盖掉调用方的汇总句。
     if (-not $Status -or -not $Status.PSObject.Properties['results']) { return }
     $maxMessageLines = 6
@@ -42,7 +42,7 @@ function Format-TestFailures($Status) {
         "FAIL $($result.fullName): $($lines | Select-Object -First 1)"
         $rest = @($lines | Select-Object -Skip 1)
         $rest | Select-Object -First $maxMessageLines | ForEach-Object { "  $_" }
-        if ($rest.Count -gt $maxMessageLines) { "  （另 $($rest.Count - $maxMessageLines) 行）" }
+        if ($rest.Count -gt $maxMessageLines) { "  （另 $($rest.Count - $maxMessageLines) 行）$ResultsPath" }
         @("$($result.stackTrace)" -split '\r?\n' | Where-Object { $_ -match 'Assets[\\/]' }) | Select-Object -First 2 |
             ForEach-Object { "  $($_.Trim())" }
     }

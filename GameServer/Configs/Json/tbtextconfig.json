@@ -6027,6 +6027,158 @@
     ]
   },
   {
+    "ID": 51000800,
+    "ArgNum": 1,
+    "Content": [
+      "{0} 连击",
+      "{0} Combo"
+    ]
+  },
+  {
+    "ID": 51000801,
+    "ArgNum": 1,
+    "Content": [
+      "松手发动  ·  可获得 {0} 件单品",
+      "Release to use  ·  Items to get: {0}"
+    ]
+  },
+  {
+    "ID": 51000802,
+    "ArgNum": 0,
+    "Content": [
+      "无有效产出，松手保留道具",
+      "Nothing to gain. Release to keep the tool"
+    ]
+  },
+  {
+    "ID": 51000803,
+    "ArgNum": 2,
+    "Content": [
+      "松手吸合 · {0} × {1}",
+      "Release to merge · {0} × {1}"
+    ]
+  },
+  {
+    "ID": 51000804,
+    "ArgNum": 0,
+    "Content": [
+      "没有可吸合的同款，松手保留道具",
+      "No matching items. Release to keep the tool"
+    ]
+  },
+  {
+    "ID": 51000805,
+    "ArgNum": 0,
+    "Content": [
+      "双磁铁 · 全盘连锁吸合",
+      "Twin Magnets · Chain merge the whole board"
+    ]
+  },
+  {
+    "ID": 51000806,
+    "ArgNum": 1,
+    "Content": [
+      "磁力龙卷 · 可获得 {0} 件单品",
+      "Magnet Storm · Items to get: {0}"
+    ]
+  },
+  {
+    "ID": 51000807,
+    "ArgNum": 0,
+    "Content": [
+      "无有效产出，已保留道具",
+      "Nothing to gain. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000808,
+    "ArgNum": 0,
+    "Content": [
+      "没有可吸合的同款，已保留道具",
+      "No matching items. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000809,
+    "ArgNum": 0,
+    "Content": [
+      "请等单品落稳后再使用",
+      "Wait for the items to settle first"
+    ]
+  },
+  {
+    "ID": 51000810,
+    "ArgNum": 0,
+    "Content": [
+      "拖到棋盘上松手，把闲置单品变成委托材料",
+      "Drop it on the board to turn spare items into request items"
+    ]
+  },
+  {
+    "ID": 51000811,
+    "ArgNum": 0,
+    "Content": [
+      "拖到有同款的单品上，自动连续合成",
+      "Drag it onto an item with a match to chain merge"
+    ]
+  },
+  {
+    "ID": 51000812,
+    "ArgNum": 1,
+    "Content": [
+      "旋风造型  ·  {0} 件卷入",
+      "Whirlwind Styling  ·  {0} swept up"
+    ]
+  },
+  {
+    "ID": 51000813,
+    "ArgNum": 0,
+    "Content": [
+      "双磁铁",
+      "Twin Magnets"
+    ]
+  },
+  {
+    "ID": 51000814,
+    "ArgNum": 0,
+    "Content": [
+      "磁力龙卷",
+      "Magnet Storm"
+    ]
+  },
+  {
+    "ID": 51000815,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · {1} 连击",
+      "{0} · {1} Combo"
+    ]
+  },
+  {
+    "ID": 51000816,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 卷入 {1} 件",
+      "{0} · {1} swept up"
+    ]
+  },
+  {
+    "ID": 51000817,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 补单产物 {1} 件",
+      "{0} · Request items: {1}"
+    ]
+  },
+  {
+    "ID": 51000818,
+    "ArgNum": 1,
+    "Content": [
+      "补单 ×{0}",
+      "Request Items ×{0}"
+    ]
+  },
+  {
     "ID": 51000820,
     "ArgNum": 0,
     "Content": [
@@ -6232,6 +6384,78 @@
     "Content": [
       "知道了",
       "Got it"
+    ]
+  },
+  {
+    "ID": 51000850,
+    "ArgNum": 1,
+    "Content": [
+      "升级派对  ·  {0} 件升级",
+      "Upgrade Party  ·  {0} upgraded"
+    ]
+  },
+  {
+    "ID": 51000851,
+    "ArgNum": 0,
+    "Content": [
+      "升级派对",
+      "Upgrade Party"
+    ]
+  },
+  {
+    "ID": 51000852,
+    "ArgNum": 1,
+    "Content": [
+      "低阶棋子升至 {0} 级",
+      "Low-level pieces rise to Lv.{0}"
+    ]
+  },
+  {
+    "ID": 51000853,
+    "ArgNum": 0,
+    "Content": [
+      "声波扩散中",
+      "Sound wave spreading"
+    ]
+  },
+  {
+    "ID": 51000854,
+    "ArgNum": 0,
+    "Content": [
+      "升级中",
+      "Upgrading"
+    ]
+  },
+  {
+    "ID": 51000855,
+    "ArgNum": 0,
+    "Content": [
+      "已升级",
+      "Upgraded"
+    ]
+  },
+  {
+    "ID": 51000856,
+    "ArgNum": 0,
+    "Content": [
+      "枚棋子",
+      "pieces"
+    ]
+  },
+  {
+    "ID": 51000857,
+    "ArgNum": 2,
+    "Content": [
+      "首次合成  ·  {0}  Lv.{1}",
+      "First merge  ·  {0}  Lv.{1}"
+    ]
+  },
+  {
+    "ID": 51000858,
+    "ArgNum": 0,
+    "Content": [
+      "MELODY LIVE",
+      "MELODY LIVE"
     ]
   }
 ]

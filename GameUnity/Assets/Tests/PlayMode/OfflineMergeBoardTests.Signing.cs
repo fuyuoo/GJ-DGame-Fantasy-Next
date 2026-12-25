@@ -106,6 +106,21 @@ public sealed partial class OfflineMergeBoardTests
         run.Print = preview;
     }
 
+    /// <summary>第 3 天写满笔迹上限时也留下已写的部分再提示，照样能合影（#562 评审 c5）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleSigningKeepsInkWhenFull() => Run(OnSignPage(PocketFullSteps, 3));
+
+    private static IEnumerator PocketFullSteps(IMergeBoardSession session)
+    {
+        // 在左袋里来回横扫，取样点比上限多。
+        yield return DrawStroke(Enumerable.Range(0, 120).Select(i => new Vector2((i + 1) / 2 % 2 == 0 ? 140 : 460, 1400 + i / 2 * 4)).ToArray());
+        Assert.That(Shown("m_textSceneCaption"), Is.EqualTo(G.R(51000679)), "提示写满了");
+        Assert.That(Exists("m_btnStarAlt"), Is.True, "已落笔，可以重签");
+        yield return TakeSigned();
+        var stroke = session.State.Photos.Last().Ink.Unpack().Single();
+        Assert.That(stroke.Points, Has.Count.EqualTo(ScheduleInk.MaxPoints), "已写的部分都在");
+    }
+
     // 同一天不能再领；相册第 3 格与导出的图都是签名合影。
     private static IEnumerator SigningClaimed(ScheduleRun run)
     {

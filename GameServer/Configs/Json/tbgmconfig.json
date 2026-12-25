@@ -41,7 +41,7 @@
   },
   {
     "GmID": 5,
-    "GmDesc": "二合：摆当天订单棋子",
+    "GmDesc": "二合：摆在场订单棋子",
     "GmOrder": "merge_put_orders",
     "OrderID": 0,
     "Num": 0,

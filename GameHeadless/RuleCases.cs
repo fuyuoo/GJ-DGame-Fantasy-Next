@@ -92,7 +92,7 @@ internal static class RuleCases
 
     /// <summary>
     /// 每种指令的参数个数（spec #86 Q5）：按声明个数给参数时 <see cref="MergeCommand.Create"/> 成功，多给一个时被拒绝；
-    /// 工厂方法与 <see cref="MergeCommand.Create"/> 得到相等的指令。GmPutPiece 已用满 A/B/C，没有可多给的位置。
+    /// 工厂方法与 <see cref="MergeCommand.Create"/> 得到相等的指令。GmPutPiece、UseStyler 已用满 A/B/C，没有可多给的位置。
     /// </summary>
     private static FixedCase CommandParameterCounts()
     {
@@ -121,6 +121,8 @@ internal static class RuleCases
             (MergeCommand.BuyShelfPiece(1, 2), MergeCommand.Create(MergeCommandType.BuyShelfPiece, 1, 2)),
             (MergeCommand.RefreshShelf(1), MergeCommand.Create(MergeCommandType.RefreshShelf, 1)),
             (MergeCommand.RecordSchedulePhoto(1, 2), MergeCommand.Create(MergeCommandType.RecordSchedulePhoto, 1, 2)),
+            (MergeCommand.UseStyler(1, 2), MergeCommand.Create(MergeCommandType.UseStyler, 1, 2, -1)),
+            (MergeCommand.UseMagnet(1, 2), MergeCommand.Create(MergeCommandType.UseMagnet, 1, 2)),
             (MergeCommand.ClaimAssistBox(), MergeCommand.Create(MergeCommandType.ClaimAssistBox)),
             (MergeCommand.GmAddAssistStars(2), MergeCommand.Create(MergeCommandType.GmAddAssistStars, 2))
         ];
@@ -172,9 +174,11 @@ internal static class RuleCases
                 "BuyShelfPiece 2 declared accepted extra rejected factory True",
                 "RefreshShelf 1 declared accepted extra rejected factory True",
                 "RecordSchedulePhoto 2 declared accepted extra rejected factory True",
+                "UseStyler 3 declared accepted extra full factory True",
+                "UseMagnet 2 declared accepted extra rejected factory True",
                 "ClaimAssistBox 0 declared accepted extra rejected factory True",
                 "GmAddAssistStars 1 declared accepted extra rejected factory True",
-                "kinds 25", "factories 25", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "kinds 27", "factories 27", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -296,6 +300,7 @@ internal static class RuleCases
             Days = Days(),
             Schedules = [],
             Shop = Shop(),
+            Tools = Tools(),
             Assist = Assist()
         });
     }
@@ -337,6 +342,13 @@ internal static class RuleCases
         MergeEventKind.DayAdvanced => $"Day {item.FinishedDay}>{item.Day}",
         MergeEventKind.AllDaysCompleted => $"AllDays {item.FinishedDay}",
         MergeEventKind.ShelfRefreshed => $"Shelf r{item.ShelfRevision} {(item.PaidRefresh ? "paid" : "settle")}",
+        MergeEventKind.ToolUsed => $"Tool {item.ToolEffect} {item.Piece} {item.Source}>{item.Target}",
+        MergeEventKind.SecondToolUsed => $"Tool2 {item.Piece} {item.Source}>{item.Target}",
+        MergeEventKind.ToolMerged => $"ToolMerge r{item.MergeRound} {item.Source}>{item.Target} ={item.Piece}",
+        MergeEventKind.PieceSwept => $"Sweep {item.Piece} from {item.Source}{(item.SweptAway ? "" : " back")}",
+        MergeEventKind.ToolProduced => $"Produce {item.ProductIndex} {item.Piece}>{(item.Target < 0 ? "depot" : item.Target.ToString())}",
+        MergeEventKind.PartyStarted => $"Party {item.Piece} at {item.Source} x{item.UpgradeCount}",
+        MergeEventKind.PartyPieceUpgraded => $"Upgrade {item.Target} {item.UpgradedFrom}>{item.Piece} by {item.Source}",
         MergeEventKind.AssistStarAdded => $"Star {item.AssistStars}/{item.AssistTarget}",
         MergeEventKind.AssistBoxOpened => $"AssistBox {item.AssistBox}",
         MergeEventKind.AssistGiftGiven => $"Gift{item.GiftIndex} {item.Piece}>{(item.Target < 0 ? "depot" : item.Target)}",

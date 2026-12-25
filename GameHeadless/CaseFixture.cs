@@ -13,21 +13,26 @@ internal static class CaseFixture
     /// <summary>
     /// 受控的杂项表。默认值：体力上限、开局体力、金币、钻石各 100，体力 120 秒恢复 1 点；手动发射器每件耗 1 体力，自动发射器不耗；
     /// 跳过充能的价格序列是 [0]，最低 1 钻石；背包初始 1 格、上限 1 格；指令时间容差 10 秒；
-    /// 同时在场 5 单，订单金币单价和戳破气泡金币都是 1，没有教学合成和首件固定。
+    /// 同时在场 5 单，订单金币单价和戳破气泡金币都是 1，没有教学合成和首件固定；升级派对不开放。
     /// 用例只写与默认值不同的项。
     /// </summary>
     public static MergeSettings Settings(int staminaMax = 100, int staminaRecoverSeconds = 120, int emitterStaminaCost = 1,
         int autoEmitterStaminaCost = 0, int initialStamina = 100, int initialGold = 100, int initialDiamond = 100,
         int[]? skipChargePrices = null, int skipChargeMinPrice = 1, int backpackInitialSlots = 1, int backpackMaxSlots = 1,
         int commandTimeToleranceSeconds = 10, int activeOrderLimit = 5, int orderGoldPerLevelOne = 1, int bubblePopGold = 1,
-        OpeningMerge[]? openingMerges = null, FirstEmission? firstEmission = null) =>
+        OpeningMerge[]? openingMerges = null, FirstEmission? firstEmission = null, int partyUnlockDay = PartyLockedDay,
+        int partyTriggerLevel = 7, int partyTargetLevel = 3) =>
         new(staminaMax: staminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: emitterStaminaCost,
             autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: initialGold,
             initialDiamond: initialDiamond, skipChargePrices: skipChargePrices ?? [0],
             skipChargeMinPrice: skipChargeMinPrice, backpackInitialSlots: backpackInitialSlots,
             backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds,
             activeOrderLimit: activeOrderLimit, orderGoldPerLevelOne: orderGoldPerLevelOne, bubblePopGold: bubblePopGold,
-            openingMerges: openingMerges ?? [], firstEmission: firstEmission);
+            openingMerges: openingMerges ?? [], firstEmission: firstEmission,
+            partyUnlockDay: partyUnlockDay, partyTriggerLevel: partyTriggerLevel, partyTargetLevel: partyTargetLevel);
+
+    /// <summary>默认升级派对开放日：大于任何自建夹具的经营日数，派对不触发。</summary>
+    public const int PartyLockedDay = 99;
 
     /// <summary>默认货架解锁经营日：大于任何自建夹具的经营日数，货架走不到，兜底池可以留空。</summary>
     public const int ShelfLockedDay = 99;
@@ -53,6 +58,12 @@ internal static class CaseFixture
                 lastOneWeight: shelfLastOneWeight, lowerLevelChance: shelfLowerLevelChance,
                 discountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
                 discounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
+
+    /// <summary>道具棋子配置表，默认值取 spec #579 的数值；两种道具默认都没有（0），用到时由用例给出自己棋子表里的道具棋子。</summary>
+    public static MergeToolSettings Tools(int stylerPieceId = 0, int magnetPieceId = 0, int windRadius = 1,
+        int twinWindColumns = 3, int twinWindRows = 4, int sweepMaxLevel = 5, int valueNumerator = 3, int valueDenominator = 2) =>
+        new(stylerPieceId, magnetPieceId, windRadius, twinWindColumns, twinWindRows, sweepMaxLevel, valueNumerator,
+            valueDenominator);
 
     /// <summary>默认应援解锁经营日：大于任何自建夹具的经营日数，攒不到星，道具可以留空、产品链不必凑齐等级。</summary>
     public const int AssistLockedDay = 99;
@@ -121,7 +132,7 @@ internal static class CaseFixture
     /// 存档的副本，其中一个字段改成 <paramref name="value"/>，用来摆出坏存档或指令到不了的局面。
     /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单用 <paramref name="index"/> 选第几个。
     /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
-    /// 末尾往回：当天已领应援礼盒数 4、累计已领盒数 4、应援星数 4、货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
+    /// 末尾往回：当天已领应援礼盒数 4、累计已领盒数 4、应援星数 4、升级派对已触发的各等级 4、等级数 4、货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
     /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、首件固定已用 1、全部完成 1、可领取 1、各单各 5（是否完成 1、可变需求棋子 4）、订单数 4、扣回金币 4、
     /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日与刷新点是 8 字节整数，其余整数 4 字节。
     /// 货架格用 <paramref name="index"/> 选第几格。
@@ -193,10 +204,21 @@ internal static class CaseFixture
         return bytes;
     }
 
+    /// <summary>存档的副本，升级派对已触发的等级换成 <paramref name="levels"/>。</summary>
+    public static byte[] WithPartyLevels(byte[] saved, IMergeQuery state, IReadOnlyCollection<int> levels) =>
+    [
+        .. saved[..^(4 + 4 * state.PartyLevels.Count + AssistBytes)], .. BitConverter.GetBytes(levels.Count),
+        .. levels.SelectMany(BitConverter.GetBytes), .. saved[^AssistBytes..]
+    ];
+
+    /// <summary>存档最末尾应援三个字段（星数、累计盒数、当天盒数）的字节数。</summary>
+    private const int AssistBytes = 12;
+
     private static int Offset(byte[] saved, IMergeQuery state, SavedField field, int index = 0)
     {
-        int assist = saved.Length - 12;
-        int shelfSlots = assist - 12 * MergeShopSettings.ShelfSlots;
+        int assist = saved.Length - AssistBytes;
+        int partyLevels = assist - 4 * state.PartyLevels.Count;
+        int shelfSlots = partyLevels - 4 - 12 * MergeShopSettings.ShelfSlots;
         int paidRefreshes = shelfSlots - 4;
         int refreshPoint = paidRefreshes - 8;
         int revision = refreshPoint - 4;
@@ -230,6 +252,7 @@ internal static class CaseFixture
             SavedField.ShelfPiece => shelfSlots + 12 * index,
             SavedField.ShelfRemaining => shelfSlots + 12 * index + 4,
             SavedField.ShelfFirstDiscount => shelfSlots + 12 * index + 8,
+            SavedField.PartyLevel => partyLevels + 4 * index,
             SavedField.AssistStars => assist,
             SavedField.AssistBoxes => assist + 4,
             SavedField.AssistBoxesToday => assist + 8,
@@ -246,7 +269,7 @@ internal enum SavedField
 {
     Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, OrderFirstNeed, DayRewardReady,
     AllDaysCompleted, FirstEmissionUsed, StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
-    ShelfRemaining, ShelfFirstDiscount, AssistStars, AssistBoxes, AssistBoxesToday
+    ShelfRemaining, ShelfFirstDiscount, PartyLevel, AssistStars, AssistBoxes, AssistBoxesToday
 }
 
 /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。状态打印哪些字段由各用例文件决定。</summary>

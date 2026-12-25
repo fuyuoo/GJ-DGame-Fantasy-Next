@@ -36,6 +36,7 @@ namespace GameLogic
             Schedules = Table("tbmergescheduleconfig", () => TbMergeScheduleConfig.DataList.ConvertAll(MergeRuleRows.Schedule)),
             Days = Table("tbmergedayrewardconfig", () => TbMergeDayRewardConfig.DataList.ConvertAll(MergeRuleRows.Day)),
             Shop = Table("tbmergeshopconfig", () => MergeRuleRows.Shop(TbMergeShopConfig.Instance.Data)),
+            Tools = Table("tbmergetoolconfig", () => MergeRuleRows.Tools(TbMergeToolConfig.Instance.Data)),
             Assist = Table("tbmergeassistconfig", () => MergeRuleRows.Assist(TbMergeAssistConfig.Instance.Data))
         };
 

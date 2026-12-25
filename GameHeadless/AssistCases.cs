@@ -333,6 +333,7 @@ internal static class AssistCases
                 orders.Select((_, index) => (day + 1) * 100 + index + 1).ToArray())).ToArray(),
             Schedules = [],
             Shop = Shop(),
+            Tools = Tools(),
             Assist = assist ?? Settings()
         });
     }

@@ -22,6 +22,7 @@ public static class MergeRuleTables
         Schedules = Table(() => tables.TbMergeScheduleConfig.dataList.ConvertAll(MergeRuleRows.Schedule)),
         Days = Table(() => tables.TbMergeDayRewardConfig.dataList.ConvertAll(MergeRuleRows.Day)),
         Shop = Table(() => MergeRuleRows.Shop(tables.TbMergeShopConfig.Data)),
+        Tools = Table(() => MergeRuleRows.Tools(tables.TbMergeToolConfig.Data)),
         Assist = Table(() => MergeRuleRows.Assist(tables.TbMergeAssistConfig.Data))
     });
 

@@ -121,7 +121,7 @@ $taskProject = (Resolve-Path 'GameUnity').Path
 
 ## Workflow：按影响选择验证
 
-[workflow.py](../.agents/scripts/workflow.py) 是组合验证、合并门槛与 Luban 导表审批入口；只有合并门槛 `gate` 经项目 CLI 调 Unity 编译与测试，日常 Unity 操作直接用 MCP / CLI。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
+[workflow.py](../.agents/scripts/workflow.py) 是组合验证、合并门槛与 Luban 导表审批入口；只有合并门槛 `gate` 和单跑 PlayMode 的 `playmode` 经项目 CLI 调 Unity 编译与测试，日常 Unity 操作直接用 MCP / CLI。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
 
 ```powershell
 python .agents/scripts/workflow.py check

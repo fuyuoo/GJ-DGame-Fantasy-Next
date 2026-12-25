@@ -10,7 +10,8 @@ internal static class PlannerParityCases
     public static FixedCase[] Run()
     {
         var order = PlannerParity.Load("order.json");
-        return [Stream(order), Orders(order), CellChanges(order), Assist(PlannerParity.Load("assist.json"))];
+        return [Stream(order), Orders(order), CellChanges(order), Tools(PlannerParity.Load("tool.json")),
+            Party(PlannerParity.Load("party.json")), Assist(PlannerParity.Load("assist.json"))];
     }
 
     /// <summary>
@@ -99,6 +100,106 @@ internal static class PlannerParityCases
             if (data.Assist != null && smile != star)
                 report($"加星 策划版 {smile} 工程 {star}");
         });
+
+    /// <summary>
+    /// 道具用在随机棋盘上：五种效果各 20 个成功的局面，另有几个拒绝的。局面名列出它覆盖到的情况，含义见 <c>tool-scenes.mjs</c>。
+    /// 除局面本身，还比对逐轮配对和卷入、扣掉、飞回、产物落点的先后，以及预览与执行是否一致。
+    /// </summary>
+    private static FixedCase Tools(PlannerParity data) => Case("tool-planner-parity", data.Scenes.Select(scene =>
+        (scene.Name, string.Join("；", data.Differences(scene, ToolCommand, (planned, events, report) =>
+        {
+            string wanted = string.Join("; ", planned.SelectMany(item =>
+                item.GetProperty("type").GetString() == "magnet" ? PlannedMagnet(item) : PlannedWind(item)));
+            string got = string.Join("; ", events.Select(RuleCases.EventText));
+            if (wanted != got)
+                report($"事件 策划版 {wanted} 工程 {got}");
+        }, plan: ToolCases.Plan)))));
+
+    private static MergeCommand ToolCommand(JsonElement operation) => operation.GetProperty("type").GetString() switch
+    {
+        "wind" => MergeCommand.UseStyler(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32(),
+            operation.TryGetProperty("other", out var other) ? other.GetInt32() : MergeCommand.NoOtherStyler),
+        "magnet" => MergeCommand.UseMagnet(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32()),
+        var type => throw new JsonException($"对照数据里有未知的道具操作 {type}")
+    };
+
+    private static int Number(JsonElement item, string name) => item.GetProperty(name).GetInt32();
+
+    /// <summary>策划版的一条磁铁事件，写成工程依次发出的事件。</summary>
+    private static IEnumerable<string> PlannedMagnet(JsonElement magnet)
+    {
+        int target = Number(magnet, "j");
+        var tools = magnet.GetProperty("tools");
+        string variant = magnet.GetProperty("variant").GetString()!;
+        string effect = variant switch { "single" => "Magnet", "double" => "TwinMagnet", _ => "MagnetStorm" };
+        yield return $"Tool {effect} {tools[0]} {Number(magnet, "i")}>{target}";
+        if (variant != "single")
+            yield return $"Tool2 {tools[1]} {target}>{target}";
+        int round = 0;
+        foreach (var pairs in magnet.GetProperty("rounds").EnumerateArray())
+        {
+            round++;
+            foreach (var pair in pairs.EnumerateArray())
+                yield return $"ToolMerge r{round} {Number(pair, "src")}>{Number(pair, "dst")} ={Number(pair, "to")}";
+        }
+        if (variant != "storm")
+            yield break;
+        foreach (string item in PlannedConversion(magnet.GetProperty("conversion")))
+            yield return item;
+    }
+
+    /// <summary>策划版的一条旋风事件，写成工程依次发出的事件（写法同 <see cref="RuleCases.EventText"/>）。</summary>
+    private static IEnumerable<string> PlannedWind(JsonElement wind)
+    {
+        bool twin = wind.GetProperty("dual").GetBoolean();
+        yield return $"Tool {(twin ? "TwinWind" : "Wind")} 1601 {Number(wind, "i")}>{Number(wind, "j")}";
+        if (twin)
+            yield return $"Tool2 1601 {Number(wind, "other")}>{Number(wind, "j")}";
+        foreach (string item in PlannedConversion(wind))
+            yield return item;
+    }
+
+    /// <summary>策划版事件里造型机结算的部分：卷入和产物。</summary>
+    private static IEnumerable<string> PlannedConversion(JsonElement wind)
+    {
+        var back = wind.GetProperty("back").EnumerateArray().Select(item => Number(item, "i")).ToHashSet();
+        foreach (var item in wind.GetProperty("list").EnumerateArray())
+            yield return $"Sweep {Number(item, "from")} from {Number(item, "i")}{(back.Contains(Number(item, "i")) ? " back" : "")}";
+        int index = 0;
+        foreach (var item in wind.GetProperty("goods").EnumerateArray())
+            yield return $"Produce {index++} {Number(item, "id")}>{(Number(item, "i") < 0 ? "depot" : Number(item, "i"))}";
+    }
+
+    /// <summary>
+    /// 拖动合成触发升级派对（spec #595）：棋盘、已触发的等级和派对事件（触发格、合成结果、逐件的格子与前后棋子）逐项一致。
+    /// 末行核对真正触发派对的随机棋盘不少于 20 个。
+    /// </summary>
+    private static FixedCase Party(PlannerParity data)
+    {
+        static JsonElement[] Parties(IEnumerable<JsonElement> events) =>
+            events.Where(item => item.GetProperty("type").GetString() == "party").ToArray();
+        var parity = Case("party-planner-parity", data.Scenes.Select(scene => (scene.Name, string.Join("；", data.Differences(scene,
+            operation => MergeCommand.Drag(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32()),
+            (planned, events, report) =>
+            {
+                string wanted = string.Join("；", Parties(planned).Select(item =>
+                    $"{Number(item, "id")}{data.Cell(Number(item, "source"))} {item.GetProperty("items").GetArrayLength()} 件：" +
+                    string.Join(",", item.GetProperty("items").EnumerateArray().Select(piece =>
+                        $"{data.Cell(Number(piece, "i"))}{Number(piece, "from")}>{Number(piece, "to")}"))));
+                string got = string.Join("；", events.Where(item => item.Kind == MergeEventKind.PartyStarted).Select(item =>
+                    $"{item.Piece}{data.Cell(item.Source)} {item.UpgradeCount} 件：" +
+                    string.Join(",", events.Where(piece => piece.Kind == MergeEventKind.PartyPieceUpgraded).Select(piece =>
+                        $"{data.Cell(piece.Target)}{piece.UpgradedFrom}>{piece.Piece}"))));
+                if (wanted != got)
+                    report($"派对 策划版 {wanted} 工程 {got}");
+            })))));
+        int triggered = data.Scenes.Count(scene => Parties(scene.Events).Length == 1);
+        return parity with
+        {
+            Expected = [.. parity.Expected, "触发派对的局面不少于 20 个"],
+            Actual = [.. parity.Actual, $"触发派对的局面{(triggered >= 20 ? "不少于 20 个" : $"只有 {triggered} 个")}"]
+        };
+    }
 
     /// <summary>每个局面一行：没有差异为“一致”。</summary>
     private static FixedCase Case(string name, IEnumerable<(string Name, string Difference)> results)

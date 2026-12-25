@@ -582,6 +582,7 @@ internal static class ShelfCases
             Days = days.Select((orders, index) => new MergeDay(index + 1, [], orders)).ToArray(),
             Schedules = [],
             Shop = Shop(shelfUnlockDay: shelfUnlockDay, shelfFallbackPool: Pool, shelfLowerLevelChance: shelfLowerLevelChance),
+            Tools = Tools(),
             Assist = Assist()
         });
     }
