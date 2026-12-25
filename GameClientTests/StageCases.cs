@@ -322,6 +322,7 @@ internal static class StageCases
                 AssertOrders(board, $"{what}：放行两件", (ready, 1, true), (target, 2, true), (same, 0, false));
                 Check.Sequence([target], view.BecameDeliverable, $"{what}：凑齐时播一次反馈");
                 Check.Sequence([], view.ComesForward, $"{what}：订单栏不滑回最前");
+                Check.Sequence([target], view.Data.Orders.Where(order => order.Focused).Select(order => order.OrderId), $"{what}：途中亮起的停在聚焦的样子");
                 stage.Run.ReleaseOrder(target, piece);
                 stage.Run.ReleaseOrder(999, piece);
                 board.Logic.Refresh();
@@ -339,6 +340,7 @@ internal static class StageCases
             if (what == "关页")
                 continue;
             board.Logic.Refresh();
+            Check.True(view.Data.Orders.All(order => !order.Focused), $"{what}：结束后不再聚焦");
             AssertOrders(board, $"{what}：结束后重算并排序", (target, 2, true), (same, 2, true), (ready, 1, true));
             Check.Sequence(what == "正常结束" ? [target, same] : releases == 2 ? [target] : [], view.BecameDeliverable,
                 $"{what}：放行时播过的不重播，跳到终态不补播");

@@ -461,6 +461,7 @@ namespace GameLogic
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
                     !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges) || card.Shown.AssistStar != order.AssistStar)
                     Show(card, order);
+                card.Widget.ShowDeliverable(order.Deliverable, order.Focused);
                 Place(card.Cell, ref card.X, x, !created);
                 if (created && fresh && order.Entering)
                 {
@@ -469,9 +470,14 @@ namespace GameLogic
                     card.Body.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetDelay(entering++ * ENTER_STAGGER_SECONDS)
                         .SetLink(card.Body.gameObject);
                 }
-                // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。
-                if (became)
+                // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。整段表现途中亮起的不抖，
+                // 没露出来的连光效也不播；它们等整段结束、滑到前面再抖一下、笑一次（策划版 prepareOrders）。
+                if (became && !order.Focused)
                     card.Widget.PlayBecameDeliverable();
+                else if (became && InView(card, m_content.anchoredPosition.x))
+                    card.Widget.PlayReadyLight();
+                else if (fresh && order.ComesForward)
+                    card.Widget.PlayCameForward(SHIFT_SECONDS);
                 if (became || (fresh && order.DeliveryAccepted))
                     smiles.Add(card);
                 x += CARD_WIDTH + GAP;
@@ -608,7 +614,6 @@ namespace GameLogic
         private void Show(Card card, MergeOrderViewData order)
         {
             card.Shown = order;
-            card.Widget.ShowDeliverable(order.Deliverable);
             card.Widget.ShowAssistStar(order.AssistStar);
             var requirements = card.Widget.Requirements;
             for (int i = 0; i < requirements.Count; i++)

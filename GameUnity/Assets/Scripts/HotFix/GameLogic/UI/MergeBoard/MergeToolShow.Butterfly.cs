@@ -59,7 +59,8 @@ namespace GameLogic
         private MergeButterflyShowSettings m_butterflySettings;
         private int m_butterflyTool;
         private float m_butterflyTime;
-        private Action<int> m_filled;
+        private int m_nextNote;
+        private Action<MergeToolButterflyPlan.Step> m_noted;
         private Action<int> m_receipted;
 
         /// <summary>
@@ -68,15 +69,15 @@ namespace GameLogic
         /// </summary>
         /// <param name="butterfly">蝴蝶发夹的棋子编号。</param>
         /// <param name="orders">订单栏：目标订单卡在这里。</param>
-        /// <param name="filled">第几件命中、材料换成新棋子时调一次。</param>
         /// <param name="receipted">第几件的星光到达订单卡时调一次；订单卡的已有数量这时才该加上。</param>
+        /// <param name="noted">信息栏该换成这一步的说明时调一次。</param>
         internal UniTask PlayButterfly(MergeToolButterflyPlan plan, int butterfly, MergeOrderBar orders, Action<MergeStageCell[]> show,
-            CancellationToken token, Action<int> filled = null, Action<int> receipted = null)
+            CancellationToken token, Action<int> receipted = null, Action<MergeToolButterflyPlan.Step> noted = null)
         {
             Stop();
             token.ThrowIfCancellationRequested();
             PrepareButterfly(plan, butterfly);
-            m_filled = filled;
+            m_noted = noted;
             m_receipted = receipted;
             if (plan.Pulls.Count == 0)
             {
@@ -99,8 +100,9 @@ namespace GameLogic
             m_butterfly = plan;
             m_butterflyTool = butterfly;
             m_butterflyTime = -1;
-            m_nextCue = 0;
-            m_filled = m_receipted = null;
+            m_nextCue = m_nextNote = 0;
+            m_noted = null;
+            m_receipted = null;
             m_wings.Show(m_icons.Get(MergeIcons.Piece(butterfly)));
             while (m_fillLabels.Count < plan.Fills.Count)
             {
@@ -120,6 +122,8 @@ namespace GameLogic
             AdvanceSteps(t);
             if (!m_warming)
                 PlayCues(plan.Cues, t);
+            for (; m_nextNote < plan.Notes.Count && plan.Notes[m_nextNote].Time <= t; m_nextNote++)
+                m_noted?.Invoke(plan.Notes[m_nextNote].Step);
             BeginFrame();
             float focus = m_butterflySettings.Focus(t, plan.Seconds);
             DrawShade(m_butterflySettings.ShadeAlpha * focus);
@@ -489,8 +493,6 @@ namespace GameLogic
             FloatLabel(label, fill.Captioned ? age : -1, new Vector2(fill.CaptionX, fill.CaptionY), m_butterflySettings.LabelSize);
             if (age < 0)
                 return;
-            if (ButterflyReached(fill.When, t))
-                m_filled?.Invoke(index);
             if (ButterflyReached(fill.When + MergeToolButterflyPlan.RECEIPT_END, t))
                 m_receipted?.Invoke(index);
 

@@ -103,10 +103,12 @@ namespace GameLogic
         /// 来源 SetFinishBtnActive：可交付时显示交付按钮并循环纵向跳动；不可交付时停跳复位，两个可交付特效一起隐藏。
         /// 特效只由 <see cref="PlayBecameDeliverable"/> 打开，打开页面、恢复后已可交付的卡不补播（同来源门禁）。
         /// </summary>
-        public void ShowDeliverable(bool deliverable)
+        /// <param name="still">按钮先不跳：整段表现途中亮起的卡在聚焦，等整段结束再跳。</param>
+        public void ShowDeliverable(bool deliverable, bool still)
         {
             var button = m_btnDeliver.transform;
-            if (deliverable == button.gameObject.activeSelf)
+            bool jumps = deliverable && !still;
+            if (deliverable == button.gameObject.activeSelf && jumps == DOTween.IsTweening(button))
                 return;
 
             DOTween.Kill(button);
@@ -119,6 +121,8 @@ namespace GameLogic
                 StopRoleFeedback();
                 return;
             }
+            if (still)
+                return;
 
             // 来源 StartFinishBtnLoop：6 段各 4 帧，停 2 秒再循环。
             var jump = DOTween.Sequence().SetTarget(button);
@@ -133,15 +137,32 @@ namespace GameLogic
         /// </summary>
         public void PlayBecameDeliverable()
         {
+            PlayReadyLight();
+            if (!DOTween.IsTweening(m_rectCard))
+                Shake(0);
+        }
+
+        /// <summary>整段表现途中亮起：只播光效，卡片在聚焦，不抖。</summary>
+        public void PlayReadyLight()
+        {
             StopDeliverableEffects();
             // 粒子启用时自己起播。
             m_goOrderReadyGlow.SetActive(true);
             m_goOrderReadyBurst.SetActive(true);
-            if (DOTween.IsTweening(m_rectCard))
-                return;
+        }
 
+        /// <summary>途中亮起的卡在整段结束后滑到前面：<paramref name="delay"/> 秒后到位，抖一下，角色再笑一次，不重播光效。</summary>
+        public void PlayCameForward(float delay)
+        {
+            DOTween.Kill(m_rectCard);
+            Shake(delay);
+            DOVirtual.DelayedCall(delay, PlayRoleFeedback, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
+        }
+
+        private void Shake(float delay)
+        {
             m_rectCard.localScale = Vector3.one;
-            DOTween.Sequence().SetTarget(m_rectCard)
+            DOTween.Sequence().SetTarget(m_rectCard).AppendInterval(delay)
                 .Append(m_rectCard.DOScale(s_shakeScale, 6 * FRAME_SECONDS))
                 .Append(m_rectCard.DOScale(Vector3.one, 10 * FRAME_SECONDS))
                 .SetLink(m_rectCard.gameObject);

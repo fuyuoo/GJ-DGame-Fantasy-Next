@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Linq;
-using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
 using GameLogic;
 using NUnit.Framework;
@@ -9,8 +8,8 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 双蝶、蝶加磁铁的样片（#610）：离线棋盘页摆成策划版 GM 试用档的局面，提交真实指令。画面和声音来自正式部件 <see cref="MergeToolShow"/>，
-/// 订单卡在星光到达时逐件放行。录制与帧耗同 <c>OfflineMergeBoardTests.ToolSample.cs</c>。
+/// 双蝶、蝶加磁铁的样片（#610）：离线棋盘页摆成策划版 GM 试用档的局面，提交真实指令，播正式的整段表现。
+/// 录制与帧耗同 <c>OfflineMergeBoardTests.ToolSample.cs</c>。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -24,18 +23,21 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator ToolPlaySampleButterflyMagnet() => Run(ToolSample("butterfly-magnet", production => ButterflySampleRules(production, true),
         session => UseSampleButterfly(session, MergeToolSampleData.ButterflyMagnetEvents)));
 
+    /// <summary>单蝶的样片：同一局面，直接用掉 <see cref="MergeToolSampleData.Source"/> 格的那只，补需求等级最高的那一单。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlaySampleButterfly() => Run(ToolSample("butterfly-single", production => ButterflySampleRules(production, false),
+        session => UseSampleButterfly(session, MergeToolSampleData.SingleButterflyEvents)));
+
     private static void UseSampleButterfly(IMergeBoardSession session, MergeEvent[] expected)
     {
         var board = IntroBoard();
         MergeEvent[] events = null;
         board.StageSource = commit =>
         {
-            if (commit.Command.Kind != MergeCommandType.UseButterfly)
-                return null;
             events = commit.Events;
-            return new ButterflySampleStage(board);
+            return null;
         };
-        Submit(session, MergeCommand.UseButterfly(MergeToolSampleData.Source, MergeToolSampleData.Target), "用蝴蝶发夹");
+        Submit(session, MergeCommand.UseButterfly(MergeToolSampleData.Source, expected[0].Target), "用蝴蝶发夹");
         Assert.That(events, Is.EqualTo(expected), "事件与策划版相同");
     }
 
@@ -111,15 +113,20 @@ public sealed partial class OfflineMergeBoardTests
         var board = IntroBoard();
         var (what, interrupt) = Interruptions(session)[way];
         UseSampleButterfly(session, MergeToolSampleData.TwinButterflyEvents);
-        yield return new WaitForSeconds(way == 0 ? 1.4f : 2.5f);
+        // 第二种停在第一颗星光刚到之后：有一张订单已经亮起。
+        yield return new WaitForSeconds(way == 0 ? 1.4f : 2.75f);
         Assert.That(board.ToolShow.Playing, Is.True, $"{what}：还在播");
         interrupt();
         Assert.That(board.Idle, Is.True, $"{what}：当场解锁");
         AssertBoard(session.State);
+        AssertButterflyOrders(session, what);
         AssertButterflyUnfocused(what);
         AssertNothingFloats(what);
+        Assert.That(Exists("m_textGuideNote"), Is.False, $"{what}：信息栏恢复");
         yield return WaitFor(() => !WindSounds().Any(), $"{what}：短促的声音放完", 2);
         AssertNoWindLeft(what);
+        Assert.That(ButterflyCards().Select(card => Find(card, "m_rectCard").transform.localScale), Has.All.EqualTo(Vector3.one),
+            $"{what}：途中亮起的卡不补抖");
 
         // 还有一张订单没补齐，再放一只，单独用掉。
         Submit(session, MergeCommand.GmPutPiece(MergeToolSampleData.Source, MergeToolSampleData.Butterfly, 0), "再放一只");
@@ -128,7 +135,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForIdle();
         AssertButterflyUnfocused($"{what}后再用一次");
         AssertBoard(session.State);
+        AssertButterflyOrders(session, $"{what}后再用一次");
     }
+
+    // 样片的每张订单卡：凑齐的亮着交付按钮，其余不亮。
+    private static void AssertButterflyOrders(IMergeBoardSession session, string what) =>
+        Assert.That(ButterflyCards().Select(card => Find(card, "m_btnDeliver").activeSelf), Is.EqualTo(MergeToolSampleData.ButterflyOrders
+            .Select(order => MergeGame.OrderProgress(session.Rules, session.State, order.Id).Deliverable)), $"{what}：订单卡显示最终结果");
 
     // 压暗层收起、没有订单卡提着、表现回到棋盘的层次和裁剪。
     private static void AssertButterflyUnfocused(string what)
@@ -150,26 +163,4 @@ public sealed partial class OfflineMergeBoardTests
 
     private static GameObject[] ButterflyCards() => Enumerable.Range(0, MergeToolSampleData.ButterflyOrders.Length)
         .Select(index => Find($"MergeOrder{index}")).ToArray();
-
-    /// <summary>样片用的整段表现：用掉的道具起手就不见了，星光到达时放行那一件；信息栏的分步说明归 #612。</summary>
-    private sealed class ButterflySampleStage : MergeAsyncStage
-    {
-        private readonly MergeBoardUI m_board;
-
-        public ButterflySampleStage(MergeBoardUI board) => m_board = board;
-
-        public override bool LocksBoard => true;
-        public override bool DelaysDeliverable => true;
-
-        protected override async UniTask PlayAsync(IMergeStageRun run)
-        {
-            using var music = m_board.PauseMusic();
-            for (int i = 0; run.Events[i].Kind is MergeEventKind.ToolUsed or MergeEventKind.SecondToolUsed; i++)
-                run.Land(i, MergeStageCell.Empty(run.Events[i].Source));
-            var rules = m_board.Rules;
-            var plan = MergeToolButterflyPlan.Of(rules.Width, run.Events, m_board.ShownPiece, rules.LowerLevelOf);
-            await m_board.ToolShow.PlayButterfly(plan, rules.Tools.Butterfly.PieceId, m_board.OrderBar, run.Show, run.Token,
-                receipted: index => run.ReleaseOrder(plan.Fills[index].OrderId, plan.Fills[index].Piece));
-        }
-    }
 }

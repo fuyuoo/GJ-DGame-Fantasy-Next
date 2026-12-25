@@ -79,6 +79,14 @@ internal static class ToolShowCases
         Near(3.13f, plan.Finish, "收尾");
         Near(3.8f, plan.Seconds, "整段秒数");
         Check.True(float.IsPositiveInfinity(plan.PullStart), "没有吸合");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (1.22f, MergeToolButterflyPlan.Step.Locked), (3.13f, MergeToolButterflyPlan.Step.Filled));
+    }
+
+    // 信息栏分步说明的预期取自 spec #607 的时刻表。
+    private static void Notes(MergeToolButterflyPlan plan, params (float Time, MergeToolButterflyPlan.Step Step)[] expected)
+    {
+        Check.Sequence(expected.Select(note => note.Step), plan.Notes.Select(note => note.Step), "分步说明");
+        Near(expected.Select(note => note.Time).ToArray(), plan.Notes.Select(note => note.Time), "分步说明的时刻");
     }
 
     /// <summary>蝶加磁铁：四合二、二合一，再由蝴蝶升一级；只有一只蝴蝶，停在第一件材料上方。</summary>
@@ -95,6 +103,8 @@ internal static class ToolShowCases
         Near(4.04f, plan.Fills[0].When, "补件命中");
         Near([0, 0.43f, 0.62f, 1.24f, 1.51f, 2.31f, 2.45f, 2.69f, 2.83f, 3.09f, 3.47f, 3.59f, 4.04f, 4.6f], plan.Cues.Select(cue => cue.Time), "声音时刻");
         Near(5.27f, plan.Seconds, "整段秒数");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (1.22f, MergeToolButterflyPlan.Step.Locked), (2.12f, MergeToolButterflyPlan.Step.Pulled),
+            (3.59f, MergeToolButterflyPlan.Step.Dive), (4.6f, MergeToolButterflyPlan.Step.Filled));
     }
 
     /// <summary>单蝶没有合体，比叠放早 0.28 秒起飞；时刻取自 spec #607 的时长表。</summary>
@@ -110,6 +120,7 @@ internal static class ToolShowCases
         Near(1.84f, plan.Fills[0].When, "补上第一件");
         Near(3.07f, plan.Seconds, "整段秒数");
         Near([0, 0.34f, 0.96f, 1.23f, 1.72f, 1.84f, 2.4f], plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (0.94f, MergeToolButterflyPlan.Step.Locked), (2.4f, MergeToolButterflyPlan.Step.Filled));
     }
 
     /// <summary>飘字挤在一起时换到棋子下方，仍放不下就不飘；最上面一行写在下方。</summary>
@@ -124,6 +135,17 @@ internal static class ToolShowCases
         Check.Sequence([true, true, false, true], plan.Fills.Select(fill => fill.Captioned), "飘不飘");
         Near([2.5f, 4.32f], plan.Fills.Take(2).Select(fill => fill.CaptionY), "上方、下方");
         Near(2.32f, plan.Fills[3].CaptionY, "第一行写在下方");
+
+        // 同一格补两件，第二句只能写在下方：第 3 行在五行的棋盘上放得下，在四行的棋盘上会飘出下边。
+        foreach (var (rows, captioned) in new[] { (5, true), (4, false) })
+        {
+            plan = MergeToolButterflyPlan.Of(7, rows,
+            [
+                new MergeEvent(MergeEventKind.ToolUsed, 0, 1, MergeToolSampleData.Butterfly, (int)MergeToolEffect.TwinButterfly),
+                new MergeEvent(MergeEventKind.SecondToolUsed, 1, 1, MergeToolSampleData.Butterfly, 0), Fill(16), Fill(16)
+            ], _ => 302, piece => piece - 1, 1);
+            Check.Equal(captioned, plan.Fills[1].Captioned, $"{rows} 行的棋盘");
+        }
     }
 
     /// <summary>
@@ -158,6 +180,8 @@ internal static class ToolShowCases
             MergeToolSound.Chime], plan.Cues.Select(cue => cue.Sound), "声音");
         Near(3.895f, plan.Finish, "收尾");
         Near(4.4533f, plan.Seconds, "整段秒数");
+        Notes(plan, (0, MergeToolButterflyPlan.Step.Start), (1.22f, MergeToolButterflyPlan.Step.Locked), (2.12f, MergeToolButterflyPlan.Step.Swept),
+            (3.895f, MergeToolButterflyPlan.Step.Filled));
     }
 
     /// <summary>补三件：逐件隔 0.142 秒，中间一件的飘字让到下方；两件飞回原格。</summary>
