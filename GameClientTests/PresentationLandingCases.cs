@@ -12,7 +12,8 @@ internal static class PresentationLandingCases
         (nameof(GainsLandOnlyWhenTheirPresentationLands), GainsLandOnlyWhenTheirPresentationLands),
         (nameof(PlayingTaskLocksOnlyItsCells), PlayingTaskLocksOnlyItsCells),
         (nameof(SkipToLatestDropsTasksAndShowsTheFinalState), SkipToLatestDropsTasksAndShowsTheFinalState),
-        (nameof(PoppedBubbleClearsTheCellThenPaysGold), PoppedBubbleClearsTheCellThenPaysGold)
+        (nameof(PoppedBubbleClearsTheCellThenPaysGold), PoppedBubbleClearsTheCellThenPaysGold),
+        (nameof(PartyUpgradesLandAfterTheMerge), PartyUpgradesLandAfterTheMerge)
     ];
 
     // 一对 5 摆在奖励遮罩（格 1）下面，合成目标格 5 揭开它：体力 +4，棋子 7 进临时奖励仓。另一对 7 在格 6、7。
@@ -131,6 +132,33 @@ internal static class PresentationLandingCases
         }
         Check.Equal(renders, board.View.Renders, "旧任务的回调不重新显示");
         board.AssertShows(latest, "旧任务回调之后");
+    }
+
+    /// <summary>
+    /// 合成触发升级派对（触发等级 5，合出 5 级发射器）：两个棋子 1 逻辑立即升到 3；合成的表现播完前仍显示 1、格子锁定，
+    /// 之后逐件落地，全部播完后与逻辑一致、解锁。
+    /// </summary>
+    private static void PartyUpgradesLandAfterTheMerge()
+    {
+        const int first = 3, second = 5;
+        var board = new Board(Build(3, $"{FirstStageEmitter}N {FirstStageEmitter}N 9N 1N 9N 1N",
+            Settings(partyUnlockDay: 1, partyTriggerLevel: 5)));
+        board.Logic.Drag(0, 1);
+        var latest = board.Session.State;
+        Check.Sequence([5], latest.PartyLevels, "逻辑立即记下触发的等级");
+        Check.True(latest.Cells[first] == 3 && latest.Cells[second] == 3, "逻辑立即升级");
+
+        var play = Playing(board, MergeEventKind.PiecesMerged);
+        play.Land();
+        Check.Equal(ProducingEmitter, board.View.Data.Cells[1].Piece, "合成先落地");
+        Check.True(board.View.Data.Cells[first].Piece == 1 && !board.Logic.CanDrag(first), "升级落地前显示旧棋子、格子锁定");
+        play.Complete();
+        Playing(board, MergeEventKind.PartyStarted).Complete();
+        Playing(board, MergeEventKind.PartyPieceUpgraded).Complete();
+        Check.True(board.View.Data.Cells[first].Piece == 3 && board.View.Data.Cells[second].Piece == 1, "逐件落地");
+        Playing(board, MergeEventKind.PartyPieceUpgraded).Complete();
+        Check.True(board.Logic.Idle && board.Logic.CanDrag(first), "播完后空闲、解锁");
+        board.AssertShows(latest, "派对播完后");
     }
 
     /// <summary>

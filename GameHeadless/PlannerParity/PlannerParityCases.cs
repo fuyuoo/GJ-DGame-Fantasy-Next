@@ -10,7 +10,8 @@ internal static class PlannerParityCases
     public static FixedCase[] Run()
     {
         var order = PlannerParity.Load("order.json");
-        return [Stream(order), Orders(order), CellChanges(order), Tools(PlannerParity.Load("tool.json"))];
+        return [Stream(order), Orders(order), CellChanges(order), Tools(PlannerParity.Load("tool.json")),
+            Party(PlannerParity.Load("party.json"))];
     }
 
     /// <summary>同一种子和序号下，工具换进策划版的随机流与共享核心的数列一致；含负种子和超过 32 位的序号。</summary>
@@ -134,6 +135,37 @@ internal static class PlannerParityCases
         int index = 0;
         foreach (var item in wind.GetProperty("goods").EnumerateArray())
             yield return $"Produce {index++} {Number(item, "id")}>{(Number(item, "i") < 0 ? "depot" : Number(item, "i"))}";
+    }
+
+    /// <summary>
+    /// 拖动合成触发升级派对（spec #595）：棋盘、已触发的等级和派对事件（触发格、合成结果、逐件的格子与前后棋子）逐项一致。
+    /// 末行核对真正触发派对的随机棋盘不少于 20 个。
+    /// </summary>
+    private static FixedCase Party(PlannerParity data)
+    {
+        static JsonElement[] Parties(IEnumerable<JsonElement> events) =>
+            events.Where(item => item.GetProperty("type").GetString() == "party").ToArray();
+        var parity = Case("party-planner-parity", data.Scenes.Select(scene => (scene.Name, string.Join("；", data.Differences(scene,
+            operation => MergeCommand.Drag(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32()),
+            (planned, events, report) =>
+            {
+                string wanted = string.Join("；", Parties(planned).Select(item =>
+                    $"{Number(item, "id")}{data.Cell(Number(item, "source"))} {item.GetProperty("items").GetArrayLength()} 件：" +
+                    string.Join(",", item.GetProperty("items").EnumerateArray().Select(piece =>
+                        $"{data.Cell(Number(piece, "i"))}{Number(piece, "from")}>{Number(piece, "to")}"))));
+                string got = string.Join("；", events.Where(item => item.Kind == MergeEventKind.PartyStarted).Select(item =>
+                    $"{item.Piece}{data.Cell(item.Source)} {item.UpgradeCount} 件：" +
+                    string.Join(",", events.Where(piece => piece.Kind == MergeEventKind.PartyPieceUpgraded).Select(piece =>
+                        $"{data.Cell(piece.Target)}{piece.UpgradedFrom}>{piece.Piece}"))));
+                if (wanted != got)
+                    report($"派对 策划版 {wanted} 工程 {got}");
+            })))));
+        int triggered = data.Scenes.Count(scene => Parties(scene.Events).Length == 1);
+        return parity with
+        {
+            Expected = [.. parity.Expected, "触发派对的局面不少于 20 个"],
+            Actual = [.. parity.Actual, $"触发派对的局面{(triggered >= 20 ? "不少于 20 个" : $"只有 {triggered} 个")}"]
+        };
     }
 
     /// <summary>每个局面一行：没有差异为“一致”。</summary>

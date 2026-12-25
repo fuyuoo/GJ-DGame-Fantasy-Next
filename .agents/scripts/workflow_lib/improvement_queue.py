@@ -2,12 +2,14 @@
 done: tick rows and note where they went; age: count one more idle round for the rows left open.
 
 The row format is defined in the issue body. The body is read again right before writing; if it changed meanwhile,
-nothing is written. No report directory, no lock.
-Exit codes: 0 done, 1 `gh` failed, 2 nothing written (suspected duplicate, bad arguments or a changed body).
+nothing is written. It is read back after writing; a change someone else overwrote is redone from the latest body,
+at most ATTEMPTS writes. No report directory, no lock.
+Exit codes: 0 done, 1 `gh` failed or the change did not stay, 2 nothing written (suspected duplicate, bad arguments or a changed body).
 """
 
 from __future__ import annotations
 
+from collections import Counter
 import datetime
 import re
 import subprocess
@@ -22,6 +24,7 @@ OPEN = "- [ ] "
 CLOSED = "- [x] "
 SEPARATOR = " · "
 IDLE, EXPIRES = "轮空 ", 3
+ATTEMPTS = 3
 # 疑似重复的口径，按 2026-12 的真实清单校准：同一问题的几行都能命中，误报只有个位数。
 SHARED_WORDS, WORD_RATIO, UNIQUE_WORD, PHRASE_RATIO, MIN_PHRASES = 3, 0.5, 24, 0.4, 6
 
@@ -157,14 +160,36 @@ def age(keep, dry_run=False):
     return write(lambda body: aged_body(body, keep), dry_run)
 
 
+def kept(before, changed):
+    """Read back after writing: True when every line we changed is there, False when none is (someone overwrote the
+    body with an older copy). Only some of them is an error: redoing `age` would count a round twice."""
+    try:
+        current = Counter(read_body().split("\n"))
+    except WorkflowError as exc:
+        raise WorkflowError(f"已写入，但回读失败；先看 #{ISSUE} 正文再决定是否重发：{exc}") from exc
+    wanted = Counter(changed.split("\n"))
+    ours = [line for line in wanted - Counter(before.split("\n")) if line]
+    present = [line for line in ours if current[line] >= wanted[line]]
+    if present and len(present) < len(ours):
+        raise WorkflowError(f"#{ISSUE} 正文只留下了本次改动的一部分（{len(present)}/{len(ours)} 行），"
+                            "没有重做；核对正文后只补缺的行")
+    return len(present) == len(ours)
+
+
 def write(change, dry_run):
     try:
-        body = read_body()
-        changed, message = change(body)
-        if changed and not dry_run:
+        for _ in range(ATTEMPTS):
+            body = read_body()
+            changed, message = change(body)
+            if not changed or dry_run:
+                break
             if read_body() != body:
                 blocked(f"读取之后 #{ISSUE} 正文在此期间被改过，没有写入；再发一次同一命令")
             gh(["issue", "edit", ISSUE, "--body-file", "-"], changed)
+            if kept(body, changed):
+                break
+        else:
+            raise WorkflowError(f"写了 {ATTEMPTS} 次都被别人的写入覆盖，#{ISSUE} 正文里没有本次改动；稍后再发一次同一命令")
     except WorkflowError as exc:
         print(exc, file=sys.stderr)
         return 2 if exc.status == "blocked" else 1

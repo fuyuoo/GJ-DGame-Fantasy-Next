@@ -75,11 +75,13 @@ internal static class ControlledRules
     /// <param name="backpackMaxSlots">背包上限；超出初始 1 格的每一格都要在 <see cref="Build"/> 的扩容表里有价格。</param>
     public static MergeSettings Settings(int initialStamina = StaminaMax, int staminaRecoverSeconds = 120,
         int backpackMaxSlots = 1, int initialDiamond = 100, int autoEmitterStaminaCost = 0,
-        OpeningMerge[]? openingMerges = null, int activeOrderLimit = 5, int orderGold = 1) =>
+        OpeningMerge[]? openingMerges = null, int activeOrderLimit = 5, int orderGold = 1, int partyUnlockDay = 99,
+        int partyTriggerLevel = 7) =>
         new(staminaMax: StaminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: EmitterStaminaCost,
             autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
             skipChargePrices: [SkipPrice], skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10,
-            activeOrderLimit: activeOrderLimit, orderGoldPerLevelOne: orderGold, bubblePopGold: PopGold, openingMerges: openingMerges ?? [], firstEmission: null);
+            activeOrderLimit: activeOrderLimit, orderGoldPerLevelOne: orderGold, bubblePopGold: PopGold, openingMerges: openingMerges ?? [], firstEmission: null,
+            partyUnlockDay: partyUnlockDay, partyTriggerLevel: partyTriggerLevel, partyTargetLevel: 3);
 
     /// <summary>货架棋子 40–45：互不相关的单级产品，商城钻石价依次 2、4、7、15、29、58（同正式兜底池 302–307），只用作货架的兜底池。</summary>
     public static readonly int[] ShelfPool = [40, 41, 42, 43, 44, 45];
@@ -123,11 +125,12 @@ internal static class ControlledRules
     /// <param name="bubbleAsTarget">允许两个气泡直接交换，验证同种棋子的替换。</param>
     /// <param name="emitterDepleted">手动发射器 20 的 2 次用完后换成的棋子，0 为不耗尽（照常充能）。</param>
     /// <param name="emitterLayers">手动发射器 20 的层数（每层 2 次、各自从第一次使用起充能）。</param>
+    /// <param name="mergedDrop">合出 2 时必掉的棋子，默认是带气泡的体力资源 11。</param>
     public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
         MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false,
-        int emitterDepleted = 0, int emitterLayers = 1, MergeSchedule[]? schedules = null)
+        int emitterDepleted = 0, int emitterLayers = 1, MergeSchedule[]? schedules = null, PieceDrop? mergedDrop = null)
     {
         var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
         {
@@ -173,7 +176,7 @@ internal static class ControlledRules
             Settings = settings ?? Settings(),
             Pieces =
             [
-                Product(Produced, 1, 1, Merged), Product(Merged, 1, 2, 3, new PieceDrop(StaminaResource, 1, true)),
+                Product(Produced, 1, 1, Merged), Product(Merged, 1, 2, 3, mergedDrop ?? new PieceDrop(StaminaResource, 1, true)),
                 Product(3, 1, 3, 0), Product(Plain, 2, 1, 6), Product(6, 2, 2, 0), Product(Other, 3, 1, 8),
                 Product(8, 3, 2, 0), Product(SingleLevel, 4, 1, 0),
                 new MergePiece(id: Sellable, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 8,

@@ -6177,5 +6177,77 @@
       "补单 ×{0}",
       "Request Items ×{0}"
     ]
+  },
+  {
+    "ID": 51000850,
+    "ArgNum": 1,
+    "Content": [
+      "升级派对  ·  {0} 件升级",
+      "Upgrade Party  ·  {0} upgraded"
+    ]
+  },
+  {
+    "ID": 51000851,
+    "ArgNum": 0,
+    "Content": [
+      "升级派对",
+      "Upgrade Party"
+    ]
+  },
+  {
+    "ID": 51000852,
+    "ArgNum": 1,
+    "Content": [
+      "低阶棋子升至 {0} 级",
+      "Low-level pieces rise to Lv.{0}"
+    ]
+  },
+  {
+    "ID": 51000853,
+    "ArgNum": 0,
+    "Content": [
+      "声波扩散中",
+      "Sound wave spreading"
+    ]
+  },
+  {
+    "ID": 51000854,
+    "ArgNum": 0,
+    "Content": [
+      "升级中",
+      "Upgrading"
+    ]
+  },
+  {
+    "ID": 51000855,
+    "ArgNum": 0,
+    "Content": [
+      "已升级",
+      "Upgraded"
+    ]
+  },
+  {
+    "ID": 51000856,
+    "ArgNum": 0,
+    "Content": [
+      "枚棋子",
+      "pieces"
+    ]
+  },
+  {
+    "ID": 51000857,
+    "ArgNum": 2,
+    "Content": [
+      "首次合成  ·  {0}  Lv.{1}",
+      "First merge  ·  {0}  Lv.{1}"
+    ]
+  },
+  {
+    "ID": 51000858,
+    "ArgNum": 0,
+    "Content": [
+      "MELODY LIVE",
+      "MELODY LIVE"
+    ]
   }
 ]

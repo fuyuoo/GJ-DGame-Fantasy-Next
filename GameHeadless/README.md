@@ -30,10 +30,11 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 | `ruleCases` | 受控配置的道具棋子：不能移动、交换、合成，别的棋子能与它交换（`ToolCases.cs`） | `tool-not-draggable` |
 | `ruleCases` | 受控配置的星风造型机：范围裁切、订单保留与不吸入的棋子、预算与降级、扣件、溢出落位和拒绝；每一步先预览再执行，两者须一致（`ToolWindCases.cs`） | `tool-wind-area`、`tool-wind-reserve`、`tool-wind-budget`、`tool-wind-cost`、`tool-wind-rejected`、`tool-wind-overflow` |
 | `ruleCases` | 受控配置的爱心磁铁：单磁铁、双磁铁、磁力龙卷的逐轮配对与订单保留、奇数留件、两种叠放、等距时的先后、不解遮罩不掉落和拒绝；同样先预览再执行（`ToolMagnetCases.cs`） | `tool-magnet-single`、`tool-magnet-double`、`tool-magnet-storm`、`tool-magnet-quiet`、`tool-magnet-order`、`tool-magnet-rejected` |
-| `ruleCases` | 与策划版逐项比对，预期来自导出的数据，见[策划版规则对照](#策划版规则对照)（`PlannerParity/PlannerParityCases.cs`） | `planner-random-stream`、`order-planner-parity`、`planner-parity-finds-cell`、`tool-planner-parity` |
+| `ruleCases` | 受控配置的升级派对：触发等级取两组、每级一次、跨天和存读档保留，不触发的操作，升级范围与订单保留、短链封顶、没有目标，先掉落后派对，存档恢复校验（`PartyCases.cs`） | `party-trigger`、`party-quiet`、`party-upgrade`、`party-after-drop`、`party-bad-save-rejected` |
+| `ruleCases` | 与策划版逐项比对，预期来自导出的数据，见[策划版规则对照](#策划版规则对照)（`PlannerParity/PlannerParityCases.cs`） | `planner-random-stream`、`order-planner-parity`、`planner-parity-finds-cell`、`tool-planner-parity`、`party-planner-parity` |
 | `configurationCases` | 规则配置装配的缺项报告，含明星日程表缺表与六种行错误（`ConfigurationCases.cs`） | `config-*`（日程表为 `config-schedule-*`） |
 
-报告的 `playthrough` 是脚本试玩 `orders-6days`（`OrderPlaythrough.cs`；选步在 `GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs`，与 PlayMode 联机纯生产用例编译同一份）：正式配置、棋盘表的固定种子、不用 GM 指令，按固定优先级（领取日奖励 → 交付在场订单 → 合成 → 领取临时奖励仓 → 收取资源 → 点发射器 → 满盘时处置）完成全部 6 个经营日并领取日奖励，最后一天领取后全部完成。留给在场订单的棋子不拿去合成，发射器先点能补上缺件的（`MergeOrders.Reserve`）：双需求订单靠这两条凑齐。没有可做的事时等到下一次充能或体力恢复。逐步记录拒绝原因、事件（交付扣了哪些格子和背包位、换天解开了哪些遮罩）和状态摘要，`days` 按经营日汇总操作数、体力消耗、合成、产出、交付、逻辑时间和解开的遮罩格，摘要打印在标准错误流。没有完成 6 天、出现任何拒绝或指令里有 GM 类型时作为首条差异。
+报告的 `playthrough` 是脚本试玩 `orders-6days`（`OrderPlaythrough.cs`；选步在 `GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs`，与 PlayMode 联机纯生产用例编译同一份）：正式配置、棋盘表的固定种子、不用 GM 指令，按固定优先级（领取日奖励 → 交付在场订单 → 合成 → 领取临时奖励仓 → 收取资源 → 点发射器 → 满盘时处置）完成全部 6 个经营日并领取日奖励，最后一天领取后全部完成。留给在场订单的棋子不拿去合成，发射器先点能补上缺件的（`MergeOrders.Reserve`）：双需求订单靠这两条凑齐。没有可做的事时等到下一次充能或体力恢复。逐步记录拒绝原因、事件（交付扣了哪些格子和背包位、换天解开了哪些遮罩）和状态摘要，`days` 按经营日汇总操作数、体力消耗、合成、产出、交付、逻辑时间、解开的遮罩格和触发升级派对的等级，摘要打印在标准错误流。没有完成 6 天、出现任何拒绝或指令里有 GM 类型时作为首条差异。
 
 固定时间变体 `orders-3days-fixed`（`--from-state` 时使用）从给定开局存档出发，全部指令取开局逻辑时间，选步优先级不变；没有可做的事、需要等待充能或体力恢复时停下，把原因（`stalled`）作为首条差异，不推进时间。固定时间的原因：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，原脚本每步推进 1 秒，3 天的指令无法在容差内交给服务端权威验收 `ProductionOnlyThreeDays`。只打 3 天是因为第 4 天体力用完，要等恢复。正式配置下它前 3 天的指令与 `orders-6days` 逐条相同，只有逻辑时间不同；到第 4 个经营日（货架解锁日）后再接两条：商城结算、买货架棋子（当前价最低、下标最小的一格），供服务端权威验收这两条指令。
 
@@ -70,3 +71,5 @@ node GameHeadless/PlannerParity/export.mjs --planner <策划版目录> --scenes 
 `order.json`（`order-scenes.mjs`）覆盖交付、领取第 4 天奖励时定下可变需求和点发射器。`planner-parity-finds-cell` 改掉每个局面操作前、操作后的每一格，确认都会报出这一格。
 
 `tool.json`（`tool-scenes.mjs`）覆盖道具棋子：单风、双风、单磁铁、双磁铁、磁力龙卷各 20 个成功的随机棋盘，另加几个拒绝的。局面名列出它覆盖到的情况（订单保留、背包里有件、奇数留件、多轮、降级、同值扣件、溢出和满盘入仓等），含义写在 `tool-scenes.mjs` 开头。
+
+`party.json`（`party-scenes.mjs`）覆盖拖动合成触发升级派对：第 2–6 天、普通产品与发射器、两组触发等级和目标等级、触发过的等级；合成后掉落全部清空，两边掉落表不同不影响比对。

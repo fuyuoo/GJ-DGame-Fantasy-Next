@@ -1,4 +1,3 @@
-using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -17,11 +16,9 @@ namespace GameLogic
         private readonly Image m_door;
         private readonly Sprite m_closed;
         private readonly Sprite m_open;
-        private readonly GameObject m_dropReady;
-        private readonly GameObject m_store;
-        // 存入光效播完收起的秒数：各粒子系统 起播延迟 + 时长 + 最大寿命 的最大值。
+        private readonly MergeCellEffect m_dropReady;
+        private readonly MergeCellEffect m_store;
         private readonly float m_storeSeconds;
-        private Tween m_storeTimer;
         private bool m_hover;
         private bool m_backpackOpen;
 
@@ -39,14 +36,9 @@ namespace GameLogic
             m_door = door;
             m_closed = door.sprite;
             m_open = open;
-            m_dropReady = dropReady;
-            m_store = store;
-            foreach (var particle in store.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                var main = particle.main;
-                m_storeSeconds = Mathf.Max(m_storeSeconds,
-                    main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
-            }
+            m_dropReady = new MergeCellEffect(dropReady);
+            m_store = new MergeCellEffect(store);
+            m_storeSeconds = MergeCellEffect.OnceSeconds(store);
         }
 
         /// <summary>背包按钮的矩形，悬停与松手入包都按它判定。</summary>
@@ -60,9 +52,10 @@ namespace GameLogic
 
             m_hover = hover;
             // 循环粒子启用时自己起播（预热，一出现就是完整的一圈）。
-            if (!hover)
-                StopParticles(m_dropReady);
-            m_dropReady.SetActive(hover);
+            if (hover)
+                m_dropReady.SetActive(true);
+            else
+                m_dropReady.Stop();
             ShowDoor();
         }
 
@@ -77,30 +70,11 @@ namespace GameLogic
         public void PlayStore()
         {
             Hover(false);
-            StopStore();
-            m_store.SetActive(true);
-            foreach (var particle in m_store.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                particle.Clear(false);
-                particle.Play(false);
-            }
-            m_storeTimer = DOVirtual.DelayedCall(m_storeSeconds, StopStore, false).SetTarget(m_store).SetLink(m_store);
+            m_store.PlayOnce(m_storeSeconds);
         }
 
         /// <summary>停掉并收起存入光效；没在播时不变。</summary>
-        public void StopStore()
-        {
-            m_storeTimer?.Kill();
-            m_storeTimer = null;
-            StopParticles(m_store);
-            m_store.SetActive(false);
-        }
-
-        private static void StopParticles(GameObject effect)
-        {
-            foreach (var particle in effect.GetComponentsInChildren<ParticleSystem>(true))
-                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        }
+        public void StopStore() => m_store.Stop();
 
         // 柜门：背包打开着或悬停在按钮上时开门，其余关门；Image.sprite 赋同一张图时不标脏。
         private void ShowDoor() => m_door.sprite = m_hover || m_backpackOpen ? m_open : m_closed;

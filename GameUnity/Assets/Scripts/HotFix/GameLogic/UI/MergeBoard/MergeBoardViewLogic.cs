@@ -263,11 +263,15 @@ namespace GameLogic
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
             (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
 
+        /// <summary>
+        /// 信息栏整条换成的短句，没有时为空：拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），
+        /// 再次是升级派对的 <paramref name="stageNote"/>，最后是 <see cref="GuideNote"/>。
+        /// </summary>
+        public string InfoNote(string stageNote) =>
+            ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote : null);
+
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 board.js:664）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
-
-        /// <summary>信息栏整条换成的一句：拿着道具瞄准时是它的提示，否则是引导的短句（<see cref="GuideNote"/>）；没有时为空。</summary>
-        public string InfoNote => ToolAim?.Message ?? GuideNote;
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
@@ -660,7 +664,8 @@ namespace GameLogic
         /// 上一次重算时不在栏里的订单标“刚进入”，打开页面和跳到终态后的第一次重算只登记不标。
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
-        /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，订单底板与排序随之不变，结束后的重算才标“刚变为可交付”。
+        /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，排序随之不变，结束后的重算才标“刚变为可交付”；
+        /// 只有棋盘格的订单底板照策划版不推迟：棋子一显示出来就按最新逻辑状态给底板。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -683,18 +688,17 @@ namespace GameLogic
                 var needs = MergeOrders.Needs(rules, now, order.Id);
                 IReadOnlyList<int> owned = new int[needs.Count];
                 bool complete = false;
-                if (current && m_queue.DelaysDeliverable)
-                {
-                    // 期间才出现的订单没有记录，先按什么都没有显示。
-                    if (m_orderProgress.TryGetValue(order.Id, out var held))
-                        (owned, complete) = held;
-                }
-                else if (current)
+                var badge = MergeOrderBadge.Needed;
+                if (current)
                 {
                     var progress = MergeGame.OrderProgress(rules, now, order.Id);
-                    owned = progress.Owned;
-                    complete = progress.Deliverable;
-                    m_orderProgress[order.Id] = (owned, complete);
+                    if (progress.Deliverable)
+                        badge = MergeOrderBadge.Ready;
+                    if (!m_queue.DelaysDeliverable)
+                        m_orderProgress[order.Id] = (progress.Owned, progress.Deliverable);
+                    // 推迟期间才出现的订单没有记录，先按什么都没有显示。
+                    if (m_orderProgress.TryGetValue(order.Id, out var shown))
+                        (owned, complete) = shown;
                 }
 
                 bool locked = m_queue.IsOrderLocked(index);
@@ -704,7 +708,6 @@ namespace GameLogic
                     m_nextDeliverableOrders.Add(order.Id);
                 if (locked)
                     m_nextLockedOrders.Add(order.Id);
-                var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
                 foreach (var need in needs)
                 {
                     for (int cell = 0; !locked && cell < m_shown.Pieces.Length; cell++)

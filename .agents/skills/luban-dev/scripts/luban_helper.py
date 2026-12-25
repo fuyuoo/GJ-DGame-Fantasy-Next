@@ -452,6 +452,47 @@ class LubanConfigHelper:
         print(f"  更新属性: {', '.join(updated)}")
         return True
 
+    def add_enum_item(self, enum_name: str, item_name: str, value: int, alias: str = None, comment: str = None) -> bool:
+        """给已有枚举加一项：插在它最后一项之后，其余行的内容与顺序不变。"""
+        if not self.enums_file.exists():
+            print(f"错误: 文件不存在 {self.enums_file}")
+            return False
+
+        wb = self._load_writable_workbook(self.enums_file)
+        try:
+            found = self._find_enum_range(wb, enum_name)
+            if not found:
+                print(f"错误: 未找到枚举 {enum_name}")
+                return False
+
+            sheet, start_row, end_row = found
+            last_row = start_row
+            for row_num in range(start_row, end_row + 1):
+                name = sheet.cell(row_num, 8).value
+                if not name or str(sheet.cell(row_num, 1).value or "").startswith("##"):
+                    continue
+                if name == item_name:
+                    print(f"错误: 枚举项 {item_name} 已存在（第 {row_num} 行）")
+                    return False
+                if sheet.cell(row_num, 10).value == value:
+                    print(f"错误: 值 {value} 已被 {name} 使用（第 {row_num} 行）")
+                    return False
+                last_row = row_num
+
+            if sheet.cell(last_row, 8).value:  # 还没有任何项的枚举，第一项写在定义行
+                sheet.insert_rows(last_row + 1)
+                for column in range(1, sheet.max_column + 1):
+                    sheet.cell(last_row + 1, column)._style = copy.copy(sheet.cell(last_row, column)._style)
+                last_row += 1
+            for column, cell in ((8, item_name), (9, alias), (10, value), (11, comment)):
+                sheet.cell(last_row, column).value = cell
+            self._save_workbook(wb, self.enums_file)
+        finally:
+            wb.close()
+
+        print(f"✓ 已添加枚举项: {enum_name}.{item_name} = {value}（第 {last_row} 行）")
+        return True
+
     # ==================== Bean 操作 ====================
 
     def list_beans(self) -> List[Dict[str, Any]]:
@@ -2665,6 +2706,12 @@ class LubanConfigHelper:
         finally:
             wb.close()
 
+    @staticmethod
+    def _warn_truncated(total: int, limit: int, start: int = 0):
+        """写到 stderr，标准输出仍是完整的 JSON。"""
+        shown = f"从索引 {start} 起的 {limit} 行" if start else f"前 {limit} 行"
+        print(f"已截断：共 {total} 行，只显示{shown}（用 --limit 调大）", file=sys.stderr)
+
     def list_rows(self, table_name: str, sheet_name: str = None,
                   start: int = 0, limit: int = 100) -> Optional[List[Dict[str, Any]]]:
         """列出表的数据行，按真实 Excel 列号映射字段和值。"""
@@ -2679,19 +2726,9 @@ class LubanConfigHelper:
         try:
             data = self._sheet_data(located.selected.path, located.selected.sheet)
             parsed_rows = data.get("rows", [])
-            rows = []
-
-            for row_idx, row_data in enumerate(parsed_rows):
-                if row_idx < start:
-                    continue
-
-                item = {"_index": row_idx}
-                item.update(row_data)
-                rows.append(item)
-
-                if len(rows) >= limit:
-                    break
-
+            rows = [{"_index": index, **row} for index, row in enumerate(parsed_rows[start:start + limit], start)]
+            if start + limit < len(parsed_rows):
+                self._warn_truncated(len(parsed_rows), limit, start)
             return rows
 
         except Exception as e:
@@ -2803,10 +2840,10 @@ class LubanConfigHelper:
 
                 if match:
                     rows.append(row_data)
-                    if len(rows) >= limit:
-                        break
 
-            return rows
+            if len(rows) > limit:
+                self._warn_truncated(len(rows), limit)
+            return rows[:limit]
 
         except Exception as e:
             print(f"错误: {e}")
@@ -5240,6 +5277,14 @@ def _run():
     enum_update.add_argument("--comment", default=None, help="注释")
     enum_update.add_argument("--flags", default=None, action="store_true", help="是否为标志枚举")
 
+    # 给已有枚举加一项
+    enum_add_item = enum_subparsers.add_parser("add-item", help="给已有枚举加一项")
+    enum_add_item.add_argument("name", metavar="NAME", help="枚举名称")
+    enum_add_item.add_argument("item", metavar="ITEM", help="枚举项名称")
+    enum_add_item.add_argument("--value", type=int, required=True, help="枚举项的值")
+    enum_add_item.add_argument("--alias", default=None, help="别名")
+    enum_add_item.add_argument("--comment", default=None, help="枚举项注释")
+
     # Bean 命令
     bean_parser = subparsers.add_parser("bean", help="Bean 操作")
     bean_subparsers = bean_parser.add_subparsers(dest="bean_command")
@@ -5674,6 +5719,8 @@ def _run():
                 comment=args.comment,
                 flags=args.flags
             )
+        elif args.enum_command == "add-item":
+            return 0 if helper.add_enum_item(args.name, args.item, args.value, args.alias, args.comment) else 1
 
     # Bean 操作
     elif args.command == "bean":

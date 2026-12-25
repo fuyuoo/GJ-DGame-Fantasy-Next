@@ -408,7 +408,11 @@ namespace DGame.SharedGameplay
         /// <summary>Source（同 Target）的棋子 Piece 被卷入：Value 为 1 时被扣掉，0 时飞回原格。</summary>
         PieceSwept = 43,
         /// <summary>道具产出棋子 Piece 到 Target，进临时奖励仓时 Target 为 -1；Value 是序号。入仓只发这一条，不另发 <see cref="RewardStored"/>。</summary>
-        ToolProduced = 44
+        ToolProduced = 44,
+        /// <summary>升级派对：Source 是触发的格子，Piece 是合成结果，Value 是升级件数（可以为 0）；每件的升级事件紧随其后。</summary>
+        PartyStarted = 60,
+        /// <summary>升级派对把 Target 的棋子 Value 换成 Piece；Source 是触发的格子。</summary>
+        PartyPieceUpgraded = 61
     }
 
     /// <summary>
@@ -459,6 +463,10 @@ namespace DGame.SharedGameplay
         public bool SweptAway => Value == 1;
         /// <summary>道具产物：序号。</summary>
         public int ProductIndex => Value;
+        /// <summary>升级派对：升级件数。</summary>
+        public int UpgradeCount => Value;
+        /// <summary>派对升级一件：升级前的棋子。</summary>
+        public int UpgradedFrom => Value;
 
         public MergeEvent(MergeEventKind kind, int source, int target, int piece, int value)
         {

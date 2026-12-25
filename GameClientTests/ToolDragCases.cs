@@ -48,9 +48,9 @@ internal static class ToolDragCases
         {
             var board = new Board(Build(4, cells, orders: [new MergeOrder(1, [new PieceCount(3, need)], [])]));
             var aim = Lift(board, 0);
-            Check.True(aim.Plan == null && board.Logic.InfoNote == null, "刚拿起没有预览");
+            Check.True(aim.Plan == null && board.Logic.InfoNote(null) == null, "刚拿起没有预览");
             board.Logic.AimTool(5, 0);
-            Check.Equal($"#51000801({need})", board.Logic.InfoNote, "预计件数");
+            Check.Equal($"#51000801({need})", board.Logic.InfoNote(null), "预计件数");
             Check.Sequence(swept, aim.Cells, "高亮卷入的格子");
             var area = aim.Plan.Wind.Area;
             Check.Equal((0, 0, 2, 2), (area.Left, area.Top, area.Right, area.Bottom), "3×3 的范围框");
@@ -63,7 +63,7 @@ internal static class ToolDragCases
             Check.True(board.Logic.DropTool(5, 1), "松手用掉");
             Check.Equal(MergeCommand.UseStyler(0, 5), board.Session.Submitted.Single().Command, "提交的指令");
             Check.Equal(need, board.Session.Committed.Single().Events.Count(item => item.Kind == MergeEventKind.ToolProduced), "结算件数与预览一致");
-            Check.True(board.Logic.ToolAim == null && board.Logic.InfoNote == null && board.View.Tips.Count == 0, "预览收起，没有提示");
+            Check.True(board.Logic.ToolAim == null && board.Logic.InfoNote(null) == null && board.View.Tips.Count == 0, "预览收起，没有提示");
         }
     }
 
@@ -91,7 +91,7 @@ internal static class ToolDragCases
         var empty = new Board(Build(4, "81N 0E 0E 5N"));
         var nothing = Lift(empty, 0);
         empty.Logic.AimTool(1, 0);
-        Check.Equal("#51000802", empty.Logic.InfoNote, "无有效产出");
+        Check.Equal("#51000802", empty.Logic.InfoNote(null), "无有效产出");
         Check.Sequence([], nothing.Cells, "没有效果时不高亮棋子");
         Check.True(nothing.Plan.Wind != null, "范围框照样显示");
         Unused(empty, 1, "#51000807", "没有效果");
@@ -140,7 +140,7 @@ internal static class ToolDragCases
         var dragged = new Board(Build(4, MagnetCells));
         var aim = Lift(dragged, 0);
         dragged.Logic.AimTool(1, 0);
-        Check.Equal($"#51000803(name{Plain},4)", dragged.Logic.InfoNote, "目标名称和件数");
+        Check.Equal($"#51000803(name{Plain},4)", dragged.Logic.InfoNote(null), "目标名称和件数");
         Check.Sequence([1, 2, 5, 7], aim.Cells.Order(), "高亮四件同款");
         Check.True(dragged.Logic.DropTool(1, 0), "拖过去松手");
 
@@ -188,7 +188,7 @@ internal static class ToolDragCases
         var twin = new Board(Build(4, StackCells));
         var aim = Lift(twin, 0);
         twin.Logic.AimTool(1, 0);
-        Check.Equal("#51000805", twin.Logic.InfoNote, "双磁铁");
+        Check.Equal("#51000805", twin.Logic.InfoNote(null), "双磁铁");
         Check.Sequence([1, 4, 5, 6, 7], aim.Cells.Order(), "高亮第一轮的各对和落点");
         Check.True(twin.Logic.DropTool(1, 0), "双磁铁用掉");
         Check.Equal(MergeCommand.UseMagnet(0, 1), twin.Session.Submitted.Single().Command, "双磁铁的指令");
@@ -204,7 +204,7 @@ internal static class ToolDragCases
             storm.Logic.AimTool(target, 0);
             int products = aim.Plan.Wind.Products.Count;
             Check.True(products > 0, "有产物");
-            Check.Equal($"#51000806({products})", storm.Logic.InfoNote, "龙卷的预计件数");
+            Check.Equal($"#51000806({products})", storm.Logic.InfoNote(null), "龙卷的预计件数");
             Check.Sequence([target, 4, 5, 6, 7], aim.Cells.Order(), "高亮落点和第一轮的各对");
             Check.True(storm.Logic.DropTool(target, 0), "龙卷用掉");
             Check.Equal(MergeCommand.UseMagnet(source, target), storm.Session.Submitted.Single().Command, "龙卷的指令");
@@ -233,7 +233,7 @@ internal static class ToolDragCases
             var nothing = new Board(Build(4, $"80N {tool}N 0E 0E"));
             Lift(nothing, 0);
             nothing.Logic.AimTool(1, 0);
-            Check.Equal(note, nothing.Logic.InfoNote, "没有效果的提示");
+            Check.Equal(note, nothing.Logic.InfoNote(null), "没有效果的提示");
             Unused(nothing, 1, tip, "没有效果");
         }
     }
@@ -329,10 +329,10 @@ internal static class ToolDragCases
             board.Logic.AimTool(1, 0);
             board.Logic.HoldTool(Hold, Hold);
             board.Logic.AimTool(6, 1);
-            Check.True(aim.Joined && board.Logic.InfoNote != null, $"{what}：之前合为一体，有预览");
+            Check.True(aim.Joined && board.Logic.InfoNote(null) != null, $"{what}：之前合为一体，有预览");
 
             interrupt(board);
-            Check.True(board.Logic.ToolAim == null && board.Logic.InfoNote == null, $"{what}：预览收起");
+            Check.True(board.Logic.ToolAim == null && board.Logic.InfoNote(null) == null, $"{what}：预览收起");
             board.Logic.AimTool(6, 1);
             board.Logic.HoldTool(2, Hold);
             Unused(board, 6, null, $"{what}后迟到的松手");

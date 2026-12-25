@@ -31,7 +31,7 @@ namespace GameLogic
         internal IReadOnlyList<float> Widths;
         internal Color32 Guide = Color.white;
         internal int OutsideText;
-        /// <summary>写出签名区就断笔、要重新按下，写满上限时留下已写的部分；关着时笔迹贴着边走，写满时这一笔作废。</summary>
+        /// <summary>写出签名区就断笔、要重新按下；关着时笔迹贴着边走。</summary>
         internal bool LiftsPen;
         internal Action<ScheduleInk> Changed;
         internal Action<int> Hint;
@@ -106,8 +106,8 @@ namespace GameLogic
             }
             if (m_points + points.Count >= ScheduleInk.MaxPoints)
             {
-                if (LiftsPen) FinishPen();
-                else CancelPen();
+                // 写满上限时留下已写的部分。
+                FinishPen();
                 Hint(TEXT_INK_FULL);
                 return;
             }

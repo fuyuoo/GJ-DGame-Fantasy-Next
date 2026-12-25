@@ -798,7 +798,8 @@ public sealed partial class OfflineMergeBoardTests
         new(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
             defaults.AutoEmitterStaminaCost, defaults.InitialStamina, defaults.InitialGold, diamonds,
             defaults.SkipChargePrices, defaults.SkipChargeMinPrice, initial, max, defaults.CommandTimeToleranceSeconds, defaults.ActiveOrderLimit,
-            orderGold ?? defaults.OrderGoldPerLevelOne, popGold ?? defaults.BubblePopGold, System.Array.Empty<OpeningMerge>(), firstEmission: null);
+            orderGold ?? defaults.OrderGoldPerLevelOne, popGold ?? defaults.BubblePopGold, System.Array.Empty<OpeningMerge>(), firstEmission: null,
+            defaults.PartyUnlockDay, defaults.PartyTriggerLevel, defaults.PartyTargetLevel);
 
     // 满盘、单格背包，钻石刚好够第一次扩容。
     private static void ArrangeFullBagBoard(MergeRules production, MergeRuleSources tables)

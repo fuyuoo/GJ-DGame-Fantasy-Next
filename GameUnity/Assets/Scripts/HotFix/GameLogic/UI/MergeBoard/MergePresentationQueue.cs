@@ -632,6 +632,8 @@ namespace GameLogic
             MergeEventKind.ToolProduced => item.Target < 0
                 ? new EventPresentation(Array.Empty<int>(), immediate: false, depot: 1)
                 : Later(item.Target),
+            MergeEventKind.PartyStarted => Later(),
+            MergeEventKind.PartyPieceUpgraded => Later(item.Target),
             _ => throw new ArgumentOutOfRangeException(nameof(item), item.Kind, "事件类型没有表现分类")
         };
 

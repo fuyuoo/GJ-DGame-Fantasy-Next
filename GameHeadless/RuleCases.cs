@@ -342,6 +342,8 @@ internal static class RuleCases
         MergeEventKind.ToolMerged => $"ToolMerge r{item.MergeRound} {item.Source}>{item.Target} ={item.Piece}",
         MergeEventKind.PieceSwept => $"Sweep {item.Piece} from {item.Source}{(item.SweptAway ? "" : " back")}",
         MergeEventKind.ToolProduced => $"Produce {item.ProductIndex} {item.Piece}>{(item.Target < 0 ? "depot" : item.Target.ToString())}",
+        MergeEventKind.PartyStarted => $"Party {item.Piece} at {item.Source} x{item.UpgradeCount}",
+        MergeEventKind.PartyPieceUpgraded => $"Upgrade {item.Target} {item.UpgradedFrom}>{item.Piece} by {item.Source}",
         _ => item.Kind.ToString()
     };
 }

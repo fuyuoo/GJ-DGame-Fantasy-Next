@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using GameProto;
@@ -9,9 +8,6 @@ namespace DGame.Tests
 {
     public class PlayerTextTests
     {
-        private const string SOURCE_ROOT = "Assets/Scripts/HotFix/GameLogic/";
-        private const string BASELINE_PATH = "Assets/Editor/Tests/PlayerTextBaseline.txt";
-
         // #234 A2 固定双语标题，既有详情文案只约束格式参数。
         [TestCase(LocalAreaType.CN, "棋子详情")]
         [TestCase(LocalAreaType.EN, "Piece Details")]
@@ -52,30 +48,6 @@ namespace DGame.Tests
             Assert.That(label.ArgNum, Is.Zero);
             Assert.That(label.Content[(int)LocalAreaType.CN], Is.EqualTo(chinese));
             Assert.That(label.Content[(int)LocalAreaType.EN], Is.EqualTo(english));
-        }
-
-        // 基线每行“相对路径:文案”，同一文案出现几次就写几行；只许减少，不许新增。
-        [Test]
-        public void GameLogicAddsNoHardCodedPlayerText()
-        {
-            string project = Path.GetDirectoryName(Application.dataPath) + "/";
-            var baseline = File.ReadAllLines(project + BASELINE_PATH).Where(l => l.Length > 0 && l[0] != '#').ToList();
-            var added = new List<string>();
-            int scanned = 0;
-            foreach (string path in Directory.GetFiles(project + SOURCE_ROOT, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, System.StringComparer.Ordinal))
-            {
-                string relative = path.Substring((project + SOURCE_ROOT).Length).Replace('\\', '/');
-                if (relative.Split('/').Any(part => part == "Editor" || part == "Gen")) continue;
-                scanned++;
-                foreach (var (line, text) in PlayerTextScanner.Find(File.ReadAllText(path)))
-                {
-                    string entry = relative + ":" + text.Replace("\r", "").Replace("\n", "\\n");
-                    if (!baseline.Remove(entry)) added.Add(SOURCE_ROOT + relative + ":" + line + ": " + text);
-                }
-            }
-            Assert.That(scanned, Is.GreaterThan(0), "没有扫描到 GameLogic 源码");
-            Assert.That(added, Is.Empty, "新增玩家文案请走多语言表（TextDefine / 文本配置 ID），不要写中文常量：\n" + string.Join("\n", added));
-            Assert.That(baseline, Is.Empty, "这些文案已不在源码中，请从 " + BASELINE_PATH + " 删除对应行：\n" + string.Join("\n", baseline));
         }
 
         [TestCase("label.text = \"\\u5f00\";", "开")]

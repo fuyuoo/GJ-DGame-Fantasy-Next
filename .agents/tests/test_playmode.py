@@ -1,0 +1,140 @@
+"""workflow.py playmode: the Unity CLI and Run-UnityOnline.ps1 are FakeTools; clock and sleep are injected."""
+
+import contextlib
+import io
+import json
+import types
+from unittest import mock
+
+from test_gate import FakeTools, GateTestCase, ONLINE, listed
+from workflow_lib import core, editor_wait, gate, playmode, wait
+
+LIST, RUN, STATUS = "test list --mode playmode", "test run", "test status"
+CASES = listed(gate.PLAYMODE_ASSEMBLY, "Offline.Alpha", "Offline.Bravo")
+
+
+def finished(*results):
+    """test status after a run; results are (full name, status)."""
+    count = lambda status: sum(1 for _, s in results if s == status)
+    return (6 if count("Failed") else 0, {
+        "status": "completed",
+        "summary": {"total": len(results), "passed": count("Passed"), "failed": count("Failed"),
+                    "skipped": count("Skipped"), "inconclusive": 0},
+        "results": [{"fullName": name, "status": status, "duration": 1.5,
+                     "message": "expected 1\n  but was 2" if status == "Failed" else None,
+                     "stackTrace": "at NUnit.X () in <0>\nat Case () in Assets/Tests/Case.cs:12" if status == "Failed" else None}
+                    for name, status in results]})
+
+
+class PlayModeTests(GateTestCase):
+    def setUp(self):
+        super().setUp()
+        self.now = 1000
+        self.answers = [finished(("Offline.Alpha", "Passed"), ("Offline.Bravo", "Passed"))]
+        self.editor = "ready"
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def query(self, cli, project, timeout):
+        return 0, json.dumps({"status": self.editor, "projectPath": str(project)})
+
+    def next_status(self, run):
+        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+
+    def play(self, *args, **responses):
+        import workflow
+        tools = FakeTools(self.project_path.resolve(), **{LIST: (0, CASES), RUN: (0, ""), STATUS: self.next_status, **responses})
+        tools.KEYS = (*FakeTools.KEYS, STATUS)
+        clock = types.SimpleNamespace(monotonic=lambda: self.now, time=lambda: self.now, sleep=self.sleep)
+        output = io.StringIO()
+        with mock.patch.object(core.Run, "execute", lambda run, *a, **k: tools(run, *a, **k)), \
+                mock.patch.object(playmode, "time", clock), mock.patch.object(editor_wait, "query", self.query), \
+                contextlib.redirect_stdout(output):
+            code = workflow.main(["--project", str(self.project_path), "playmode", *args])
+        return types.SimpleNamespace(code=code, output=output.getvalue(), calls=tools.calls, invocations=tools.invocations)
+
+    def test_compiles_then_runs_the_whole_filter_once_and_lists_every_result(self):
+        self.answers = [(0, {"status": "running"}), *self.answers]
+        result = self.play("--filter", "alpha|Bravo")
+        self.assertEqual(result.code, 0, result.output)
+        self.assertEqual(result.calls, [f"{ONLINE} CompileOnly", LIST, RUN, STATUS, STATUS])
+        run = next(call.args for call in result.invocations if call.key == RUN)
+        self.assertEqual(run[run.index("--filter") + 1], "alpha|Bravo")
+        self.assertIn("--async-tests", run)
+        for name in ("Offline.Alpha", "Offline.Bravo"):
+            self.assertIn(f"Passed     1.5 s  {name}", result.output)
+        self.assertIn("PlayMode 通过：2/2", result.output)
+        self.assertFalse((self.project_path / playmode.SHOTS).exists())
+
+    def test_a_failed_compile_stops_before_the_tests(self):
+        result = self.play("--filter", "Alpha", **{f"{ONLINE} CompileOnly": (
+            1, "Unity 编译未通过（1 个错误）：\nA.cs(1,1): error CS1002\n阶段诊断：预检 0.4 s\n")})
+        self.assertEqual(result.code, 1, result.output)
+        self.assertEqual(result.calls, [f"{ONLINE} CompileOnly"])
+        self.assertIn("error CS1002", result.output)
+
+    def test_no_compile_only_prechecks_and_shots_creates_the_directory(self):
+        result = self.play("--filter", "Alpha", "--no-compile", "--shots")
+        self.assertEqual(result.code, 0, result.output)
+        self.assertEqual(result.calls[0], f"{ONLINE} PrecheckOnly")
+        self.assertTrue((self.project_path / playmode.SHOTS).is_dir())
+        self.assertIn("DGame.MergeBoard.Screenshots", result.output)
+
+    def test_every_unmatched_fragment_is_listed_and_nothing_runs(self):
+        result = self.play("--filter", "Alpha|Nope | Neither")
+        self.assertEqual(result.code, 1, result.output)
+        self.assertIn("'Nope'、'Neither'", result.output)
+        self.assertNotIn(RUN, result.calls)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.play("--filter", " | ")
+
+    def test_failures_print_message_and_asset_frames_and_skips_do_not_pass(self):
+        self.answers = [finished(("Offline.Alpha", "Failed"), ("Offline.Bravo", "Passed"))]
+        result = self.play("--filter", "Alpha|Bravo")
+        self.assertEqual(result.code, 1, result.output)
+        for text in ("FAIL Offline.Alpha", "but was 2", "Assets/Tests/Case.cs:12", "通过 1/2，失败 1"):
+            self.assertIn(text, result.output)
+        self.assertNotIn("NUnit.X", result.output)
+        self.answers = [finished(("Offline.Alpha", "Skipped"))]
+        self.assertEqual(self.play("--filter", "Alpha").code, 1)
+
+    def test_deadline_exits_124_and_the_same_command_keeps_waiting_without_a_new_run(self):
+        done = self.answers
+        self.answers = [(0, {"status": "running"})]
+        first = self.play("--filter", "Alpha|Bravo", "--timeout", "5")
+        self.assertEqual(first.code, wait.UNFINISHED, first.output)
+        self.assertIn("再发一次同一命令", first.output)
+        self.answers = done
+        again = self.play("--filter", "Alpha|Bravo")
+        self.assertEqual(again.code, 0, again.output)
+        self.assertEqual(again.calls, [STATUS])
+        self.assertIn("PlayMode 通过：2/2", again.output)
+        self.assertIn(RUN, self.play("--filter", "Alpha|Bravo").calls)  # 取到结果后，再发就是新的一轮
+
+    def test_an_old_or_different_unfinished_run_is_not_resumed(self):
+        done = self.answers
+        for seconds, text in ((playmode.RESUME_SECONDS + 1, "Alpha"), (0, "Bravo")):
+            with self.subTest(text):
+                self.answers = [(0, {"status": "running"})]
+                self.play("--filter", "Alpha", "--timeout", "5")
+                self.now += seconds
+                self.answers = done
+                self.assertIn(RUN, self.play("--filter", text).calls)
+
+    def test_a_refused_start_or_an_unfinished_state_is_blocked(self):
+        refused = self.play("--filter", "Alpha", **{RUN: (1, {"errors": [{"code": "X", "message": "compile errors"}]})})
+        self.assertEqual(refused.code, 2, refused.output)
+        self.assertIn("compile errors", refused.output)
+        self.assertNotIn(STATUS, refused.calls)
+        self.answers = [(1, {"status": "error", "message": "Tests did not complete"})]
+        stopped = self.play("--filter", "Alpha")
+        self.assertEqual(stopped.code, 2, stopped.output)
+        self.assertIn("Tests did not complete", stopped.output)
+
+    def test_lost_connection_is_blocked_after_the_disconnect_window(self):
+        self.write_rules(editorWaitDisconnectSeconds=20)
+        self.answers = [(1, "")]
+        result = self.play("--filter", "Alpha")
+        self.assertEqual(result.code, 2, result.output)
+        self.assertIn("Editor 已断开", result.output)

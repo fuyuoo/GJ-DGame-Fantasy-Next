@@ -248,7 +248,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>装着当天棋盘音乐的音源，暂停时也找得到；没有时为 null。</summary>
-    private static AudioSource Lobby(IMergeBoardSession session)
+    internal static AudioSource Lobby(IMergeBoardSession session)
     {
         string clip = LobbyClip(session);
         return UnityEngine.Object.FindObjectsOfType<AudioSource>().SingleOrDefault(source => source.clip != null && source.clip.name == clip);

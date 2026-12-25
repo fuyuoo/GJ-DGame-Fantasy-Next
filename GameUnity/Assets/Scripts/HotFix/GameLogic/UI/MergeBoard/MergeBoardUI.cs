@@ -567,13 +567,13 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 信息栏的标题、说明和按钮组显隐；拿着道具瞄准或引导有短句时只显示那一句，选中棋子时引导可能只换掉说明。随它们出现和收起，不必等整体重算。
+        /// 信息栏的标题、说明和按钮组显隐；道具、升级派对或引导有短句时只显示短句，引导还可能只换掉选中棋子的说明。随短句出现和收起，不必等整体重算。
         /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
-            m_guideNote = InfoNote;
+            m_shownNote = InfoNote;
             m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
-            bool noted = m_guideNote != null;
+            bool noted = m_shownNote != null;
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
             // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
             m_goActions.SetActive(!noted && (data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
@@ -585,7 +585,7 @@ namespace GameLogic
             m_textFeedback.gameObject.SetActive(!noted);
             m_textFeedback.text = m_guideSelectedNote ?? data.Description;
             m_textGuideNote.gameObject.SetActive(noted);
-            m_textGuideNote.text = m_guideNote;
+            m_textGuideNote.text = m_shownNote;
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
@@ -616,8 +616,8 @@ namespace GameLogic
         // 道具整段表现期间信息栏的一句，没有时为空。
         private string m_toolNote;
 
-        /// <summary>信息栏整条换成的一句：道具生效的说明、瞄准的提示，或引导的短句。</summary>
-        private string InfoNote => m_toolNote ?? m_viewLogic.InfoNote;
+        /// <summary>信息栏整条换成的一句：道具生效的说明最优先，其余先后见 <see cref="MergeBoardViewLogic.InfoNote"/>。</summary>
+        private string InfoNote => m_toolNote ?? m_viewLogic.InfoNote(m_partyNote);
 
         /// <summary>道具整段表现期间换掉信息栏，给空时恢复。</summary>
         internal void ShowToolNote(string note)
@@ -629,8 +629,9 @@ namespace GameLogic
 
         internal MergeRules Rules => m_viewLogic.Session.Rules;
 
-        // 正式的整段表现接在这里：道具（#579）；应援（#588）、升级派对（#595）待接。
-        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit) ?? MergeToolStage.Of(this, commit);
+        // 正式的整段表现接在这里：道具（#579）、升级派对（#595）；应援（#588）待接。
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) =>
+            StageSource(commit) ?? MergeToolStage.Of(this, commit) ?? PartyStageOf(commit);
 
         private MergeToolShow m_toolShow;
 

@@ -137,6 +137,47 @@ class LubanHelperTests(TempProjectTestCase):
             self.assertTrue(helper.update_enum("MergeEmitMode", comment="棋子发射方式"))
         self.assertEqual(helper.get_enum("MergeEmitMode")["comment"], "棋子发射方式")
 
+    def test_enum_add_item_keeps_comments_and_positions(self):
+        data = Path(self.tmp.name) / "Datas"
+        (data / "Defines").mkdir(parents=True)
+        path = data / "Defines/__enums__.xlsx"
+        blank = (None,) * 12
+        mode = [(None, "EmitMode", False, True, None, "发射方式", None, "Manual", "手动", 1, "手动注释", None),
+                (None,) * 7 + ("Auto", "自动", 2, "自动注释", None)]
+        note = ("##", "分隔说明", *blank[2:])
+        state = [(None, "CellState", False, True, "c", None, "格子", "Empty", "空格", 1, "空", None)]
+        workbook = openpyxl.Workbook()
+        for row in [("##var", "full_name"), ("##var",), ("##", "全名"), *mode, note, *state]:
+            workbook.active.append(row)
+        workbook.active.cell(5, 8).font = openpyxl.styles.Font(bold=True)
+        workbook.save(path)
+        workbook.close()
+        helper = self.luban_helper(data, Path(self.tmp.name) / "cache")
+
+        def rows():
+            book = openpyxl.load_workbook(path)
+            values = list(book.active.iter_rows(min_row=4, max_col=12, values_only=True))
+            bold = book.active.cell(6, 8).font.bold
+            book.close()
+            return values, bold
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(helper.add_enum_item("EmitMode", "Timed", 3, "定时", "定时注释"))
+            self.assertTrue(helper.add_enum_item("CellState", "Normal", 2))
+        timed = (None,) * 7 + ("Timed", "定时", 3, "定时注释", None)
+        normal = (None,) * 7 + ("Normal", None, 2, None, None)
+        self.assertEqual(rows(), ([*mode, timed, note, *state, normal], True))
+
+        before = path.read_bytes()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertFalse(helper.add_enum_item("EmitMode", "Auto", 9))
+            self.assertFalse(helper.add_enum_item("EmitMode", "Other", 3))
+            self.assertFalse(helper.add_enum_item("没有", "Other", 3))
+        self.assertIn("Auto 已存在", output.getvalue())
+        self.assertIn("值 3 已被 Timed 使用", output.getvalue())
+        self.assertEqual(path.read_bytes(), before)
+
 
 class RegistryTestCase(TempProjectTestCase):
     """临时 Datas 目录加 __tables__.xlsx，经命令行入口运行 helper。"""
@@ -1117,6 +1158,23 @@ class DataLocationTests(RegistryTestCase):
             self.assertIn("重名", output)
             self.assertIn("二合/b.xlsx@棋子", output)
             self.assertIn("二合/c.xlsx@棋子", output)
+
+    def test_truncated_rows_are_announced_outside_the_json(self):
+        self.write_data("二合/c.xlsx", {"界面": [(1, "一"), (2, "二"), (3, "一"), (4, "一")]})
+        condition = ("--conditions", '{"Name": "一"}')
+        for args, count, notice in ((("list", "TbText", "--limit", "2"), 2, "共 4 行，只显示前 2 行"),
+                                    (("list", "TbText", "--start", "1", "--limit", "2"), 2, "共 4 行，只显示从索引 1 起的 2 行"),
+                                    (("list", "TbText", "--start", "2", "--limit", "2"), 2, None),
+                                    (("list", "TbText", "--limit", "4"), 4, None),
+                                    (("query", "TbText", *condition, "--limit", "2"), 2, "共 3 行，只显示前 2 行"),
+                                    (("query", "TbText", *condition, "--limit", "3"), 3, None)):
+            with self.subTest(args), contextlib.redirect_stderr(io.StringIO()) as error:
+                _, output = self.run_helper(*args, command="row")
+                self.assertEqual(len(json.loads(output)), count)
+                if notice:
+                    self.assertIn(notice, error.getvalue())
+                else:
+                    self.assertEqual(error.getvalue(), "")
 
     def test_loads_once(self):
         cls = self.module.LubanConfigHelper
