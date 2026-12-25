@@ -133,9 +133,8 @@ namespace GameLogic
             if (outcome.Accepted)
             {
                 OnBacklogChanged();
-                var events = GameEvent.Get<IMergeBoardEvent>();
-                events.OnMergeBoardCommitted(this, new MergeCommitted(command, outcome.Events, m_ledger.State));
-                events.OnMergeBoardChanged(this);
+                GameEvent.Get<IMergeBoardEvent>().OnMergeBoardCommitted(this,
+                    new MergeCommitted(command, outcome.Events, m_ledger.State));
             }
             SendPending().Coroutine();
             return true;

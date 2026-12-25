@@ -128,8 +128,9 @@ namespace GameLogic
                 m_sparks.Flare(plan.BloomX, plan.BloomY, 25, 362, 0.86f / plan.Tempo);
             if (Reached(plan.Shift + 2.9f))
                 m_sparks.Flare(plan.BloomX, plan.BloomY, 21, 311, 0.68f / plan.Tempo);
-            foreach (var item in plan.Items)
+            for (int i = 0; i < plan.Items.Count; i++)
             {
+                var item = plan.Items[i];
                 if (item.To != 0 && Reached(item.Land))
                     m_sparks.Flare(item.X, item.Y, 5, 97, LANDED_SECONDS / plan.Tempo);
             }

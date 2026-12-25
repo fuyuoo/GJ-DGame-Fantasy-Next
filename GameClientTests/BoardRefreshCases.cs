@@ -4,7 +4,7 @@ using static ControlledRules;
 
 /// <summary>
 /// 一次操作里整盘只重算一次（spec #530「操作、空闲与拖动」，票 #540），并且仍然同步完成：
-/// 假会话同联机会话，提交后紧跟一次“棋盘已变化”；假界面同正式界面，合成与交付扣棋子一开始播放就落地，产物飞到才落地并随即播完。
+/// 假会话同正式会话，一次提交只发一条通知；假界面同正式界面，合成与交付扣棋子一开始播放就落地，产物飞到才落地并随即播完。
 /// 收拢、高档落地粒子在界面上不被打断由 PlayMode BoardSettle、BoardLanding 用例覆盖，这里核对它们依赖的先后。
 /// </summary>
 internal static class BoardRefreshCases
@@ -160,20 +160,17 @@ internal static class BoardRefreshCases
         Check.True(board.View.Data.CanInteract, "提交后仍可操作");
     }
 
-    /// <summary>只跳过提交后紧跟、内容没变的那次通知：期间会话状态变了、或之后才来的通知（服务器确认）照常重算。</summary>
+    /// <summary>提交只重算一次；之后会话状态变了或服务器确认到了，各通知一次、重算一次。</summary>
     private static void BoardRefreshFollowsChangesAfterTheCommit()
     {
         var board = Online(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E"));
-        board.Session.BeforeChanged = () =>
-        {
-            board.Session.Status = EMergeSessionStatus.Recovering;
-            board.Session.CanSubmit = false;
-        };
-        board.Logic.Drag(0, 1);
-        Check.True(!board.View.Data.CanInteract, "提交后会话不能再提交，紧跟的通知当场显示");
-        Check.Equal("#51000033", board.View.Data.Description, "紧跟的通知显示新的同步状态");
+        Check.Equal(1, Renders(board, () => board.Logic.Drag(0, 1)), "提交只重算一次");
+        board.Session.Status = EMergeSessionStatus.Recovering;
+        board.Session.CanSubmit = false;
+        Check.Equal(1, Renders(board, () => board.Logic.OnBoardChanged(board.Session)), "会话状态变化重算一次");
+        Check.True(!board.View.Data.CanInteract, "会话不能再提交时当场显示");
+        Check.Equal("#51000033", board.View.Data.Description, "显示新的同步状态");
 
-        board.Session.BeforeChanged = null;
         board.Session.Status = EMergeSessionStatus.Ready;
         board.Session.CanSubmit = true;
         board.Logic.OnBoardChanged(board.Session);

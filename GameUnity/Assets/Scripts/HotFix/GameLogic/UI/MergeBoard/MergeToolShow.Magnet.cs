@@ -112,15 +112,18 @@ namespace GameLogic
                 PlayCues(plan.Cues, t);
             BeginFrame();
 
-            foreach (var round in plan.Rounds)
+            // Rounds 和 Moves 是接口，foreach 每帧会分配枚举器，按下标取。
+            for (int i = 0; i < plan.Rounds.Count; i++)
             {
+                var round = plan.Rounds[i];
                 if (round.First > 0 && MagnetReached(round.Begin, t))
                     m_sparks.Gild();
             }
             float shake = 0, lastHit = -1;
             int hits = 0;
-            foreach (var move in plan.Moves)
+            for (int i = 0; i < plan.Moves.Count; i++)
             {
+                var move = plan.Moves[i];
                 if (t < move.End)
                     continue;
                 hits++;
