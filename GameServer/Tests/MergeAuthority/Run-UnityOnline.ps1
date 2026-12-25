@@ -10,7 +10,7 @@ param(
     # 整次运行的总期限，每次等待只用剩余时间；省略时取规则文件的 onlineDeadlineSeconds。
     [int] $TimeoutSeconds,
     # 用例名片段（不区分大小写的部分匹配），只跑匹配的用例；多个片段用 | 分隔（加引号），逐段运行后合计，
-    # 任一段零匹配即失败；留空跑整个 PlayMode 程序集。
+    # 有零匹配的段时编译后就失败并列出全部写错的段，不起服务；留空跑整个 PlayMode 程序集。
     [string] $TestFilter = '',
     # 本次运行目录（诊断文件、服务日志、MongoDB 数据目录）；省略时新建 .agents/runs/merge-authority-<guid>/。
     [string] $RunDirectory = ''
@@ -27,6 +27,8 @@ if ($Mode -notin $modes) { "用法错误：-Mode $Mode 不是 $($modes -join '�
 if (($Mode -eq 'SkipCompile') -ne $PSBoundParameters.ContainsKey('ExpectCodeLoadCount')) {
     '用法错误：-ExpectCodeLoadCount 必须且只能与 -Mode SkipCompile 一起给出'; exit 2
 }
+$filterNames = @($TestFilter -split '\|' | ForEach-Object Trim | Where-Object { $_ })
+if ($TestFilter -and -not $filterNames.Count) { "用法错误：-TestFilter '$TestFilter' 里没有用例名片段"; exit 2 }
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).ProviderPath
 $project = Join-Path $root 'GameUnity'
@@ -364,6 +366,23 @@ if ($Mode -eq 'SkipCompile') {
     if ($Mode -eq 'CompileOnly') { "Unity 编译通过：codeLoadCount=$($diag.CodeLoadCount)"; & $report 'passed'; exit 0 }
 }
 
+# 起服务前用编译后的用例清单核对每一段过滤，免得跑到写错的那段才作废整轮；[Explicit] 用例按名过滤选不中，不算匹配。
+if ($filterNames.Count) {
+    $listed = & $read @('test', 'list', '--mode', 'playmode') {
+        param($Result)
+        if ($Result.Code) { return }
+        $names = try { @($Result.Text -split '\r?\n' | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { -not (& $prop $_ 'Explicit') } | ForEach-Object FullName) } catch { @() }
+        if ($names.Count) { [pscustomobject]@{ Names = $names } }
+    }.GetNewClosure()
+    if ($null -eq $listed) { throw "blocked: 读不到 PlayMode 用例清单（$(& $failureText)），无法核对 -TestFilter" }
+    $unmatched = @($filterNames | Where-Object { $name = $_
+        -not @($listed.Names | Where-Object { $_.Contains($name, [StringComparison]::OrdinalIgnoreCase) }).Count })
+    if ($unmatched.Count) {
+        throw "-TestFilter 有 $($unmatched.Count) 段未匹配任何 PlayMode 用例：'$($unmatched -join "'、'")'；没有起服务和跑测试。MergeAuthority 用例在 Run-Isolated.ps1 里跑"
+    }
+}
+
 # 闭包看不到本脚本的函数，取出脚本块按变量捕获。
 $formatFailures = ${function:Format-TestFailures}
 $exercise = {
@@ -382,8 +401,8 @@ $exercise = {
         } finally { $file.Dispose() }
 
         & $enter 'PlayMode'
-        # Pipeline 的 testname 过滤只认一个子串：多个片段逐段运行，夹具与服务进程只起一次。
-        $names = if ($TestFilter) { @($TestFilter -split '\|' | ForEach-Object Trim | Where-Object { $_ }) } else { @('') }
+        # 多个片段逐段运行，夹具与服务进程只起一次；每段一份 results-<段号>.json，段间重新核对 Editor。
+        $names = if ($filterNames.Count) { $filterNames } else { @('') }
         $done = 0
         $runs = [Collections.Generic.List[object]]::new()
         $printFailures = { $runs | ForEach-Object { $_.Failures } | Write-Output }
@@ -412,25 +431,19 @@ $exercise = {
                 # 测试结束后 Editor 还要退出 Play 模式；等它回到 ready，紧接着的下一条命令才不会撞上 playing。
                 & $wait @('editor', 'status') { param($State) & $assertProject $State; $State.status -eq 'ready' } '等待退出 Play 模式' | Out-Null
                 $summary = & $prop $result 'summary'
-                $unmatched = $name -and $summary -and $summary.total -eq 0
                 # 零用例、跳过、失败或未完成都不算通过。
                 $ok = $result.status -eq 'completed' -and $summary -and $summary.total -gt 0 -and $summary.passed -eq $summary.total -and
                       -not ($summary.failed -or $summary.skipped -or $summary.inconclusive)
                 # 失败详情只保留到下一次 test run：逐段当场取下写进 results-<段号>.json，结束时再逐行列出，便于直接用 -TestFilter 重跑。
-                $detail = if (-not $ok -and -not $unmatched) { & $read @('test', 'status', '--detail', 'failures') }
+                $detail = if (-not $ok) { & $read @('test', 'status', '--detail', 'failures') }
+                $resultsPath = Join-Path $RunDirectory "results-$done.json"
                 [ordered]@{ segment = $done; filter = $name; status = $result | Select-Object * -ExcludeProperty Activity; failures = $detail } |
-                    ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $RunDirectory "results-$done.json") -Encoding utf8
-                if ($unmatched) {
-                    # 零匹配标记放在异常数据里（消息不变）：此前各段都没有真失败时，Run-Isolated.ps1 据此删除本次 database/。
-                    $zero = [Exception]::new("-TestFilter '$name' 未匹配任何 PlayMode 用例；MergeAuthority 用例在 Run-Isolated.ps1 里跑")
-                    $zero.Data['DGame.OnlyZeroMatch'] = -not @($runs | Where-Object { -not $_.Ok }).Count
-                    throw $zero
-                }
+                    ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resultsPath -Encoding utf8
                 $runs.Add([pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = @(& $prop $result 'results')
-                                             Failures = @(& $formatFailures $detail) })
+                                             Failures = @(& $formatFailures $detail $resultsPath) })
             }
         } catch {
-            # 中途退出（零匹配、blocked 或异常）：先列出前几段已取到的失败，再按原异常结束。
+            # 中途退出（blocked 或异常）：先列出前几段已取到的失败，再按原异常结束。
             $stopped = $_
             & $printFailures
             throw $stopped

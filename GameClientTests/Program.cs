@@ -46,6 +46,7 @@ var cases = PresentationQueueCases.All()
     .Concat(PartyPlanCases.All())
     .Concat(PerfRecordCases.All())
     .Concat(BoardRefreshCases.All())
+    .Concat(PlayerTextCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();
 if (cases.Length == 0)

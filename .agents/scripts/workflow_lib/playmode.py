@@ -1,0 +1,145 @@
+"""workflow.py playmode: compile, run the matching PlayMode tests once and print every result with failure details.
+
+Compiling and the Editor checks (this checkout, no running tests, no unsaved scene) are Run-UnityOnline.ps1's
+CompileOnly / PrecheckOnly, as in the gate. One call lasts at most wait.LIMIT seconds; at the deadline it exits
+UNFINISHED and leaves a marker, so the same command sent again keeps waiting instead of starting another run.
+"""
+
+from __future__ import annotations
+
+import time
+
+from . import editor_wait
+from .core import WorkflowError, blocked, editor_rules, project_lock, read_json, write_json
+from .gate import UnityEditor, parse_json
+from .wait import LIMIT
+
+SHOTS = "Library/DGame.MergeBoard.Screenshots"  # PlayMode 测试辅助只在它存在时取图
+MARKER = "playmode.json"  # .agents/runs 下，记着上次没等完的一轮
+RESUME_SECONDS = 600  # 更早的那轮不接着等，免得把旧结果当成这次的
+
+
+def fragments(text):
+    return [part.strip() for part in text.split("|") if part.strip()]
+
+
+def playmode(run, text, compile_first=True, shots=False, timeout=LIMIT):
+    PlayMode(run, text, time.monotonic() + min(timeout, LIMIT)).go(compile_first, shots)
+
+
+class PlayMode:
+    def __init__(self, run, text, deadline):
+        self.run, self.text, self.deadline = run, text, deadline
+        self.editor = UnityEditor(run)
+        self.marker = run.context.runs / MARKER
+
+    def left(self):
+        return self.deadline - time.monotonic()
+
+    def expire(self, what):
+        self.run.data["unfinished"] = True  # workflow.main 据此返回 UNFINISHED
+        blocked(f"{what}，再发一次同一命令")
+
+    def go(self, compile_first, shots):
+        if shots:
+            folder = self.run.context.project / SHOTS
+            folder.mkdir(parents=True, exist_ok=True)
+            print(f"取图目录：{folder}（看完删掉，否则之后每次都取图）", flush=True)
+        with project_lock(self.run):
+            if self.resumable():
+                print("接着等上次没等完的那一轮，没有重新编译和启动", flush=True)
+            else:
+                name, mode = ("unity-compile", "CompileOnly") if compile_first else ("unity-precheck", "PrecheckOnly")
+                for step, body in ((name, lambda: self.prepare(mode)), ("playmode-start", self.start)):
+                    if self.run.step(step, body)["status"] != "passed":
+                        return
+            self.run.step("playmode", self.collect)
+
+    def resumable(self):
+        try:
+            last = read_json(self.marker)
+        except WorkflowError:
+            return False
+        return last["filter"] == self.text and time.time() - last["waitedAt"] <= RESUME_SECONDS
+
+    def mark(self):
+        write_json(self.marker, {"filter": self.text, "waitedAt": time.time()})
+
+    def prepare(self, mode):
+        state = editor_wait.parse(*editor_wait.query(self.editor.cli, self.editor.project, max(1, self.left())))
+        if state is None or not editor_wait.settled(state):
+            code = editor_wait.editor_wait(self.run.context, max(0, self.left()))
+            if code == editor_wait.UNFINISHED:
+                self.expire("Editor 还没稳定")
+            if code:
+                blocked("Editor 不可用，原因见上一行")
+        try:
+            return self.editor.script(mode, max(1, int(self.left())))[0]
+        except WorkflowError as exc:
+            if exc.status == "blocked" and self.left() <= 0:
+                self.expire("编译还没结束")
+            raise
+
+    def start(self):
+        names = [str(record.get("FullName")).lower() for record in self.editor.listed("playmode")]
+        unmatched = [part for part in fragments(self.text) if not any(part.lower() in name for name in names)]
+        if unmatched:
+            raise WorkflowError(f"--filter 有 {len(unmatched)} 段未匹配任何 PlayMode 用例："
+                                + "、".join(f"'{part}'" for part in unmatched))
+        started = self.editor.command("test", "run", "--mode", "playmode", "--filter", self.text, "--filter-type",
+                                      "testname", "--async-tests", "true")
+        if started.returncode:
+            blocked("test run 未确认启动：" + editor_wait.failure(started.returncode, started.stdout))
+        self.mark()
+
+    def collect(self):
+        """`test run` 启动时已删掉上一轮的状态文件，所以读到的结束状态就是这一轮的。"""
+        rules = editor_rules(self.run.context.repo, ("pollSeconds", "editorWaitDisconnectSeconds"))
+        failing_since = None
+        while True:
+            completed = self.editor.command("test", "status")
+            state = parse_json(completed.stdout)
+            status = state.get("status") if isinstance(state, dict) else None
+            now = time.monotonic()
+            if status and status not in rules["busyTestStatuses"]:
+                break
+            failing_since = None if status else now if failing_since is None else failing_since
+            if failing_since is not None and now - failing_since > rules["editorWaitDisconnectSeconds"]:
+                blocked("Editor 已断开：" + editor_wait.failure(completed.returncode, completed.stdout))
+            if self.left() <= 0:
+                self.mark()
+                self.expire("测试还没结束")
+            time.sleep(rules["pollSeconds"])
+        self.marker.unlink(missing_ok=True)
+        self.leave_play(rules["pollSeconds"])
+        if status != "completed":
+            blocked(f"测试没有跑完：{status} {state.get('message', '')}".rstrip())
+        return report(state)
+
+    def leave_play(self, poll):
+        """测试结束后 Editor 还要退出 Play：等它回到 ready，下一条命令才不会撞上 playing；到期不影响结果。"""
+        while self.left() > 0:
+            state = editor_wait.parse(*editor_wait.query(self.editor.cli, self.editor.project, max(1, self.left())))
+            if state and state["status"] == "ready" and editor_wait.settled(state):
+                return
+            time.sleep(poll)
+
+
+def report(state):
+    """Prints one line per test; anything but all passed raises with each failure's message and Assets frames."""
+    results, summary = state.get("results") or [], state["summary"]
+    for case in results:
+        print(f"{case['status']:<8} {case['duration']:5.1f} s  {case['fullName']}")
+    counts = f"{summary['passed']}/{summary['total']}"
+    if summary["total"] and summary["passed"] == summary["total"]:
+        print(f"PlayMode 通过：{counts}", flush=True)
+        return summary
+    details = []
+    for case in results:
+        if case["status"] == "Failed":
+            frames = [line.strip() for line in (case.get("stackTrace") or "").splitlines()
+                      if "Assets/" in line or "Assets\\" in line]
+            details += [f"FAIL {case['fullName']}", *(case.get("message") or "").splitlines(), *frames]
+    raise WorkflowError("\n".join([
+        f"PlayMode 未通过：通过 {counts}，失败 {summary['failed']}，跳过 {summary['skipped']}，不确定 {summary['inconclusive']}"
+        + ("（联机用例要用 Run-UnityOnline.ps1 -TestFilter 跑）" if summary["skipped"] else ""), *details]), result=summary)

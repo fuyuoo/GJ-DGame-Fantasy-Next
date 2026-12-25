@@ -347,7 +347,7 @@ namespace DGame.SharedGameplay
         public int SellPrice { get; }
         /// <summary>商城货架售价（钻石），0 为不上架。</summary>
         public int ShopDiamondPrice { get; }
-        /// <summary>商城钻石价大于 0 才能上货架。来源里不是售价的值由导入脚本过滤成 0（见导表说明）。</summary>
+        /// <summary>商城钻石价大于 0 才能上货架。棋子表手工维护，不上架的（含 1 级棋子）填 0。</summary>
         public bool ShelfSellable => ShopDiamondPrice > 0;
         public IReadOnlyList<PieceDrop> AfterMergeDrops { get; }
         /// <summary>非发射器为 null；发射方式见 <see cref="MergeEmitterRule.Mode"/>。</summary>

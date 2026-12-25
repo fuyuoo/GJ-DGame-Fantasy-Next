@@ -10,7 +10,7 @@ description: DGame Luban 配置开发与排错。用于 GameConfig 数据、表�
 | 任务 | 入口 |
 | --- | --- |
 | 查询编译后的表、Bean、Enum、Schema，执行 Luban 校验 | 官方 Agent CLI；已加载时也可用 Luban MCP |
-| 修改 Excel、字段、数据行，检查引用 | `scripts/luban_helper.py`；写入前读取 [操作指南](references/operating-guide.md) |
+| 修改 Excel、字段、数据行、枚举（加一项用 `enum add-item`），检查引用 | `scripts/luban_helper.py`；`row list`、`row query` 提示截断时调大 `--limit`；写入前读取 [操作指南](references/operating-guide.md) |
 | 校验现有导表流程、隔离导表、生产导表 | 仓库 Workflow，见下方导表流程 |
 | 工具安装、恢复、版本、MCP 配置 | [工具恢复指南](references/tool-recovery.md)；来源与部署见 [官方工具接入](references/official-ai.md) |
 

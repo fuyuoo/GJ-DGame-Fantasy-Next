@@ -27,7 +27,7 @@ namespace Unity.Pipeline.Editor.Commands
         [CliGroupCommand(Group, "Execute Unity tests with filtering options", MainThreadRequired = true, Tags = new[] { "tests" }, Effect = CommandEffect.Additive)]
         internal static async Task<ExitCode> Run(CommandContext cmd,
             [CliArg("mode", "Test mode: editor, playmode or all (default: editor). playmode and all need --async-tests.")] string mode = "editor",
-            [CliArg("filter", "Test name filter pattern (case-insensitive partial match)")] string filter = "",
+            [CliArg("filter", "Test name filter pattern (case-insensitive partial match; A|B selects both, and a part matching no test fails the run)")] string filter = "",
             [CliArg("filter-type", "Filter type: TestName, Assembly, Category (case-insensitive; default: TestName)")] TestFilterType filterType = TestFilterType.TestName,
             [CliArg("include-explicit", "Include tests marked with [Explicit] attribute")] bool includeExplicit = false,
             [CliArg("async-tests", "Start the run and return at once with no results; poll test status for them")] bool asyncTests = false,
