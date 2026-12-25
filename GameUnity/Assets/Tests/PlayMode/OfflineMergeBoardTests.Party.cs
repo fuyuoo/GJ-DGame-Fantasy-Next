@@ -1,0 +1,473 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using DGame.SharedGameplay;
+using GameLogic;
+using GameProto;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+/// <summary>
+/// 升级派对的完整表现（spec #595、票 #598）：由真实合成触发，声波到达时换棋子、整盘锁定、推迟可交付反馈、暂停音乐和各种打断。
+/// 棋盘与样片（<c>PartySample.cs</c>）相同；时长用受控的一行，另有两条用正式时长。
+/// </summary>
+public sealed partial class OfflineMergeBoardTests
+{
+    private const int TEXT_PARTY_NOTE = 51000850;
+    private const string PARTY_SOUND = "MergeParty_stage";
+    // 声波到达后，棋子由派对画面跳起换图，这么久之后交还给棋盘格。
+    private const float PARTY_SETTLE = 0.64f;
+
+    // 全长刚好盖住最后一件的响应；与正式时长处处不同，证明消费者确实用了配置。
+    private static MergePartyShowConfig FastParty() => new()
+    {
+        StartDelaySeconds = 0.6f, TotalSeconds = 3, WaveStartSeconds = 0.6f, WaveSeconds = 1.2f, SwapDelaySeconds = 0.2f
+    };
+
+    /// <summary>
+    /// 每一帧核对每个要升级的格子：声波到达前是旧棋子；到达后由派对画面画，过换图延迟才换成新棋子；落回后棋盘格显示新棋子。
+    /// 到达时刻按离触发格的距离在这里另算。信息栏与横幅的件数等于已换图的件数，进度卡全程不变。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PartyUpgradesPiecesAsTheWaveArrives() => Run(OnPartyBoard(FastParty(), PartyWaveSteps));
+
+    private static IEnumerator PartyWaveSteps(IMergeBoardSession session)
+    {
+        var config = MergePartyShowConfigMgr.Instance.Config;
+        var before = session.State.Cells.ToArray();
+        string progress = ProgressCardText();
+        var board = StartParty(session);
+        var after = session.State.Cells.ToArray();
+        // 棋盘 7 列 9 行，声波走到最远的棋盘角（格心再往外半格）用完配置的时长。
+        int x = PARTY_AT % 7, y = PARTY_AT / 7;
+        float radius = Mathf.Sqrt(Mathf.Pow(Mathf.Max(x, 6 - x) + 0.5f, 2) + Mathf.Pow(Mathf.Max(y, 8 - y) + 0.5f, 2));
+        var upgrades = Enumerable.Range(0, before.Length).Where(cell => cell is not (PARTY_FROM or PARTY_AT) && before[cell] != after[cell])
+            .Select(cell => (Cell: cell, Arrival: config.WaveStartSeconds + config.WaveSeconds *
+                new Vector2(cell % 7 - x, cell / 7 - y).magnitude / radius)).OrderBy(item => item.Arrival).ToArray();
+        Assert.That(upgrades, Has.Length.EqualTo(PARTY_COUNT), "升级 12 件");
+
+        var counts = new HashSet<int>();
+        while (!board.Idle)
+        {
+            float age = board.Party?.Age ?? -1;
+            var drawn = Object.FindObjectsOfType<Image>().Where(image => image.name == "m_imgPartyPiece").ToArray();
+            foreach (var (cell, arrival) in upgrades)
+            {
+                string old = TbMergePieceIcon(before[cell]), upgraded = TbMergePieceIcon(after[cell]);
+                float since = age - arrival;
+                // 离边界不到 1 毫秒的帧两种都可能，不判。
+                if (Mathf.Abs(since) < 0.001f || Mathf.Abs(since - PARTY_SETTLE) < 0.001f || Mathf.Abs(since - config.SwapDelaySeconds) < 0.001f)
+                    continue;
+                bool playing = since > 0 && since < PARTY_SETTLE;
+                Assert.That(IconName(cell), Is.EqualTo(since < 0 ? old : playing ? null : upgraded), $"派对 {age:0.000} 秒，格 {cell} 的棋盘格");
+                if (!playing)
+                    continue;
+                var center = Find($"MergeCell{cell}").transform.position;
+                var nearest = drawn.OrderBy(image => (image.transform.parent.position - center).sqrMagnitude).First();
+                Assert.That(nearest.sprite.name, Is.EqualTo(since < config.SwapDelaySeconds ? old : upgraded), $"派对 {age:0.000} 秒，格 {cell} 跳起的棋子");
+            }
+            if (upgrades.All(item => Mathf.Abs(age - item.Arrival - config.SwapDelaySeconds) >= 0.001f))
+            {
+                int count = upgrades.Count(item => age > item.Arrival + config.SwapDelaySeconds);
+                counts.Add(count);
+                Assert.That(Shown("m_textGuideNote"), Is.EqualTo(G.R(TEXT_PARTY_NOTE, count)), $"派对 {age:0.000} 秒的信息栏件数");
+                if (count > 0)
+                    Assert.That(Shown("m_textPartyCount"), Is.EqualTo(count.ToString()), $"派对 {age:0.000} 秒的横幅件数");
+            }
+            Assert.That(ProgressCardText(), Is.EqualTo(progress), "进度卡不变");
+            yield return null;
+        }
+        Assert.That(counts.Min() == 0 && counts.Max() == PARTY_COUNT && counts.Count > 4, Is.True, "件数随声波从 0 逐步增加到全部");
+        AssertPartyGone(session, "播完后");
+    }
+
+    /// <summary>派对中整盘不可操作、棋盘音乐停着；切后台、读档恢复、关页后直接显示结果，画面和派对的声音都收起，音乐恢复。</summary>
+    [UnityTest]
+    public IEnumerator PartyLocksTheBoardAndSettlesWhenInterrupted()
+    {
+        return Run(Steps());
+
+        IEnumerator Steps()
+        {
+            yield return OnPartyBoard(FastParty(), session => Interrupt(session, "切后台", () =>
+            {
+                SimulatePause(true);
+                SimulatePause(false);
+            }), needs: new[] { 304 });
+            yield return OnPartyBoard(FastParty(), session =>
+            {
+                ClickButton(Find("m_btnSave").GetComponent<Button>());
+                return Interrupt(session, "读档恢复", () => s_sessionType.GetMethod("Load").Invoke(session, null));
+            }, needs: new[] { 304 });
+            yield return OnPartyBoard(FastParty(), ClosePage, needs: new[] { 304 });
+        }
+
+        IEnumerator Interrupt(IMergeBoardSession session, string what, Action exit)
+        {
+            yield return PlayUntilHalfway(session);
+            exit();
+            Assert.That(IntroBoard().Idle, Is.True, $"{what}：立即解锁");
+            AssertBoard(session.State);
+            yield return null;
+            yield return null;
+            AssertPartyGone(session, what);
+            yield return WaitFor(() => Lobby(session) is { isPlaying: true } && !PartySounds(), $"{what}：棋盘音乐恢复，派对的声音停掉", 3);
+            yield return DragAway(session, true, what);
+        }
+
+        IEnumerator ClosePage(IMergeBoardSession session)
+        {
+            yield return PlayUntilHalfway(session);
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
+            Assert.That(PartyGraphics(), Is.Empty, "关页后没有残留");
+            yield return WaitFor(() => !PartySounds(), "关页后派对的声音停掉", 3);
+        }
+
+        // 播到有棋子升级、还没升完；期间操作都无效。
+        IEnumerator PlayUntilHalfway(IMergeBoardSession session)
+        {
+            yield return WaitFor(() => Lobby(session) is { isPlaying: true }, "棋盘音乐在响");
+            // 上一条用例的派对可能刚播完，它的声音比缩短的画面长。
+            yield return WaitFor(() => !PartySounds(), "之前派对的声音播完");
+            var deliver = Find(Find("MergeOrder0"), "m_btnDeliver").GetComponent<Button>();
+            var board = StartParty(session);
+            yield return WaitFor(() => board.Party is { Count: > 0 }, "有棋子升级", 5);
+            Assert.That(board.Party.Count, Is.LessThan(PARTY_COUNT), "还没升完");
+            Assert.That(Lobby(session).isPlaying, Is.False, "派对中棋盘音乐停着");
+            Assert.That(PartySounds(), Is.True, "派对的声音在播");
+
+            yield return DragAway(session, false, "派对中");
+            deliver.onClick.Invoke();
+            Assert.That(session.State.OrderDone[0], Is.False, "派对中不能交付");
+            Find("m_btnBag").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameModule.UIModule.GetWindow<MergeBackpackUI>(), Is.Null, "派对中打不开背包");
+            Find("m_btnShop").GetComponent<Button>().onClick.Invoke();
+            Assert.That(GameModule.UIModule.GetWindow<MergeShopUI>(), Is.Null, "派对中打不开商城");
+            Assert.That(board.Idle, Is.False, "操作之后派对照常在播");
+        }
+
+        // 把 62 格的棋子拖到空着的 61 格。
+        IEnumerator DragAway(IMergeBoardSession session, bool moves, string what)
+        {
+            int piece = session.State.Cells[62];
+            var pointer = ScreenPointer.Press(CellCenter(62));
+            pointer.MoveTo(CellCenter(61));
+            pointer.Release();
+            Assert.That(session.State.Cells[61], Is.EqualTo(moves ? piece : 0), what + (moves ? "：可以拖动棋子" : "拖不动棋子"));
+            yield return null;
+        }
+    }
+
+    /// <summary>派对途中画面出错：记录一次异常，整盘照样解锁并显示结果，画面、声音收起，音乐恢复。</summary>
+    [UnityTest]
+    public IEnumerator PartyUnlocksTheBoardWhenItFails() => Run(OnPartyBoard(FastParty(), PartyFailsSteps));
+
+    private static IEnumerator PartyFailsSteps(IMergeBoardSession session)
+    {
+        yield return WaitFor(() => Lobby(session) is { isPlaying: true }, "棋盘音乐在响");
+        var board = StartParty(session);
+        yield return WaitFor(() => board.Party is { Count: > 0 }, "有棋子升级", 5);
+        try
+        {
+            LogAssert.Expect(LogType.Exception, new Regex(nameof(MissingReferenceException)));
+            Object.Destroy(Find("m_rimgPartySinger"));
+            yield return WaitFor(() => board.Idle, "出错后整盘解锁", 1);
+            yield return WaitFor(() => Exists("m_textError"), "弹出报错窗口");
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<LogUI>();
+        }
+        yield return null;
+        AssertPartyGone(session, "出错后");
+        yield return WaitFor(() => Lobby(session).isPlaying && !PartySounds(), "棋盘音乐恢复，派对的声音停掉", 3);
+    }
+
+    /// <summary>没有可升级的棋子：派对照样播完全长，件数一直是 0。</summary>
+    [UnityTest]
+    public IEnumerator PartyPlaysWithNothingToUpgrade() => Run(OnPartyBoard(FastParty(), PartyWithNothingSteps,
+        new Dictionary<int, (int, CellState)> { [PARTY_FROM] = (306, CellState.Normal), [PARTY_AT] = (306, CellState.Normal) }));
+
+    private static IEnumerator PartyWithNothingSteps(IMergeBoardSession session)
+    {
+        var config = MergePartyShowConfigMgr.Instance.Config;
+        var board = StartParty(session);
+        float start = Time.time, last = -1;
+        while (!board.Idle)
+        {
+            Assert.That(Shown("m_textGuideNote"), Is.EqualTo(G.R(TEXT_PARTY_NOTE, 0)), "信息栏件数为 0");
+            if (board.Party is { Age: >= 0 } party)
+            {
+                last = party.Age;
+                Assert.That(party.Count, Is.Zero);
+                if (last > config.WaveStartSeconds)
+                    Assert.That(Shown("m_textPartyCount"), Is.EqualTo("0"), "声波出发后横幅件数为 0");
+            }
+            yield return null;
+        }
+        Assert.That(Time.time - start, Is.GreaterThanOrEqualTo(config.StartDelaySeconds + config.TotalSeconds - 0.001f), "播完全长");
+        Assert.That(last, Is.GreaterThan(config.WaveStartSeconds + config.WaveSeconds), "声波走完");
+        AssertPartyGone(session, "播完后");
+    }
+
+    /// <summary>
+    /// 第 0 单要升级出来的 503，第 1 单要合成出来的 307，第 2 单要的 304 开局就有。派对中前两单没有绿勾、特效，也不往前排；
+    /// 格子底板在棋子显示出来后就变成已凑齐。结束后两单各播一次反馈。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PartyDelaysDeliverableFeedback() =>
+        Run(OnPartyBoard(FastParty(), PartyDeliverableSteps, needs: new[] { 503, 307, 304 }));
+
+    private static IEnumerator PartyDeliverableSteps(IMergeBoardSession session)
+    {
+        const int upgraded = 46, ready = 3;
+        yield return WaitForPlacement();
+        var cards = Enumerable.Range(0, 3).Select(index => Find($"MergeOrder{index}")).ToArray();
+        string[] InOrder() => cards.OrderBy(card => ((RectTransform)card.transform).anchoredPosition.x).Select(card => card.name).ToArray();
+        var order = InOrder();
+        Assert.That(order[0], Is.EqualTo("MergeOrder2"), "能交付的排最前");
+        yield return WaitForBadges((ready, BADGE_READY));
+
+        var board = StartParty(session);
+        Assert.That(session.State.Cells[upgraded], Is.EqualTo(503), "逻辑已经升级");
+        float mergedShown = -1, upgradedShown = -1;
+        bool mergedReady = false, upgradedReady = false;
+        while (!board.Idle)
+        {
+            for (int index = 0; index < 2; index++)
+            {
+                Assert.That(Exists(cards[index], "m_btnDeliver") && Find(cards[index], "m_btnDeliver").activeInHierarchy, Is.False, $"派对中第 {index} 单没有交付按钮");
+                Assert.That(ReadyEffects(cards[index]).Any(effect => effect.activeSelf), Is.False, $"派对中第 {index} 单没有特效");
+            }
+            Assert.That(InOrder(), Is.EqualTo(order), "派对中不重新排序");
+            if (mergedShown < 0 && IconName(PARTY_AT) == TbMergePieceIcon(307))
+                mergedShown = Time.time;
+            if (upgradedShown < 0 && IconName(upgraded) == TbMergePieceIcon(503))
+                upgradedShown = Time.time;
+            var badges = ShownBadges();
+            Assert.That(upgradedShown >= 0 || badges.All(badge => badge.Item1 != upgraded), Is.True, "升级前这一格没有底板");
+            mergedReady |= mergedShown >= 0 && badges.Contains((PARTY_AT, BADGE_READY));
+            upgradedReady |= upgradedShown >= 0 && badges.Contains((upgraded, BADGE_READY));
+            yield return null;
+        }
+        Assert.That(mergedReady && upgradedReady, Is.True, "派对中，合成与升级出来的棋子显示后底板就是已凑齐");
+
+        var plays = new int[2];
+        var active = new bool[2];
+        for (float until = Time.time + 1.5f; Time.time < until;)
+        {
+            for (int index = 0; index < 2; index++)
+            {
+                bool now = Find(cards[index], "m_goOrderReadyBurst").activeSelf;
+                if (now && !active[index])
+                    plays[index]++;
+                active[index] = now;
+            }
+            yield return null;
+        }
+        Assert.That(plays, Is.EqualTo(new[] { 1, 1 }), "结束后两单各播一次");
+        Assert.That(cards.All(card => Find(card, "m_btnDeliver").activeInHierarchy), Is.True, "结束后都能交付");
+        yield return WaitForPlacement();
+        Assert.That(InOrder(), Is.Not.EqualTo(order), "结束后重新排序");
+        AssertPartyGone(session, "结束后");
+    }
+
+    /// <summary>
+    /// 正式时长下，合到半遮罩格上，同时解开两个相邻遮罩、又掉落一件低级棋子到腾空的源格。派对仍在合成起播后的配置时刻开始；
+    /// 合成落地后源格先空着，掉落飞到才显示升级前的棋子，声波到达后才换成升级后的；解成半遮罩的两件不升级。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PartyStartsOnTimeAfterUnmaskAndDrop() => Run(OnPartyBoard(null, PartyWithDropSteps,
+        new Dictionary<int, (int, CellState)>
+        {
+            [PARTY_FROM] = (306, CellState.Normal), [PARTY_AT] = (306, CellState.HalfMask), [38] = (404, CellState.Normal),
+            [24] = (701, CellState.NormalMask), [32] = (702, CellState.NormalMask)
+        }, drop: 501));
+
+    private static IEnumerator PartyWithDropSteps(IMergeBoardSession session)
+    {
+        var config = MergePartyShowConfigMgr.Instance.Config;
+        var board = StartParty(session);
+        float start = Time.time, started = -1, landed = -1;
+        Assert.That(new[] { PARTY_FROM, 24, 32 }.Select(cell => session.State.Cells[cell]), Is.EqualTo(new[] { 503, 701, 702 }),
+            "掉落的一件升级，半遮罩里的不升级");
+        Assert.That(new[] { 24, 32 }.All(cell => MaskActive(cell) && session.State.States[cell] == CellState.HalfMask), Is.True,
+            "两格逻辑上已解成半遮罩，遮罩还没翻开");
+        var seen = new List<string>();
+        while (!board.Idle)
+        {
+            float age = board.Party?.Age ?? -1;
+            if (started < 0 && age >= 0)
+                started = Time.time - age;
+            string dropped = IconName(PARTY_FROM);
+            if (IconName(PARTY_AT) == TbMergePieceIcon(307) && (seen.Count == 0 || seen[^1] != dropped))
+                seen.Add(dropped);
+            if (landed < 0 && dropped == TbMergePieceIcon(501))
+                landed = Time.time - start;
+            yield return null;
+        }
+        Assert.That(started - start, Is.InRange(config.StartDelaySeconds - 0.01f, config.StartDelaySeconds + 0.1f), "派对按配置的延迟开始，不等前面播完");
+        Assert.That(seen, Is.EqualTo(new[] { null, TbMergePieceIcon(501), null, TbMergePieceIcon(503) }), "源格：空着 → 掉落的棋子 → 跳起 → 升级后的棋子");
+        Assert.That(landed, Is.LessThan(config.StartDelaySeconds + config.WaveStartSeconds), "掉落在声波出发前落地");
+        AssertPartyGone(session, "播完后");
+    }
+
+    /// <summary>
+    /// 三档屏幕：横幅停到订单区后，整块在画面内、铺满屏宽、不盖住棋盘格，标题和文字都在画面内。
+    /// 截图目录存在时播完全程并按时刻取图，第三档另取一遍英文；否则查完就跳到终态。取图时约 45 秒，不取图约 15 秒。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PartyBannerFitsEveryScreen()
+    {
+        return Run(Steps());
+
+        IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            var language = GameModule.LocalizationModule.CurrentLanguage;
+            try
+            {
+                foreach (var size in s_boardScreens)
+                    yield return OnScreen(size, "");
+                if (Shooting)
+                {
+                    GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
+                    yield return OnScreen(s_boardScreens[^1], "-en");
+                }
+            }
+            finally
+            {
+                GameModule.LocalizationModule.SetLanguage(language);
+            }
+        }
+
+        IEnumerator OnScreen(Vector2Int size, string suffix)
+        {
+            var target = new RenderTexture(size.x, size.y, 24) { name = $"party-{size.x}x{size.y}{suffix}" };
+            var cameras = Camera.allCameras;
+            try
+            {
+                foreach (var camera in cameras)
+                    camera.targetTexture = target;
+                yield return null;
+                yield return OnPartyBoard(null, session => ScreenSteps(session, target));
+            }
+            finally
+            {
+                foreach (var camera in cameras.Where(camera => camera != null))
+                    camera.targetTexture = null;
+                target.Release();
+                Object.Destroy(target);
+            }
+        }
+
+        IEnumerator ScreenSteps(IMergeBoardSession session, RenderTexture target)
+        {
+            var camera = Find("m_gridBoard").GetComponentInParent<GraphicRaycaster>().eventCamera;
+            var board = StartParty(session);
+            foreach (float at in new[] { 0.3f, 1.0f, 1.9f, 3.0f, 4.0f, 6.1f })
+            {
+                yield return WaitFor(() => board.Party != null && board.Party.Age >= at, $"派对 {at} 秒", 5);
+                yield return CaptureTarget(target, $"{target.name}-{at:0.0}");
+                if (at < 1.9f)
+                    continue;
+                if (at < 5)
+                    AssertBannerFits(target, camera);
+                if (!Shooting)
+                    break;
+            }
+            if (!Shooting)
+            {
+                SimulatePause(true);
+                SimulatePause(false);
+            }
+            yield return WaitForIdle();
+            yield return null;
+            yield return CaptureTarget(target, $"{target.name}-end");
+        }
+
+        void AssertBannerFits(RenderTexture target, Camera camera)
+        {
+            // 容一个像素的取整。
+            var screen = new Rect(-1, -1, target.width + 2, target.height + 2);
+            var banner = ScreenRect(Find("m_rectPartyWindow"), camera);
+            Assert.That(banner.yMax, Is.LessThanOrEqualTo(screen.yMax), $"{target.name}：横幅上缘在画面内");
+            Assert.That(banner.xMin <= 1 && banner.xMax >= target.width - 1, Is.True, $"{target.name}：横幅 {banner} 铺满屏宽");
+            Assert.That(banner.yMin, Is.GreaterThanOrEqualTo(ScreenRect(Find("MergeCell0"), camera).yMax), $"{target.name}：横幅不盖住棋盘格");
+            foreach (string text in new[] { "m_textPartyRibbon", "m_textPartyTitle", "m_textPartyFirst" })
+                Assert.That(Contains(screen, ScreenRect(Find(text), camera)), Is.True, $"{target.name}：{text} {ScreenRect(Find(text), camera)} 在画面内");
+        }
+    }
+
+    /// <summary>
+    /// 打开样片棋盘，音乐开着，派对时长换成 <paramref name="times"/>（为空用正式的）。<paramref name="cells"/> 换掉整个棋盘，
+    /// <paramref name="needs"/> 换成几张各要一件的订单，<paramref name="drop"/> 让合出的 307 必定掉落这件。
+    /// </summary>
+    private static IEnumerator OnPartyBoard(MergePartyShowConfig times, Func<IMergeBoardSession, IEnumerator> steps,
+        Dictionary<int, (int Piece, CellState State)> cells = null, int[] needs = null, int drop = 0)
+    {
+        using var scope = times == null ? null : MergePartyShowConfigMgr.OverrideForTests(times);
+        yield return LoadLogin();
+        bool music = GameModule.AudioModule.MusicEnable;
+        try
+        {
+            GameModule.AudioModule.MusicEnable = true;
+            yield return OnPointerBoard(steps, Arrange);
+        }
+        finally
+        {
+            GameModule.AudioModule.MusicEnable = music;
+        }
+
+        void Arrange(MergeRules production, MergeRuleSources tables)
+        {
+            ArrangePartyBoard(production, tables);
+            if (cells != null)
+                ArrangeCells(production, tables, index => cells.TryGetValue(index, out var cell) ? cell : (0, CellState.Empty));
+            if (needs != null)
+            {
+                int first = production.Orders.Keys.Max() + 1;
+                tables.Orders = needs.Select((piece, index) =>
+                    new MergeOrder(first + index, new[] { new PieceCount(piece, 1) }, Array.Empty<RewardEntry>())).ToArray();
+                tables.Days = new[] { new MergeDay(1, Array.Empty<RewardEntry>(), tables.Orders.Select(order => order.Id).ToArray()) };
+            }
+            tables.Pieces = tables.Pieces.Select(piece => piece.Id == 307
+                ? WithRules(piece, drop == 0 ? Array.Empty<PieceDrop>() : new[] { new PieceDrop(drop, 1, false) }, piece.Emitter)
+                : piece).ToArray();
+        }
+    }
+
+    /// <summary>拖出 307，触发派对。</summary>
+    private static MergeBoardUI StartParty(IMergeBoardSession session)
+    {
+        var board = IntroBoard();
+        var pointer = ScreenPointer.Press(CellCenter(PARTY_FROM), Find($"MergeCell{PARTY_FROM}"));
+        pointer.MoveTo(CellCenter(PARTY_AT));
+        pointer.Release();
+        Assert.That(session.State.Cells[PARTY_AT], Is.EqualTo(307), "合出 7 级");
+        Assert.That(session.State.PartyLevels, Is.EqualTo(new[] { 7 }), "触发派对");
+        Assert.That(board.Idle, Is.False, "派对期间整盘锁定");
+        return board;
+    }
+
+    // 派对结束或被打断之后：空闲、棋盘与逻辑一致、信息栏不再显示件数、画面没有残留。
+    private static void AssertPartyGone(IMergeBoardSession session, string when)
+    {
+        Assert.That(IntroBoard().Idle, Is.True, $"{when}：整盘解锁");
+        AssertBoard(session.State);
+        Assert.That(PartyGraphics(), Is.Empty, $"{when}：没有残留画面");
+        Assert.That(Find("m_textGuideNote", active: false).GetComponent<Text>().text ?? "",
+            Does.Not.StartWith(G.R(TEXT_PARTY_NOTE, 0).Split('·')[0]), $"{when}：信息栏恢复");
+    }
+
+    private static string ProgressCardText() => Find(Find("MergeProgressCard"), "m_textProgress").GetComponent<Text>().text;
+
+    private static bool PartySounds() => Object.FindObjectsOfType<AudioSource>()
+        .Any(source => source.isPlaying && source.clip != null && source.clip.name == PARTY_SOUND);
+}
