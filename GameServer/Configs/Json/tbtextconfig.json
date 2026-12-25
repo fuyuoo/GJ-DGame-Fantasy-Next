@@ -295,21 +295,24 @@
     "ID": 40000001,
     "ArgNum": 0,
     "Content": [
-      "金币"
+      "金币",
+      "Coins"
     ]
   },
   {
     "ID": 40000002,
     "ArgNum": 0,
     "Content": [
-      "钻石"
+      "钻石",
+      "Diamonds"
     ]
   },
   {
     "ID": 40000003,
     "ArgNum": 0,
     "Content": [
-      "体力"
+      "体力",
+      "Stamina"
     ]
   },
   {
@@ -4870,8 +4873,8 @@
     "ID": 51000631,
     "ArgNum": 0,
     "Content": [
-      "第 1 场",
-      "Show 1"
+      "第   1   场",
+      "Show   1"
     ]
   },
   {
