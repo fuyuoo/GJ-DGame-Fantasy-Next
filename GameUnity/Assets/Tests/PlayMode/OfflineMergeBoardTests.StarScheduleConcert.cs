@@ -192,14 +192,45 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 第 1 天的声音照策划版：转场 pop、选色 chime、三种选色声、换色重演 retry；点亮后 1.22 秒远处欢呼、2.97 秒迸发、5.45 秒欢呼。
     /// 点亮的配乐只放一遍，合唱结束、跳过、重进取景或结算、从相册返回后都没有配乐，关窗后棋盘的大厅曲恢复（#629）。约 30 秒。
+    /// 第 2 天见 <see cref="CafeSounds"/>（#630）。
     /// </summary>
     [UnityTest]
-    public IEnumerator StarScheduleSoundsFollowThePlanner() => Run(ConcertSoundSteps());
+    public IEnumerator StarScheduleSoundsFollowThePlanner([Values(1, 2)] int day) => Run(ShowSoundSteps(day));
 
-    private static IEnumerator ConcertSoundSteps()
+    private static IEnumerator ShowSoundSteps(int day)
     {
         yield return LoadLogin();
-        yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), ConcertSounds);
+        yield return OnStarBoard(null, session => FastForwardTo(session, day, ForwardStop.AllOrders), day == 1 ? ConcertSounds : CafeSounds);
+    }
+
+    /// <summary>逐帧记下 <paramref name="ids"/> 这些声音哪些在放、什么时候起播。</summary>
+    private sealed class SoundLog
+    {
+        private readonly HashSet<string> m_playing = new();
+        public readonly Dictionary<int, string> Names;
+        /// <summary>每次起播的时刻和音量。</summary>
+        public readonly List<(string Clip, float At, float Volume)> Starts = new();
+        /// <summary>听的这段时间里最长的一帧。</summary>
+        public float Frame;
+
+        public SoundLog(IEnumerable<int> ids) => Names = ids.ToDictionary(id => id, id => SoundConfigMgr.Instance.GetOrDefault(id).Location);
+
+        public void Listen()
+        {
+            Frame = Mathf.Max(Frame, Time.unscaledDeltaTime);
+            var now = UnityEngine.Object.FindObjectsOfType<AudioSource>().Where(source => source.isPlaying && source.clip != null)
+                .GroupBy(source => source.clip.name).ToDictionary(group => group.Key, group => group.First().volume);
+            foreach (var (clip, volume) in now)
+                if (!m_playing.Contains(clip))
+                    Starts.Add((clip, Time.unscaledTime, volume));
+            m_playing.Clear();
+            m_playing.UnionWith(now.Keys);
+        }
+
+        public IEnumerator Heard(IEnumerator steps) => EachFrame(steps, Listen);
+        public IEnumerator Until(Func<bool> ready, string what, float seconds = 10) => Heard(WaitFor(ready, what, seconds));
+        public bool On(int id) => m_playing.Contains(Names[id]);
+        public int Count(int id) => Starts.Count(item => item.Clip == Names[id]);
     }
 
     private static IEnumerator ConcertSounds(IMergeBoardSession session)
@@ -209,32 +240,18 @@ public sealed partial class OfflineMergeBoardTests
         {
             row.LobbyMusic, SOUND_BACKBEAT, SOUND_SPOTLIGHT, SOUND_IGNITE, SOUND_FANS, SOUND_BURST, 1100221, 1100280, 1100282, 1100283, 1100284, 1100285
         }.Concat(row.Tunes).ToArray();
-        var names = ids.ToDictionary(id => id, id => SoundConfigMgr.Instance.GetOrDefault(id).Location);
-        var playing = new HashSet<string>();
-        // 每次起播的时刻和音量。
-        var starts = new List<(string Clip, float At, float Volume)>();
-        float frame = 0;
-        void Listen()
-        {
-            frame = Mathf.Max(frame, Time.unscaledDeltaTime);
-            var now = UnityEngine.Object.FindObjectsOfType<AudioSource>().Where(source => source.isPlaying && source.clip != null)
-                .GroupBy(source => source.clip.name).ToDictionary(group => group.Key, group => group.First().volume);
-            foreach (var (clip, volume) in now)
-                if (!playing.Contains(clip))
-                    starts.Add((clip, Time.unscaledTime, volume));
-            playing.Clear();
-            playing.UnionWith(now.Keys);
-        }
-        IEnumerator Heard(IEnumerator steps) => EachFrame(steps, Listen);
-        IEnumerator Until(Func<bool> ready, string what, float seconds = 10) => Heard(WaitFor(ready, what, seconds));
-        bool On(int id) => playing.Contains(names[id]);
-        int Count(int id) => starts.Count(item => item.Clip == names[id]);
+        var log = new SoundLog(ids);
+        var (names, starts) = (log.Names, log.Starts);
+        IEnumerator Heard(IEnumerator steps) => log.Heard(steps);
+        IEnumerator Until(Func<bool> ready, string what, float seconds = 10) => log.Until(ready, what, seconds);
+        bool On(int id) => log.On(id);
+        int Count(int id) => log.Count(id);
         IEnumerator NoMusic(string at)
         {
             yield return Heard(Frames(2));
             void Quiet()
             {
-                Listen();
+                log.Listen();
                 Assert.That(ids.Take(3).Where(On).Select(id => names[id]), Is.Empty, $"{at}没有配乐");
             }
             yield return EachFrame(WaitRealtime(.6f), Quiet);
@@ -253,12 +270,12 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return Until(() => !On(row.Tunes[0]), "选色声播完");
 
-        frame = 0;
+        log.Frame = 0;
         yield return Heard(PressStar("m_btnStarAction"));
         yield return Until(() => Exists("m_btnShutter"), "演到取景", 12);
         float ignited = starts.Single(item => item.Clip == names[SOUND_SPOTLIGHT]).At;
         void At(int id, int index, float expected, string what) => Assert.That(
-            starts.Where(item => item.Clip == names[id]).ElementAt(index).At - ignited, Is.EqualTo(expected).Within(.1f + frame), what);
+            starts.Where(item => item.Clip == names[id]).ElementAt(index).At - ignited, Is.EqualTo(expected).Within(.1f + log.Frame), what);
         At(SOUND_IGNITE, 0, 0, "点亮");
         At(SOUND_FANS, 0, 1.22f, "远处的欢呼");
         At(SOUND_BURST, 0, 2.97f, "登台的迸发");

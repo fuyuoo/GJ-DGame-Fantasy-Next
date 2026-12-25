@@ -15,7 +15,7 @@ namespace GameLogic
             m_switched = switched;
             m_index = choice;
             m_palette = palette;
-            Sunlight(stage, clock, 0, first, 1);
+            Sunlight(stage, clock, first, 1);
         }
 
         void ShadeSwatches(VertexHelper v)

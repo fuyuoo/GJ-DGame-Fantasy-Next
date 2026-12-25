@@ -27,15 +27,16 @@ namespace GameLogic
         }
 
         // 圆角矩形外沿往外 outer 到往外 inner 之间的一圈，两边颜色各自给定。
-        static void Hoop(VertexHelper v, float y, float width, float height, float radius, float outer, float inner, Color outside, Color inside)
+        static void Hoop(VertexHelper v, float y, float width, float height, float radius, float outer, float inner, Color outside, Color inside,
+            float x = 540)
         {
             int first = v.currentVertCount;
             for (int i = 0; i <= 4 * (CORNER + 1); i++)
             {
                 Vector2 a = Rim(i, width + 2 * outer, height + 2 * outer, Mathf.Max(radius + outer, 1));
                 Vector2 b = Rim(i, width + 2 * inner, height + 2 * inner, Mathf.Max(radius + inner, 1));
-                Vertex(v, 540 + a.x, y + a.y, outside);
-                Vertex(v, 540 + b.x, y + b.y, inside);
+                Vertex(v, x + a.x, y + a.y, outside);
+                Vertex(v, x + b.x, y + b.y, inside);
                 if (i == 0) continue;
                 int n = first + 2 * i;
                 v.AddTriangle(n - 2, n - 1, n);

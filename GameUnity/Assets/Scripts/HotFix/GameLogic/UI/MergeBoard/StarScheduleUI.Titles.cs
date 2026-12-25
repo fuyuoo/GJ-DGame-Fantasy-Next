@@ -29,8 +29,8 @@ namespace GameLogic
             (MergeScheduleTemplate.Concert, Stage.Intro) => (239, 111),
             (MergeScheduleTemplate.Concert, Stage.Camera) => (213, 57),
             (MergeScheduleTemplate.Concert, Stage.Result) => (235, 106),
-            (MergeScheduleTemplate.Toast, Stage.Cafe) => (619, 119),
-            (MergeScheduleTemplate.Toast, Stage.Toast) => (424, 65),
+            (MergeScheduleTemplate.Toast, Stage.Cafe or Stage.Chat) => (619, 119),
+            (MergeScheduleTemplate.Toast, Stage.Toast or Stage.Clink) => (424, 65),
             (MergeScheduleTemplate.Toast, Stage.Result) => (246, 90),
             (MergeScheduleTemplate.Signing, Stage.Sign or Stage.Flower) => (193, 92),
             (MergeScheduleTemplate.Signing, Stage.Selfie) => (270, 72),
@@ -51,15 +51,15 @@ namespace GameLogic
             StarFont.Size(label, size);
         }
 
-        // 气泡里的对白没有描边；相册页面用窗口原来的描边。
+        // 框里的文字没有描边；相册页面用窗口原来的描边。
         void StyleTitles()
         {
-            bool bubble = m_stage is Stage.Chat or Stage.Fan or Stage.Reveal;
+            bool bubble = m_stage is Stage.Fan or Stage.Reveal;
             bool toast = m_stage is Stage.Toast or Stage.Clink or Stage.Cheers;
             // 快闪店先出片名，再开始对白。
-            bool line = bubble && (m_stage != Stage.Reveal || m_seconds >= StarLights.REVEAL_TALK);
+            bool line = bubble && (m_stage != Stage.Reveal || m_seconds >= StarLights.REVEAL_TALK) || m_seated.Contains(m_textSceneTitle);
             Apply(m_title, m_view == StarView.Show && !line, line, TitleStyle());
-            Apply(m_toast, toast, bubble, new Style(0xfff5cc, 0x744129, 12 / 112f));
+            Apply(m_toast, toast, bubble || m_seated.Contains(m_textSceneCaption), new Style(0xfff5cc, 0x744129, 12 / 112f));
 
             static void Apply(StarTitle title, bool styled, bool bubble, in Style style)
             {

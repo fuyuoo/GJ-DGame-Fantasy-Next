@@ -273,6 +273,62 @@ MonoBehaviour:
     Dust: 40
     Sway: 15
     SwaySpeed: 3
+  m_picnic:
+    Talk:
+      From: 0
+      To: 0.48
+    Raise:
+      From: 0.01
+      To: 0.74
+    Leave:
+      From: 0
+      To: 0.27
+    Flash:
+      From: 0.38
+      To: 0.48
+    Recoil:
+      From: 0.46
+      To: 0.68
+    Shrink: 0.087
+  m_bubbleDrop: 32
+  m_bubbleShrink: 0.03
+  m_bubbles:
+  - Template: 2
+    Stage: 22
+    At: {x: 540, y: 768}
+    Size: {x: 430, y: 88}
+    TextSize: 41
+    Tail: 0
+    Appear:
+      From: 0
+      To: 0.24
+    Vanish:
+      From: 0.94
+      To: 1.43
+  - Template: 2
+    Stage: 23
+    At: {x: 439, y: 451}
+    Size: {x: 778, y: 119}
+    TextSize: 46
+    Tail: -1
+    Appear:
+      From: 0.4
+      To: 0.77
+    Vanish:
+      From: 3.57
+      To: 3.93
+  - Template: 2
+    Stage: 23
+    At: {x: 688, y: 661}
+    Size: {x: 642, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 1.97
+      To: 2.34
+    Vanish:
+      From: 3.65
+      To: 3.95
   m_album:
     Template: 0
     Stage: 11
@@ -540,7 +596,7 @@ MonoBehaviour:
       Curve: 0
     Text:
       From: 0
-      To: 0.24
+      To: 0
     Hold: 0
     Petals: 15
     Dust: 11
@@ -618,8 +674,8 @@ MonoBehaviour:
     Motes: 11
     Confetti: 0
     ConfettiAt: 0
-    ButtonWidth: 0
-    ButtonPulse: 0
+    ButtonWidth: 706
+    ButtonPulse: 0.017
   - Template: 2
     Stage: 26
     In:

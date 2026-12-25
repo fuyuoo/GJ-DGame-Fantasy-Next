@@ -9,14 +9,6 @@ namespace GameLogic
         /// <summary>第 1～4 天当前镜头的漂浮物数量，没有为空。第 5、6 天的写在各自的画法里。</summary>
         internal StarShowSettings.Shot Floats;
 
-        /// <summary>只画漂浮物，用在人物或杯子后面那一层。</summary>
-        internal void Drift(float clock)
-        {
-            m_look = Look.Drift;
-            m_time = clock;
-            SetVerticesDirty();
-        }
-
         void Floating(VertexHelper v)
         {
             if (Floats == null) return;
@@ -64,11 +56,11 @@ namespace GameLogic
                     .18f + .5f * Scatter(i + 14), .5f + .45f * Mathf.Sin(2.8f * m_time + i));
         }
 
-        static void Spark(VertexHelper v, float x, float y, float size, float alpha, float angle = 0)
+        static void Spark(VertexHelper v, float x, float y, float size, float alpha, float angle = 0, float waistWidth = 6)
         {
             Glow(v, x, y, 28 * size, Rgb(0xfff1ae, .6f * alpha));
             var core = Rgb(0xfffbe6, alpha);
-            Vector2 arm = 24 * size * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), waist = 6 * size * new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle));
+            Vector2 arm = 24 * size * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), waist = waistWidth * size * new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle));
             for (int i = 0; i < 4; i++)
             {
                 int n = v.currentVertCount;

@@ -128,6 +128,36 @@ namespace GameLogic
             public float Sway, SwaySpeed;
         }
 
+        /// <summary>一个奶白圆角框，第 2～4 天的对白、片名和说明用。时刻从镜头开始算起。</summary>
+        [Serializable]
+        public sealed class Bubble
+        {
+            public MergeScheduleTemplate Template;
+            public MergeShotStage Stage;
+            [Tooltip("停好时的中心和大小（设计坐标）")]
+            public Vector2 At, Size;
+            [Tooltip("策划版字号")]
+            public int TextSize;
+            [Tooltip("尾巴：-1 在左下，1 在右下，0 没有")]
+            public int Tail;
+            public Span Appear, Vanish;
+
+            /// <summary>对白第 <paramref name="t"/> 秒时出现的程度。</summary>
+            public float Shown(float t) => Appear.Out(t) * (1 - Vanish.Smooth(t));
+        }
+
+        /// <summary>第 2 天的对白画面和碰杯。对白和举杯的时刻从各自镜头开始算起，其余从点下碰杯算起。</summary>
+        [Serializable]
+        public sealed class Picnic
+        {
+            [Tooltip("对白画面淡入、两杯举起")]
+            public Span Talk, Raise;
+            [Tooltip("标题、取景框和按钮淡出，相碰处闪光，碰完弹开")]
+            public Span Leave, Flash, Recoil;
+            [Tooltip("取景框淡出时收缩的比例")]
+            public float Shrink;
+        }
+
         [Header("转场")]
         [Tooltip("第 1 天没有准备镜头，在第一个镜头前加的时长")]
         [SerializeField] private float m_openSeconds;
@@ -149,6 +179,12 @@ namespace GameLogic
         [SerializeField] private int m_sparkles;
         [Header("首演")]
         [SerializeField] private Concert m_concert;
+        [Header("第 2 天")]
+        [SerializeField] private Picnic m_picnic;
+        [Header("气泡")]
+        [Tooltip("对白淡入时从多低的位置升上来（设计像素）、从小多少的比例放大到位")]
+        [SerializeField] private float m_bubbleDrop, m_bubbleShrink;
+        [SerializeField] private Bubble[] m_bubbles;
         [Header("各镜头")]
         [SerializeField] private Shot m_album;
         [SerializeField] private Shot[] m_shots;
@@ -171,6 +207,13 @@ namespace GameLogic
         public float LandSize => m_landSize;
         public int Sparkles => m_sparkles;
         public Concert Debut => m_concert;
+        public Picnic Cafe => m_picnic;
+        public float BubbleDrop => m_bubbleDrop;
+        public float BubbleShrink => m_bubbleShrink;
+
+        /// <summary>一个镜头里的框，按出现的先后。</summary>
+        public Bubble[] BubblesOf(MergeScheduleTemplate template, MergeShotStage stage) =>
+            Array.FindAll(m_bubbles, bubble => bubble.Template == template && bubble.Stage == stage);
 
         /// <summary>转场第 <paramref name="t"/> 秒时棋盘截图的不透明度。</summary>
         public float Still(float t) => 1 - Mathf.SmoothStep(0, 1, t / m_stillSeconds);

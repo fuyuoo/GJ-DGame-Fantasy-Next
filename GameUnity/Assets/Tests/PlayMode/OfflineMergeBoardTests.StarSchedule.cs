@@ -536,7 +536,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return TalkCoversScreen(run, MergeShotStage.Chat, true, "m_imgCast");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnGlasses"), "跳过直达碰杯");
-        yield return CoversScreen(run, "toast", true);
+        // 碰杯顶部不压暗，见 StarScheduleCafeFollowsThePlanner。
+        yield return CoversScreen(run, "toast", false);
         if (run.Full)
         {
             yield return ReenterSchedule("碰杯前");
@@ -544,12 +545,25 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return Linger(1.25f);
         yield return run.Shot("choose", "m_btnGlasses", "m_btnStarAction");
-        var other = Find("m_btnStarAction").GetComponent<Button>();
+        var other = Find("m_btnStarAction");
         yield return PressStar("m_btnGlasses");
-        Assert.That(other.gameObject.activeInHierarchy, Is.False, "碰杯后同一帧关掉另一个入口");
-        other.onClick.Invoke();
-        yield return run.Shot("photo");
-        yield return WaitFor(() => MergeGame.HasPendingPhoto(run.Session.State), "杯响后快门");
+        Assert.That(Exists("m_btnGlasses"), Is.False, "碰杯后杯子点不了");
+        // 按钮淡出要 0.27 秒，期间连点不重来，也不多拍。
+        float start = Time.unscaledTime, frame = 0;
+        int taps = 0;
+        while (!MergeGame.HasPendingPhoto(run.Session.State))
+        {
+            if (other.activeInHierarchy)
+            {
+                other.GetComponent<Button>().onClick.Invoke();
+                taps++;
+            }
+            yield return null;
+            frame = Mathf.Max(frame, Time.unscaledDeltaTime);
+            Assert.That(Time.unscaledTime - start, Is.LessThan(.74f + 2 * frame), "杯响后快门，连点没有让碰杯重来");
+        }
+        Assert.That(taps, Is.GreaterThan(1), "按钮淡出时连点");
+        Assert.That(other.activeInHierarchy, Is.False, "快门前按钮已经淡出");
         Assert.That(run.Session.State.Photos.Count, Is.EqualTo(run.Day), "两个入口只拍一张");
         Assert.That(run.Session.State.Photos.Last().Choice, Is.EqualTo(run.Row.Choices.Single()));
         yield return WaitFor(() => Exists("m_btnStarAction") && Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "显影完成");

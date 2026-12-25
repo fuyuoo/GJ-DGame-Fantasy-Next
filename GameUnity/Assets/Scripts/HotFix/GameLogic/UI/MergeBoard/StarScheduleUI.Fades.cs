@@ -72,6 +72,7 @@ namespace GameLogic
             bool behind = m_stage is Stage.Toast or Stage.Clink or Stage.Cheers;
             m_rig.Floats = behind ? m_style : null;
             m_audience.Floats = behind ? null : m_style;
+            m_rectActionSpark.gameObject.SetActive(m_stage is Stage.Toast or Stage.Clink);
             float width = m_style?.ButtonWidth ?? 0;
             ((RectTransform)m_btnStarAction.transform).sizeDelta = width > 0 ? new Vector2(width, width * m_show.ButtonAspect) : m_actionSize;
         }

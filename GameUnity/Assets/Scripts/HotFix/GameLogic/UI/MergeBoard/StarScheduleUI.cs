@@ -155,7 +155,8 @@ namespace GameLogic
             float scale = Mathf.Min(m_windowSize.x / 1080f, m_windowSize.y / 2400f);
             m_rectStarFrame.localScale = new Vector3(scale, scale, 1);
             m_viewSize = m_windowSize / scale;
-            m_imgStarCover.rectTransform.sizeDelta = m_windowSize;
+            // 碰杯时垫的是虚化背景，按原比例盖满，不拉伸。
+            m_imgStarCover.rectTransform.sizeDelta = new Vector2(1080, 2400) * Mathf.Max(m_windowSize.x / 1080f, m_windowSize.y / 2400f);
             m_imgStarFlash.rectTransform.sizeDelta = m_viewSize;
             m_rig.rectTransform.sizeDelta = m_audience.rectTransform.sizeDelta = m_viewSize;
         }
@@ -195,7 +196,9 @@ namespace GameLogic
                     m_rectSigning.localScale = new Vector3(zoom, zoom, 1);
                 return;
             }
-            FrameImage(m_imgScene, 540, 1200, 1080);
+            // 碰杯时原图淡淡叠在虚化图上，位置取自策划版。
+            if (m_stage is Stage.Toast or Stage.Clink or Stage.Cheers) FrameImage(m_imgScene, 540, 1212, 1148);
+            else FrameImage(m_imgScene, 540, 1200, 1080);
         }
 
         void Load(int id)
@@ -269,6 +272,7 @@ namespace GameLogic
             m_leave = null;
             m_fadesIn = forward;
             m_imgDiaryCollected.gameObject.SetActive(false);
+            ResetBubbles();
             m_stage = stage;
             m_view = view;
             m_seconds = m_cuedTo = 0;
@@ -286,8 +290,8 @@ namespace GameLogic
             if (OwnsFrame) StopOverlays();
             if (!sounded) Sound(grid ? 1100062 : album ? SOUND_POP : stage switch
             {
-                // 登台和合唱的声音不在镜头开头，见 DrawConcert。
-                Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live => 0,
+                // 登台、合唱和咖啡馆片名的声音不在镜头开头，见 DrawConcert、DrawPicnic。
+                Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live or Stage.Cafe => 0,
                 Stage.Choose => SOUND_CHIME,
                 _ => shot.Sound
             });
@@ -305,7 +309,7 @@ namespace GameLogic
                 IsPicnic ? Shot(Stage.Cafe) :
                 IsFanMeeting && stage == Stage.Sign || stage == Stage.Training ? shot :
                 wings ? Shot(Stage.Choose) : Shot(Stage.Stage);
-            m_imgScene.sprite = m_assets.Get(Framed || backstage ? m_row.BlurBackdrop : bg.Image);
+            m_imgScene.sprite = m_assets.Get(Framed || backstage || IsPicnic && print ? m_row.BlurBackdrop : bg.Image);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
             m_imgStarCover.color = wings || backstage ? new Color(.07f, .045f, .16f) : new Color(.3f, .22f, .4f);
             m_imgCast.color = stage == Stage.Intro ? Color.clear : Color.white;
@@ -386,9 +390,7 @@ namespace GameLogic
             if (IsFanMeeting) PrepareFanMeeting();
             if (IsEncore) PrepareEncore();
             if (IsPicnic && !print) PreparePicnic(shot, glasses);
-            if (stage == Stage.Chat) m_chatLead = bg.Duration * .001f;
             StyleTitles();
-            if (IsPicnic && (glasses || print && !Framed)) DefocusCafe(print);
             if (m_stage == null) return;
             FitScene();
             StyleShot();
@@ -457,13 +459,12 @@ namespace GameLogic
             }
             else if (IsFanMeeting) DrawFanMeeting(t);
             else if (IsEncore) DrawEncore(t);
+            else if (IsPicnic && stage != Stage.Result) DrawPicnic(t, q);
             else
             {
-                m_rig.gameObject.SetActive(m_rig.Floats != null);
-                m_rig.Drift(m_clock);
+                m_rig.gameObject.SetActive(false);
                 if (IsSigning) DrawSigning(t, q);
-                else DrawPicnic(t, q);
-                m_audience.Sunlight(stage, m_clock, q, m_textSceneTitle.color.a, m_textSceneCaption.color.a);
+                m_audience.Sunlight(stage, m_clock, m_textSceneTitle.color.a, m_textSceneCaption.color.a);
             }
             if (Framed) DrawPrint(m_snapped ? t : float.MaxValue);
             else if (InAlbum) // 第 5、6 天的结算见 DrawPolaroid。
@@ -839,11 +840,6 @@ namespace GameLogic
             m_music?.Stop();
             m_sound?.Stop();
             StopOverlays();
-            if (m_cafe != null)
-            {
-                UnityEngine.Object.Destroy(m_cafe.texture);
-                UnityEngine.Object.Destroy(m_cafe);
-            }
             foreach (var slot in m_prints) if (slot.Image != null) UnityEngine.Object.Destroy(slot.Image);
             m_assets.Dispose();
         }

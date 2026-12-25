@@ -32,7 +32,7 @@ namespace GameLogic
 
         const int LINK_SIZE = 44;
 
-        StarLights m_shine, m_flare, m_cometGlow, m_cometSpark;
+        StarLights m_shine, m_flare, m_cometGlow, m_cometSpark, m_actionSpark;
         CanvasGroup m_actionFade, m_altFade;
         // 点下领取时镜头已经走过的秒数，没有在停留时为负。
         float m_stayAt = -1;
@@ -69,6 +69,7 @@ namespace GameLogic
             m_flare = Layer(m_rectFlare);
             m_cometGlow = Layer(m_rectClaimGlow);
             m_cometSpark = Layer(m_rectClaimSpark);
+            m_actionSpark = Layer(m_rectActionSpark);
             m_actionFade = m_btnStarAction.gameObject.AddComponent<CanvasGroup>();
             m_altFade = m_btnStarAlt.gameObject.AddComponent<CanvasGroup>();
         }
