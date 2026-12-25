@@ -56,8 +56,8 @@ namespace GameLogic
 
         private readonly List<Image> m_icons = new();
         private readonly Dictionary<int, AudioClip> m_clips = new();
-        // 这次播放起的声音，中断或销毁时停掉还没播完的。
-        private readonly List<(AudioSourceAgent Agent, AudioClip Clip)> m_playing = new();
+        // 这里起的声音和它的片段名，中断、跳到终态或销毁时停掉还没播完的。
+        private readonly List<(AudioSourceAgent Agent, string Clip)> m_playing = new();
         private MergeAssistPaint m_under, m_over, m_trail, m_spark;
         private MergeAssistTweenSettings m_settings;
         private MergeAssistGiftScene m_scene;
@@ -168,7 +168,6 @@ namespace GameLogic
             m_plan = scene.Plan;
             m_prepared = m_launched = m_landed = 0;
             m_opened = m_docked = m_finished = false;
-            m_playing.Clear();
             m_textGiftCaption.text = G.R(TEXT_BEFORE);
             foreach (var icon in m_icons)
                 icon.gameObject.SetActive(false);
@@ -204,27 +203,28 @@ namespace GameLogic
             gameObject.SetActive(false);
         }
 
-        // 停掉这次播放起的、还没播完的声音。
+        // 停掉这里起的、还没播完的声音。
         private void StopSounds()
         {
-            foreach (var (agent, clip) in m_playing)
-            {
-                // 声道播完后会给别的声音用，只停还在放这一段的。
-                if (agent != null && !agent.IsFree && agent.AudioSource.clip == clip)
-                    agent.Stop();
-            }
+            ForgetEndedSounds();
+            foreach (var (agent, _) in m_playing)
+                agent.Stop();
             m_playing.Clear();
         }
 
         private AudioSourceAgent PlaySound(int sound)
         {
             var agent = MergeSounds.Play(sound, DGame.AudioType.Sound);
-            // 取出棋子的声音不分段播，播完的在这里清出去。
-            m_playing.RemoveAll(item => item.Agent == null || item.Agent.IsFree || item.Agent.AudioSource.clip != item.Clip);
-            if (m_clips.TryGetValue(sound, out var clip))
-                m_playing.Add((agent, clip));
+            ForgetEndedSounds();
+            // 资源地址带扩展时是“文件名.片段名”，最后一段就是片段名。
+            string location = SoundConfigMgr.Instance.GetOrDefault(sound).Location;
+            m_playing.Add((agent, location[(location.LastIndexOf('.') + 1)..]));
             return agent;
         }
+
+        // 播完的不再管：声道播完后会给别的声音用。片段为空是还在载入，载入完会响。
+        private void ForgetEndedSounds() => m_playing.RemoveAll(item => item.Agent == null || item.Agent.IsFree ||
+            item.Agent.AudioSource.clip is var clip && clip != null && clip.name != item.Clip);
 
         // volume 是策划版的绝对音量，按音效表的音量折算。
         private void PlaySound(int sound, float volume)
