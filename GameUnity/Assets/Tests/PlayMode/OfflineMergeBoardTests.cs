@@ -97,10 +97,22 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
+            CloseErrorWindow();
 #if UNITY_EDITOR
             Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储");
 #endif
         }
+    }
+
+    /// <summary>未捕获的异常弹出的全屏报错窗口还开着：关掉，免得挡住后面用例的点击，并让当前用例失败。故意抛异常的用例自己关掉它。</summary>
+    private static void CloseErrorWindow()
+    {
+        var window = UIModule.IsValid ? UIModule.Instance.GetWindow<LogUI>() : null;
+        if (window == null)
+            return;
+        var error = window.UserData;
+        UIModule.Instance.CloseWindow(window);
+        Assert.Fail($"用例结束时报错窗口 LogUI 还开着，最后一条报错：{error}");
     }
 
     /// <summary>
