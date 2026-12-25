@@ -68,6 +68,7 @@ internal static partial class BoardGuideCases
         (nameof(ToolGuideHandSlidesToTheTarget), ToolGuideHandSlidesToTheTarget),
         (nameof(BoardTipPicksTheFirstThatApplies), BoardTipPicksTheFirstThatApplies),
         (nameof(BoardTipGivesWayToOtherText), BoardTipGivesWayToOtherText),
+        (nameof(DepotClaimNamesThePiece), DepotClaimNamesThePiece),
         (nameof(BoardTipIgnoresHintsWhilePressed), BoardTipIgnoresHintsWhilePressed),
         (nameof(BoardTipFollowsTheAttractsTurn), BoardTipFollowsTheAttractsTurn),
         (nameof(BoardTipSearchesOnlyWhenTheBoardChanges), BoardTipSearchesOnlyWhenTheBoardChanges)

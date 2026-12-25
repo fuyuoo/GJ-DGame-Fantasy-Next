@@ -44,6 +44,7 @@ namespace GameLogic
                 else if (gift.Cell >= 0)
                     DrawLanding(gift, t - gift.Land);
             }
+            DrawFlashes();
             m_under.End();
             m_over.End();
             m_trail.End();
@@ -184,11 +185,16 @@ namespace GameLogic
             float grow = gift.Tool ? m_settings.ToolLandGrow : m_settings.LandGrow;
             item.localScale = Vector3.one * (1 + grow * Mathf.Sin(Mathf.PI * Step(0, m_settings.LandSeconds, age)));
             var at = TargetOf(gift);
-            float ring = m_settings.LandRingSeconds;
-            if (age < ring)
-                m_trail.Ring(at.x, at.y, 124 + 62 * OutCubic(Step(0, ring, age)), 1 - Smooth(ring / 6, ring, age));
+            DrawLandRing(m_trail, at.x, at.y, age);
             if (gift.Tool && age < m_plan.Times.ToolSettle)
                 DrawToolFlash(at.x, at.y, age);
+        }
+
+        private void DrawLandRing(MergeAssistPaint paint, float x, float y, float age)
+        {
+            float ring = m_settings.LandRingSeconds;
+            if (age < ring)
+                paint.Ring(x, y, 124 + 62 * OutCubic(Step(0, ring, age)), 1 - Smooth(ring / 6, ring, age));
         }
 
         private void DrawToolFlash(float x, float y, float age)

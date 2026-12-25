@@ -322,11 +322,12 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 信息栏整条换成的短句，没有时为空：拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），
-        /// 再次是升级派对的 <paramref name="stageNote"/>，然后是 <see cref="GuideNote"/>，最后是常驻提示。可以每帧调用。
+        /// 信息栏整条换成的短句，没有时为空：从临时奖励仓取出的棋子飞向棋盘时是它的名称，先后同发奖说明（策划版 bottom 的 bonus）；
+        /// 拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），再次是升级派对的 <paramref name="stageNote"/>，
+        /// 然后是 <see cref="GuideNote"/>，最后是常驻提示。可以每帧调用。
         /// </summary>
-        public string InfoNote(string stageNote) =>
-            ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote ?? BoardTip : null);
+        public string InfoNote(string stageNote) => m_queue.ClaimedPiece is not 0 and var claimed ? m_texts.PieceName(claimed)
+            : ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote ?? BoardTip : null);
 
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 bottom）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;

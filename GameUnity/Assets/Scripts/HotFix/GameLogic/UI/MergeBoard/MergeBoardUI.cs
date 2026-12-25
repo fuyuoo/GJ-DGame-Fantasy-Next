@@ -428,6 +428,7 @@ namespace GameLogic
             m_grid.Tick(Time.unscaledDeltaTime);
             UpdateGuide(Time.unscaledDeltaTime);
             m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
+            m_giftShow?.TickFlashes(Time.deltaTime);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -726,6 +727,7 @@ namespace GameLogic
         {
             CompleteDiaryAnimations();
             m_assist.CompleteAnimations();
+            m_giftShow?.ClearFlashes();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)

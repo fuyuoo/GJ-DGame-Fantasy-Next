@@ -166,6 +166,50 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>从临时奖励仓取出的道具落地后闪光、播一次提示音，飞行期间信息栏写它的名称；普通棋子只写名称。闪光播完画面收起，切后台当场收起。</summary>
+    [UnityTest]
+    public IEnumerator DepotToolFlashesWhenItLands()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => Claims(session));
+        }
+
+        static IEnumerator Claims(IMergeBoardSession session)
+        {
+            LeaveEmpty(session, 4);
+            int tool = session.Rules.Assist.FixedTools[0];
+            foreach (var (piece, flashes, pauses) in new[] { (tool, true, false), (SPARE_ID, false, false), (tool, true, true) })
+            {
+                Submit(session, MergeCommand.GmStoreReward(piece), "临时奖励仓放一件");
+                yield return WaitForIdle();
+                yield return WaitFor(() => GiftBoard().AssistGift is { Prepared: true }, "仓顶是道具时画面备好");
+                using var log = new FeedbackLog();
+                int Sounds() => log.AllSounds.Count(sound => sound.SoundId == 1100029);
+                Submit(session, MergeCommand.ClaimReward(piece), "取出");
+                yield return null;
+                Assert.That(Shown("m_textGuideNote"), Is.EqualTo(new MergeBoardTexts().PieceName(piece)), "飞行期间写名称");
+                Assert.That(Sounds(), Is.Zero, "落地前没有提示音");
+                yield return WaitForIdle();
+                yield return null;
+                Assert.That(GiftBoard().AssistGift.Flashing, Is.EqualTo(flashes), "只有道具闪光");
+                Assert.That(Sounds(), Is.EqualTo(flashes ? 1 : 0), "只有道具有提示音");
+                if (flashes)
+                    yield return Capture($"depot-tool-{(pauses ? "pause" : "flash")}");
+                if (pauses)
+                {
+                    SimulatePause(true);
+                    SimulatePause(false);
+                    Assert.That(GiftGraphics(), Is.Empty, "切后台当场收起");
+                }
+                yield return WaitFor(() => GiftGraphics().Length == 0, "闪光播完收起", 3);
+            }
+        }
+    }
+
     /// <summary>领取时订单栏自动滑回最前，露出临时奖励仓；整盘锁定不挡它。</summary>
     [UnityTest]
     public IEnumerator AssistGiftSlidesTheOrderBarBack()

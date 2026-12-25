@@ -121,6 +121,8 @@ namespace GameLogic
         public void SetScheduleOrigins(Vector3[] points) => m_claimOrigins = new RewardOrigins(points);
         /// <summary>交付得到的应援星（加星事件）从这张订单（ID）的卡上飞到礼盒，到达时结束；窗口创建后给出。</summary>
         public Func<int, MergeEvent, CancellationToken, UniTask> FlyStar { get; set; }
+        /// <summary>从临时奖励仓取出的道具棋子飞到这一格；窗口创建后给出。</summary>
+        public Action<int> ToolClaimed { get; set; }
         // 买体力的起飞点，按提交顺序排队：体力不足弹窗（收起前的前景闪电主图）或商城（被点商品格的图标）提交前排入，
         // 被拒或被挡下时撤回；被接受的每条买体力指令播体力收益时取走队头。
         private readonly List<Vector3> m_staminaOrigins = new();
@@ -341,6 +343,8 @@ namespace GameLogic
                 case MergeEventKind.RewardClaimed:
                     await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
                         m_grid.Cell(item.Target).rectTransform, DEPOT_CLAIM_FLY_SECONDS, token);
+                    if (!token.IsCancellationRequested && m_session.Rules.Pieces[item.Piece].Kind == PieceKind.Tool)
+                        ToolClaimed(item.Target);
                     break;
                 case MergeEventKind.PieceDisposed:
                 {
