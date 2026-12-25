@@ -19,9 +19,10 @@ namespace GameLogic
         private const float CELL = MergeToolWindPlan.CELL;
         private const float TAU = Mathf.PI * 2;
 
-        private static readonly Color32 s_white = new(255, 255, 255, 255);
+        // 白、金两色粒子（MergeToolSparks）也用。
+        internal static readonly Color32 s_white = new(255, 255, 255, 255);
         private static readonly Color32 s_pink = new(255, 57, 147, 255);
-        private static readonly Color32 s_gold = new(255, 208, 40, 255);
+        internal static readonly Color32 s_gold = new(255, 208, 40, 255);
         private static readonly Color32 s_blue = new(82, 222, 255, 255);
         private static readonly Color32 s_purple = new(173, 102, 255, 255);
 
@@ -45,6 +46,7 @@ namespace GameLogic
         private readonly List<MergeToolEyeView> m_eyes = new();
         private readonly List<MergeToolEyeView> m_eyeOrder = new();
         private int m_columns;
+        private int m_rows;
         // 各层从下到上：底光、起风的道具、（三股风）、柔光与电弧、静止的棋子、飞行的棋子、亮点、（粒子）、收尾的棋子。
         private MergeToolPaint m_under;
         private MergeToolPieceLayer m_arrival;
@@ -92,9 +94,11 @@ namespace GameLogic
         /// <summary>由棋盘页在创建后调用一次。</summary>
         /// <param name="icons">棋盘页的图标缓存。</param>
         /// <param name="columns">棋盘列数。</param>
-        internal void Initialize(MergeIconCache icons, int columns)
+        /// <param name="rows">棋盘行数。</param>
+        internal void Initialize(MergeIconCache icons, int columns, int rows)
         {
             m_columns = columns;
+            m_rows = rows;
             m_arrival = new MergeToolPieceLayer(m_rectToolArrival, m_imgToolPiece, icons);
             m_pieces = new MergeToolPieceLayer(m_rectToolPieces, m_imgToolPiece, icons);
             m_movers = new MergeToolPieceLayer(m_rectToolMovers, m_imgToolPiece, icons);

@@ -9,7 +9,7 @@ namespace GameLogic
         private const int SOUND_STORM_SPIN = 1100316;
         private const int SOUND_STORM_BLAST = 1100317;
         private const int SOUND_STORM_TICK = 1100318;
-        private const int TEXT_STORM_GOODS = 51000818;
+        private const int TEXT_STORM_LABEL = 51000818;
 
         // 落地后的光多久散完。
         private const float RETURNED_SECONDS = 0.78f;
@@ -27,8 +27,8 @@ namespace GameLogic
         private static readonly Color32 s_blastFlash = new(255, 254, 227, 255);
         private static readonly Color32 s_blastRay = new(255, 244, 134, 255);
 
-        // 棋盘中心，龙卷总在这里。
-        private static Vector2 Middle => new Vector2(3.5f, 4.5f) * CELL;
+        // 棋盘中心格，龙卷总在这里；与规则里龙卷的中心（MergeTools.PlanMagnet）取法相同。
+        private Vector2 Middle => Center(m_columns * m_rows / 2);
 
         // 两件道具里的造型机。
         private int StormStyler => m_dragged == m_magnetTool ? m_dropped : m_dragged;
@@ -77,7 +77,7 @@ namespace GameLogic
             if (t >= plan.Finish)
             {
                 DrawFinishStars(t - plan.Finish);
-                DrawLabel(TEXT_STORM_GOODS, plan.Storm.Goods, t - plan.Finish, new Vector2(3.5f, 3.17f), 0.54f, s_gold);
+                DrawLabel(TEXT_STORM_LABEL, plan.Storm.Goods, t - plan.Finish, Middle / CELL + new Vector2(0, -1.33f), 0.54f, s_gold);
             }
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using DGame.SharedGameplay;
 using UnityEngine;
 
 namespace GameLogic
@@ -15,6 +16,14 @@ namespace GameLogic
         // 满盘的双风和磁力龙卷各走一遍，每帧一步。
         private const int WARM_FRAMES = 30;
 
+        // 要提前载入的音效；命中音和破空声各占连着的几个编号，与 PlayCues 的取法一致。
+        private static readonly int[] s_sounds = new[]
+            {
+                SOUND_WIND, SOUND_TWIN_WIND, SOUND_CHARGE, SOUND_CHIME, SOUND_STORM_SPIN, SOUND_STORM_BLAST, SOUND_STORM_TICK
+            }
+            .Concat(Enumerable.Range(SOUND_HIT, MergeToolMagnetPlan.HIT_PITCHES))
+            .Concat(Enumerable.Range(SOUND_SWISH, MergeToolMagnetPlan.SWISH_LENGTHS)).ToArray();
+
         private readonly List<AudioClip> m_clips = new();
         private Vector3 m_stageScale;
         private bool m_warming;
@@ -24,10 +33,11 @@ namespace GameLogic
         /// </summary>
         /// <param name="styler">造型机的棋子编号，占住全部格子当作卷入的棋子。</param>
         /// <param name="magnet">磁铁的棋子编号，没有登记时为 0，不走龙卷。</param>
-        internal async UniTask Warm(int styler, int magnet, int rows, CancellationToken token)
+        internal async UniTask Warm(int styler, int magnet, CancellationToken token)
         {
-            var pieces = Enumerable.Range(0, m_columns * rows).Select(cell => new MergeToolPiece(cell, styler)).ToArray();
-            m_wind = MergeToolWindPlan.Create(m_columns, rows, pieces.Length / 2, true, m_columns, rows, 1, pieces, pieces);
+            var pieces = Enumerable.Range(0, m_columns * m_rows).Select(cell => new MergeToolPiece(cell, styler)).ToArray();
+            m_wind = MergeToolWindPlan.Create(m_columns, new MergeToolArea(m_columns, m_rows, pieces.Length / 2, m_columns, m_rows),
+                pieces.Length / 2, true, 1, pieces, pieces);
             m_windTool = styler;
             m_windTime = -1;
             m_windReturning = m_windCalm = null;
@@ -46,12 +56,20 @@ namespace GameLogic
             if (m_warming)
                 Stop();
 
-            // 道具的音效编号是连着的一段。
-            for (int sound = SOUND_WIND; sound <= SOUND_STORM_TICK; sound++)
+            foreach (int sound in s_sounds)
             {
-                var clip = await GameModule.ResourceModule.LoadAssetAsync<AudioClip>(SoundConfigMgr.Instance.GetOrDefault(sound).Location, token);
+                token.ThrowIfCancellationRequested();
+                if (SoundConfigMgr.Instance.GetOrDefault(sound) is not { } config)
+                    continue;
+                var clip = await GameModule.ResourceModule.LoadAssetAsync<AudioClip>(config.Location, token);
                 if (clip == null)
                     continue;
+                // 已在资源池里的声音照样取到、不看取消：等待期间关了页，ReleaseClips 已经走过，这一条当场归还。
+                if (IsDestroyed)
+                {
+                    GameModule.ResourceModule.UnloadAsset(clip);
+                    return;
+                }
                 m_clips.Add(clip);
                 // 都设为后台解码，不占主线程。
                 clip.LoadAudioData();

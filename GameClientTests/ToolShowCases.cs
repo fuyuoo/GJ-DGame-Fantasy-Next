@@ -108,7 +108,7 @@ internal static class ToolShowCases
     /// <summary>角上的单风只剩 2×2；入仓的产物没有落点，不在飞回里；被扣而没有产物的格子不飞回。</summary>
     private static void ToolShowSingleWindClipsAtTheBoardEdge()
     {
-        var plan = MergeToolWindPlan.Create(7, 9, 0, false, 1, 1, 1f, [new MergeToolPiece(1, 301), new MergeToolPiece(7, 302)],
+        var plan = MergeToolWindPlan.Create(7, new MergeToolArea(7, 9, 0, 1, 1), 0, false, 1f, [new MergeToolPiece(1, 301), new MergeToolPiece(7, 302)],
             [new MergeToolPiece(1, 303)]);
         Check.Equal((0f, 0f, 296f, 296f), (plan.Left, plan.Top, plan.Width, plan.Height), "范围");
         Near(6.16f, plan.Seconds, "单风的秒数");

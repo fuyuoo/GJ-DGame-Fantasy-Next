@@ -60,7 +60,12 @@ namespace DGame.SharedGameplay
         public int Right { get; }
         public int Bottom { get; }
 
-        internal MergeToolArea(int width, int height, int center, int columns, int rows)
+        /// <param name="width">棋盘列数。</param>
+        /// <param name="height">棋盘行数。</param>
+        /// <param name="center">中心格。</param>
+        /// <param name="columns">中心左右各这么多列。</param>
+        /// <param name="rows">中心上下各这么多行。</param>
+        public MergeToolArea(int width, int height, int center, int columns, int rows)
         {
             int x = center % width;
             int y = center / width;
@@ -162,6 +167,14 @@ namespace DGame.SharedGameplay
 
             var wind = PlanWind(rules, state, state.Cells, state.States, target, twin);
             return new MergeToolPlan(effect, wind.Effective ? MergeRejection.None : MergeRejection.ToolNoEffect, wind);
+        }
+
+        /// <summary>单风（<paramref name="twin"/> 为真时双风）以 <paramref name="center"/> 格为中心的作用范围。</summary>
+        public static MergeToolArea WindArea(MergeRules rules, int center, bool twin)
+        {
+            var tools = rules.Tools;
+            return new MergeToolArea(rules.Width, rules.Height, center, twin ? tools.TwinWindColumns : tools.WindRadius,
+                twin ? tools.TwinWindRows : tools.WindRadius);
         }
 
         /// <summary>执行造型机指令：先清空道具的格子，再按 <see cref="PlanStyler"/> 的结果结算。</summary>
@@ -361,8 +374,7 @@ namespace DGame.SharedGameplay
             IReadOnlyList<CellState> states, int center, bool twin, IReadOnlyList<int> cellOrder = null)
         {
             var tools = rules.Tools;
-            var area = new MergeToolArea(state.Width, state.Height, center, twin ? tools.TwinWindColumns : tools.WindRadius,
-                twin ? tools.TwinWindRows : tools.WindRadius);
+            var area = WindArea(rules, center, twin);
             var reservation = MergeOrders.Reserve(rules, state, cells, states, cellOrder);
 
             var swept = new List<int>();

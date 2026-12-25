@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DGame.SharedGameplay;
 using GameLogic;
+using MergeToolPair = GameLogic.MergeToolPair;
 
 /// <summary>
 /// 道具样片的固定局面（#583）：策划版在第 3 天、同一块棋盘上触发五种效果得到的事件，两边录像用同一份。
@@ -57,7 +59,7 @@ internal static class MergeToolSampleData
         // 扣掉 11、22 两件，换成订单缺的 305、306；其余飞回原格。
         var arrivals = new[] { new MergeToolPiece(11, 305), new MergeToolPiece(22, 306) }
             .Concat(taken.Where(piece => piece.Cell is not (11 or 22))).ToArray();
-        return MergeToolWindPlan.Create(Columns, Rows, Target, true, 3, 4, Speed, taken, arrivals);
+        return MergeToolWindPlan.Create(Columns, new MergeToolArea(Columns, Rows, Target, 3, 4), Target, true, Speed, taken, arrivals);
     }
 
     /// <summary>单风的局面：<see cref="Target"/> 格不放道具，放一件 903；造型机从 <see cref="Source"/> 拖到 <see cref="SingleTarget"/>。</summary>
@@ -70,7 +72,7 @@ internal static class MergeToolSampleData
         var taken = new[] { 17, 18, 23, 24, 25, 30, 31 }
             .Select(cell => new MergeToolPiece(cell, cell == Target ? SinglePiece : Board[cell])).ToArray();
         var arrivals = new[] { new MergeToolPiece(17, 305), new MergeToolPiece(18, 305), taken[2], taken[3] };
-        return MergeToolWindPlan.Create(Columns, Rows, SingleTarget, false, 1, 1, Speed, taken, arrivals);
+        return MergeToolWindPlan.Create(Columns, new MergeToolArea(Columns, Rows, SingleTarget, 1, 1), SingleTarget, false, Speed, taken, arrivals);
     }
 
     public static MergeToolMagnetPlan TwinMagnet() => MergeToolMagnetPlan.Create(Target, true, Pairs(s_rounds));

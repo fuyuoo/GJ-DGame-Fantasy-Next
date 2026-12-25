@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DGame.SharedGameplay;
 
 namespace GameLogic
 {
@@ -128,28 +129,23 @@ namespace GameLogic
         public float BloomY => Math.Max(162f, Y - (Dual ? 228f : 102f));
 
         /// <param name="columns">棋盘列数。</param>
-        /// <param name="rows">棋盘行数。</param>
+        /// <param name="area">作用范围，取自规则。</param>
         /// <param name="center">落点格。</param>
-        /// <param name="rangeX">范围半宽（格）。</param>
-        /// <param name="rangeY">范围半高（格）。</param>
         /// <param name="speed">配置的动画速度。</param>
         /// <param name="taken">卷入的棋子，按事件顺序。</param>
         /// <param name="arrivals">飞回棋盘的棋子：先产物，后原件；入仓的不在内。</param>
-        public static MergeToolWindPlan Create(int columns, int rows, int center, bool dual, int rangeX, int rangeY, float speed,
+        public static MergeToolWindPlan Create(int columns, MergeToolArea area, int center, bool dual, float speed,
             IReadOnlyList<MergeToolPiece> taken, IReadOnlyList<MergeToolPiece> arrivals)
         {
-            int column = center % columns, row = center / columns;
-            int left = Math.Max(0, column - rangeX), right = Math.Min(columns - 1, column + rangeX);
-            int top = Math.Max(0, row - rangeY), bottom = Math.Min(rows - 1, row + rangeY);
             var plan = new MergeToolWindPlan
             {
                 Dual = dual,
-                X = (column + 0.5f) * CELL,
-                Y = (row + 0.5f) * CELL,
-                Left = left * CELL,
-                Top = top * CELL,
-                Width = (right - left + 1) * CELL,
-                Height = (bottom - top + 1) * CELL,
+                X = (center % columns + 0.5f) * CELL,
+                Y = (center / columns + 0.5f) * CELL,
+                Left = area.Left * CELL,
+                Top = area.Top * CELL,
+                Width = (area.Right - area.Left + 1) * CELL,
+                Height = (area.Bottom - area.Top + 1) * CELL,
                 Shift = dual ? TWIN_SECONDS : 0f,
                 Tempo = speed * (dual ? TWIN_TEMPO : 1f)
             };

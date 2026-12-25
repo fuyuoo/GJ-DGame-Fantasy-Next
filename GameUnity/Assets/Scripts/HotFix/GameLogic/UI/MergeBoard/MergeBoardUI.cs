@@ -144,8 +144,7 @@ namespace GameLogic
                 (RectTransform)m_btnDay.transform, () => m_viewData);
             InitializeDiary();
             if (Rules.Tools.StylerPieceId != 0)
-                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, Rules.Height,
-                    gameObject.GetCancellationTokenOnDestroy()).Forget();
+                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, gameObject.GetCancellationTokenOnDestroy()).Forget();
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -643,7 +642,7 @@ namespace GameLogic
                 if (m_toolShow == null)
                 {
                     m_toolShow = CreateWidgetByPath<MergeToolShow>(m_rectBoard, nameof(MergeToolShow));
-                    m_toolShow.Initialize(m_icons, Rules.Width);
+                    m_toolShow.Initialize(m_icons, Rules.Width, Rules.Height);
                 }
                 return m_toolShow;
             }

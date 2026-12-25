@@ -59,8 +59,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => music.isPlaying, $"{what}：棋盘音乐在响", 3);
         int stored = session.State.RewardDepot.Count, pieces = Wanted();
         var wind = MergeTools.PlanStyler(session.Rules, session.State, command.A, command.B, dual ? command.C : MergeCommand.NoOtherStyler).Wind;
-        var plan = MergeToolWindPlan.Create(session.Rules.Width, session.Rules.InitialBoard.Count / session.Rules.Width, command.B, dual,
-            1, 1, TbMergeToolConfig.ShowSpeed, Array.Empty<MergeToolPiece>(), Array.Empty<MergeToolPiece>());
+        var plan = MergeToolWindPlan.Create(session.Rules.Width, wind.Area, command.B, dual, TbMergeToolConfig.ShowSpeed,
+            Array.Empty<MergeToolPiece>(), Array.Empty<MergeToolPiece>());
         float start = Time.time, flying = plan.Return / plan.Tempo, noted = plan.NoteEnd / plan.Tempo;
         Submit(session, command, what);
         int depot = session.State.RewardDepot.Count;

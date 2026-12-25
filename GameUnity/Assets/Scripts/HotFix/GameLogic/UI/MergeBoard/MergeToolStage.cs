@@ -63,8 +63,7 @@ namespace GameLogic
             var rules = m_board.Rules;
             var used = run.Events[0];
             var sweep = MergeToolSweep.Of(run.Events);
-            var plan = MergeToolWindPlan.Create(rules.Width, rules.Height, used.Target, dual,
-                dual ? rules.Tools.TwinWindColumns : rules.Tools.WindRadius, dual ? rules.Tools.TwinWindRows : rules.Tools.WindRadius,
+            var plan = MergeToolWindPlan.Create(rules.Width, MergeTools.WindArea(rules, used.Target, dual), used.Target, dual,
                 TbMergeToolConfig.ShowSpeed, sweep.Taken, sweep.Arrivals);
             m_board.ShowToolNote(G.R(TEXT_SWEPT, sweep.Taken.Count));
             return m_board.ToolShow.PlayWind(plan, used.Piece, run.Show, run.Token,

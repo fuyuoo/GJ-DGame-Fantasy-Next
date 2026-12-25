@@ -1,4 +1,5 @@
 using UnityEngine;
+using static GameLogic.MergeToolShow;
 
 namespace GameLogic
 {
@@ -15,9 +16,7 @@ namespace GameLogic
         private const float RING_FILL = 0.88f;
         private const float CELL = MergeToolWindPlan.CELL;
 
-        private static readonly Color32 s_white = new(255, 255, 255, 255);
         private static readonly Color32 s_cream = new(255, 251, 226, 255);
-        private static readonly Color32 s_gold = new(255, 208, 40, 255);
 
         [SerializeField] private ParticleSystem m_glow;
         [SerializeField] private ParticleSystem m_flash;

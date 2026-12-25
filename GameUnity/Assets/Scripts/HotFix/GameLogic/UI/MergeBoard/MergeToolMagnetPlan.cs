@@ -78,6 +78,9 @@ namespace GameLogic
         /// <summary>命中音有几个音高。</summary>
         public const int HIT_PITCHES = 7;
 
+        /// <summary>破空声有几个时长档：单磁铁一档，叠放时按轮次四档。</summary>
+        public const int SWISH_LENGTHS = 5;
+
         /// <summary>两件道具撞到一起的时刻；单磁铁没有撞击，蓄力到 <see cref="Intro"/>。</summary>
         public const float CLASH_SECONDS = 0.39f;
 
@@ -222,7 +225,7 @@ namespace GameLogic
                 float seconds = MoveSeconds(dual, level);
                 float previous = -1;
                 int first = plan.m_moves.Count;
-                cues.Add(new MergeToolCue(time, MergeToolSound.Swish, dual ? 1 + Math.Min(level, 3) : 0));
+                cues.Add(new MergeToolCue(time, MergeToolSound.Swish, dual ? Math.Min(1 + level, SWISH_LENGTHS - 1) : 0));
                 for (int i = 0; i < pairs.Count; i++)
                 {
                     float delay = i * span / Math.Max(1, pairs.Count - 1);

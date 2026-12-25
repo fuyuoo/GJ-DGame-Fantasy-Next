@@ -225,6 +225,7 @@ namespace GameLogic
         }
 
         // 靠近风眼时加快绕转，同时缩短半径。上升和转角分开，末段不减速悬停。
+        // radius、x、y 的系数与 MergeToolCyclone.shader 的 Funnel 相同，要一起改，否则棋子离开风柱。
         private Pose Inward(Item item, float time, MergeToolEye eye)
         {
             bool dual = m_wind.Dual;

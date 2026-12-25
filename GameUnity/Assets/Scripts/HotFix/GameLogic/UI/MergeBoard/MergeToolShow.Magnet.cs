@@ -25,7 +25,7 @@ namespace GameLogic
         private static readonly Color32 s_auraSweep = new(255, 252, 255, 255);
         private static readonly Color32 s_auraSpark = new(255, 246, 116, 255);
         private static readonly Color32 s_comboLine = new(255, 139, 25, 255);
-        private static readonly Color32 s_finishRay =new(255, 241, 164, 255);
+        private static readonly Color32 s_finishRay = new(255, 241, 164, 255);
         private static readonly Color32 s_finishStar = new(255, 255, 224, 255);
         private static readonly Color32[] s_pairColors = { s_pink, s_blue, s_purple, s_gold };
 
@@ -180,7 +180,7 @@ namespace GameLogic
         // 这一帧刚走到 time。
         private bool MagnetReached(float time, float t) => m_magnetTime < time && t >= time;
 
-        private void DrawShade(float alpha) => m_under.Panel(0, 0, 7 * CELL, 9 * CELL, 0.24f * CELL, s_shade, alpha);
+        private void DrawShade(float alpha) => m_under.Panel(0, 0, m_columns * CELL, m_rows * CELL, 0.24f * CELL, s_shade, alpha);
 
         private void PlayCues(float t)
         {
@@ -218,7 +218,7 @@ namespace GameLogic
             get
             {
                 var center = Center(m_magnet.Target) / CELL;
-                return new Vector2(Mathf.Clamp(center.x, 1.66f, 5.34f), Mathf.Clamp(center.y, 1.5f, 7.5f)) * CELL;
+                return new Vector2(Mathf.Clamp(center.x, 1.66f, m_columns - 1.66f), Mathf.Clamp(center.y, 1.5f, m_rows - 1.5f)) * CELL;
             }
         }
 
@@ -235,7 +235,7 @@ namespace GameLogic
                 Charge(pair.Source);
                 Charge(pair.Target);
             }
-            float x = target.x + (0.52f - target.x / CELL / 7) * k * CELL, y = target.y + (target.y < CELL ? 1 : -1) * 0.94f * Out(k) * CELL;
+            float x = target.x + (0.52f - target.x / CELL / m_columns) * k * CELL, y = target.y + (target.y < CELL ? 1 : -1) * 0.94f * Out(k) * CELL;
             m_glow.Rays(x, y, 1.46f * CELL, 12, t, s_auraInner, 0.32f * k);
             float fade = Step(0.72f, 1, k);
             DrawAura(-1, m_dragged, x, y, (1 + 0.38f * k) * (1 - fade * fade * (3 - 2 * fade)), -0.31f * k + 0.07f * Mathf.Sin(k * 49), t);
@@ -423,8 +423,8 @@ namespace GameLogic
         private void DrawCombo(int hits, float age)
         {
             var target = Center(m_magnet.Target) / CELL;
-            var place = m_magnet.Dual ? new Vector2(3.5f, 4.98f)
-                : new Vector2(Mathf.Clamp(target.x, 1.3f, 5.7f), target.y < 1.6f ? target.y + 1.72f : target.y - 0.14f);
+            var place = m_magnet.Dual ? Middle / CELL + new Vector2(0, 0.48f)
+                : new Vector2(Mathf.Clamp(target.x, 1.3f, m_columns - 1.3f), target.y < 1.6f ? target.y + 1.72f : target.y - 0.14f);
             DrawLabel(TEXT_COMBO, hits, age, place, m_magnet.Dual ? 0.61f : 0.48f, s_comboLine);
         }
 
