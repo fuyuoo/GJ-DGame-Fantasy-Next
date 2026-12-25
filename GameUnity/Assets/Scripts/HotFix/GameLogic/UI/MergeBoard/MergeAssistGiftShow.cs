@@ -97,11 +97,13 @@ namespace GameLogic
             m_settings = null;
         }
 
-        /// <summary>待领时提前做：声音解码、字幕的字放进字体图集。分帧做，领取那一帧不再停顿。</summary>
+        /// <summary>待领时提前做：声音解码、字幕的字放进字体图集。分帧做，领取那一帧不再停顿。中途出错可以再调，已载入的声音不重复载入。</summary>
         internal async UniTask Prepare(CancellationToken token)
         {
             foreach (int sound in s_sounds)
             {
+                if (m_clips.ContainsKey(sound))
+                    continue;
                 var clip = await GameModule.ResourceModule.LoadAssetAsync<AudioClip>(SoundConfigMgr.Instance.GetOrDefault(sound).Location, token);
                 // 载入期间关页时资源模块返回空、不抛取消。
                 if (token.IsCancellationRequested && clip != null)

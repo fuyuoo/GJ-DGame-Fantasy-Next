@@ -71,8 +71,9 @@ namespace GameLogic
             float open = Smooth(times.Open, times.Open + 0.22f, t);
             float back = Smooth(times.Dock - times.Return, times.Dock, t);
             float pulse = 0;
-            foreach (var gift in m_plan.Gifts)
-                pulse = Mathf.Max(pulse, 1 - Mathf.Clamp01(Mathf.Abs(gift.Launch - t) / 0.105f));
+            // 按下标取：Gifts 是接口，foreach 每帧会分配一个枚举器。
+            for (int i = 0; i < m_plan.Gifts.Count; i++)
+                pulse = Mathf.Max(pulse, 1 - Mathf.Clamp01(Mathf.Abs(m_plan.Gifts[i].Launch - t) / 0.105f));
             var last = m_plan.Gifts[^1];
             float close = Smooth(last.Launch + 0.1f, last.Land, t);
             float swing = Mathf.Sin(Mathf.PI * back);

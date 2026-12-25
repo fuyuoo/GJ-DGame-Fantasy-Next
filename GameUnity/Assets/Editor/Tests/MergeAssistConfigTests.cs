@@ -1,8 +1,10 @@
 using System.IO;
 using System.Linq;
+using GameLogic;
 using GameProto;
 using Luban;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace DGame.Tests
@@ -28,6 +30,16 @@ namespace DGame.Tests
             Assert.That(config.LaunchIntervalSeconds, Is.GreaterThan(0f), "LaunchIntervalSeconds");
             Assert.That(config.NoticeSeconds, Is.GreaterThan(0f), "NoticeSeconds");
             Assert.That(config.ShakeCycleSeconds, Is.GreaterThan(0f), "ShakeCycleSeconds");
+        }
+
+        // 落地按起飞的次序处理：间隔不小于两件飞行时长最多能差的量，后起飞的才不会先到、停在目标上等前一件。
+        [Test]
+        public void GiftsLandInLaunchOrder()
+        {
+            var config = new TbMergeAssistConfig(Binary("tbmergeassistconfig")).Data;
+            var settings = AssetDatabase.LoadAssetAtPath<MergeAssistTweenSettings>("Assets/BundleAssets/UI/MergeAssistTweenSettings.asset");
+
+            Assert.That(config.LaunchIntervalSeconds, Is.GreaterThanOrEqualTo(settings.FlightFarSeconds));
         }
 
         [Test]

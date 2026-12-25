@@ -47,12 +47,14 @@ namespace GameLogic
             try
             {
                 m_giftShow ??= await CreateWidgetByPathAsync<MergeAssistGiftShow>(m_rectDesign, nameof(MergeAssistGiftShow), false);
-                // 创建期间棋盘页关掉了。
-                if (m_giftShow == null)
+                // 创建期间棋盘页关掉时也返回空，那不算失败。
+                if (IsDestroyed)
                 {
                     ready.TrySetCanceled();
                     return;
                 }
+                if (m_giftShow == null)
+                    throw new InvalidOperationException($"{nameof(MergeAssistGiftShow)} 载入失败");
                 await m_giftShow.Prepare(gameObject.GetCancellationTokenOnDestroy());
                 MergeAssistGiftShow.Warm(m_textGuideNote, G.R(TEXT_ASSIST));
                 ready.TrySetResult();
