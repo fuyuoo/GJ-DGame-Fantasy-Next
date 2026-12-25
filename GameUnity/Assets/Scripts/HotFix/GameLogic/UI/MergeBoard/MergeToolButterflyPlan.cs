@@ -287,6 +287,19 @@ namespace GameLogic
         /// <summary>整段的秒数。</summary>
         public float Seconds => Finish + 0.67f / Speed;
 
+        /// <summary>第 <paramref name="index"/> 件进了临时奖励仓，到 <paramref name="t"/> 时后一件也落在仓的入口：两件同一位置，只留后一件。</summary>
+        public bool Replaced(int index, float t)
+        {
+            if (m_fills[index].Cell >= 0)
+                return false;
+            for (int i = index + 1; i < m_fills.Count; i++)
+            {
+                if (m_fills[i].Cell < 0 && t >= m_fills[i].When)
+                    return true;
+            }
+            return false;
+        }
+
         /// <param name="columns">棋盘列数。</param>
         /// <param name="rows">棋盘行数。</param>
         /// <param name="events">这条道具指令的全部事件。</param>

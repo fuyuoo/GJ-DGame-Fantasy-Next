@@ -786,6 +786,8 @@ namespace GameLogic
 
         void IMergeBoardView.ShowTip(string text) => GameModule.UIModule.ShowTipsUI(text);
 
+        bool IMergeBoardView.DialogueShown => m_guide is { DialogueShown: true };
+
         // 体力不足弹窗用棋盘页最近一次的显示参数，之后每次整体重算都转给它（价格随业务日刷新）。
         void IMergeBoardView.OpenStaminaPopup()
         {

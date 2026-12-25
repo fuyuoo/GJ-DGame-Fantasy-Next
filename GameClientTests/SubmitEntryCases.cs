@@ -20,6 +20,7 @@ internal static class SubmitEntryCases
         (nameof(UnmappedRejectionsShowNoTip), UnmappedRejectionsShowNoTip),
         (nameof(EveryPlayerSubmitClearsTheRestoreNotice), EveryPlayerSubmitClearsTheRestoreNotice),
         (nameof(BlockedEntriesKeepTheRestoreNotice), BlockedEntriesKeepTheRestoreNotice),
+        (nameof(CannotOperateTipPointsAtTheReason), CannotOperateTipPointsAtTheReason),
         (nameof(AutoEmitKeepsTheRestoreNoticeAndShowsNoTip), AutoEmitKeepsTheRestoreNoticeAndShowsNoTip),
         (nameof(OpeningTellsWhatHappenedToTheSavedSteps), OpeningTellsWhatHappenedToTheSavedSteps)
     ];
@@ -27,6 +28,8 @@ internal static class SubmitEntryCases
     internal const string TextCharging = "#51000018", TextNoDiamond = "#51000020",
         TextBoardFull = "#51000021", TextBagFull = "#51000024", TextNoGold = "#51000025", TextUndoOccupied = "#51000026",
         TextCannotStore = "#51000027";
+    /// <summary>会话不能提交时点任何要提交的按钮：信息栏写着原因，和没有写原因。</summary>
+    internal const string TextCannotOperateWhy = "#51000936", TextCannotOperate = "#51000937";
     /// <summary>买货架棋子被拒的提示：已售罄、货架已变化（商城格与详情直购共用）。</summary>
     internal const string TextSoldOut = "#51000052", TextShelfChanged = "#51000053";
     /// <summary>快照恢复后说明栏的恢复提示：不需要重放、需要重放。</summary>
@@ -345,6 +348,42 @@ internal static class SubmitEntryCases
         }
     }
 
+    /// <summary>
+    /// 会话的每一种状态下不能提交时点按钮：提示“请看棋盘下方的说明”时，信息栏确实写着这个状态的说明；
+    /// 会话正常只是在等快照恢复、弹窗盖着棋盘、信息栏写着刚取出的棋子名称时，只说暂时不能操作。
+    /// </summary>
+    private static void CannotOperateTipPointsAtTheReason()
+    {
+        string Tap(Board board)
+        {
+            int tips = board.View.Tips.Count;
+            board.Logic.ExpandBag();
+            Check.Equal(tips + 1, board.View.Tips.Count, "提示一句");
+            return board.View.Tips[^1];
+        }
+
+        foreach (var status in Enum.GetValues<EMergeSessionStatus>())
+        {
+            var board = EntryBoard();
+            board.Tick(1);
+            board.Session.CanSubmit = false;
+            board.Session.Status = status;
+            board.Logic.Refresh();
+            bool explained = status != EMergeSessionStatus.Ready;
+            Check.Equal(explained, !string.IsNullOrEmpty(board.View.Data.Description), $"{status}：信息栏有没有说明");
+            Check.Equal(explained ? TextCannotOperateWhy : TextCannotOperate, Tap(board), $"{status}：提示");
+
+            board.OverlayOpen = true;
+            board.Tick(1);
+            Check.Equal(TextCannotOperate, Tap(board), $"{status}：弹窗盖着棋盘");
+            board.OverlayOpen = false;
+            board.Tick(1);
+            Check.Equal(explained ? TextCannotOperateWhy : TextCannotOperate, Tap(board), $"{status}：弹窗关掉后");
+            board.Logic.DepotTakes.Launch(3, Plain, false, new MergeDepotTakeTimes { Flight = 1, Settle = 1, ToolSettle = 1 }, () => { });
+            Check.Equal(TextCannotOperate, Tap(board), $"{status}：信息栏写着取出的棋子");
+        }
+    }
+
     /// <summary>不可操作、格子锁定、订单卡锁定或已完成、换天表现未落地、进度卡不可领取时调入口：不提交，恢复提示保留。</summary>
     private static void BlockedEntriesKeepTheRestoreNotice()
     {
@@ -361,13 +400,23 @@ internal static class SubmitEntryCases
         string notice = Restore(board, replay: false);
         board.Session.CanSubmit = false;
         int submitted = board.Session.Submitted.Count;
-        board.Logic.Drag(1, 2);
-        board.Logic.StoreToBag(1);
-        board.Logic.TakeFromBag(0);
-        board.Logic.ExpandBag();
-        board.Logic.ClaimReward();
-        board.Logic.DeliverOrder(0);
+        foreach (var (what, enter) in new (string, Action)[]
+                 {
+                     ("拖动", () => board.Logic.Drag(1, 2)), ("入包", () => board.Logic.StoreToBag(1)),
+                     ("取出背包", () => board.Logic.TakeFromBag(0)), ("扩容", board.Logic.ExpandBag),
+                     ("点临时奖励仓", board.Logic.ClaimReward), ("交付", () => board.Logic.DeliverOrder(0))
+                 })
+        {
+            int tips = board.View.Tips.Count;
+            enter();
+            Check.Equal((tips + 1, TextCannotOperate), (board.View.Tips.Count, board.View.Tips[^1]), $"不可操作时{what}：提示一句");
+        }
         AssertKept(board, notice, submitted, "不可操作");
+        int before = board.View.Tips.Count;
+        board.Logic.Tap(1);
+        board.Logic.Refresh();
+        board.Tick(5);
+        Check.Equal(before, board.View.Tips.Count, "选中棋子、自动补位和重算不提示");
 
         // 格子锁定：GM 往格 3 放棋子，放置表现还没播完。
         board = EntryBoard();

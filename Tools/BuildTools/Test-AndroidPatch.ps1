@@ -48,7 +48,58 @@ function Get-SecretHits([string[]] $Secrets, [string[]] $Roots) {
 }
 
 function New-Sample([string] $BuildRoot, [string] $Release, [string] $Seed = 'a', [string] $AotSeed = 'aot', [string[]] $ExtraDll = @(), [int] $Target = $PatchAndroidTarget) {
-    New-PatchSample $settings $BuildRoot $Release $Seed $AotSeed $ExtraDll $Target
+    New-PatchSample $settings $BuildRoot $Release $Seed $AotSeed $ExtraDll $Target $script:hotDll
+}
+
+# 底包方法核对用的真 DLL：Engine 当引擎，full 是编译时的完整版，stripped 是底包里裁剪过的；hot 只用裁剪后还在的，bad 用了被裁掉的。
+# 裁剪目录按加载清单凑齐文件：mscorlib 用 PowerShell 自带的 System.Runtime 引用程序集，其余都是 Engine 的副本。
+function New-AotSamples([string] $Dir) {
+    Add-Type -ReferencedAssemblies (Join-Path $PSHOME 'Microsoft.CodeAnalysis.dll'), (Join-Path $PSHOME 'Microsoft.CodeAnalysis.CSharp.dll'), 'System.Runtime', 'System.Collections', 'System.Linq', 'System.Collections.Immutable', 'System.Security.Cryptography', 'netstandard' -TypeDefinition @'
+using System.IO; using System.Linq; using System.Text; using Microsoft.CodeAnalysis; using Microsoft.CodeAnalysis.CSharp; using Microsoft.CodeAnalysis.Emit;
+namespace DGame.PatchTest { public static class Compiler {
+    public static void Compile(string file, string source, string path, params string[] references) {
+        var tree = CSharpSyntaxTree.ParseText(source, null, path, Encoding.UTF8);
+        var unit = CSharpCompilation.Create(Path.GetFileNameWithoutExtension(file), new[] { tree }, references.Select(r => (MetadataReference)MetadataReference.CreateFromFile(r)), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using (var dll = File.Create(file)) using (var pdb = File.Create(Path.ChangeExtension(file, ".pdb"))) {
+            var result = unit.Emit(dll, pdb, null, null, null, new EmitOptions(false, DebugInformationFormat.PortablePdb, Path.ChangeExtension(file, ".pdb")));
+            if (!result.Success) throw new System.InvalidOperationException(string.Join("\n", result.Diagnostics));
+        } } } }
+'@ -IgnoreWarnings -WarningAction SilentlyContinue 3>$null
+    $runtime = Join-Path $PSHOME 'ref/System.Runtime.dll'
+    $engine = @'
+namespace Engine {
+    public class Base { public void Inherited() { } }
+    public class Gizmo : Base { public static void Kept(int n) { } /*CUT*/ public static void Kept(string s) { } public static void Gone(int n) { } public static int Lost; /*END*/ }
+    public class Box<T> { public void Keep(T item) { } /*CUT*/ public void Drop(T item) { } /*END*/ }
+    /*CUT*/ public class Removed { public void Use() { } } public class MarkAttribute : System.Attribute { } /*END*/
+}
+'@
+    foreach ($name in 'full', 'stripped', 'hot', 'bad') { New-Item -ItemType Directory -Path (Join-Path $Dir $name) -Force | Out-Null }
+    $full = Join-Path $Dir 'full/Engine.dll'
+    [DGame.PatchTest.Compiler]::Compile($full, $engine, 'Engine.cs', $runtime)
+    [DGame.PatchTest.Compiler]::Compile((Join-Path $Dir 'stripped/Engine.dll'), ($engine -replace '(?s)/\*CUT\*/.*?/\*END\*/'), 'Engine.cs', $runtime)
+    foreach ($name in $settings.AotMeta) { Copy-Item -LiteralPath $(if ($name -eq 'mscorlib.dll') { $runtime } else { Join-Path $Dir 'stripped/Engine.dll' }) -Destination (Join-Path $Dir "stripped/$name") }
+    # 切换表、闭包和泛型夹在中间，核对定位时读指令不会错位。
+    $code = @'
+using Engine;
+[Mark] public class Board {
+    public void Good(int n) { switch (n) { case 0: Gizmo.Kept(1); break; case 1: Gizmo.Kept(2); break; case 2: Gizmo.Kept(3); break; case 3: new Gizmo().Inherited(); break; } new Box<int>().Keep(n); }
+//BAD
+}
+'@
+    $bad = @'
+    public void Bad(int n) {
+        switch (n) { case 0: n = 5; break; case 1: n = 7; break; case 2: n = 9; break; case 3: n = 11; break; }
+        Gizmo.Gone(n);
+        Gizmo.Lost = n;
+        System.Action later = () => Gizmo.Gone(3);
+        Gizmo.Kept("text");
+        new Box<int>().Drop(n);
+        new Removed().Use();
+    }
+'@
+    [DGame.PatchTest.Compiler]::Compile((Join-Path $Dir 'hot/Hot.dll'), $code, 'D:\line\GameUnity\Assets\Scripts\HotFix\Board.cs', $runtime, $full)
+    [DGame.PatchTest.Compiler]::Compile((Join-Path $Dir 'bad/Hot.dll'), $code.Replace('//BAD', $bad), 'D:\line\GameUnity\Assets\Scripts\HotFix\Board.cs', $runtime, $full)
 }
 
 function New-Key([string] $Name) {
@@ -63,16 +114,22 @@ try {
     $testKey = New-Key 'test'
     $otherKey = New-Key 'other'
     $build = Join-Path $work 'build'
+    $aotDir = Join-Path $work 'aot'
+    New-AotSamples $aotDir
+    $hotDll = Join-Path $aotDir 'hot/Hot.dll'
+    $env:DGAME_PATCH_STRIPPED = ''
     $base = New-Sample (Join-Path $work 'base') 'base-r0' 'base'
-    # 底包快照（Build-InviteAndroid 冻结时写）：只记本用例要核对的应用 ID 与 playVersion（与候选相同）。
+    # 底包快照（Build-InviteAndroid 冻结时写）：只记本用例要核对的应用 ID、playVersion（与候选相同）和裁剪后的程序集。
     # 应用 ID 故意与 ProjectSettings 不同：清单宿主只能取自快照。
     $hostApp = 'com.dgame.test.frozen'
     $frozen = Join-Path $work 'frozen'
     function Set-BaseSnapshot($Snapshot) {
         New-Item -ItemType Directory -Path (Join-Path $frozen 'base-r0') -Force | Out-Null
         $Snapshot.applicationId = $hostApp
-        $Snapshot | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $frozen 'base-r0/snapshot.json') -Encoding utf8NoBOM
+        $Snapshot.stripped = $stripped
+        $Snapshot | ConvertTo-Json |Set-Content -LiteralPath (Join-Path $frozen 'base-r0/snapshot.json') -Encoding utf8NoBOM
     }
+    $stripped = @(Save-PatchStripped (Join-Path $aotDir 'stripped') (Join-Path $frozen 'base-r0'))
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = Get-PatchPlayVersion })
     # 本机模拟 COS 端点与一次性假密钥（只在临时目录）。
     Add-Type -Path (Join-Path $PSScriptRoot 'Patch/CosMock.cs') -IgnoreWarnings -WarningAction SilentlyContinue 3>$null
@@ -186,6 +243,48 @@ try {
     Check '底包快照不存在时按无法核对阻止' (Has (Plan 'r1').Problems '规则改动无法核对：底包 base-r0 的快照不存在*')
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = $play })
     Check '规则与底包相同时放行' ((Plan 'r1').Problems.Count -eq 0) ((Plan 'r1').Problems -join '；')
+
+    '== 热更代码用到的方法底包里都有'
+    $aot = Test-PatchAot (Plan 'r1')
+    Check '用到的都在时放行，从底包快照读裁剪后的程序集' ($aot.Problems.Count -eq 0 -and $aot.Line -like '核对 * 处引用，缺 0 个*base-r0*stripped*') "$($aot.Line)$($aot.Problems -join '；')"
+    $good = $hotDll; $hotDll = Join-Path $aotDir 'bad/Hot.dll'
+    New-Sample $build 'aot-bad' 'aot-bad' | Out-Null
+    $hotDll = $good
+    $bad = (Test-PatchAot (Plan 'aot-bad')).Problems
+    Check '缺方法、重载、字段、泛型类型的方法和整个类型都拦下，只当特性用的不报' ($bad.Count -eq 5 -and
+        (Has $bad '底包里没有 方法 Engine.Gizmo.Gone(Int32)*') -and (Has $bad '底包里没有 方法 Engine.Gizmo.Kept(String)*') -and (Has $bad '底包里没有 字段 Engine.Gizmo.Lost*') -and
+        (Has $bad '底包里没有 方法 Engine.Box?1.Drop(!0)*') -and (Has $bad '底包里没有 类型 Engine.Removed*')) ($bad -join '；')
+    Check '没有对得上的调试符号时写调用它的方法' (Has $bad '*Engine.Gizmo.Lost，用在 Board.Bad')
+    $lines = [DGame.PatchTools.AotCheck]::Run((Join-Path $aotDir 'stripped'), @('Hot.dll'), @((Join-Path $aotDir 'bad/Hot.dll')), (Join-Path $aotDir 'bad')).Results
+    $uses = @($lines | Where-Object Name -Like '*Gizmo.Gone*')[0].Uses
+    Check '有调试符号时写文件和行，闭包里的也算' (($uses -join '|') -eq 'Assets/Scripts/HotFix/Board.cs:6|Assets/Scripts/HotFix/Board.cs:8') ($uses -join '|')
+    $other = [DGame.PatchTools.AotCheck]::Run((Join-Path $aotDir 'stripped'), @('Hot.dll'), @((Join-Path $aotDir 'bad/Hot.dll')), (Join-Path $aotDir 'hot')).Results
+    Check '调试符号不是同一次编译的就不用' (-not (Has $other.Uses '*Board.cs*'))
+    foreach ($action in 'Preview', 'Upload') {
+        $cli = Invoke-Publish @('-Action', $action, '-Environment', 't-qa', '-Release', 'aot-bad', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
+        Check "$action：底包里没有的方法阻止上传" ($cli.Code -eq 1 -and $cli.Text -match '结论          阻止上传' -and $cli.Text -match 'BLOCK 底包里没有 方法 Engine\.Gizmo\.Gone') "退出码 $($cli.Code)"
+    }
+    $archived = Join-Path $frozen 'base-r0/stripped/Engine.dll'
+    Set-Content -LiteralPath $archived -Value 'changed' -NoNewline
+    Check '底包快照里的裁剪程序集被改过时拦下' (Has (Test-PatchAot (Plan 'r1')).Problems '没能核对底包方法：底包快照里的裁剪程序集与 snapshot.json 不符*')
+    Copy-Item -LiteralPath (Join-Path $aotDir 'stripped/Engine.dll') -Destination $archived
+    # b3-a1 的快照没有存裁剪后的程序集。
+    [ordered]@{ packageVersion = 'base-r0'; playVersion = $play; applicationId = $hostApp } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $frozen 'base-r0/snapshot.json') -Encoding utf8NoBOM
+    Check '没有裁剪后的程序集时拦下，说明怎么指定' (Has (Test-PatchAot (Plan 'r1')).Problems '没能核对底包方法：底包快照没有存裁剪后的程序集；用 -Stripped 或环境变量 DGAME_PATCH_STRIPPED*')
+    $cli = Invoke-Publish @('-Action', 'Preview', '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile)
+    Check 'Preview：没能核对也阻止上传' ($cli.Code -eq 1 -and $cli.Text -match '底包方法      没能核对' -and $cli.Text -match 'BLOCK 没能核对底包方法') "退出码 $($cli.Code)"
+    Check '用参数指定目录' ((Test-PatchAot (Plan 'r1') (Join-Path $aotDir 'stripped')).Problems.Count -eq 0)
+    $env:DGAME_PATCH_STRIPPED = Join-Path $aotDir 'stripped'
+    Check '用环境变量指定目录' ((Test-PatchAot (Plan 'r1')).Problems.Count -eq 0)
+    $env:DGAME_PATCH_STRIPPED = Join-Path $aotDir 'full'
+    Check '指定的目录不全时拦下' (Has (Test-PatchAot (Plan 'r1')).Problems '没能核对底包方法：裁剪后的程序集不全*mscorlib.dll*')
+    $env:DGAME_PATCH_STRIPPED = ''
+    Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = $play })
+    $hotDll = ''
+    New-Sample $build 'aot-text' 'aot-text' | Out-Null
+    $hotDll = $good
+    Check '热更 DLL 读不出来时拦下' (Has (Test-PatchAot (Plan 'aot-text')).Problems '没能核对底包方法：*')
+    Expect-Throw '出底包时没有裁剪目录就报错' { Save-PatchStripped (Join-Path $work 'absent') (Join-Path $work 'x') } '没有裁剪后的程序集*'
 
     '== 功能参数表按字段名与底包比较：只允许新增字段（#530）'
     # 样例取自提交历史：底包 b3-a1 的提交，与加了 SyncHintDelay 的提交。都是未注入的表，入口为 127.0.0.1。

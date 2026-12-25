@@ -47,9 +47,10 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That((bigRole.Count, smallRole.Count), Is.EqualTo((0, 0)), "单项已够而整单未齐不笑");
         Assert.That(bigRole.Idle, Is.True, "Big 待机");
 
-        // 一帧内两单同时凑齐：各笑一次；连拍取两张卡同时微笑。
+        // 一帧内两单同时凑齐：还是原来的次序，不用换位，各笑一次；连拍取两张卡同时微笑。
         Put(session, a);
         Put(session, a);
+        yield return WaitFor(() => bigRole.Count > 0 && smallRole.Count > 0, "两单同时凑齐，都笑", 0.2f);
         Assert.That((bigRole.Count, smallRole.Count), Is.EqualTo((1, 1)), "两单同时凑齐，各笑一次");
         Assert.That(bigRole.Smiling && smallRole.Smiling, Is.True, "两张卡都在笑");
         yield return CaptureSequence("order-role-smile-ready", 6, 0.3f);
@@ -74,8 +75,13 @@ public sealed partial class OfflineMergeBoardTests
         Remove(session, a);
         Assert.That(Find(bigCard, "m_btnDeliver").activeSelf, Is.False, "拿走一枚 A，Big 不可交付");
         Assert.That(bigRole.Count, Is.EqualTo(1), "失去可交付不笑");
+        // Small 换到前面之后 Big 才又凑齐：滑回最前才笑。
+        yield return WaitForPlacement();
         Put(session, a);
-        Assert.That(bigRole.Count, Is.EqualTo(2), "Big 再次凑齐再笑一次");
+        Assert.That(bigRole.Count, Is.EqualTo(1), "还没滑到位不笑");
+        yield return WaitFor(() => bigRole.Count == 2, "Big 再次凑齐，滑到位再笑一次", 3);
+        Assert.That(((RectTransform)bigCard.transform).anchoredPosition.x,
+            Is.LessThan(((RectTransform)smallCard.transform).anchoredPosition.x), "Big 在前面");
         Assert.That(smallRole.Count, Is.EqualTo(1), "Small 一直可交付，不重播");
         yield return null;
         Remove(session, a);
@@ -84,7 +90,7 @@ public sealed partial class OfflineMergeBoardTests
         // 卖出的金币先落地，交付时只看到订单的金币。
         yield return WaitForPresentation(session);
         Put(session, a);
-        Assert.That(bigRole.Count, Is.EqualTo(3), "再满足再笑一次");
+        yield return WaitFor(() => bigRole.Count == 3, "再满足再笑一次", 3);
         // 再摆一枚 A：Big 交付扣掉两枚后 Small 仍够。
         Put(session, a);
         Assert.That((bigRole.Count, smallRole.Count), Is.EqualTo((3, 1)), "多出的棋子不触发微笑");
@@ -249,10 +255,9 @@ public sealed partial class OfflineMergeBoardTests
             var watches = cards.Select((card, i) => CardRole(card) != null ? new RoleWatch(card, RoleOf(orderIds[i])) : null).ToArray();
             Put(session, a);
             Put(session, a);
-            Assert.That(watches[1].Count, Is.EqualTo(1), "Small 先凑齐，笑一次");
             Put(session, b);
-            Assert.That(watches[0].Count, Is.EqualTo(1), "Big 凑齐，笑一次");
             yield return WaitForPlacement();
+            Assert.That((watches[0].Count, watches[1].Count), Is.EqualTo((1, 1)), "Small 先凑齐，Big 和 Extra 随后，Big、Small 各笑一次");
             Assert.That(OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x).Select(card => card.name),
                 Is.EqualTo(new[] { "MergeOrder0", "MergeOrder1", "MergeOrder2" }), "三单都可交付，按当天顺序");
             bool extraShown = OrderCardVisible(cards[2]);
@@ -372,8 +377,10 @@ public sealed partial class OfflineMergeBoardTests
                 yield return null;
             yield return WaitForIdle();
             var cards = OrderCards();
+            // 第一次显示的角色在工作线程解析骨骼，途中已借出、还没有节点。
+            yield return WaitFor(() => baseline.Keys.Sum(SkeletonDataRefs) == baseline.Values.Sum() + SceneOrderRoles().Length,
+                $"{what}：横滑到 {position} 后引用 = 角色节点数", 5);
             Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(cards.Length), $"{what}：角色节点不多于订单卡");
-            AssertOrderRoleRefs(baseline, SceneOrderRoles().Length, $"{what}：横滑到 {position} 后引用 = 角色节点数");
         }
     }
 

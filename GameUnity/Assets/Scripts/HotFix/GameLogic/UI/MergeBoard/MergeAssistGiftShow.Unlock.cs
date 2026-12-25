@@ -24,6 +24,10 @@ namespace GameLogic
 
         private MergeAssistGiftScene.OrderStarAt m_unlockStars;
         private RectTransform m_unlockHome;
+        // 字幕现在写的是哪一句，0 为还没写。
+        private int m_unlockCaption;
+        // 各层已经清空、没有要画的，不用每帧重建。
+        private bool m_unlockBlank;
         // 借用的节点原来的样子，收起时放回去。
         private (Vector2 Star, Vector2 Gift, Vector2 Caption, Color Ink) m_unlockRest;
 
@@ -42,6 +46,8 @@ namespace GameLogic
             m_textGiftCaption.rectTransform.anchoredPosition = new Vector2(CENTER_X, -UNLOCK_CAPTION_Y);
             m_textGiftCaption.rectTransform.localScale = Vector3.one * UNLOCK_CAPTION_SCALE;
             gameObject.SetActive(true);
+            m_unlockCaption = 0;
+            m_unlockBlank = false;
             Blank();
         }
 
@@ -49,6 +55,7 @@ namespace GameLogic
         /// <param name="target">字幕里写的目标星数。</param>
         internal void DrawUnlock(MergeAssistRevealPlan plan, float t, int target)
         {
+            m_unlockBlank = false;
             BeginLayers();
             var times = plan.Times;
             float opacity = 1 - Smooth(times.FadeFrom, times.FadeTo, t);
@@ -66,6 +73,10 @@ namespace GameLogic
         /// <summary>演出之外：<paramref name="flashing"/> 时让第一张订单的星标放大闪动，否则演出的内容什么也不画。</summary>
         internal void DrawFirstStar(float t, bool flashing)
         {
+            bool blank = !flashing && !m_takes.Active;
+            if (blank && m_unlockBlank)
+                return;
+            m_unlockBlank = blank;
             Blank();
             BeginLayers();
             DrawTakes();
@@ -79,10 +90,14 @@ namespace GameLogic
             EndLayers();
         }
 
-        /// <summary>收起。<paramref name="cut"/> 为中途打断，连还在播的声音一起停。重复调用无效。</summary>
+        /// <summary>收起。<paramref name="cut"/> 为中途打断，连还在播的声音一起停，画面还没备好时也停。重复调用无效。</summary>
         internal void EndUnlock(bool cut)
         {
-            if (IsDestroyed || !Unlocking)
+            if (IsDestroyed)
+                return;
+            if (cut)
+                StopSounds();
+            if (!Unlocking)
                 return;
             m_unlockHome = null;
             m_unlockStars = null;
@@ -92,8 +107,6 @@ namespace GameLogic
             m_textGiftCaption.rectTransform.anchoredPosition = m_unlockRest.Caption;
             m_textGiftCaption.rectTransform.localScale = Vector3.one;
             m_textGiftCaption.color = m_unlockRest.Ink;
-            if (cut)
-                StopSounds();
             gameObject.SetActive(false);
         }
 
@@ -175,7 +188,12 @@ namespace GameLogic
         private void DrawUnlockCaption(MergeAssistRevealPlan plan, float t, int target, float opacity)
         {
             float label = Smooth(0.16f, 0.39f, t) * opacity;
-            m_textGiftCaption.text = t < plan.Times.CaptionSwap ? G.R(TEXT_UNLOCKED) : G.R(TEXT_COLLECT, target);
+            int caption = t < plan.Times.CaptionSwap ? TEXT_UNLOCKED : TEXT_COLLECT;
+            if (m_unlockCaption != caption)
+            {
+                m_unlockCaption = caption;
+                m_textGiftCaption.text = caption == TEXT_UNLOCKED ? G.R(caption) : G.R(caption, target);
+            }
             var ink = s_unlockInk;
             ink.a = label;
             m_textGiftCaption.color = ink;

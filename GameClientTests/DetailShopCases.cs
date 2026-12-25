@@ -739,13 +739,13 @@ internal static class DetailShopCases
     /// </summary>
     private static void DetailBuyBlockedBySubmitIsNotDirect()
     {
-        static void ExpectBlocked(Board board, int piece, string what)
+        static void ExpectBlocked(Board board, int piece, string what, bool tells = false)
         {
             Check.True(Card(board, piece, what).OnSale, $"{what}：链卡在售");
             int submitted = board.Session.Submitted.Count, tips = board.View.Tips.Count;
             Check.True(!board.Logic.BuyDetailPiece(piece, out var rejection), $"{what}：未接受");
-            Check.Equal((submitted, tips, MergeRejection.None), (board.Session.Submitted.Count, board.View.Tips.Count, rejection),
-                $"{what}：不提交、不提示、没有原因");
+            Check.Equal((submitted, tips + (tells ? 1 : 0), MergeRejection.None),
+                (board.Session.Submitted.Count, board.View.Tips.Count, rejection), $"{what}：不提交、只在会话不能提交时提示、没有原因");
             Check.Equal(0, DepotFlights(board).Length, $"{what}：不起飞");
         }
 
@@ -766,7 +766,7 @@ internal static class DetailShopCases
         piece = board.View.Data.ShelfSlots[0].Piece;
         Open(board, piece);
         board.Session.CanSubmit = false;
-        ExpectBlocked(board, piece, "不可提交");
+        ExpectBlocked(board, piece, "不可提交", tells: true);
         board.Session.CanSubmit = true;
         ExpectShopBuyIsNotDirect(board, "不可提交拦下后");
     }

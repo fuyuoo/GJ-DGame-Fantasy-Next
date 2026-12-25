@@ -50,7 +50,7 @@ namespace GameLogic
         IMergeQuery Project();
         /// <summary>
         /// 会话现在能提交时，把指令交给玩法核心结算并返回 true：<paramref name="rejection"/> 是核心给出的拒绝原因，
-        /// 接受时为 <see cref="MergeRejection.None"/>；接受后发 OnMergeBoardCommitted（联机会话随后另发 OnMergeBoardChanged）。
+        /// 接受时为 <see cref="MergeRejection.None"/>；接受后只发一次 OnMergeBoardCommitted。
         /// 会话现在不能提交时不结算、不发事件，返回 false。返回值不表示指令被接受。
         /// </summary>
         bool TrySubmit(MergeCommand command, out MergeRejection rejection);

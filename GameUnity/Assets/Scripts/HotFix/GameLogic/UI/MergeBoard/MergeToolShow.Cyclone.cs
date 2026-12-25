@@ -80,8 +80,8 @@ namespace GameLogic
             float spin = (age - wind.Begin) * 14, scale = Out(Step(wind.Begin, wind.Grown, t)) * (1 - Step(wind.FoldBegin, wind.FoldEnd, t));
             if (scale > 0)
                 DrawCycloneFunnel(center, spin, scale, age);
-            foreach (var item in wind.Items)
-                DrawCycloneItem(item, center, t);
+            for (int i = 0; i < wind.Items.Count; i++)
+                DrawCycloneItem(wind.Items[i], center, t);
             if (scale > 0)
             {
                 // 蝴蝶和造型机隔着风心绕转。

@@ -82,6 +82,7 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolButterflyPlan.cs" Link="Client/MergeToolButterflyPlan.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolSweep.cs" Link="Client/MergeToolSweep.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeOrderReveal.cs" Link="Client/MergeOrderReveal.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeOrderReorder.cs" Link="Client/MergeOrderReorder.cs" />
     <Compile Include="../GameUnity/Assets/Tests/PlayMode/MergeToolSampleData.cs" Link="MergeToolSampleData.cs" />
     <!-- 玩家文案的词法扫描与 Editor 测试是同一份。 -->
     <Compile Include="../GameUnity/Assets/Editor/Tests/PlayerTextScanner.cs" Link="PlayerTextScanner.cs" />

@@ -62,14 +62,16 @@ namespace GameLogic
             EndLayers();
         }
 
-        /// <summary>当场收掉画面和声音（跳到终态）。</summary>
+        /// <summary>跳到终态：当场收掉取出的画面，并停掉发奖、教学和取出起的全部声音，画面已经收起、声音还没放完的也停。</summary>
         internal void CutTakes()
         {
-            if (IsDestroyed || !m_takes.Active && !m_takesShown)
+            if (IsDestroyed)
+                return;
+            StopSounds();
+            if (!m_takes.Active && !m_takesShown)
                 return;
             m_takesShown = true;
             HideTakes();
-            StopSounds();
         }
 
         private void HideTakes()

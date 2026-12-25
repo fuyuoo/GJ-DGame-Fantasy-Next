@@ -279,9 +279,10 @@ internal static partial class BoardGuideCases
         Discard(used);
         Check.True(!Has(usedStorage, MergeGuideFact.TaughtButterfly), "没同步的使用撤回");
         AssertButterflyDemo(used, 0, 1, "撤回后接着示范");
-        used.Session.PendingCount = 0;
         used.Logic.Tap(0);
         used.View.CompleteAll();
+        used.Session.PendingCount = 0;
+        used.Logic.OnBoardChanged(used.Session);
         Discard(used);
         Check.True(Has(usedStorage, MergeGuideFact.TaughtButterfly), "已同步的使用不撤回");
 
