@@ -245,6 +245,37 @@ public sealed partial class OfflineMergeBoardTests
         static MergeOrder Order(int id, int piece) => new MergeOrder(id, new[] { new PieceCount(piece, 1) }, Array.Empty<RewardEntry>());
     }
 
+    /// <summary>蝴蝶发夹的四种效果各用一次：松手即提交并锁住整盘，还没显示结果；播完解锁，棋盘与逻辑一致。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlayReachesTheButterflyResult() => Run(ButterflyPlaySteps());
+
+    private static IEnumerator ButterflyPlaySteps()
+    {
+        foreach (var (target, effect) in new[]
+        {
+            (BUTTERFLY_MATERIAL, MergeToolEffect.Butterfly), (BUTTERFLY_OTHER, MergeToolEffect.TwinButterfly),
+            (BUTTERFLY_STYLER, MergeToolEffect.ButterflyWind), (BUTTERFLY_MAGNET, MergeToolEffect.ButterflyMagnet)
+        })
+            yield return OnPointerBoard(session => Use(session, target, effect), ArrangeButterflyBoard);
+
+        static IEnumerator Use(IMergeBoardSession session, int target, MergeToolEffect effect)
+        {
+            var board = IntroBoard();
+            var plan = MergeTools.PlanButterfly(session.Rules, session.State, BUTTERFLY, target);
+            Assert.That(plan.Effect, Is.EqualTo(effect));
+            var pointer = ScreenPointer.Press(CellCenter(BUTTERFLY), Find($"MergeCell{BUTTERFLY}"));
+            pointer.MoveTo(CellCenter(target));
+            pointer.Release();
+
+            Assert.That(session.State.Cells[BUTTERFLY], Is.Not.EqualTo(BUTTERFLY_PIECE), $"{effect}：松手用掉");
+            foreach (var fill in plan.Fills)
+                Assert.That(session.State.Cells[fill.Target], Is.EqualTo(fill.PieceId), $"{effect}：补上的棋子");
+            Assert.That(board.Idle || BoardShows(session.State), Is.False, $"{effect}：整盘锁定，还没显示最终结果");
+            yield return WaitFor(() => board.Idle, $"{effect}：播完解锁", 10);
+            AssertBoard(session.State);
+        }
+    }
+
     /// <summary>
     /// 龙卷用掉后：棋子拿不起来，背包、商城打不开，棋盘还没到最终结果；播完后解锁并显示结果。
     /// 接着用双磁铁，播放中切后台：当场解锁、显示结果。没有同款的磁铁退回原格。
