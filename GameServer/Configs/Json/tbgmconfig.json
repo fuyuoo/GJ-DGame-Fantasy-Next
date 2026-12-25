@@ -88,5 +88,55 @@
     "ExecuteDirectly": false,
     "ExecuteClose": true,
     "AssConfig": 0
+  },
+  {
+    "GmID": 10,
+    "GmDesc": "二合：放造型机",
+    "GmOrder": "merge_put",
+    "OrderID": 1601,
+    "Num": 0,
+    "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  },
+  {
+    "GmID": 11,
+    "GmDesc": "二合：放蝴蝶发夹",
+    "GmOrder": "merge_put",
+    "OrderID": 1602,
+    "Num": 0,
+    "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  },
+  {
+    "GmID": 12,
+    "GmDesc": "二合：放爱心磁铁",
+    "GmOrder": "merge_put",
+    "OrderID": 1603,
+    "Num": 0,
+    "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  },
+  {
+    "GmID": 14,
+    "GmDesc": "二合：放 6 级卫衣",
+    "GmOrder": "merge_put",
+    "OrderID": 306,
+    "Num": 0,
+    "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  },
+  {
+    "GmID": 15,
+    "GmDesc": "二合：应援加 4 星",
+    "GmOrder": "merge_assist",
+    "OrderID": 4,
+    "Num": 0,
+    "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
   }
 ]

@@ -89,7 +89,7 @@ public sealed partial class MergeToolConfig : Luban.BeanBase
     /// </summary>
     public float StackHoldSeconds;
     /// <summary>
-    /// 道具表现的动画速度（倍，正数）：只作用于单风、双风，以及磁力龙卷起风之后；单磁铁、双磁铁和龙卷起风前的吸合不受影响
+    /// 道具表现的动画速度（倍，正数）：只作用于单风、双风，磁力龙卷起风之后，以及蝶舞旋风（蝶加造型机）旋风出现之后；单磁铁、双磁铁、龙卷起风前的吸合和其他蝴蝶用法不受影响
     /// </summary>
     public float ShowSpeed;
     /// <summary>
