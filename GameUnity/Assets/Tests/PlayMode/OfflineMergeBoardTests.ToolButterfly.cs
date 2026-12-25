@@ -283,6 +283,79 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>三档屏幕各播一次双蝶：压暗从屏幕顶铺到棋盘上沿、左右到边，目标订单卡完整露出；播完照常。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlayButterflyFillsEveryScreen()
+    {
+        return Run(Screens());
+
+        static IEnumerator Screens()
+        {
+            yield return LoadLogin();
+            yield return OnEveryScreen("tool-butterfly-play", target =>
+                OnPointerBoard(session => Play(session, target), (production, tables) => ArrangeButterflySample(production, tables, false)));
+        }
+
+        static IEnumerator Play(IMergeBoardSession session, RenderTexture target)
+        {
+            yield return WaitForWarm();
+            UseSampleButterfly(session, MergeToolSampleData.TwinButterflyEvents);
+            var camera = Find("m_gridBoard").GetComponentInParent<GraphicRaycaster>().eventCamera;
+            float start = Time.time;
+            foreach (float at in new[] { 0.3f, 1.4f, 2.2f, 2.9f, 3.2f })
+            {
+                while (Time.time - start < at)
+                    yield return null;
+                Rect veil = ScreenRect(Find("m_imgToolVeil"), camera), board = ScreenRect(Find("m_gridBoard"), camera);
+                Assert.That(veil.xMin <= 0 && veil.xMax >= target.width && veil.yMax >= target.height, Is.True, $"{target.name}：压暗 {veil} 铺到屏幕边");
+                Assert.That(veil.yMin, Is.LessThan(board.yMax + board.width / 7), $"{target.name}：压暗 {veil} 接到棋盘 {board} 上沿");
+                if (at > 1)
+                {
+                    var card = ScreenRect(Find("MergeOrder1"), camera);
+                    Assert.That(card.xMin >= -1 && card.xMax <= target.width + 1, Is.True, $"{target.name}：订单卡 {card} 完整露出");
+                }
+                yield return CaptureTarget(target, FormattableString.Invariant($"{target.name}-{at:0.0}"));
+            }
+            yield return WaitForIdle();
+            AssertBoard(session.State);
+            yield return new WaitForSeconds(0.8f);
+            yield return CaptureTarget(target, $"{target.name}-after");
+        }
+    }
+
+    /// <summary>蝶加磁铁：合体后到起飞前，磁铁画在蝴蝶前面；飞起来以后在后面，播完还原。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlayCarriesTheMagnetInFrontUntilTakeOff()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return OnToolSampleBoard("butterfly-carry", production => ButterflySampleRules(production, true), (session, _) => Carry(session));
+        }
+
+        static IEnumerator Carry(IMergeBoardSession session)
+        {
+            const float joined = 0.43f, takeOff = 0.72f;
+            var board = IntroBoard();
+            yield return WaitForWarm();
+            UseSampleButterfly(session, MergeToolSampleData.ButterflyMagnetEvents);
+            Transform tool = Find("m_rectToolMovers").transform, wings = Find("m_rectToolWings").transform;
+            bool InFront() => tool.GetSiblingIndex() > wings.GetSiblingIndex();
+            for (float start = Time.time; !board.Idle;)
+            {
+                float age = Time.time - start;
+                if (age < joined || age > takeOff + BUTTERFLY_SLACK + Time.deltaTime)
+                    Assert.That(InFront(), Is.False, $"第 {age:0.00} 秒：磁铁在蝴蝶后面");
+                else if (age > joined + BUTTERFLY_SLACK + Time.deltaTime && age < takeOff)
+                    Assert.That(InFront(), Is.True, $"第 {age:0.00} 秒：磁铁在蝴蝶前面");
+                yield return null;
+            }
+            Assert.That(InFront(), Is.False, "播完还原");
+        }
+    }
+
     /// <summary>双蝶、蝶加磁铁播到一半关页：表现节点、补间和声音一起释放，不报错；重开后照常。</summary>
     [UnityTest]
     public IEnumerator ToolPlayButterflyReleasesWhenClosed()

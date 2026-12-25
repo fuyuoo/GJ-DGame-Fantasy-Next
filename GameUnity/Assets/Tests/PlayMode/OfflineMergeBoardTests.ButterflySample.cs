@@ -44,6 +44,12 @@ public sealed partial class OfflineMergeBoardTests
     private static MergeRules ButterflySampleRules(MergeRules production, bool magnet)
     {
         var tables = ControlledTables(production, "butterfly-sample");
+        ArrangeButterflySample(production, tables, magnet);
+        return MergeRules.FromTables(tables);
+    }
+
+    private static void ArrangeButterflySample(MergeRules production, MergeRuleSources tables, bool magnet)
+    {
         ArrangeCells(production, tables, index =>
         {
             int piece = index switch
@@ -55,7 +61,6 @@ public sealed partial class OfflineMergeBoardTests
             return (piece, piece == 0 ? CellState.Empty : CellState.Normal);
         });
         ArrangeSampleDay(tables, MergeToolSampleData.ButterflyOrders);
-        return MergeRules.FromTables(tables);
     }
 
     /// <summary>播放前后每帧核对：起播前表现、压暗层和飘字都没有露出来；起播第一帧压暗从 0 开始；播完后层次和裁剪还原。</summary>

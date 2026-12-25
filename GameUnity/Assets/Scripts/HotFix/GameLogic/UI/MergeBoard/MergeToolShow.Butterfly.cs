@@ -152,6 +152,8 @@ namespace GameLogic
                 DrawPulls(t);
             else
                 DrawMaterials(t);
+            // 合体后到起飞前，带着的道具画在蝴蝶前面；飞起来以后在后面。
+            CarryInFront(CarriedTool != 0 && t >= plan.Charge + MergeToolButterflyPlan.JOIN_SECONDS && t < plan.Launch);
             if (t < plan.Launch)
                 DrawLaunch(t);
             for (int i = 0; i < plan.Flights.Count; i++)
@@ -160,6 +162,14 @@ namespace GameLogic
                 DrawFill(i, t);
             m_butterflyTime = t;
             EndFrame();
+        }
+
+        // 飞行的棋子和蝴蝶是相邻的两层，换一下先后。
+        private void CarryInFront(bool front)
+        {
+            int movers = m_rectToolMovers.GetSiblingIndex(), wings = m_rectToolWings.GetSiblingIndex();
+            if (movers > wings != front)
+                m_rectToolMovers.SetSiblingIndex(wings);
         }
 
         // 这一帧刚走到 time。

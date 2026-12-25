@@ -176,6 +176,7 @@ namespace GameLogic
             m_warming = false;
             m_rectToolStage.anchoredPosition = m_stageHome;
             m_rectToolStage.localScale = m_stageScale;
+            CarryInFront(false);
             foreach (var eye in m_eyes)
                 eye.Hide();
             m_textToolCombo.gameObject.SetActive(false);
