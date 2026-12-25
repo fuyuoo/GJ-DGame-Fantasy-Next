@@ -132,6 +132,99 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(effects.All(effect => effect.activeSelf), Is.True, "持续可交付时两个特效保持激活");
     }
 
+    // 策划版 board.js 的订单步距和换位时长：最远移动两个卡位。
+    private const float ORDER_PITCH = 373f, TWO_SLOTS_SECONDS = 0.44f;
+
+    /// <summary>
+    /// 排在第三的订单凑齐，换到最前（策划版 <c>prepareOrders</c>、<c>orderHeader</c>）：0.44 秒滑到，画在最上面、一直不透明；
+    /// 被越过的两张离它 0.2 个卡位以内看不见，离开约一个卡位恢复，所以任何时候都没有两张卡叠在一起。
+    /// 滑到位才亮、才响、才抖、才笑，各一次。滑到一半切后台，直接就位，全部不透明，不补播。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ReadyOrderSlidesOverTheOthers() => Run(ReadyOrderSlidesOverTheOthersSteps());
+
+    private static IEnumerator ReadyOrderSlidesOverTheOthersSteps()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var (rules, _, _) = OrderRules(production, extraFirstDayOrder: true);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            yield return WaitForIdle();
+            int piece = rules.Orders[rules.Days[0].OrderIds[2]].Requirements[0].PieceId;
+            var cards = Enumerable.Range(0, 3).Select(i => Find($"MergeOrder{i}")).ToArray();
+            var front = cards[2];
+            float At(GameObject card) => ((RectTransform)card.transform).anchoredPosition.x;
+            float Alpha(GameObject card) => card.GetComponent<CanvasGroup>().alpha;
+            float first = At(cards[0]);
+            using var log = new FeedbackLog();
+            int Chimes() => log.AllSounds.Count(sound => sound.SoundId == 1100398);
+
+            Put(session, piece);
+            float start = Time.time;
+            bool hidden = false;
+            int shots = 0;
+            while (At(front) > first + 0.5f)
+            {
+                float age = Time.time - start;
+                Assert.That(age, Is.LessThan(TWO_SLOTS_SECONDS + Time.deltaTime + 0.05f), "按时滑到");
+                Assert.That(Alpha(front), Is.EqualTo(1f), $"{age:0.000} 秒：前移的卡不透明");
+                Assert.That(front.transform.GetSiblingIndex(), Is.GreaterThan(cards.Take(2).Max(card => card.transform.GetSiblingIndex())), "画在最上面");
+                foreach (var card in cards.Take(2))
+                {
+                    float slots = Mathf.Abs(At(card) - At(front)) / ORDER_PITCH;
+                    if (slots <= 0.2f)
+                    {
+                        hidden = true;
+                        Assert.That(Alpha(card), Is.EqualTo(0f).Within(1e-3f), $"{age:0.000} 秒：{card.name} 叠着时看不见");
+                    }
+                    else if (slots >= 0.96f)
+                        Assert.That(Alpha(card), Is.EqualTo(1f).Within(1e-3f), $"{age:0.000} 秒：{card.name} 离开后恢复");
+                    else
+                        Assert.That(Alpha(card), Is.GreaterThan(0f).And.LessThan(1f), $"{age:0.000} 秒：{card.name} 半透明");
+                }
+                Assert.That(ReadyEffects(front).Any(effect => effect.activeSelf) || Chimes() > 0, Is.False, $"{age:0.000} 秒：没到位不亮、不响");
+                Assert.That(Find(front, "m_rectCard").transform.localScale, Is.EqualTo(Vector3.one), $"{age:0.000} 秒：没到位不抖");
+                if (Shooting)
+                    yield return Capture($"order-reorder-{++shots:00}");
+                else
+                    yield return null;
+            }
+            Assert.That(Shooting || Time.time - start > TWO_SLOTS_SECONDS - Time.deltaTime, Is.True, "没有提前滑到");
+            Assert.That(hidden || Shooting, Is.True, "越过时确实叠过");
+            yield return WatchBecomingDeliverable(front);
+            Assert.That(Chimes(), Is.EqualTo(1), "到位响一声");
+            Assert.That(cards.Select(Alpha), Is.All.EqualTo(1f), "全部恢复");
+            Assert.That(cards.OrderBy(At), Is.EqualTo(new[] { front, cards[0], cards[1] }), "次序");
+
+            // 拿走再凑齐，滑到一半切后台。
+            Remove(session, piece);
+            yield return WaitForPlacement();
+            Put(session, piece);
+            yield return WaitFor(() => cards.Take(2).Any(card => Alpha(card) < 1f), "正在越过", 1);
+            SimulatePause(true);
+            SimulatePause(false);
+            Assert.That(cards.Select(Alpha), Is.All.EqualTo(1f), "切后台后全部不透明");
+            Assert.That(At(front), Is.EqualTo(first).Within(1e-3f), "直接就位");
+            yield return WaitRealtime(0.6f);
+            Assert.That(Chimes(), Is.EqualTo(1), "不补响");
+            Assert.That(ReadyEffects(front).Any(effect => effect.activeSelf), Is.False, "不补亮");
+            yield return Click(Find("m_btnCloseBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            DeleteGmSaves(slot);
+        }
+    }
+
     private static GameObject[] ReadyEffects(GameObject card) =>
         new[] { Find(card, "m_goOrderReadyGlow"), Find(card, "m_goOrderReadyBurst") };
 }
