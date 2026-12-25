@@ -26,8 +26,35 @@ internal static class ToolShowCases
         (nameof(ToolShowTwinButterflyFollowsThePlannerSchedule), ToolShowTwinButterflyFollowsThePlannerSchedule),
         (nameof(ToolShowButterflyMagnetFollowsThePlannerSchedule), ToolShowButterflyMagnetFollowsThePlannerSchedule),
         (nameof(ToolShowSingleButterflyFollowsThePlannerSchedule), ToolShowSingleButterflyFollowsThePlannerSchedule),
-        (nameof(ToolShowButterflyCaptionsStayApart), ToolShowButterflyCaptionsStayApart)
+        (nameof(ToolShowButterflyCaptionsStayApart), ToolShowButterflyCaptionsStayApart),
+        (nameof(ToolShowRevealsTheNearestTargetOrder), ToolShowRevealsTheNearestTargetOrder)
     ];
+
+    /// <summary>
+    /// 视口 1080、卡宽 341、间距 19、第一张在 200，共 8 张：目标都没完整露出时滑到最近的一张，刚好露出；
+    /// 已有一张完整露出就不滑，不管别的目标在哪；滑到头为止。
+    /// </summary>
+    private static void ToolShowRevealsTheNearestTargetOrder()
+    {
+        const float first = 200, pitch = 360, viewport = 1080, card = 341, margin = 9.5f, width = first + 8 * pitch;
+        float? Target(float content, params int[] cards) =>
+            MergeOrderReveal.Target(cards.Select(index => first + index * pitch), content, width, viewport, card, margin);
+
+        Check.Equal(null, Target(0, 0), "第 1 张完整露出");
+        Check.Equal(null, Target(0, 1, 7), "有一张完整露出，另一张在屏幕外");
+        Check.Equal(null, Target(0), "目标不在栏里");
+        // 第 3 张左边在 920，右边露到 1261：左移到右边距。
+        Near(viewport - card - margin - 920, Target(0, 2)!.Value, "右边只露一截");
+        Near(viewport - card - margin - 920, Target(0, 2, 5)!.Value, "两张都没露全，滑到近的");
+        // 第 1 张左边在 -200：右移到左边距。
+        Near(margin - first, Target(-400, 0)!.Value, "左边只露一截");
+        Near(margin - first, Target(-400, 0, 7)!.Value, "左边的更近");
+        // 已滑过 1000：左右各有一张差 300。
+        float[] both = [1000 + margin - 300, 1000 + viewport - card - margin + 300];
+        Near(-700, MergeOrderReveal.Target(both, -1000, 9000, viewport, card, margin)!.Value, "一样近取前一张");
+        Near(viewport - 3000, MergeOrderReveal.Target([first + 7 * pitch], 0, 3000, viewport, card, margin)!.Value, "最后一张滑到头");
+        Check.Equal(null, MergeOrderReveal.Target([0], 0, viewport, viewport, card, margin), "已经在头上，滑不动");
+    }
 
     /// <summary>双蝶补三件：每只错开起飞、停靠和命中，各补各的材料；预期是策划版 <c>butterfly.flights</c>、<c>prod</c> 的取样。</summary>
     private static void ToolShowTwinButterflyFollowsThePlannerSchedule()

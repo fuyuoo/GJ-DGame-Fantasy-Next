@@ -313,6 +313,11 @@ namespace GameLogic
         /// </summary>
         public bool BecameDeliverable;
         /// <summary>
+        /// 刚变为可交付并排到前面，只在这一次重算为真，订单栏据此滑回最前。整段表现途中放行凑齐的订单
+        /// （<see cref="IMergeStageRun.ReleaseOrder"/>）先标 <see cref="BecameDeliverable"/>，结束后重新排序时才标这一项。
+        /// </summary>
+        public bool ComesForward;
+        /// <summary>
         /// 交付刚被本地接受：这张卡在这次重算里第一次锁定（完成动画排队或在播），只在这一次重算为真，订单栏据此让顾客角色从头再笑一次。
         /// 被拒绝、重复点击、打开页面和跳到终态都不标。
         /// </summary>

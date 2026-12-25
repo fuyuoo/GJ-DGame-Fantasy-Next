@@ -711,6 +711,7 @@ namespace GameLogic
                 bool locked = m_queue.IsOrderLocked(index);
                 // 正在播放完成动画的订单留在原来的位置，不能再点。
                 bool deliverable = complete && !locked;
+                bool became = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id);
                 if (deliverable || locked)
                     m_nextDeliverableOrders.Add(order.Id);
                 if (locked)
@@ -725,7 +726,10 @@ namespace GameLogic
                     Rewards = MergeOrders.Rewards(rules, now, order.Id),
                     Entering = m_barOrders != null && !m_barOrders.Contains(order.Id),
                     Deliverable = deliverable,
-                    BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
+                    BecameDeliverable = became,
+                    // 途中放行凑齐的，等不再推迟、重新排序时才算。
+                    ComesForward = !m_queue.DelaysDeliverable &&
+                        (became || deliverable && m_ordersRegistered && m_releasedOrders.Contains(order.Id)),
                     DeliveryAccepted = locked && m_ordersRegistered && !m_lockedOrders.Contains(order.Id),
                     Ready = complete || locked
                 });
