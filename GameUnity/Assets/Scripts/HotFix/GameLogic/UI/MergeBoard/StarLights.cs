@@ -14,7 +14,7 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp }
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Drift }
 
         private Look m_look;
         private Color m_tone, m_light;
@@ -147,13 +147,7 @@ namespace GameLogic
             if (m_stage is Stage.Result or Stage.Toast or Stage.Selfie or Stage.Sign or Stage.Flower or Stage.Campaign
                 or Stage.Fitting or Stage.Bottle)
                 Shade(v, 1350, 2400, Alpha(shade, 0), shade);
-            for (int i = 1; i <= 34; i++)
-            {
-                float x = Seed(i) * 1050 + 32 * Mathf.Sin(m_time + i);
-                float y = Mathf.Repeat(Seed(i + 37) * 2400 + m_time * (50 + i * 3), 2460) - 30;
-                Glow(v, x, y, 18 + 29 * Seed(i + 41), Alpha(sun, .22f));
-                Glow(v, x, y, 6 + 4 * Mathf.Sin(m_time + i), new Color(1, .92f, .79f, .8f), true);
-            }
+            Floating(v);
             if (m_stage is Stage.Chat or Stage.Fan or Stage.Reveal)
             {
                 void Bubble(float x, float y, float half, int side, float opacity)
@@ -223,6 +217,7 @@ namespace GameLogic
                 case Look.Paper: PaperSheet(v); return;
                 case Look.EmptySlot: EmptyFrame(v); return;
                 case Look.Stamp: StampPlate(v); return;
+                case Look.Drift: Floating(v); return;
             }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)
@@ -242,11 +237,7 @@ namespace GameLogic
                     Shade(v, 1820, 2400, night, night);
                 }
                 else Shade(v, 1410, 2400, Alpha(night, 0), night);
-                for (int i = 1; i <= 52; i++)
-                {
-                    float x = 1080 * Seed(i), y = Mathf.Repeat(Seed(i + 17) * 2400 + m_time * 83, 2400);
-                    Glow(v, x, y, 11, Alpha(i % 2 == 0 ? m_light : Color.white, .66f + .3f * Mathf.Sin(m_time + i)));
-                }
+                Floating(v);
                 return;
             }
             if (!m_front)

@@ -442,6 +442,32 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    // 棋盘进演出的转场层，盖住镜头和按钮，在淡入淡出的遮罩下面。图和位置由 StarScheduleUI.Crossing.cs 每次填。
+    public static string Crossing(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_goCrossing");
+            if (preview) return path + " crossing=" + exists;
+            if (!exists)
+            {
+                var flash = nodes.Single(t => t.name == "m_imgStarFlash");
+                var layer = Node(flash.parent, "m_goCrossing", 540, 1200, 1080, 2400);
+                layer.SetSiblingIndex(flash.GetSiblingIndex());
+                Image(layer, "m_imgCrossScene", 540, 1200, 1080, 540, Color.white);
+                foreach (string name in new[] { "m_rimgCrossBoard", "m_rimgCrossBar", "m_rimgCrossStill" })
+                    Node(layer, name, 540, 1200, 1080, 2400).gameObject.AddComponent<RawImage>().raycastTarget = false;
+                layer.gameObject.SetActive(false);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     public static string Campaign(bool preview)
     {
         string[] paths = { UI + "MergeBoardUI.prefab", UI + "StarScheduleUI.prefab" };
@@ -562,6 +588,7 @@ public static class StarScheduleAuthoring
         PresetSign(false);
         Settlement(false);
         SkipPlate(false);
+        Crossing(false);
         AlbumCards(false);
         Entrance(names[1], false);
         Entrance(names[2], true);

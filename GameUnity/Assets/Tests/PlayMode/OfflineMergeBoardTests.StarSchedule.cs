@@ -137,9 +137,11 @@ public sealed partial class OfflineMergeBoardTests
 
         public int Choice(int index) => Row.Choices[index];
 
-        /// <summary>这些按钮整体在安全区内，再取图。</summary>
+        /// <summary>这些按钮整体在安全区内，等镜头淡入完再取图。</summary>
         public IEnumerator Shot(string what, params string[] buttons)
         {
+            if (Shooting && Exists(nameof(StarScheduleUI)))
+                yield return WaitFor(() => FadeColor().a == 0, $"{what}：镜头淡入完", 2);
             foreach (var name in buttons)
                 AssertInSafeArea(Target, name);
             yield return CaptureSettled($"{Target.name}-{what}", target: Target);

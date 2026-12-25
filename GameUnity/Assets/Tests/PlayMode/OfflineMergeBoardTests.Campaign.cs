@@ -76,6 +76,7 @@ public sealed partial class OfflineMergeBoardTests
         shutter.onClick.Invoke();
         Assert.That(session.State.Photos.Count, Is.EqualTo(run.Day), "连点只拍一张");
         Assert.That(session.State.Photos.Last().Choice, Is.EqualTo(run.Choice(selected)), "照片记下所选色号");
+        yield return WaitFor(() => Exists("m_rimgPhotograph"), "淡白后换到结算");
         Assert.That(SignedImage(), Is.EqualTo(preview), "成片就是取景时的大片");
         run.Print = preview;
     }

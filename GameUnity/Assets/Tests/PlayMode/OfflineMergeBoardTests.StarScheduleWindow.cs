@@ -114,7 +114,8 @@ public sealed partial class OfflineMergeBoardTests
                 if (Exists("m_btnStarSkip"))
                     foreach (var text in new[] { "m_textSceneTitle", "m_textSceneCaption" })
                         Assert.That(FrameBox(text).Overlaps(FrameBox("m_rectSkipPlate")), Is.False, $"第 {day} 天 {text}“{Shown(text)}”不压跳过按钮");
-                if (skip || !Exists("m_btnStarSkip"))
+                // 转场演完才露出跳过，那一帧还没画出底框。
+                if (skip || FrameBox("m_rectSkipPlate") == default)
                     return;
                 skip = true;
                 AssertSkipButton($"第 {day} 天");

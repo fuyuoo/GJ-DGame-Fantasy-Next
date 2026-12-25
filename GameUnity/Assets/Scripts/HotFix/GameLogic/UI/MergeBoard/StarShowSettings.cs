@@ -1,0 +1,105 @@
+using System;
+using GameProto;
+using UnityEngine;
+
+namespace GameLogic
+{
+    /// <summary>
+    /// 第 1～4 天演出的动效参数：棋盘进演出的转场、镜头首尾的淡入淡出、花瓣和闪星、主按钮的宽度和呼吸。初值照策划版。
+    /// 画面每帧现读，Play 中在 Inspector 改值立即生效。
+    /// </summary>
+    [CreateAssetMenu(menuName = "DGame/Tween/StarShow", fileName = nameof(StarShowSettings))]
+    public sealed class StarShowSettings : ScriptableObject
+    {
+        public enum FadeCurve { Smooth, Linear, Square }
+
+        /// <summary>镜头首尾的一次纯色遮罩。颜色的不透明度是最浓时的值，时长为 0 时没有。</summary>
+        [Serializable]
+        public struct Fade
+        {
+            public Color Color;
+            public float Seconds;
+            public FadeCurve Curve;
+
+            /// <summary>离换镜头那一刻 <paramref name="away"/> 秒时的遮罩颜色。</summary>
+            public Color At(float away)
+            {
+                float k = Seconds > 0 ? 1 - Mathf.Clamp01(away / Seconds) : 0;
+                var color = Color;
+                color.a *= Curve switch { FadeCurve.Smooth => Mathf.SmoothStep(0, 1, k), FadeCurve.Square => k * k, _ => k };
+                return color;
+            }
+        }
+
+        /// <summary>一个镜头的参数。没有配的镜头没有遮罩和漂浮物，主按钮用 Prefab 的大小、不呼吸。</summary>
+        [Serializable]
+        public sealed class Shot
+        {
+            public MergeScheduleTemplate Template;
+            public MergeShotStage Stage;
+            public Fade In, Out;
+            [Tooltip("点按钮或演满时长以后，再停多久才换镜头")]
+            public float Hold;
+            [Tooltip("花瓣片数、闪星颗数和范围（设计坐标的上边和高度）、柔光点数")]
+            public int Petals, Dust;
+            public float DustTop, DustHeight;
+            public int Motes;
+            [Tooltip("主按钮宽度（设计像素）和呼吸时放大的比例")]
+            public float ButtonWidth, ButtonPulse;
+        }
+
+        /// <summary>一天的转场。时刻从点下日程入口算起。</summary>
+        [Serializable]
+        public sealed class Crossing
+        {
+            public MergeScheduleTemplate Template;
+            [Tooltip("棋盘下滑、顶栏上移和背景放大的起止时刻")]
+            public float From, To;
+            [Tooltip("背景放大到最后的中心高度和宽度（设计坐标）")]
+            public float SceneY, SceneWidth;
+            [Tooltip("背景边放大边淡出，露出下一个镜头")]
+            public bool SceneFades;
+            [Tooltip("棋盘下滑、顶栏上移的距离，至少移出屏幕")]
+            public float BoardDrop, BarRise;
+        }
+
+        [Header("转场")]
+        [Tooltip("第 1 天没有准备镜头，在第一个镜头前加的时长")]
+        [SerializeField] private float m_openSeconds;
+        [Tooltip("棋盘截图叠化的时长")]
+        [SerializeField] private float m_stillSeconds;
+        [SerializeField] private Color m_veil;
+        [SerializeField] private float m_veilFrom, m_veilTo;
+        [SerializeField] private Crossing[] m_crossings;
+        [Header("主按钮")]
+        [SerializeField] private float m_buttonAspect;
+        [SerializeField] private float m_pulseSpeed;
+        [Header("各镜头")]
+        [SerializeField] private Shot m_album;
+        [SerializeField] private Shot[] m_shots;
+
+        public float OpenSeconds => m_openSeconds;
+        public float ButtonAspect => m_buttonAspect;
+        /// <summary>相册页面共用的漂浮物。</summary>
+        public Shot Album => m_album;
+
+        public Shot Of(MergeScheduleTemplate template, MergeShotStage stage) =>
+            Array.Find(m_shots, shot => shot.Template == template && shot.Stage == stage);
+
+        public Crossing CrossingOf(MergeScheduleTemplate template) => Array.Find(m_crossings, crossing => crossing.Template == template);
+
+        /// <summary>转场第 <paramref name="t"/> 秒时棋盘截图的不透明度。</summary>
+        public float Still(float t) => 1 - Mathf.SmoothStep(0, 1, t / m_stillSeconds);
+
+        /// <summary>转场第 <paramref name="t"/> 秒时尾段的遮罩。</summary>
+        public Color Veil(float t)
+        {
+            var color = m_veil;
+            color.a *= Mathf.SmoothStep(0, 1, Mathf.InverseLerp(m_veilFrom, m_veilTo, t));
+            return color;
+        }
+
+        /// <summary>主按钮第 <paramref name="clock"/> 秒时的缩放。</summary>
+        public float Pulse(Shot shot, float clock) => 1 + shot.ButtonPulse * Mathf.Sin(clock * m_pulseSpeed);
+    }
+}

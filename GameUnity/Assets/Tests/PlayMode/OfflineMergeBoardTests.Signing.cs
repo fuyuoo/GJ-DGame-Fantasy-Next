@@ -102,6 +102,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(ink.IsFlower, Is.EqualTo(!run.Full), "整局那档自绘，另两档一键花签");
         if (run.Full)
             Assert.That(ink.Unpack().Select(stroke => stroke.Side), Is.EqualTo(new[] { 0, 0, 1 }), "两笔在左袋、一笔在右袋");
+        yield return WaitFor(() => Exists("m_rimgPhotograph"), "淡白后换到结算");
         Assert.That(SignedImage(), Is.EqualTo(preview), "成片就是取景时的合影");
         run.Print = preview;
     }

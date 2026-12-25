@@ -4,7 +4,7 @@ using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
-    // 见面会的遮罩、花瓣、纪念卡和对白框。坐标、颜色取自策划版 performance.js，单位是 1080 × 2400 设计坐标。
+    // 见面会的遮罩、纪念卡和对白框，花瓣和闪星见 StarLights.Drift.cs。坐标、颜色取自策划版 performance.js，单位是 1080 × 2400 设计坐标。
     public sealed partial class StarLights
     {
         /// <summary>一帧画面里由日程窗口决定的部分。</summary>
@@ -37,7 +37,6 @@ namespace GameLogic
         /// <summary>从 <paramref name="from"/> 到 <paramref name="to"/> 平滑地由 0 变到 1。</summary>
         internal static float Ease(float from, float to, float t) => Mathf.SmoothStep(0, 1, (t - from) / (to - from));
 
-        static float Scatter(int i) => Mathf.Repeat(Mathf.Sin(i * 345.618f + 15) * 4528.14f, 1);
         internal static Color Rgb(int rgb, float alpha = 1) => new((rgb >> 16) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, alpha);
 
         void Terrace(VertexHelper v)
@@ -168,55 +167,6 @@ namespace GameLogic
             Ring(v, 540, y, width, 127, 62, 4, Rgb(0xffefe4, alpha));
             for (int side = -1; side <= 1; side += 2)
                 Glow(v, 540 + side * (width * .5f - 50), y, 14, Rgb(0xe19b75, alpha), true, 4);
-        }
-
-        void Petals(VertexHelper v, int count)
-        {
-            float spread = rectTransform.rect.width / 1080;
-            for (int i = 1; i <= count; i++)
-            {
-                float k = Scatter(61 + i), fall = Mathf.Repeat(12 + Scatter(i) * .99f + m_time * (.048f + .063f * k), 1);
-                float turn = m_time * (1.2f + k) + i * 4;
-                float x = Scatter(i + 49) * 1270 - 180 + 80 * Mathf.Sin(turn * .71f) + 124 * fall, y = 2570 * fall - 90;
-                float size = .36f + k * .86f, flip = .35f + .65f * Mathf.Abs(Mathf.Cos(turn * .64f)), alpha = .5f + .46f * k;
-                float cos = Mathf.Cos(turn), sin = Mathf.Sin(turn);
-                int first = v.currentVertCount;
-                for (int n = 0; n < s_petal.Length; n++)
-                {
-                    var p = s_petal[n];
-                    float px = p.x * flip * size, py = p.y * size;
-                    var color = p.y < 1 ? Color.Lerp(Rgb(0xfff1de), Rgb(0xffb9a7), (p.y + 15) / 16) : Color.Lerp(Rgb(0xffb9a7), Rgb(0xd5666a), p.y / 17);
-                    Vertex(v, 540 + (x - 540) * spread + px * cos - py * sin, y + px * sin + py * cos, Alpha(color, alpha));
-                    if (n > 1) v.AddTriangle(first, first + n - 1, first + n);
-                }
-            }
-        }
-
-        static readonly Vector2[] s_petal =
-            { new(-12, -4), new(-10, -12), new(-4, -17), new(6, -16), new(16, -8), new(15, 2), new(6, 11), new(-9, 18), new(-13, 7) };
-
-        void Dust(VertexHelper v, int count, float from, float height)
-        {
-            for (int i = 1; i <= count; i++)
-                Spark(v, Scatter(i) * 1080 + 22 * Mathf.Sin(m_time + i), from + height * Mathf.Repeat(Scatter(i + 4) - m_time * .043f, 1),
-                    .18f + .5f * Scatter(i + 14), .5f + .45f * Mathf.Sin(2.8f * m_time + i));
-        }
-
-        static void Spark(VertexHelper v, float x, float y, float size, float alpha, float angle = 0)
-        {
-            Glow(v, x, y, 28 * size, Rgb(0xfff1ae, .6f * alpha));
-            var core = Rgb(0xfffbe6, alpha);
-            Vector2 arm = 24 * size * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), waist = 6 * size * new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle));
-            for (int i = 0; i < 4; i++)
-            {
-                int n = v.currentVertCount;
-                Vertex(v, x - waist.x, y - waist.y, core);
-                Vertex(v, x + waist.x, y + waist.y, core);
-                Vertex(v, x + arm.x, y + arm.y, core);
-                v.AddTriangle(n, n + 1, n + 2);
-                arm = new Vector2(-arm.y, arm.x);
-                waist = new Vector2(-waist.y, waist.x);
-            }
         }
 
         const int CORNER = 8;

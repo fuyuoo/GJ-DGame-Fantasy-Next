@@ -1,0 +1,578 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba57e0c909706a7428c99eccd8b87f23, type: 3}
+  m_Name: StarShowSettings
+  m_EditorClassIdentifier: 
+  m_openSeconds: 0.7
+  m_stillSeconds: 0.48
+  m_veil: {r: 1, g: 0.9607843, b: 0.85882354, a: 0.86}
+  m_veilFrom: 0.32
+  m_veilTo: 0.7
+  m_crossings:
+  - Template: 1
+    From: 0.05
+    To: 0.7
+    SceneY: 1226
+    SceneWidth: 5056
+    SceneFades: 0
+    BoardDrop: 1720
+    BarRise: 160
+  - Template: 2
+    From: 0.12
+    To: 0.68
+    SceneY: 674
+    SceneWidth: 3370
+    SceneFades: 1
+    BoardDrop: 1950
+    BarRise: 150
+  - Template: 3
+    From: 0.05
+    To: 0.71
+    SceneY: 1226
+    SceneWidth: 5056
+    SceneFades: 0
+    BoardDrop: 1720
+    BarRise: 160
+  - Template: 4
+    From: 0.06
+    To: 0.7
+    SceneY: 1226
+    SceneWidth: 5056
+    SceneFades: 0
+    BoardDrop: 1720
+    BarRise: 160
+  m_buttonAspect: 0.299
+  m_pulseSpeed: 4
+  m_album:
+    Template: 0
+    Stage: 11
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 26
+    DustTop: 0
+    DustHeight: 2400
+    Motes: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+  m_shots:
+  - Template: 1
+    Stage: 1
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.85882354, a: 1}
+      Seconds: 0.31
+      Curve: 0
+    Out:
+      Color: {r: 0.09411765, g: 0.05490196, b: 0.1882353, a: 1}
+      Seconds: 0.37
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 19
+    DustTop: 86
+    DustHeight: 491
+    Motes: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 1
+    Stage: 3
+    In:
+      Color: {r: 0.09411765, g: 0.05490196, b: 0.1882353, a: 1}
+      Seconds: 0.4
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 723
+    ButtonPulse: 0.019
+  - Template: 1
+    Stage: 4
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.9647059, b: 0.98039216, a: 1}
+      Seconds: 0.38
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 1
+    Stage: 6
+    In:
+      Color: {r: 1, g: 0.9647059, b: 0.98039216, a: 1}
+      Seconds: 0.2
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 1
+    Stage: 7
+    In:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 1
+    Stage: 8
+    In:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 1
+    Stage: 9
+    In:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Out:
+      Color: {r: 1, g: 0.94509804, b: 0.9882353, a: 1}
+      Seconds: 0.32
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 1
+    Stage: 10
+    In:
+      Color: {r: 1, g: 0.94509804, b: 0.9882353, a: 1}
+      Seconds: 0.28
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.25
+      Curve: 0
+    Hold: 0.21
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 661
+    ButtonPulse: 0.016
+  - Template: 1
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 33
+    DustTop: 0
+    DustHeight: 2400
+    Motes: 0
+    ButtonWidth: 701
+    ButtonPulse: 0.014
+  - Template: 2
+    Stage: 21
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 2
+    Stage: 22
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.85882354, a: 0.84}
+      Seconds: 0.38
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 15
+    Dust: 11
+    DustTop: 65
+    DustHeight: 2042
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 2
+    Stage: 23
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.972549, b: 0.89411765, a: 1}
+      Seconds: 0.23
+      Curve: 0
+    Hold: 0
+    Petals: 15
+    Dust: 11
+    DustTop: 65
+    DustHeight: 2042
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 2
+    Stage: 24
+    In:
+      Color: {r: 1, g: 0.972549, b: 0.89411765, a: 1}
+      Seconds: 0.39
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 17
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 706
+    ButtonPulse: 0.017
+  - Template: 2
+    Stage: 25
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 17
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 2
+    Stage: 26
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.18
+      Curve: 0
+    Hold: 0.1
+    Petals: 17
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 2
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 34
+    Dust: 19
+    DustTop: 0
+    DustHeight: 2200
+    Motes: 0
+    ButtonWidth: 711
+    ButtonPulse: 0.012
+  - Template: 3
+    Stage: 32
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.85882354, a: 1}
+      Seconds: 0.36
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.9529412, b: 0.89411765, a: 1}
+      Seconds: 0.33
+      Curve: 0
+    Hold: 0
+    Petals: 13
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 3
+    Stage: 33
+    In:
+      Color: {r: 1, g: 0.9529412, b: 0.89411765, a: 1}
+      Seconds: 0.36
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 657
+    ButtonPulse: 0.015
+  - Template: 3
+    Stage: 34
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 0.9254902, a: 1}
+      Seconds: 0.42
+      Curve: 0
+    Hold: 0.44
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 684
+    ButtonPulse: 0.013
+  - Template: 3
+    Stage: 35
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 3
+    Stage: 36
+    In:
+      Color: {r: 1, g: 0.95686275, b: 0.9254902, a: 1}
+      Seconds: 0.44
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.21
+      Curve: 0
+    Hold: 0.22
+    Petals: 14
+    Dust: 29
+    DustTop: 0
+    DustHeight: 2350
+    Motes: 0
+    ButtonWidth: 653
+    ButtonPulse: 0.016
+  - Template: 3
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 36
+    Dust: 25
+    DustTop: 0
+    DustHeight: 2300
+    Motes: 0
+    ButtonWidth: 717
+    ButtonPulse: 0.014
+  - Template: 4
+    Stage: 42
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.8666667, a: 1}
+      Seconds: 0.35
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.94509804, b: 0.8745098, a: 1}
+      Seconds: 0.34
+      Curve: 1
+    Hold: 0
+    Petals: 12
+    Dust: 13
+    DustTop: 0
+    DustHeight: 2210
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 4
+    Stage: 43
+    In:
+      Color: {r: 1, g: 0.94509804, b: 0.8745098, a: 1}
+      Seconds: 0.34
+      Curve: 1
+    Out:
+      Color: {r: 0.92941177, g: 1, b: 1, a: 1}
+      Seconds: 0.43
+      Curve: 1
+    Hold: 0.51
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    ButtonWidth: 735
+    ButtonPulse: 0.011
+  - Template: 4
+    Stage: 44
+    In:
+      Color: {r: 0.92941177, g: 1, b: 1, a: 1}
+      Seconds: 0.43
+      Curve: 1
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 10
+    Dust: 16
+    DustTop: 60
+    DustHeight: 1840
+    Motes: 11
+    ButtonWidth: 670
+    ButtonPulse: 0.014
+  - Template: 4
+    Stage: 45
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.9764706, b: 0.9254902, a: 1}
+      Seconds: 0.52
+      Curve: 0
+    Hold: 0
+    Petals: 10
+    Dust: 16
+    DustTop: 60
+    DustHeight: 1840
+    Motes: 11
+    ButtonWidth: 0
+    ButtonPulse: 0
+  - Template: 4
+    Stage: 46
+    In:
+      Color: {r: 1, g: 0.9764706, b: 0.9254902, a: 1}
+      Seconds: 0.55
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.24
+      Curve: 0
+    Hold: 0.21
+    Petals: 0
+    Dust: 36
+    DustTop: 90
+    DustHeight: 2300
+    Motes: 11
+    ButtonWidth: 745
+    ButtonPulse: 0.013
+  - Template: 4
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Hold: 0
+    Petals: 32
+    Dust: 32
+    DustTop: 0
+    DustHeight: 2400
+    Motes: 0
+    ButtonWidth: 699
+    ButtonPulse: 0.013

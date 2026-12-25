@@ -29,7 +29,6 @@ namespace GameLogic
             (MergeScheduleTemplate.Concert, Stage.Intro) => (239, 111),
             (MergeScheduleTemplate.Concert, Stage.Camera) => (213, 57),
             (MergeScheduleTemplate.Concert, Stage.Result) => (235, 106),
-            (MergeScheduleTemplate.Toast, Stage.Closet) => (760, TITLE_SIZE),
             (MergeScheduleTemplate.Toast, Stage.Cafe) => (619, 119),
             (MergeScheduleTemplate.Toast, Stage.Toast) => (424, 65),
             (MergeScheduleTemplate.Toast, Stage.Result) => (246, 90),

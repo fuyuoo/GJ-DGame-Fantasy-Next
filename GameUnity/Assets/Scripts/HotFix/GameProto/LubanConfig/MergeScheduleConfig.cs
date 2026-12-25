@@ -35,8 +35,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         Template = (MergeScheduleTemplate)_buf.ReadInt();
         EntryTextId = _buf.ReadInt();
         EntryTextId_Ref = null;
-        PreparedTextId = _buf.ReadInt();
-        PreparedTextId_Ref = null;
         StampTextId = _buf.ReadInt();
         StampTextId_Ref = null;
         SuccessTextId = _buf.ReadInt();
@@ -124,11 +122,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// </summary>
     public int EntryTextId;
     public TextConfig EntryTextId_Ref;
-    /// <summary>
-    /// 准备就绪
-    /// </summary>
-    public int PreparedTextId;
-    public TextConfig PreparedTextId_Ref;
     /// <summary>
     /// 照片印章
     /// </summary>
@@ -241,7 +234,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         foreach (var _v in Tunes) { Tunes_Ref.Add(tables.TbSoundConfig.GetOrDefaultNoStatic(_v)); }
 
         EntryTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(EntryTextId);
-        PreparedTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreparedTextId);
         StampTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(StampTextId);
         SuccessTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(SuccessTextId);
         PrizeTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PrizeTitleTextId);
@@ -268,7 +260,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.Tunes = Tunes == null ? null : new System.Collections.Generic.List<int>(Tunes);
         other.Template = Template;
         other.EntryTextId = EntryTextId;
-        other.PreparedTextId = PreparedTextId;
         other.StampTextId = StampTextId;
         other.SuccessTextId = SuccessTextId;
         other.PrizeTitleTextId = PrizeTitleTextId;
@@ -329,7 +320,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "Tunes:" + Luban.StringUtil.CollectionToString(Tunes) + ","
         + "Template:" + Template + ","
         + "EntryTextId:" + EntryTextId + ","
-        + "PreparedTextId:" + PreparedTextId + ","
         + "StampTextId:" + StampTextId + ","
         + "SuccessTextId:" + SuccessTextId + ","
         + "PrizeTitleTextId:" + PrizeTitleTextId + ","

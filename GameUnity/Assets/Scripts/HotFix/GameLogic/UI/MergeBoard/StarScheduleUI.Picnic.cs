@@ -104,12 +104,8 @@ namespace GameLogic
             }
             switch (m_stage)
             {
-                case Stage.Closet:
-                    m_textSceneTitle.text = G.R(m_row.PreparedTextId);
-                    break;
                 case Stage.Cafe:
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
-                    m_flash = .16f;
                     break;
                 case Stage.Chat:
                     Place(m_textSceneTitle, 439, 451, 48);
@@ -117,7 +113,6 @@ namespace GameLogic
                     break;
                 case Stage.Toast:
                     Place(m_textSceneCaption, 540, 546, 112);
-                    m_flash = .18f;
                     break;
             }
         }
@@ -127,11 +122,8 @@ namespace GameLogic
             bool chat = m_stage == Stage.Chat;
             m_textSceneTitle.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - .4f) / .37f)) : new Color(1, .98f, .88f);
             m_textSceneCaption.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - 1.97f) / .37f)) : new Color(1, .98f, .88f);
-            if (m_stage == Stage.Closet)
-            {
-                FrameImage(m_imgScene, 540, 1200, 1600 + q * 140);
-                return;
-            }
+            // 转场时衣帽间淡出，露出下面的咖啡馆。
+            if (m_stage == Stage.Closet) return;
             if (chat || m_stage == Stage.Cafe)
             {
                 float z = Mathf.SmoothStep(0, 1, (t + (chat ? m_chatLead : 0)) / 1.8f);

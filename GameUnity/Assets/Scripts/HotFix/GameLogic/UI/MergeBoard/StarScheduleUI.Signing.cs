@@ -29,12 +29,7 @@ namespace GameLogic
             m_textSceneTitle.color = m_textSceneCaption.color = new Color(1, .98f, .88f);
             switch (m_stage)
             {
-                case Stage.Terrace:
-                    m_textSceneTitle.text = G.R(m_row.TitleTextId);
-                    m_textSceneCaption.text = G.R(m_row.PreparedTextId);
-                    break;
                 case Stage.Fan:
-                    m_flash = .16f;
                     Place(m_textSceneTitle, 640, 251, 49);
                     m_textSceneCaption.rectTransform.anchoredPosition = new Vector2(-115, 764);
                     ShowYesterday();
@@ -42,6 +37,7 @@ namespace GameLogic
                 case Stage.Sign:
                 case Stage.Flower:
                     OpenPad(Color.white, TEXT_OUTSIDE_POCKET);
+                    m_pad.raycastTarget = true;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 874;
                     m_hintExpires = 0;
                     if (m_stage == Stage.Flower)
@@ -122,9 +118,6 @@ namespace GameLogic
         {
             switch (m_stage)
             {
-                case Stage.Terrace:
-                    FrameImage(m_imgScene, 540, 1200, 4860 + 240 * q);
-                    break;
                 case Stage.Fan:
                     FrameImage(m_imgCast, 540 - 7*q, 1222 + 57*q, 1228 + 37*q);
                     if (t > 1.55f && m_imgPrint.gameObject.activeSelf) m_imgPrint.gameObject.SetActive(false);
@@ -166,12 +159,13 @@ namespace GameLogic
             m_textStarAction.text = ShotText(shot.ActionTextId);
             m_btnStarAlt.gameObject.SetActive(ink != null);
             m_textStarAlt.text = ShotText(shot.AltTextId);
+            StyleShot();
         }
 
         void SignOrPose()
         {
             if (m_pad.Writing) { SigningHint(StarSigningPad.TEXT_LIFT_PEN); return; }
-            if (m_ink != null) Enter(Stage.Selfie);
+            if (m_ink != null) LeaveTo(Stage.Selfie);
             else if (IsFanMeeting) SignForMe();
             else Enter(Stage.Flower);
         }

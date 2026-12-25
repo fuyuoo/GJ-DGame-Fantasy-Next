@@ -34,12 +34,6 @@ namespace GameLogic
             }
             switch (m_stage)
             {
-                case Stage.Shop:
-                    m_textSceneTitle.text = G.R(m_row.PreparedTextId);
-                    break;
-                case Stage.Reveal:
-                    m_flash = .19f;
-                    break;
                 case Stage.Fitting:
                     if (m_mirror == null)
                     {
@@ -61,7 +55,6 @@ namespace GameLogic
                     m_rimgSelfie.texture = m_preview;
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
                     m_btnShutter.gameObject.SetActive(true);
-                    m_flash = .18f;
                     break;
             }
         }
@@ -90,7 +83,6 @@ namespace GameLogic
         {
             switch (m_stage)
             {
-                case Stage.Shop: FrameImage(m_imgScene, 540, 1200, 4800 + 180 * progress); break;
                 case Stage.Reveal:
                     FrameImage(m_imgScene, 546 - 16*progress, 1194 + 53*progress, 1114 + 78*progress);
                     bool talking = t >= StarLights.REVEAL_TALK;
