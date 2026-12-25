@@ -390,6 +390,24 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(cut, Is.Empty, "领取关窗后听不到领取音效的日子");
     }
 
+    /// <summary>第 1～4 天的棋盘都放当天的大厅曲（#626）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleBoardPlaysTheLobbyMusic() => Run(LobbyMusicSteps());
+
+    private static IEnumerator LobbyMusicSteps()
+    {
+        yield return LoadLogin();
+        for (int day = 1; day <= 4; day++)
+        {
+            int today = day;
+            yield return OnStarBoard(null, session => FastForwardTo(session, today, ForwardStop.DayStart), session =>
+            {
+                int lobby = TbMergeScheduleConfig.GetOrDefault(session.Rules.Schedules[today].Id).LobbyMusic;
+                return WaitFor(() => PlayingClip(lobby), $"第 {today} 天棋盘放大厅曲 {lobby}");
+            });
+        }
+    }
+
     /// <summary>重进待领取的结算、从相册回到结算，都不再响闪光声和领奖声；六天一致（#562 评审 c2）。</summary>
     [UnityTest]
     public IEnumerator StarScheduleReopenedSettlementIsQuiet() => Run(QuietSettlementSteps());
