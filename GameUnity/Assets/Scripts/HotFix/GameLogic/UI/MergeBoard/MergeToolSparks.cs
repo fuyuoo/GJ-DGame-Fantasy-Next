@@ -1,4 +1,5 @@
 using UnityEngine;
+using static GameLogic.MergeToolShow;
 
 namespace GameLogic
 {
@@ -9,15 +10,13 @@ namespace GameLogic
     public sealed class MergeToolSparks : MonoBehaviour
     {
         /// <summary>一次迸发的秒数，照策划版 <c>burst</c>。</summary>
-        internal const float BURST_SECONDS = 0.61f;
+        private const float BURST_SECONDS = 0.61f;
 
         // 环形小图里线的半径占画布一半的比例。
         private const float RING_FILL = 0.88f;
         private const float CELL = MergeToolWindPlan.CELL;
 
-        private static readonly Color32 s_white = new(255, 255, 255, 255);
         private static readonly Color32 s_cream = new(255, 251, 226, 255);
-        private static readonly Color32 s_gold = new(255, 208, 40, 255);
 
         [SerializeField] private ParticleSystem m_glow;
         [SerializeField] private ParticleSystem m_flash;
@@ -29,6 +28,8 @@ namespace GameLogic
         [SerializeField] private ParticleSystem m_twinkle;
 
         private ParticleSystem[] m_all;
+        // 各系统的粒子上限相同，共用一份。
+        private ParticleSystem.Particle[] m_particles;
 
         private ParticleSystem[] All => m_all ??= new[] { m_glow, m_flash, m_ring, m_innerRing, m_star, m_streak, m_confetti, m_twinkle };
 
@@ -44,15 +45,15 @@ namespace GameLogic
             }
         }
 
-        /// <summary>在一点迸发：柔光、两圈光环和向外飞的星、短线、纸片。<paramref name="big"/> 是撞击用的大号。</summary>
-        internal void Burst(float x, float y, Color32 color, bool big, int seed)
+        /// <summary>在一点迸发：柔光、两圈光环和向外飞的星、短线、纸片。<paramref name="big"/> 是撞击用的大号，<paramref name="speed"/> 是动画速度。</summary>
+        internal void Burst(float x, float y, Color32 color, bool big, int seed, float speed = 1)
         {
-            float scale = big ? 1.95f : 1f, unit = scale * CELL;
+            float scale = big ? 1.95f : 1f, unit = scale * CELL, seconds = BURST_SECONDS / speed;
             var center = new Vector2(x, y);
-            Emit(m_glow, center, default, 2 * 1.34f * unit, 0, color, BURST_SECONDS);
-            Emit(m_flash, center, default, 2 * 0.8f * unit, 0, s_white, BURST_SECONDS / 3.5f);
-            Emit(m_ring, center, default, 2 * 0.92f * unit / RING_FILL, 0, color, BURST_SECONDS * 0.6f);
-            Emit(m_innerRing, center, default, 2 * 0.89f * unit / RING_FILL, 0, s_white, BURST_SECONDS * 0.6f);
+            Emit(m_glow, center, default, 2 * 1.34f * unit, 0, color, seconds);
+            Emit(m_flash, center, default, 2 * 0.8f * unit, 0, s_white, seconds / 3.5f);
+            Emit(m_ring, center, default, 2 * 0.92f * unit / RING_FILL, 0, color, seconds * 0.6f);
+            Emit(m_innerRing, center, default, 2 * 0.89f * unit / RING_FILL, 0, s_white, seconds * 0.6f);
             int count = big ? 26 : 10;
             for (int i = 0; i < count; i++)
             {
@@ -64,13 +65,13 @@ namespace GameLogic
                 switch (i % 3)
                 {
                     case 0:
-                        Emit(m_star, from, travel, 0.19f * unit * 2.56f, angle, tint, BURST_SECONDS);
+                        Emit(m_star, from, travel, 0.19f * unit * 2.56f, angle, tint, seconds);
                         break;
                     case 1:
-                        Emit(m_streak, from, travel, unit * 0.25f, angle, tint, BURST_SECONDS);
+                        Emit(m_streak, from, travel, unit * 0.25f, angle, tint, seconds);
                         break;
                     default:
-                        Emit(m_confetti, from, travel, unit * 0.13f, angle, tint, BURST_SECONDS);
+                        Emit(m_confetti, from, travel, unit * 0.13f, angle, tint, seconds);
                         break;
                 }
             }
@@ -85,6 +86,27 @@ namespace GameLogic
                 Emit(m_twinkle, new Vector2(x, y), new Vector2(Mathf.Cos(angle), Mathf.Sin(angle) * 0.77f) * distance,
                     114 * (0.26f + 0.54f * MergeToolWindPlan.Random(i + 90)), i, s_white, seconds);
             }
+        }
+
+        /// <summary>把还没散完的迸发都转成金色：磁铁换到下一轮时，上一轮留下的光照策划版变金。</summary>
+        internal void Gild()
+        {
+            foreach (var system in All)
+            {
+                if (system.particleCount == 0)
+                    continue;
+                m_particles ??= new ParticleSystem.Particle[system.main.maxParticles];
+                int count = system.GetParticles(m_particles);
+                for (int i = 0; i < count; i++)
+                {
+                    var color = m_particles[i].startColor;
+                    if (!Same(color, s_white) && !Same(color, s_cream))
+                        m_particles[i].startColor = s_gold;
+                }
+                system.SetParticles(m_particles, count);
+            }
+
+            static bool Same(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b;
         }
 
         /// <summary>停下并清掉全部粒子。</summary>

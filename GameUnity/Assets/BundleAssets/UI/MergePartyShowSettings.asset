@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 94926dcf429699243a7eb9c356bea44f, type: 3}
+  m_Name: MergePartyShowSettings
+  m_EditorClassIdentifier: 
+  m_showSeconds: 0.28
+  m_riseSeconds: 0.45
+  m_riseDistance: 100
+  m_titleSpan: {x: 0.11, y: 0.53}
+  m_infoSpan: {x: 0.35, y: 0.62}
+  m_bankLead: 1.11
+  m_bankSeconds: 0.56
+  m_veilAlpha: 0.53
+  m_veilBankedAlpha: 0.25
+  m_veilSpan: {x: 0.33, y: 1.4}
+  m_triggerSpan: {x: -0.2, y: 0.86}
+  m_jumpHeight: 48
+  m_sinkDepth: 5
+  m_jumpScale: 0.15
+  m_swapScale: 0.2
+  m_landScale: 0.1
+  m_settleSeconds: 0.64
+  m_fadeSeconds: 0.33
+  m_responseSeconds: 0.98
+  m_hideLead: 0.6
+  m_leaveLead: 0.56
+  m_closeMargin: 0.03
+  m_leaveDistance: 207

@@ -1,0 +1,9 @@
+[
+  {
+    "StartDelaySeconds": 0.48,
+    "TotalSeconds": 6.46,
+    "WaveStartSeconds": 2.22,
+    "WaveSeconds": 1.7,
+    "SwapDelaySeconds": 0.28
+  }
+]

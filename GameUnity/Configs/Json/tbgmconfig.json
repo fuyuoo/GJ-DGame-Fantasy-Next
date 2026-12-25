@@ -41,7 +41,7 @@
   },
   {
     "GmID": 5,
-    "GmDesc": "二合：摆当天订单棋子",
+    "GmDesc": "二合：摆在场订单棋子",
     "GmOrder": "merge_put_orders",
     "OrderID": 0,
     "Num": 0,
@@ -76,6 +76,16 @@
     "OrderID": 0,
     "Num": 0,
     "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  },
+  {
+    "GmID": 9,
+    "GmDesc": "二合：应援加星",
+    "GmOrder": "merge_assist",
+    "OrderID": 1,
+    "Num": 0,
+    "ExecuteDirectly": false,
     "ExecuteClose": true,
     "AssConfig": 0
   },

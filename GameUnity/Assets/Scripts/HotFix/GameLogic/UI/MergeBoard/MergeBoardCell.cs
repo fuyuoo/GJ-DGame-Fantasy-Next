@@ -62,7 +62,7 @@ namespace GameLogic
         private const float TWIN_OFFSET = 57f / 148f;
         private const float TWIN_ANGLE = 0.26f * Mathf.Rad2Deg;
         private const float TWIN_SCALE = 0.87f / 1.08f;
-        // 合为一体时右边那台，第一次用到时创建。
+        // 合为一体时右边那台，第一次用到时从模板克隆。
         private Image m_twinPiece;
         // 发射器角标粒子，这一格第一次放发射器时创建。
         private MergeCellEmitterBadge m_emitterBadge;
@@ -531,18 +531,16 @@ namespace GameLogic
         }
 
         /// <summary>拿着的造型机与另一台合为一体：图标变成左右两台；为假时变回一台。</summary>
-        public void ShowTwin(bool twin)
+        /// <param name="template">右边那台的模板（<see cref="MergeToolPreview.TwinPiece"/>），大小与格子里的棋子相同。</param>
+        public void ShowTwin(bool twin, Image template)
         {
             if (m_twinPiece == null)
             {
                 if (!twin)
                     return;
-                m_twinPiece = new GameObject("TwinPiece", typeof(RectTransform)).AddComponent<Image>();
-                m_twinPiece.raycastTarget = false;
-                m_twinPiece.gameObject.layer = m_imgPiece.gameObject.layer;
-                m_twinPiece.transform.SetParent(m_imgPiece.transform.parent, false);
+                m_twinPiece = UnityEngine.Object.Instantiate(template, m_imgPiece.transform.parent, false);
+                m_twinPiece.name = template.name;
                 m_twinPiece.transform.SetSiblingIndex(m_imgPiece.transform.GetSiblingIndex() + 1);
-                m_twinPiece.rectTransform.sizeDelta = m_imgPiece.rectTransform.sizeDelta;
             }
             m_twinPiece.sprite = m_imgPiece.sprite;
             m_twinPiece.gameObject.SetActive(twin);

@@ -65,7 +65,14 @@ namespace DGame.SharedGameplay
         public int[] ShelfPieces { get; } = new int[MergeShopSettings.ShelfSlots];
         public int[] ShelfRemaining { get; } = new int[MergeShopSettings.ShelfSlots];
         public int[] ShelfFirstDiscounts { get; } = new int[MergeShopSettings.ShelfSlots];
+        public int AssistStars { get; set; }
+        public int AssistBoxes { get; set; }
+        public int AssistBoxesToday { get; set; }
 
+        /// <summary>已经触发过升级派对的等级，按触发先后。</summary>
+        public List<int> PartyLevels { get; } = new List<int>();
+
+        IReadOnlyList<int> IMergeQuery.PartyLevels => PartyLevels;
         IReadOnlyList<int> IMergeQuery.ShelfPieces => ShelfPieces;
         IReadOnlyList<int> IMergeQuery.ShelfRemaining => ShelfRemaining;
         IReadOnlyList<int> IMergeQuery.ShelfFirstDiscounts => ShelfFirstDiscounts;
@@ -149,7 +156,10 @@ namespace DGame.SharedGameplay
                 StaminaPriceDay = StaminaPriceDay,
                 ShelfRevision = ShelfRevision,
                 ShelfRefreshPoint = ShelfRefreshPoint,
-                ShelfPaidRefreshes = ShelfPaidRefreshes
+                ShelfPaidRefreshes = ShelfPaidRefreshes,
+                AssistStars = AssistStars,
+                AssistBoxes = AssistBoxes,
+                AssistBoxesToday = AssistBoxesToday
             };
             Array.Copy(ShelfPieces, copy.ShelfPieces, ShelfPieces.Length);
             Array.Copy(ShelfRemaining, copy.ShelfRemaining, ShelfRemaining.Length);
@@ -160,6 +170,7 @@ namespace DGame.SharedGameplay
             for (int i = 0; i < Emitters.Length; i++)
                 copy.Emitters[i] = Emitters[i]?.Clone();
             copy.RewardDepot.AddRange(RewardDepot);
+            copy.PartyLevels.AddRange(PartyLevels);
             return copy;
         }
 
@@ -241,6 +252,12 @@ namespace DGame.SharedGameplay
                     writer.Write(ShelfRemaining[slot]);
                     writer.Write(ShelfFirstDiscounts[slot]);
                 }
+                writer.Write(PartyLevels.Count);
+                foreach (int level in PartyLevels)
+                    writer.Write(level);
+                writer.Write(AssistStars);
+                writer.Write(AssistBoxes);
+                writer.Write(AssistBoxesToday);
             }
 
             return buffer.ToArray();
@@ -336,6 +353,12 @@ namespace DGame.SharedGameplay
                 state.ShelfRemaining[slot] = reader.ReadInt32();
                 state.ShelfFirstDiscounts[slot] = reader.ReadInt32();
             }
+            int parties = Count(4);
+            for (int i = 0; i < parties; i++)
+                state.PartyLevels.Add(reader.ReadInt32());
+            state.AssistStars = reader.ReadInt32();
+            state.AssistBoxes = reader.ReadInt32();
+            state.AssistBoxesToday = reader.ReadInt32();
             if (Left() != 0)
                 throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
             return state;

@@ -299,7 +299,8 @@ internal static class ToolButterflyCases
             Days = [new MergeDay(1, [], Enumerable.Range(1, orders.Length).ToArray())],
             Schedules = [],
             Shop = Shop(),
-            Tools = tools ?? Tools(Styler, Magnet, butterfly: CaseFixture.Butterfly(Butterfly))
+            Tools = tools ?? Tools(Styler, Magnet, butterfly: CaseFixture.Butterfly(Butterfly)),
+            Assist = Assist()
         });
     }
 }

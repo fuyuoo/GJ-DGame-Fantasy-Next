@@ -13,23 +13,35 @@ internal static class ToolDragCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(ToolDragUsesTheStylerWhereItLands), ToolDragUsesTheStylerWhereItLands),
+        (nameof(ToolDragUsesTheStylerOnItsOwnCell), ToolDragUsesTheStylerOnItsOwnCell),
+        (nameof(ToolDragUsesTheStylerOnAnEmptyCell), ToolDragUsesTheStylerOnAnEmptyCell),
+        (nameof(ToolDragKeepsTheStylerWithoutProducts), ToolDragKeepsTheStylerWithoutProducts),
         (nameof(ToolDragStacksTwoStylersAfterTheHold), ToolDragStacksTwoStylersAfterTheHold),
         (nameof(ToolDragMagnetByDraggingOrTapping), ToolDragMagnetByDraggingOrTapping),
-        (nameof(ToolDragPreviewsEveryMagnetCombination), ToolDragPreviewsEveryMagnetCombination),
-        (nameof(ToolDragNeverMovesATool), ToolDragNeverMovesATool),
         (nameof(ToolDragTapsTheButterflyToUseIt), ToolDragTapsTheButterflyToUseIt),
         (nameof(ToolDragButterflyOntoAnOrder), ToolDragButterflyOntoAnOrder),
         (nameof(ToolDragButterflyOntoAPiece), ToolDragButterflyOntoAPiece),
         (nameof(ToolDragStacksTheButterflyBothWays), ToolDragStacksTheButterflyBothWays),
         (nameof(ToolButterflyCombosPlayThroughTheStage), ToolButterflyCombosPlayThroughTheStage),
+        (nameof(ToolDragCancelsTheSelectedMagnet), ToolDragCancelsTheSelectedMagnet),
+        (nameof(ToolDragDeselectsTheMagnetWithoutAMatch), ToolDragDeselectsTheMagnetWithoutAMatch),
+        (nameof(ToolDragUsesTwoMagnets), ToolDragUsesTwoMagnets),
+        (nameof(ToolDragUsesTheMagnetAndTheStylerEitherWay), ToolDragUsesTheMagnetAndTheStylerEitherWay),
+        (nameof(ToolDragTapsTheStylerThenTheMagnet), ToolDragTapsTheStylerThenTheMagnet),
+        (nameof(ToolDragSaysWhyMagnetsDoNothing), ToolDragSaysWhyMagnetsDoNothing),
+        (nameof(ToolDragReturnsTheUnusedMagnet), ToolDragReturnsTheUnusedMagnet),
+        (nameof(ToolDragStoresAToolInTheBag), ToolDragStoresAToolInTheBag),
+        (nameof(ToolDragSwapsOtherPiecesWithATool), ToolDragSwapsOtherPiecesWithATool),
         (nameof(ToolDragWaitsForOtherPresentations), ToolDragWaitsForOtherPresentations),
+        (nameof(ToolDragKeepsTheMagnetSelectedWhileWaiting), ToolDragKeepsTheMagnetSelectedWhileWaiting),
+        (nameof(ToolDragEndsWhenInterrupted), ToolDragEndsWhenInterrupted),
         (nameof(ToolDragLocksTheBoardWhileItPlays), ToolDragLocksTheBoardWhileItPlays),
         (nameof(ToolDragAimsAtTheCellUnderThePointer), ToolDragAimsAtTheCellUnderThePointer)
     ];
 
     /// <summary>
     /// 三件一级（预算 5）给出一件 3；六件一级（预算 9）给出订单缺的两件 3：预览件数就是结算的产物件数，高亮是卷入的格子。
-    /// 同一格上移动不重算。范围里没有棋子时不提交、不变，只提示。
+    /// 同一格上移动不重算。
     /// </summary>
     private static void ToolDragUsesTheStylerWhereItLands()
     {
@@ -41,9 +53,9 @@ internal static class ToolDragCases
         {
             var board = new Board(Build(4, cells, orders: [new MergeOrder(1, [new PieceCount(3, need)], [])]));
             var aim = Lift(board, 0);
-            Check.True(aim.Plan == null && board.Logic.InfoNote == null, "刚拿起没有预览");
+            Check.True(aim.Plan == null && board.Logic.InfoNote(null) == null, "刚拿起没有预览");
             board.Logic.AimTool(5, 0);
-            Check.Equal($"#51000801({need})", board.Logic.InfoNote, "预计件数");
+            Check.Equal($"#51000801({need})", board.Logic.InfoNote(null), "预计件数");
             Check.Sequence(swept, aim.Cells, "高亮卷入的格子");
             var area = aim.Plan.Wind.Area;
             Check.Equal((0, 0, 2, 2), (area.Left, area.Top, area.Right, area.Bottom), "3×3 的范围框");
@@ -56,19 +68,35 @@ internal static class ToolDragCases
             Check.True(board.Logic.DropTool(5, 1), "松手用掉");
             Check.Equal(MergeCommand.UseStyler(0, 5), board.Session.Submitted.Single().Command, "提交的指令");
             Check.Equal(need, board.Session.Committed.Single().Events.Count(item => item.Kind == MergeEventKind.ToolProduced), "结算件数与预览一致");
-            Check.True(board.Logic.ToolAim == null && board.Logic.InfoNote == null && board.View.Tips.Count == 0, "预览收起，没有提示");
+            Check.True(board.Logic.ToolAim == null && board.Logic.InfoNote(null) == null && board.View.Tips.Count == 0, "预览收起，没有提示");
         }
+    }
 
-        // 拿起后放回原格同样是使用，中心是原格。
+    /// <summary>拿起后放回原格同样是使用，中心是原格。</summary>
+    private static void ToolDragUsesTheStylerOnItsOwnCell()
+    {
         var home = new Board(Build(4, "81N 5N 7N 0E 9N 0E 0E 0E"));
         Lift(home, 0);
         Check.True(home.Logic.DropTool(0, 0), "放回原格也发动");
         Check.Equal(MergeCommand.UseStyler(0, 0), home.Session.Submitted.Single().Command, "以原格为中心");
+    }
 
+    /// <summary>造型机拖到空格是使用，不是移动。</summary>
+    private static void ToolDragUsesTheStylerOnAnEmptyCell()
+    {
+        var used = new Board(Build(4, "81N 0E 5N 7N 0E 0E 9N 0E"));
+        Lift(used, 0);
+        Check.True(used.Logic.DropTool(1, 0), "拖到空格用掉");
+        Check.True(!used.Session.State.Cells.Contains(Styler), "造型机没有移到空格");
+    }
+
+    /// <summary>范围里没有棋子时不提交、不变，只提示；范围框照样显示。</summary>
+    private static void ToolDragKeepsTheStylerWithoutProducts()
+    {
         var empty = new Board(Build(4, "81N 0E 0E 5N"));
         var nothing = Lift(empty, 0);
         empty.Logic.AimTool(1, 0);
-        Check.Equal("#51000802", empty.Logic.InfoNote, "无有效产出");
+        Check.Equal("#51000802", empty.Logic.InfoNote(null), "无有效产出");
         Check.Sequence([], nothing.Cells, "没有效果时不高亮棋子");
         Check.True(nothing.Plan.Wind != null, "范围框照样显示");
         Unused(empty, 1, "#51000807", "没有效果");
@@ -108,18 +136,20 @@ internal static class ToolDragCases
         Check.Equal(MergeCommand.UseStyler(0, 6, 1), held.Session.Submitted.Single().Command, "两台一起用在松手的格");
     }
 
-    /// <summary>四件 5 吸成两件 6：拖过去和先后点选提交同一条指令，结果相同。取消选中后再点别的棋子只是选中。</summary>
+    /// <summary>一枚磁铁和四件 5、一件没有同款的 9。</summary>
+    private const string MagnetCells = "80N 5N 5N 9N 0E 5N 0E 5N";
+
+    /// <summary>四件 5 吸成两件 6：拖过去和先后点选提交同一条指令，结果相同。</summary>
     private static void ToolDragMagnetByDraggingOrTapping()
     {
-        const string cells = "80N 5N 5N 9N 0E 5N 0E 5N";
-        var dragged = new Board(Build(4, cells));
+        var dragged = new Board(Build(4, MagnetCells));
         var aim = Lift(dragged, 0);
         dragged.Logic.AimTool(1, 0);
-        Check.Equal($"#51000803(name{Plain},4)", dragged.Logic.InfoNote, "目标名称和件数");
+        Check.Equal($"#51000803(name{Plain},4)", dragged.Logic.InfoNote(null), "目标名称和件数");
         Check.Sequence([1, 2, 5, 7], aim.Cells.Order(), "高亮四件同款");
         Check.True(dragged.Logic.DropTool(1, 0), "拖过去松手");
 
-        var tapped = new Board(Build(4, cells));
+        var tapped = new Board(Build(4, MagnetCells));
         tapped.Logic.Tap(0);
         Check.Sequence(["#51000811"], tapped.View.Tips, "点磁铁提示怎么用");
         tapped.Logic.Tap(1);
@@ -127,19 +157,26 @@ internal static class ToolDragCases
         Check.Sequence(dragged.Session.State.Cells, tapped.Session.State.Cells, "结果相同");
         Check.Equal(2, tapped.Session.State.Cells.Count(piece => piece == 6), "四件吸成两件");
         Check.Equal(-1, tapped.View.Data.Selected, "用掉后没有选中");
+    }
 
+    /// <summary>再点一次磁铁或点空格取消选中，之后点别的棋子只是选中。</summary>
+    private static void ToolDragCancelsTheSelectedMagnet()
+    {
         foreach (var (cancel, what) in new[] { (0, "再点一次磁铁"), (4, "点空格") })
         {
-            var board = new Board(Build(4, cells));
+            var board = new Board(Build(4, MagnetCells));
             board.Logic.Tap(0);
             board.Logic.Tap(cancel);
             Check.Equal(-1, board.View.Data.Selected, $"{what}取消选中");
             board.Logic.Tap(1);
             Check.True(board.Session.Submitted.Count == 0 && board.View.Data.Selected == 1, $"{what}之后点棋子只是选中");
         }
+    }
 
-        // 点到没有同款的棋子：不提交，磁铁也不再选中。
-        var alone = new Board(Build(4, cells));
+    /// <summary>选中磁铁后点到没有同款的棋子：不提交，磁铁也不再选中。</summary>
+    private static void ToolDragDeselectsTheMagnetWithoutAMatch()
+    {
+        var alone = new Board(Build(4, MagnetCells));
         alone.Logic.Tap(0);
         alone.Logic.Tap(3);
         Check.Sequence(["#51000811", "#51000808"], alone.View.Tips, "没有同款");
@@ -147,33 +184,43 @@ internal static class ToolDragCases
         Check.True(alone.Session.Submitted.Count == 0 && alone.Session.State.Cells[0] == Magnet, "磁铁保留，之后不会误用");
     }
 
-    /// <summary>双磁铁、磁铁叠造型机、造型机叠磁铁（拖动与点选）的提示、高亮与指令；没有同款时按效果给提示。</summary>
-    private static void ToolDragPreviewsEveryMagnetCombination()
+    /// <summary>两枚磁铁、一台造型机，两种有同款的棋子和四件单级的 9。</summary>
+    private const string StackCells = "80N 80N 81N 0E 5N 5N 7N 7N 9N 9N 9N 9N";
+
+    /// <summary>磁铁拖到另一枚磁铁上：双磁铁的提示、高亮与指令。</summary>
+    private static void ToolDragUsesTwoMagnets()
     {
-        const string cells = "80N 80N 81N 0E 5N 5N 7N 7N 9N 9N 9N 9N";
-        var twin = new Board(Build(4, cells));
+        var twin = new Board(Build(4, StackCells));
         var aim = Lift(twin, 0);
         twin.Logic.AimTool(1, 0);
-        Check.Equal("#51000805", twin.Logic.InfoNote, "双磁铁");
+        Check.Equal("#51000805", twin.Logic.InfoNote(null), "双磁铁");
         Check.Sequence([1, 4, 5, 6, 7], aim.Cells.Order(), "高亮第一轮的各对和落点");
         Check.True(twin.Logic.DropTool(1, 0), "双磁铁用掉");
         Check.Equal(MergeCommand.UseMagnet(0, 1), twin.Session.Submitted.Single().Command, "双磁铁的指令");
+    }
 
+    /// <summary>磁铁拖到造型机上、造型机拖到磁铁上都是磁力龙卷：提示件数就是结算的产物件数。</summary>
+    private static void ToolDragUsesTheMagnetAndTheStylerEitherWay()
+    {
         foreach (var (source, target) in new[] { (0, 2), (2, 0) })
         {
-            var storm = new Board(Build(4, cells));
-            aim = Lift(storm, source);
+            var storm = new Board(Build(4, StackCells));
+            var aim = Lift(storm, source);
             storm.Logic.AimTool(target, 0);
             int products = aim.Plan.Wind.Products.Count;
             Check.True(products > 0, "有产物");
-            Check.Equal($"#51000806({products})", storm.Logic.InfoNote, "龙卷的预计件数");
+            Check.Equal($"#51000806({products})", storm.Logic.InfoNote(null), "龙卷的预计件数");
             Check.Sequence([target, 4, 5, 6, 7], aim.Cells.Order(), "高亮落点和第一轮的各对");
             Check.True(storm.Logic.DropTool(target, 0), "龙卷用掉");
             Check.Equal(MergeCommand.UseMagnet(source, target), storm.Session.Submitted.Single().Command, "龙卷的指令");
             Check.Equal(products, storm.Session.Committed.Single().Events.Count(item => item.Kind == MergeEventKind.ToolProduced), "龙卷件数与预览一致");
         }
+    }
 
-        var tapped = new Board(Build(4, cells));
+    /// <summary>先点造型机再点磁铁等于拖过去；造型机不能点普通棋子使用。</summary>
+    private static void ToolDragTapsTheStylerThenTheMagnet()
+    {
+        var tapped = new Board(Build(4, StackCells));
         tapped.Logic.Tap(2);
         Check.Sequence(["#51000810"], tapped.View.Tips, "点造型机提示怎么用");
         tapped.Logic.Tap(4);
@@ -181,25 +228,24 @@ internal static class ToolDragCases
         tapped.Logic.Tap(2);
         tapped.Logic.Tap(0);
         Check.Equal(MergeCommand.UseMagnet(2, 0), tapped.Session.Submitted.Single().Command, "先点造型机再点磁铁");
+    }
 
+    /// <summary>两枚磁铁没有同款、龙卷没有产物：瞄准时各有提示，松手不提交。</summary>
+    private static void ToolDragSaysWhyMagnetsDoNothing()
+    {
         foreach (var (tool, note, tip) in new[] { (Magnet, "#51000804", "#51000808"), (Styler, "#51000802", "#51000808") })
         {
             var nothing = new Board(Build(4, $"80N {tool}N 0E 0E"));
             Lift(nothing, 0);
             nothing.Logic.AimTool(1, 0);
-            Check.Equal(note, nothing.Logic.InfoNote, "没有效果的提示");
+            Check.Equal(note, nothing.Logic.InfoNote(null), "没有效果的提示");
             Unused(nothing, 1, tip, "没有效果");
         }
     }
 
-    /// <summary>造型机拖到空格是使用；磁铁拖到空格什么也没变。拖到背包收纳，拖到盘外不提示也不变；别的棋子拖到道具上是交换。</summary>
-    private static void ToolDragNeverMovesATool()
+    /// <summary>磁铁拖到空格只提示，盘外松手、放回原格不提示，都留在原格。</summary>
+    private static void ToolDragReturnsTheUnusedMagnet()
     {
-        var used = new Board(Build(4, "81N 0E 5N 7N 0E 0E 9N 0E"));
-        Lift(used, 0);
-        Check.True(used.Logic.DropTool(1, 0), "拖到空格用掉");
-        Check.True(!used.Session.State.Cells.Contains(Styler), "造型机没有移到空格");
-
         var board = new Board(Build(4, "80N 0E 5N 5N"));
         Lift(board, 0);
         Unused(board, 1, "#51000808", "磁铁拖到空格");
@@ -207,15 +253,23 @@ internal static class ToolDragCases
         Unused(board, -1, null, "盘外松手");
         Lift(board, 0);
         Unused(board, 0, null, "磁铁放回原格");
+    }
 
+    private static void ToolDragStoresAToolInTheBag()
+    {
+        var board = new Board(Build(4, "80N 0E 5N 5N"));
         Lift(board, 0);
         board.Logic.AimTool(-1, 0);
         Check.True(board.Logic.StoreToBag(0), "拖到背包收纳");
         board.Logic.ReleaseTool();
         Check.Sequence([Magnet], board.Session.State.Backpack, "背包里是磁铁");
+    }
 
+    private static void ToolDragSwapsOtherPiecesWithATool()
+    {
         var swapped = new Board(Build(4, "80N 5N 0E 0E"));
-        Check.True(!swapped.Logic.LiftTool(1) && swapped.Logic.Drag(1, 0), "别的棋子不走道具，拖到磁铁上被接受");
+        swapped.Logic.LiftTool(1);
+        Check.True(swapped.Logic.ToolAim == null && swapped.Logic.Drag(1, 0), "别的棋子不走道具，拖到磁铁上被接受");
         Check.Sequence([Plain, Magnet, 0, 0], swapped.Session.State.Cells, "交换位置");
     }
 
@@ -276,7 +330,7 @@ internal static class ToolDragCases
         Check.True(waiting.Session.TrySubmit(MergeCommand.GmPutPiece(3, Other, 0), out _) && !waiting.Logic.Idle, "有棋子还没落地");
         waiting.Logic.Tap(0);
         Check.Sequence(["#51000809"], waiting.View.Tips, "别的表现在播时要等");
-        Check.Equal((1, 0), (waiting.Session.Submitted.Count, waiting.View.Data.Selected), "没有提交，选中发夹");
+        Check.Equal((1, -1), (waiting.Session.Submitted.Count, waiting.View.Data.Selected), "没有提交，选中不变");
         waiting.View.CompleteAll();
         waiting.Logic.Tap(0);
         Check.Equal(MergeCommand.UseButterfly(0, 0), waiting.Session.Submitted[^1].Command, "播完就能用");
@@ -302,7 +356,7 @@ internal static class ToolDragCases
         moved.Logic.AimTool(-1, 0, 2);
         Check.Sequence([2], aim.Cells, "换到另一张卡");
         moved.Logic.AimTool(-1, 0);
-        Check.True(aim.Plan == null && aim.Cells.Count == 0 && moved.Logic.InfoNote == null, "离开订单卡收起预览");
+        Check.True(aim.Plan == null && aim.Cells.Count == 0 && moved.Logic.InfoNote(null) == null, "离开订单卡收起预览");
 
         var lit = Orders("82N 3N 2N 0E", 5, 3, 3);
         Check.Sequence([true, true], lit.View.Data.Orders.Select(order => order.Deliverable), "两张卡都亮着绿勾");
@@ -432,7 +486,7 @@ internal static class ToolDragCases
     {
         board.Logic.AimTool(target, 0, order);
         var aim = board.Logic.ToolAim;
-        Check.Equal(note, board.Logic.InfoNote, $"{note}：提示");
+        Check.Equal(note, board.Logic.InfoNote(null), $"{note}：提示");
         Check.Sequence(lit, aim.Cells.Order(), $"{note}：高亮的材料");
         var fills = aim.Plan.Fills.Select(fill => (fill.Source, fill.Target, fill.PieceId, fill.OrderId)).ToArray();
         int tips = board.View.Tips.Count;
@@ -454,7 +508,7 @@ internal static class ToolDragCases
         var aim = board.Logic.ToolAim;
         string what = $"格 {target} 订单 {order}";
         board.Logic.AimTool(target, 0, order);
-        Check.Equal(tip == null ? null : "#51000864", board.Logic.InfoNote, $"{what}：预览的提示");
+        Check.Equal(tip == null ? null : "#51000864", board.Logic.InfoNote(null), $"{what}：预览的提示");
         Check.True(aim.Cells.Count == 0 && aim.Plan?.Wind == null, $"{what}：没有高亮和范围");
         Unused(board, target, tip, what, order);
         Check.Equal(selected, board.View.Data.Selected, $"{what}：选中");
@@ -510,29 +564,82 @@ internal static class ToolDragCases
         }
     }
 
-    /// <summary>别的表现还在播时，拖动和点选都不提交，道具留在原格并提示；播完就能用。</summary>
+    /// <summary>别的表现还在播时拖动不提交，道具留在原格并提示；播完就能用。</summary>
     private static void ToolDragWaitsForOtherPresentations()
     {
-        foreach (var (tool, target) in new[] { (Styler, 1), (Magnet, 1) })
+        foreach (int tool in new[] { Styler, Magnet })
         {
-            var board = new Board(Build(4, $"{tool}N 5N 5N 7N 0E 0E 0E 0E"));
-            Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(7, Other, 0), out _) && !board.Logic.Idle, "有棋子还没落地");
+            var board = Busy(tool);
             int submitted = board.Session.Submitted.Count;
             Lift(board, 0);
-            Check.True(!board.Logic.DropTool(target, 0), "松手没有用掉");
-            if (tool == Magnet)
-            {
-                board.Logic.Tap(0);
-                board.Logic.Tap(target);
-                Check.Sequence(["#51000809", "#51000811", "#51000809"], board.View.Tips, "点选同样要等");
-            }
-            else
-                Check.Sequence(["#51000809"], board.View.Tips, "提示稍后再用");
+            Check.True(!board.Logic.DropTool(1, 0), "松手没有用掉");
+            Check.Sequence(["#51000809"], board.View.Tips, "提示稍后再用");
             Check.True(board.Session.Submitted.Count == submitted && board.Session.State.Cells[0] == tool, "没有提交，道具留在原格");
 
             board.View.CompleteAll();
             Lift(board, 0);
-            Check.True(board.Logic.DropTool(target, 0), "播完后可以用");
+            Check.True(board.Logic.DropTool(1, 0), "播完后可以用");
+        }
+    }
+
+    /// <summary>点选磁铁时别的表现还在播：不提交、只提示，磁铁仍选中（策划版 <c>useMagnet</c>）；播完再点一次同款就用掉。</summary>
+    private static void ToolDragKeepsTheMagnetSelectedWhileWaiting()
+    {
+        var board = Busy(Magnet);
+        int submitted = board.Session.Submitted.Count;
+        board.Logic.Tap(0);
+        board.Logic.Tap(1);
+        Check.Sequence(["#51000811", "#51000809"], board.View.Tips, "点选同样要等");
+        Check.True(board.Session.Submitted.Count == submitted && board.Session.State.Cells[0] == Magnet, "没有提交，磁铁留在原格");
+        Check.Equal(0, board.View.Data.Selected, "磁铁仍选中");
+
+        board.View.CompleteAll();
+        board.Logic.Tap(1);
+        Check.Equal(MergeCommand.UseMagnet(0, 1), board.Session.Submitted[^1].Command, "播完再点一次同款就用掉");
+        Check.Equal(-1, board.View.Data.Selected, "用掉后没有选中");
+    }
+
+    // 道具在格 0，格 1、2 是同款；另有一件棋子还没落地。
+    private static Board Busy(int tool)
+    {
+        var board = new Board(Build(4, $"{tool}N 5N 5N 7N 0E 0E 0E 0E"));
+        Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(7, Other, 0), out _) && !board.Logic.Idle, "有棋子还没落地");
+        return board;
+    }
+
+    /// <summary>
+    /// 拿着道具（含已合为一体的两台）时切后台或恢复快照：预览当场收起，迟到的松手不提交，道具留在原格；再拿起来重新计时，照常能用。
+    /// </summary>
+    private static void ToolDragEndsWhenInterrupted()
+    {
+        (string What, Action<Board> Interrupt)[] ways =
+        [
+            ("切后台", board => board.Logic.SkipToLatest()),
+            ("快照恢复", board => board.Session.Restore(board.Session.Game.Clone()))
+        ];
+        foreach (var (what, interrupt) in ways)
+        {
+            var board = new Board(Build(4, "81N 81N 0E 80N 0E 5N 7N 9N"));
+            var cells = board.Session.State.Cells.ToArray();
+            var aim = Lift(board, 0);
+            board.Logic.AimTool(1, 0);
+            board.Logic.HoldTool(Hold, Hold);
+            board.Logic.AimTool(6, 1);
+            Check.True(aim.Joined && board.Logic.InfoNote(null) != null, $"{what}：之前合为一体，有预览");
+
+            interrupt(board);
+            Check.True(board.Logic.ToolAim == null && board.Logic.InfoNote(null) == null, $"{what}：预览收起");
+            board.Logic.AimTool(6, 1);
+            board.Logic.HoldTool(2, Hold);
+            Unused(board, 6, null, $"{what}后迟到的松手");
+            Check.True(board.Session.Submitted.Count == 0, $"{what}：没有提交过");
+            Check.Sequence(cells, board.Session.State.Cells, $"{what}：道具都在原格");
+
+            aim = Lift(board, 0);
+            board.Logic.AimTool(1, 3);
+            board.Logic.HoldTool(3 + Hold * 0.9, Hold);
+            Check.True(!aim.Joined, $"{what}：重新拿起后重新计时");
+            Check.True(board.Logic.DropTool(1, 3 + Hold * 0.9), $"{what}：照常能用");
         }
     }
 
@@ -572,7 +679,9 @@ internal static class ToolDragCases
 
     private static MergeToolAim Lift(Board board, int cell)
     {
-        Check.True(board.Logic.CanDrag(cell) && board.Logic.LiftTool(cell), $"拿起格 {cell} 的道具");
+        Check.True(board.Logic.CanDrag(cell), $"格 {cell} 拿得起来");
+        board.Logic.LiftTool(cell);
+        Check.True(board.Logic.ToolAim != null, $"格 {cell} 是道具");
         return board.Logic.ToolAim;
     }
 

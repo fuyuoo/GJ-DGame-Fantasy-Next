@@ -225,7 +225,8 @@ internal static class ToolWindCases
             Days = [new MergeDay(1, [], Enumerable.Range(1, needs.Length).ToArray())],
             Schedules = [],
             Shop = Shop(),
-            Tools = tools ?? Tools(Styler, Magnet)
+            Tools = tools ?? Tools(Styler, Magnet),
+            Assist = Assist()
         });
     }
 }

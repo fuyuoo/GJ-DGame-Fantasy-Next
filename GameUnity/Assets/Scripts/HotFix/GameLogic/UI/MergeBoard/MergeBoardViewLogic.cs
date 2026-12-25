@@ -72,6 +72,9 @@ namespace GameLogic
 
         /// <summary>点进行中或已完结的进度卡、或点头像星标，打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
         void OpenProgressPopup();
+
+        /// <summary>打开应援弹窗，内容取 <see cref="MergeBoardViewLogic.AssistPopup"/>。</summary>
+        void OpenAssistPopup();
         void OpenSchedule();
 
         /// <summary>
@@ -180,6 +183,12 @@ namespace GameLogic
         private HashSet<int> m_lockedOrders = new();
         private HashSet<int> m_nextLockedOrders = new();
         private bool m_ordersRegistered;
+        // 应援礼盒入口最近一次的显示。
+        private MergeAssistView m_assist;
+        // 交付刚把星攒满，等交付和收益播完、没有别的弹窗时自动弹一次应援弹窗。
+        private bool m_assistPopupDue;
+        // 交付时加了星、完成动画还没播完的订单 ID：卡上的星标留着，等它飞出。
+        private readonly HashSet<int> m_starOrders = new();
         // 上一次整体重算时订单栏里的订单 ID，新出现的播放入场；打开页面和跳到终态后为空，那次重算只登记。
         private HashSet<int> m_barOrders;
         // 各订单最近一次按逻辑状态算出的已有数量和是否凑齐，整段表现推迟可交付反馈期间照它显示。
@@ -272,12 +281,6 @@ namespace GameLogic
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
             (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
 
-        /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 bottom）；不用换时为空。</summary>
-        public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
-
-        /// <summary>信息栏整条换成的一句：拿着道具瞄准时是它的提示，否则是引导的短句（<see cref="GuideNote"/>）；没有时为空。</summary>
-        public string InfoNote => ToolAim?.Message ?? GuideNote;
-
         /// <summary>信息栏正显示道具教学的说明，旁边要有“跳过”按钮；点了调 <see cref="SkipToolGuide"/>。</summary>
         public bool CanSkipToolGuide => GuideLine is { Tool: not 0 } && GuideNote != null && ToolAim?.Message == null;
 
@@ -287,6 +290,16 @@ namespace GameLogic
             if (CanSkipToolGuide)
                 m_guide.SkipTool();
         }
+
+        /// <summary>
+        /// 信息栏整条换成的短句，没有时为空：拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），
+        /// 再次是升级派对的 <paramref name="stageNote"/>，最后是 <see cref="GuideNote"/>。
+        /// </summary>
+        public string InfoNote(string stageNote) =>
+            ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote : null);
+
+        /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 bottom）；不用换时为空。</summary>
+        public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
@@ -301,6 +314,7 @@ namespace GameLogic
             if (state == null)
             {
                 PendingBubble = null;
+                m_assist = default;
                 m_detail.Clear();
                 m_hints.Clear();
                 data.Reset(0, 0);
@@ -336,6 +350,8 @@ namespace GameLogic
             data.Selected = m_shown.Selected;
             data.CanInteract = CanInteract;
             data.CanRetry = m_session.CanRetry;
+            data.Assist = m_assist = MergeAssistView.Of(m_session.Rules, now, m_shown.Day, m_shown.AllDaysCompleted,
+                m_queue.PendingStars, m_assist);
             ShowProgress(data);
             ShowOrders(data, now);
             var rules = m_session.Rules;
@@ -493,6 +509,7 @@ namespace GameLogic
                 m_idleSubmitDue = false;
                 SubmitIdleCommands();
             }
+            OpenDueAssistPopup();
             m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
                 m_railSliding, m_depotVisible);
 
@@ -675,12 +692,12 @@ namespace GameLogic
         /// <summary>
         /// 订单栏显示的是按 <see cref="MergeBoardShownState.Done"/> 算出的在场订单，候场的不显示、不亮订单底板；
         /// 交付的完成表现落地后才补位。需求、已有数量和能否交付按最新逻辑状态算，
-        /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
+        /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面；例外是礼盒发到棋盘的件，落地才计入。
         /// 上一次重算时不在栏里的订单标“刚进入”，打开页面和跳到终态后的第一次重算只登记不标。
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
         /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，排序随之不变，结束后的重算才标“刚变为可交付”；
-        /// 只有棋盘格的订单底板不推迟，见 <see cref="ShowOrderBadges"/>。
+        /// 只有棋盘格的订单底板照策划版不推迟，见 <see cref="ShowOrderBadges"/>。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -689,6 +706,10 @@ namespace GameLogic
             var done = m_shown.Done;
             // 换天的表现还没落地时，栏里是前一天的订单，逻辑状态已经是新一天：这时不再统计。
             bool current = now.Day == m_shown.Day;
+            bool earnsStar = current && MergeAssist.EarnsStar(rules, now);
+            bool giftsFlying = m_queue.PendingGifts() > 0;
+            if (m_queue.Idle)
+                m_starOrders.Clear();
             // 已交付的单（完成动画在播或已离栏）也留在门禁里：交付表现中途恢复到交付前时不重标。
             for (int index = 0; index < done.Length; index++)
             {
@@ -703,18 +724,14 @@ namespace GameLogic
                 var needs = MergeOrders.Needs(rules, now, order.Id);
                 IReadOnlyList<int> owned = new int[needs.Count];
                 bool complete = false;
-                if (current && m_queue.DelaysDeliverable)
-                {
-                    // 期间才出现的订单没有记录，先按什么都没有显示。
-                    if (m_orderProgress.TryGetValue(order.Id, out var held))
-                        (owned, complete) = held;
-                }
-                else if (current)
+                if (current)
                 {
                     var progress = MergeGame.OrderProgress(rules, now, order.Id);
-                    owned = progress.Owned;
-                    complete = progress.Deliverable;
-                    m_orderProgress[order.Id] = (owned, complete);
+                    if (!m_queue.DelaysDeliverable)
+                        m_orderProgress[order.Id] = giftsFlying ? WithoutFlyingGifts(needs, progress) : (progress.Owned, progress.Deliverable);
+                    // 推迟期间才出现的订单没有记录，先按什么都没有显示。
+                    if (m_orderProgress.TryGetValue(order.Id, out var shown))
+                        (owned, complete) = shown;
                 }
 
                 bool locked = m_queue.IsOrderLocked(index);
@@ -732,6 +749,7 @@ namespace GameLogic
                     Owned = owned,
                     ShopBadges = new bool[needs.Count],
                     Rewards = MergeOrders.Rewards(rules, now, order.Id),
+                    AssistStar = locked ? m_starOrders.Contains(order.Id) : earnsStar,
                     Entering = m_barOrders != null && !m_barOrders.Contains(order.Id),
                     Deliverable = deliverable,
                     BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
@@ -814,6 +832,23 @@ namespace GameLogic
             }
         }
 
+        /// <summary>扣掉礼盒还没飞到棋盘的件：落一件，订单的已有数量才加一件，凑齐时标“刚变为可交付”（策划版 <c>visualReady</c>）。</summary>
+        private (IReadOnlyList<int> Owned, bool Complete) WithoutFlyingGifts(IReadOnlyList<PieceCount> needs, MergeOrderProgress progress)
+        {
+            var owned = new int[needs.Count];
+            bool complete = progress.Deliverable;
+            for (int i = 0; i < owned.Length; i++)
+            {
+                int piece = needs[i].PieceId;
+                owned[i] = progress.Owned[i] - m_queue.PendingGifts(piece);
+                int wanted = 0;
+                foreach (var need in needs)
+                    wanted += need.PieceId == piece ? need.Count : 0;
+                complete &= owned[i] >= wanted;
+            }
+            return (owned, complete);
+        }
+
         /// <summary>
         /// 订单栏的排列（策划版 <c>board.js</c> 的 <c>orderedRequests</c>）：平时凑齐的在前，同类内保持当天订单序列。
         /// 刚解锁的追加单（前置单是最后交付的那张）排最前，之后才凑齐的订单再排到它前面，后凑齐的更靠前；
@@ -862,6 +897,57 @@ namespace GameLogic
                 return;
 
             Submit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shown.Day - 1].OrderIds[index]));
+        }
+
+        /// <summary>
+        /// 应援礼盒的待领提醒可以开始计时：上面没有弹窗、全屏窗口或开局入场，也不在换天（策划版 drawReadyGift 的 active、mode、dayIntro）。
+        /// 只看上一次 <see cref="Tick"/> 告知的情况。
+        /// </summary>
+        public bool AssistAwake => m_hostClear && !m_shown.Modal;
+
+        /// <summary>
+        /// 待领气泡现在可以露出来：交单、整段表现、换天播放中，日程入口展开或引导在说话时让开（策划版 drawReadyGift 的 locked、ceremony、focusPlan）。
+        /// </summary>
+        public bool AssistNoticeClear => m_assist.Ready && AssistAwake && CanBrowse && !m_queue.PlaysOrder &&
+            ProgressCard != MergeProgressCard.Schedule && GuideLine is not { Text: not null };
+
+        /// <summary>
+        /// 点应援礼盒、领取按钮或气泡：待领时直接提交领取，其余时候打开应援弹窗说明还差几单或今天为什么不能领。
+        /// </summary>
+        public void TapAssist()
+        {
+            if (!CanBrowse || !m_assist.Shown)
+                return;
+            if (m_assist.Ready)
+                ClaimAssist();
+            else
+                m_view.OpenAssistPopup();
+        }
+
+        /// <summary>提交领取应援礼盒；返回是否被接受，应援弹窗被接受后才关。</summary>
+        public bool ClaimAssist() => Submit(MergeCommand.ClaimAssistBox());
+
+        /// <summary>应援弹窗此刻的内容：打开时和开着期间每次整体重算后取。</summary>
+        /// <param name="samples">首盒之后的示意棋子，由宿主从配置读出。</param>
+        public MergeAssistPopupView AssistPopup(IReadOnlyList<int> samples) =>
+            MergeAssistPopupView.Of(m_session.Rules, m_session.Project(), m_assist, m_texts, samples);
+
+        /// <summary>应援弹窗正显示着此刻的内容：打开时和开着期间每次换内容时由界面告知。已经显示满星就不再另外自动弹。</summary>
+        public void AssistPopupShown() => m_assistPopupDue &= m_assist.Stars < m_assist.Target;
+
+        // 攒满后等交付（含星星）和资源收益播完、整盘没有锁住、上面没有弹窗、玩家没有按着棋盘时弹一次（策划版 base.js:357）；
+        // 发射器产物、合成等其余表现还在播也照弹。等待期间已经领掉就不弹。
+        private void OpenDueAssistPopup()
+        {
+            if (!m_assistPopupDue || m_queue.PlaysOrder || m_queue.HasPendingGain || !AssistAwake || !CanBrowse || m_dragging || m_pressing)
+                return;
+
+            m_assistPopupDue = false;
+            if (!MergeAssistPopupView.IsFull(m_session.Rules, m_session.State))
+                return;
+            m_view.OpenAssistPopup();
+            // 这一帧起上面就有弹窗了：待领提醒关掉弹窗后才从头计时。
+            m_hostClear = false;
         }
 
         /// <summary>
@@ -1048,8 +1134,8 @@ namespace GameLogic
         /// </summary>
         public MergeToolAim ToolAim { get; private set; }
 
-        /// <summary>拿起 <paramref name="cell"/> 的棋子；是道具时开始瞄准，返回是不是道具。</summary>
-        public bool LiftTool(int cell)
+        /// <summary>拿起 <paramref name="cell"/> 的棋子；是道具时开始瞄准，不是时 <see cref="ToolAim"/> 为空。</summary>
+        public void LiftTool(int cell)
         {
             var now = m_session.Project();
             int piece = now.Cells[cell];
@@ -1057,7 +1143,6 @@ namespace GameLogic
             ToolAim = now.States[cell] == CellState.Normal && piece != 0 &&
                 (piece == tools.StylerPieceId || piece == tools.MagnetPieceId || piece == tools.Butterfly.PieceId)
                 ? new MergeToolAim(m_session.Rules, m_texts, cell, piece) : null;
-            return ToolAim != null;
         }
 
         /// <summary>
@@ -1093,15 +1178,17 @@ namespace GameLogic
         {
             if (!CanInteract)
                 return false;
+            // 要等时选中不变，落稳后再点一次就能用（策划版 input.js 的 useMagnet、useButterfly）。
+            if (!m_queue.Idle)
+            {
+                m_view.ShowTip(m_texts.Text(TEXT_TOOL_WAIT));
+                return false;
+            }
             bool magnetic = MergeToolAim.Magnetic(aim.Plan.Effect), winged = MergeToolAim.Winged(aim.Plan.Effect);
-            int tip = !m_queue.Idle ? TEXT_TOOL_WAIT
-                : aim.Plan.Effective ? 0
-                : winged ? ButterflyTip(aim.Plan.Rejection)
-                : magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT;
-            // 磁铁和发夹用没用成都取消选中，免得下一次点选误用；发夹没用成时改为选中它，看得到名称和说明。
+            // 磁铁和发夹有没有效果都取消选中，免得下一次点选误用；发夹没有效果时改为选中它，看得到名称和说明。
             if (magnetic || winged)
             {
-                bool keeps = tip != 0 && m_session.State.Cells[aim.Source] == m_session.Rules.Tools.Butterfly.PieceId;
+                bool keeps = !aim.Plan.Effective && m_session.State.Cells[aim.Source] == m_session.Rules.Tools.Butterfly.PieceId;
                 int selected = keeps ? aim.Source : -1;
                 if (m_shown.Selected != selected)
                 {
@@ -1109,9 +1196,10 @@ namespace GameLogic
                     Refresh();
                 }
             }
-            if (tip == 0)
+            if (aim.Plan.Effective)
                 return Submit(aim.Command);
-            m_view.ShowTip(m_texts.Text(tip));
+            m_view.ShowTip(m_texts.Text(winged ? ButterflyTip(aim.Plan.Rejection)
+                : magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT));
             return false;
         }
 
@@ -1438,7 +1526,7 @@ namespace GameLogic
 
         /// <summary>
         /// 给玩家一句提示的拒绝原因：充能中、钻石或金币不足、满盘、满包、撤销的原格被占、不能入包、买完体力超过上限、
-        /// 货架已售罄、货架已变化（随后的整体重算在 <see cref="Submit(MergeCommand, out MergeRejection, int[])"/> 里）。
+        /// 应援礼盒领不了的各种原因、货架已售罄、货架已变化（随后的整体重算在 <see cref="Submit(MergeCommand, out MergeRejection, int[])"/> 里）。
         /// 体力不足（只有点击发射器会因它被拒）不提示，改为打开体力不足弹窗；商城结算与自动补位不经这里，被拒也不打开。
         /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝，以及商品不存在、货架未解锁、无需结算）不提示。
         /// </summary>
@@ -1462,10 +1550,11 @@ namespace GameLogic
                 MergeRejection.StaminaCapReached => TEXT_STAMINA_CAP,
                 MergeRejection.SoldOut => TEXT_SOLD_OUT,
                 MergeRejection.ShelfChanged => TEXT_SHELF_CHANGED,
-                _ => 0
+                _ => MergeAssistView.RejectionText(m_session.Rules, m_session.State, rejection)
             };
             if (textId != 0)
-                m_view.ShowTip(m_texts.Text(textId));
+                m_view.ShowTip(textId == MergeAssistView.TEXT_LOCKED
+                    ? m_texts.Text(textId, m_session.Rules.Assist.UnlockDay) : m_texts.Text(textId));
         }
 
         /// <summary>
@@ -1556,7 +1645,10 @@ namespace GameLogic
             {
                 if (operation != 0 && item.Kind == MergeEventKind.ChargeSkipped)
                     m_view.Cue(MergeSoundCause.ChargeSkipped, operation);
+                if (item.Kind == MergeEventKind.AssistStarAdded && commit.Command.Kind == MergeCommandType.DeliverOrder)
+                    m_starOrders.Add(commit.Command.A);
             }
+            m_assistPopupDue |= MergeAssistPopupView.OpensAfter(m_session.Rules, commit);
 
             // 两个相同气泡交换时，原格的状态和棋子完全没变。按事件立即撤销旧目标。
             if (PendingBubble != null && Array.Exists(commit.Events, PendingBubble.AffectedBy))
@@ -1568,7 +1660,8 @@ namespace GameLogic
                     { Kind: MergeEventKind.PiecesMerged } merged ? merged.Target : commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
                      or MergeCommandType.Delete or MergeCommandType.StoreToBag or MergeCommandType.PopBubble
-                     or MergeCommandType.UseStyler or MergeCommandType.UseMagnet or MergeCommandType.UseButterfly)
+                     or MergeCommandType.UseStyler or MergeCommandType.UseMagnet or MergeCommandType.UseButterfly
+                     or MergeCommandType.ClaimAssistBox)
                 m_shown.Selected = -1;
 
             var stage = commit.Command.AdvancesDay ? null : m_view.StageOf(commit);
@@ -1599,7 +1692,7 @@ namespace GameLogic
             ReleaseTool();
             m_attract.Stop(true);
             // 被推迟的可交付反馈不补播：下一次重算只登记。
-            m_ordersRegistered &= !m_queue.DelaysDeliverable;
+            m_ordersRegistered &= !m_queue.DelaysDeliverable && m_queue.PendingGifts() == 0;
             m_queue.Skip();
             m_detail.SkipToLatest();
             m_shown.Modal = false;
@@ -1657,6 +1750,7 @@ namespace GameLogic
             // 快照恢复（有分歧）、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
             m_detail.Clear();
             m_hints.Clear();
+            m_assistPopupDue = false;
             m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }

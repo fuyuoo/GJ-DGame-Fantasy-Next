@@ -58,7 +58,7 @@ internal static partial class BoardGuideCases
         Check.True(!line.Arrow, $"{what}：没有箭头，相邻的两个目标不并框");
         Check.Equal(lead == 51000901, line.Cheer, $"{what}：只有棋盘上的说明欢呼");
         Check.Equal(hand is { } want ? (want.Kind, want.Id) : null, HandOf(board), $"{what}：手指");
-        Check.Equal(note, board.Logic.InfoNote, $"{what}：信息栏");
+        Check.Equal(note, board.Logic.InfoNote(null), $"{what}：信息栏");
         Check.True(board.Logic.CanSkipToolGuide, $"{what}：带跳过");
     }
 
@@ -267,7 +267,8 @@ internal static partial class BoardGuideCases
             var combo = OnDay(3, LaterDays(EmptyCells + " 0E 0E 0E 0E 0E"), ToolGuide(storage));
             foreach (var (cell, piece) in new[] { (0, source), (4, target), (6, Other), (7, Other), (8, SingleLevel) })
                 Put(combo, cell, piece);
-            Check.True(combo.Logic.LiftTool(0) && combo.Logic.DropTool(4, 0), $"{source} 叠到 {target} 上用掉");
+            combo.Logic.LiftTool(0);
+            Check.True(combo.Logic.DropTool(4, 0), $"{source} 叠到 {target} 上用掉");
             combo.View.CompleteAll();
             Check.Sequence(facts, s_assistAndToolFacts.Where(fact => Has(storage, fact)), $"{source} 加 {target}：两件都算用过");
         }
@@ -358,6 +359,6 @@ internal static partial class BoardGuideCases
         Check.Equal(1, board.View.Tips.Count, "正在教磁铁，不再提示用法");
         board.Session.Notice = "恢复了";
         board.Logic.Refresh();
-        Check.True(board.Logic.InfoNote == null && !board.Logic.CanSkipToolGuide, "会话状态文字优先");
+        Check.True(board.Logic.InfoNote(null) == null && !board.Logic.CanSkipToolGuide, "会话状态文字优先");
     }
 }

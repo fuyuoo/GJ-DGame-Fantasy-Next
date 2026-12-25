@@ -313,7 +313,8 @@ internal static class OrderCases
             Days = days,
             Schedules = [],
             Shop = Shop(),
-            Tools = Tools()
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 }

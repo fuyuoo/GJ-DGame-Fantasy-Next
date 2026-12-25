@@ -6,7 +6,7 @@ using DGame.SharedGameplay;
 /// 脚本每一步按固定优先级选一条指令（见 <see cref="ProductionStepPicker.Next"/>，与 PlayMode 联机纯生产用例共用），没有可做的事时把逻辑时间推进到下一次充能或体力恢复。
 /// 固定时间变体 <c>orders-3days-fixed</c> 只打前 3 天，全部指令取开局逻辑时间，需要等待时停下并报告原因：
 /// 服务器拒绝晚于“收到时间 + 容差”的逻辑时间，原脚本每步推进 1 秒，指令无法在容差内提交给服务端权威验收。
-/// 固定时间变体打完 3 天后再接商城结算与买货架棋子两条。
+/// 固定时间变体打完 3 天后再接商城结算、买货架棋子和领取应援礼盒三条。
 /// 报告逐步记录拒绝原因、事件和状态摘要，并按经营日汇总操作数与体力消耗；回放时重新执行记录的指令逐项比较。
 /// </summary>
 internal static class OrderPlaythrough
@@ -59,6 +59,8 @@ internal static class OrderPlaythrough
             int cheapest = Enumerable.Range(0, MergeShopSettings.ShelfSlots)
                 .MinBy(slot => MergeGame.ShelfSlotPrice(rules, shelf, slot).Price);
             Add(MergeCommand.BuyShelfPiece(shelf.ShelfRevision, cheapest));
+            // 第 3 天交单攒满了首盒的星，领取也走一遍服务端权威验收；领不了时后面会报出被拒绝的这一条。
+            Add(MergeCommand.ClaimAssistBox());
         }
 
         void Add(MergeCommand command)
@@ -103,7 +105,8 @@ internal static class OrderPlaythrough
                     item.ResourceType == RewardType.Stamina && item.Amount < 0).Sum(item => item.Amount),
                 Count(MergeEventKind.PiecesMerged), Count(MergeEventKind.PieceSpawned), Count(MergeEventKind.OrderDelivered),
                 operation.LogicalTime - dayStartTime,
-                steps[i].Events.Where(item => item.Kind == MergeEventKind.CellStateChanged).Select(item => item.Target).ToArray()));
+                steps[i].Events.Where(item => item.Kind == MergeEventKind.CellStateChanged).Select(item => item.Target).ToArray(),
+                events.Where(item => item.Kind == MergeEventKind.PartyStarted).Select(item => rules.Pieces[item.Piece].Level).ToArray()));
             dayStart = i + 1;
             dayStartTime = operation.LogicalTime;
         }
@@ -165,7 +168,8 @@ sealed record PlaythroughStep(int Day, MergeRejection Rejection, ReplayEvent[] E
 /// <param name="Spawns">发射器产出和合成后掉落的棋子数。</param>
 /// <param name="Seconds">这一天经过的逻辑时间，含等待充能和体力恢复。</param>
 /// <param name="UnlockedCells">领取日奖励时解开的经营日遮罩格。</param>
+/// <param name="PartyLevels">这一天触发升级派对的等级，按先后。</param>
 sealed record PlaythroughDay(int Day, int Operations, int Rejected, int StaminaSpent, int Merges, int Spawns,
-    int Deliveries, long Seconds, int[] UnlockedCells);
+    int Deliveries, long Seconds, int[] UnlockedCells, int[] PartyLevels);
 
 sealed record PlaythroughEnd(int Day, int Stamina, int Gold, int Diamond, int[] RewardDepot, int[] Backpack, int EmptyCells);

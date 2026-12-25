@@ -443,7 +443,7 @@ namespace GameLogic
 
         /// <summary>
         /// 把道具瞄准的结果画出来：涉及的格子垫高亮底，造型机的范围画框，合为一体的两台一起跟手。
-        /// 没有拿着棋子时画正在示范的目标，都没有时全部收起。只更新变化的部分。
+        /// 没有拿着棋子时画正在示范的目标，都没有时全部收起。只更新变化的部分，范围框的虚线在滚动，每次都重画。
         /// </summary>
         private void ShowAim()
         {
@@ -475,7 +475,7 @@ namespace GameLogic
             {
                 if (m_twinSource < 0)
                     return;
-                m_cells[m_twinSource].ShowTwin(twin);
+                m_cells[m_twinSource].ShowTwin(twin, m_preview.TwinPiece);
                 m_cells[m_twinOther].HidePiece(twin);
             }
         }

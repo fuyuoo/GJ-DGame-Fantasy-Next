@@ -119,6 +119,8 @@ namespace GameLogic
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
         private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
         public void SetScheduleOrigins(Vector3[] points) => m_claimOrigins = new RewardOrigins(points);
+        /// <summary>交付得到的应援星（加星事件）从这张订单（ID）的卡上飞到礼盒，到达时结束；窗口创建后给出。</summary>
+        public Func<int, MergeEvent, CancellationToken, UniTask> FlyStar { get; set; }
         // 买体力的起飞点，按提交顺序排队：体力不足弹窗（收起前的前景闪电主图）或商城（被点商品格的图标）提交前排入，
         // 被拒或被挡下时撤回；被接受的每条买体力指令播体力收益时取走队头。
         private readonly List<Vector3> m_staminaOrigins = new();
@@ -252,6 +254,9 @@ namespace GameLogic
                     }
                     break;
                 }
+                case MergeEventKind.AssistStarAdded when command.Kind == MergeCommandType.DeliverOrder:
+                    await FlyStar(command.A, item, token);
+                    break;
                 case MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted:
                 {
                     // 日程日的日奖励在日程窗口的结算里领，不再弹奖励弹窗。

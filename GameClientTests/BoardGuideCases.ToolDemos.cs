@@ -47,14 +47,14 @@ internal static partial class BoardGuideCases
     {
         AssertSays(board, $"Tool{Magnet}", "#51000911", "#51000912", what, Cell(cell), Cell(target));
         AssertSlides(board, cell, target, lit, what);
-        Check.Equal($"#51000927(name{board.Session.State.Cells[target]},{lit.Length})", board.Logic.InfoNote, $"{what}：信息栏件数");
+        Check.Equal($"#51000927(name{board.Session.State.Cells[target]},{lit.Length})", board.Logic.InfoNote(null), $"{what}：信息栏件数");
     }
 
     private static void AssertStylerDemo(Board board, int cell, int target, int[] lit, string what)
     {
         AssertSays(board, $"Tool{Styler}", "#51000914", "#51000915", what, Cell(cell), Cell(target));
         AssertSlides(board, cell, target, lit, what);
-        Check.Equal("#51000925", board.Logic.InfoNote, $"{what}：信息栏");
+        Check.Equal("#51000925", board.Logic.InfoNote(null), $"{what}：信息栏");
     }
 
     /// <summary>带箭头，手指从道具滑到目标，<paramref name="lit"/> 都亮。</summary>
@@ -105,7 +105,8 @@ internal static partial class BoardGuideCases
         AssertFirstRound(board, "点选");
 
         var dragged = Demo(DemoRules(7, Crowd, new PieceCount(StageProductTop, 1)), Magnet);
-        Check.True(dragged.Logic.LiftTool(0) && dragged.Logic.DropTool(9, 0), "拖过去用掉");
+        dragged.Logic.LiftTool(0);
+        Check.True(dragged.Logic.DropTool(9, 0), "拖过去用掉");
         AssertFirstRound(dragged, "拖动");
 
         void AssertFirstRound(Board used, string what)
@@ -143,7 +144,8 @@ internal static partial class BoardGuideCases
         var board = With(10000, 100, 3);
         var area = board.Logic.GuideLine.Area!.Value;
         Check.Equal((1, 0, 3, 2), (area.Left, area.Top, area.Right, area.Bottom), "落点的 3×3");
-        Check.True(board.Logic.LiftTool(0) && board.Logic.DropTool(9, 0), "照做一次");
+        board.Logic.LiftTool(0);
+        Check.True(board.Logic.DropTool(9, 0), "照做一次");
         var events = board.Session.Committed[^1].Events;
         Check.Sequence([2, 9, 16], events.Where(item => item.Kind == MergeEventKind.PieceSwept).Select(item => item.Source).Order(), "卷入的就是亮着的");
         Check.Sequence([DeepLow + 2], events.Where(item => item.Kind == MergeEventKind.ToolProduced).Select(item => item.Piece), "产出缺的整件");
@@ -168,18 +170,19 @@ internal static partial class BoardGuideCases
             Check.Equal($"#{text}", line.Text, $"{what}：文案");
             Check.Sequence(focus.Select(target => (target.Kind, target.Id, target.Last)),
                 line.Focus.Select(target => (target.Kind, target.Id, target.Last)), $"{what}：高亮跟着落点");
-            Check.Equal(note, board.Logic.InfoNote, $"{what}：信息栏是预览文字");
+            Check.Equal(note, board.Logic.InfoNote(null), $"{what}：信息栏是预览文字");
             Check.True(!board.Logic.CanSkipToolGuide, $"{what}：没有跳过");
         }
         void AssertHidden(Board board, string? note, string what)
         {
             AssertSilent(board, what);
-            Check.Equal(note, board.Logic.InfoNote, $"{what}：信息栏");
+            Check.Equal(note, board.Logic.InfoNote(null), $"{what}：信息栏");
         }
 
         var magnet = Demo(Rules(Magnet, Styler), Magnet);
         AssertMagnetDemo(magnet, 0, 3, [2, 3], "拿起之前");
-        Check.True(magnet.Logic.LiftTool(0), "拿起磁铁");
+        magnet.Logic.LiftTool(0);
+        Check.True(magnet.Logic.ToolAim != null, "拿起磁铁");
         magnet.Logic.SetDragging(true);
         AssertHidden(magnet, null, "刚拿起，还在原格");
         Aim(magnet, 2);
@@ -193,7 +196,7 @@ internal static partial class BoardGuideCases
         AssertHidden(magnet, "#51000804", "磁铁到没有同款的单品上");
         Aim(magnet, 7);
         AssertHidden(magnet, magnet.Logic.ToolAim.Message, "磁铁到造型机上");
-        Check.True(magnet.Logic.InfoNote != null, "组合照常预览");
+        Check.True(magnet.Logic.InfoNote(null) != null, "组合照常预览");
         Aim(magnet, -1);
         AssertHidden(magnet, null, "磁铁到背包上");
         TickFor(magnet, 10);

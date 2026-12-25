@@ -2124,7 +2124,8 @@ public sealed partial class OfflineMergeBoardTests
             backpackMaxSlots: defaults.BackpackMaxSlots,
             commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds, activeOrderLimit: defaults.ActiveOrderLimit,
             orderGoldPerLevelOne: defaults.OrderGoldPerLevelOne, bubblePopGold: defaults.BubblePopGold,
-            openingMerges: Array.Empty<OpeningMerge>(), firstEmission: null);
+            openingMerges: Array.Empty<OpeningMerge>(), firstEmission: null, partyUnlockDay: defaults.PartyUnlockDay,
+            partyTriggerLevel: defaults.PartyTriggerLevel, partyTargetLevel: defaults.PartyTargetLevel);
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
@@ -2182,7 +2183,8 @@ public sealed partial class OfflineMergeBoardTests
         Days = production.Days,
         Schedules = Array.Empty<MergeSchedule>(),
         Shop = production.Shop,
-        Tools = production.Tools
+        Tools = production.Tools,
+        Assist = production.Assist
     };
 
     internal static IEnumerator LoadLogin()
@@ -2299,6 +2301,8 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();
+        if (step.Kind == MergeCommandType.DeliverOrder)
+            yield return CloseAssistPopup();
 
         // 日程窗口与切镜时刚激活的按钮，在画布首帧重建前还没有可射线命中的绘制深度。
         // 与三档屏幕的日程用例相同，等一帧后再检查安全区、最上层命中，并从按下走到抬起。
