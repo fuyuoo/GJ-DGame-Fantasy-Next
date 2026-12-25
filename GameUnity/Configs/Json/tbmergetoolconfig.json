@@ -9,6 +9,41 @@
     "ValueNumerator": 3,
     "ValueDenominator": 2,
     "StackHoldSeconds": 0.16,
-    "ShowSpeed": 1.2
+    "ShowSpeed": 1.2,
+    "ButterflyPieceId": 1602,
+    "ButterflyLevelGaps": [
+      {
+        "MinLevel": 8,
+        "MaxGap": 1
+      },
+      {
+        "MinLevel": 6,
+        "MaxGap": 2
+      },
+      {
+        "MinLevel": 1,
+        "MaxGap": 3
+      }
+    ],
+    "ButterflyTwinFills": 3,
+    "ButterflyTwinAnchors": [
+      {
+        "X": 1,
+        "Y": 3
+      },
+      {
+        "X": 3,
+        "Y": 7
+      },
+      {
+        "X": 5,
+        "Y": 3
+      }
+    ],
+    "ButterflySpreadDistance": 3,
+    "ButterflySpreadWeight": 5,
+    "ButterflyWindFillWeight": 10000,
+    "ButterflyWindSweptWeight": 100,
+    "ButterflyWindValueWeight": 1
   }
 ]

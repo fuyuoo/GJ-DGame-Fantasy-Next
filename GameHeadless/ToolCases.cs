@@ -37,11 +37,12 @@ internal static class ToolCases
     {
         MergeCommandType.UseStyler => MergeTools.PlanStyler(game.Rules, game.State, command.A, command.B, command.C),
         MergeCommandType.UseMagnet => MergeTools.PlanMagnet(game.Rules, game.State, command.A, command.B),
+        MergeCommandType.UseButterfly => MergeTools.PlanButterfly(game.Rules, game.State, command.A, command.B, command.C),
         _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "不是道具指令")
     };
 
     /// <summary>
-    /// 执行前的预览和执行结果不同的项，空为一致：拒绝原因、效果种类、逐轮的配对，以及卷入、被扣、产出的棋子和总价值。
+    /// 执行前的预览和执行结果不同的项，空为一致：拒绝原因、效果种类、逐轮的配对，蝴蝶补上的各件，以及卷入、被扣、产出的棋子和总价值。
     /// 总价值按事件里的产物另算，<paramref name="rules"/> 只用来查等级。
     /// </summary>
     public static string PlanDifference(MergeRules rules, MergeToolPlan plan, MergeOutcome outcome)
@@ -64,7 +65,10 @@ internal static class ToolCases
                     pairs.Select(pair => $"r{round + 1} {pair.Source}>{pair.Target}={pair.Result}"))),
                 string.Join(" ", outcome.Events.Where(item => item.Kind == MergeEventKind.ToolMerged)
                     .Select(item => $"r{item.MergeRound} {item.Source}>{item.Target}={item.Piece}")));
-            Check("卷入", List(plan.Wind?.SweptCells ?? []), List(swept.Select(item => item.Source)));
+            Check("补件", string.Join(" ", plan.Fills.Select(fill => $"{fill.Source}>{fill.Target}={fill.PieceId}#{fill.OrderId}")),
+                string.Join(" ", outcome.Events.Where(item => item.Kind == MergeEventKind.ButterflyFilled)
+                    .Select(item => $"{item.Source}>{item.Target}={item.Piece}#{item.FilledOrderId}")));
+            Check("卷入",List(plan.Wind?.SweptCells ?? []), List(swept.Select(item => item.Source)));
             Check("被扣", List(plan.Wind?.SpentCells ?? []), List(swept.Where(item => item.SweptAway).Select(item => item.Source)));
             Check("产物", List(plan.Wind?.Products ?? []), List(products));
             Check("总价值", plan.Wind?.ProductValue ?? 0, products.Sum(piece => 1L << (rules.Pieces[piece].Level - 1)));

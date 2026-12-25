@@ -17,6 +17,7 @@ internal static class ToolDragCases
         (nameof(ToolDragMagnetByDraggingOrTapping), ToolDragMagnetByDraggingOrTapping),
         (nameof(ToolDragPreviewsEveryMagnetCombination), ToolDragPreviewsEveryMagnetCombination),
         (nameof(ToolDragNeverMovesATool), ToolDragNeverMovesATool),
+        (nameof(ToolDragLeavesTheButterflyAlone), ToolDragLeavesTheButterflyAlone),
         (nameof(ToolDragWaitsForOtherPresentations), ToolDragWaitsForOtherPresentations),
         (nameof(ToolDragLocksTheBoardWhileItPlays), ToolDragLocksTheBoardWhileItPlays),
         (nameof(ToolDragAimsAtTheCellUnderThePointer), ToolDragAimsAtTheCellUnderThePointer)
@@ -212,6 +213,37 @@ internal static class ToolDragCases
         var swapped = new Board(Build(4, "80N 5N 0E 0E"));
         Check.True(!swapped.Logic.LiftTool(1) && swapped.Logic.Drag(1, 0), "别的棋子不走道具，拖到磁铁上被接受");
         Check.Sequence([Plain, Magnet, 0, 0], swapped.Session.State.Cells, "交换位置");
+    }
+
+    /// <summary>
+    /// 界面还没接入蝴蝶发夹时（spec #607 的操作另做）：磁铁拖到它上面没有效果，造型机照常以那一格为中心，都不动它；它自己不能拖动使用。
+    /// 直接提交的蝴蝶指令照常播完：两件 2 升成订单缺的 3，用掉后没有选中，棋盘与逻辑状态一致。
+    /// </summary>
+    private static void ToolDragLeavesTheButterflyAlone()
+    {
+        const string cells = "82N 80N 5N 7N 81N 9N 0E 0E";
+        var magnet = new Board(Build(4, cells));
+        Lift(magnet, 1);
+        magnet.Logic.AimTool(0, 0);
+        Check.Equal("#51000804", magnet.Logic.InfoNote, "磁铁在发夹上没有效果");
+        Unused(magnet, 0, "#51000808", "磁铁拖到发夹上");
+
+        var styler = new Board(Build(4, cells));
+        Lift(styler, 4);
+        Check.True(styler.Logic.DropTool(0, 0), "造型机用在发夹所在的格");
+        Check.Equal(Butterfly, styler.Session.State.Cells[0], "发夹没有被卷走");
+
+        var alone = new Board(Build(4, cells));
+        Check.True(!alone.Logic.LiftTool(0) && !alone.Logic.Drag(0, 6) && !alone.Logic.Drag(0, 1), "发夹拖到空格和磁铁上都被拒");
+        Check.Equal(0, alone.Session.State.Cells.Count(piece => piece == 3), "没有补件");
+
+        var used = new Board(Build(4, "82N 82N 2N 2N 0E 0E 0E 0E", orders: [new MergeOrder(1, [new PieceCount(3, 2)], [])]));
+        used.Logic.Tap(2);
+        Check.True(used.Session.TrySubmit(MergeCommand.UseButterfly(0, 1), out _), "双蝶生效");
+        Check.Equal(-1, used.View.Data.Selected, "用掉后没有选中");
+        used.View.CompleteAll();
+        used.AssertShows(used.Session.State, "播完");
+        Check.Sequence([0, 0, 3, 3, 0, 0, 0, 0], used.Session.State.Cells, "补了两件");
     }
 
     /// <summary>别的表现还在播时，拖动和点选都不提交，道具留在原格并提示；播完就能用。</summary>

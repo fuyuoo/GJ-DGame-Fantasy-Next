@@ -60,7 +60,8 @@ namespace GameLogic
             : MergeCommand.UseStyler(Source, Target, Other);
 
         /// <summary>效果由磁铁触发。</summary>
-        public static bool Magnetic(MergeToolEffect effect) => effect is not (MergeToolEffect.Wind or MergeToolEffect.TwinWind);
+        public static bool Magnetic(MergeToolEffect effect) => effect is MergeToolEffect.Magnet or
+            MergeToolEffect.TwinMagnet or MergeToolEffect.MagnetStorm;
 
         /// <summary>落点移到 <paramref name="target"/>。</summary>
         /// <param name="state">会话当前的逻辑状态，换了就重算。</param>

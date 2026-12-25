@@ -16,7 +16,15 @@ namespace DGame.SharedGameplay
         /// <summary>双磁铁：两枚磁铁叠放。</summary>
         TwinMagnet = 4,
         /// <summary>磁力龙卷：磁铁与造型机叠放。</summary>
-        MagnetStorm = 5
+        MagnetStorm = 5,
+        /// <summary>单蝶：一只蝴蝶发夹。</summary>
+        Butterfly = 6,
+        /// <summary>双蝶：两只蝴蝶发夹叠放。</summary>
+        TwinButterfly = 7,
+        /// <summary>蝶加造型机。</summary>
+        ButterflyWind = 8,
+        /// <summary>蝶加磁铁。</summary>
+        ButterflyMagnet = 9
     }
 
     /// <summary>道具棋子配置表（单行）的规则字段。距离单位为格；表现字段只在客户端，不进共享核心。</summary>
@@ -37,10 +45,12 @@ namespace DGame.SharedGameplay
         /// <summary>价值系数的分子：产出预算 = 吸入总价值 × 分子 / 分母，整场只向上取整一次。</summary>
         public int ValueNumerator { get; }
         public int ValueDenominator { get; }
+        public MergeButterflySettings Butterfly { get; }
 
         public MergeToolSettings(int stylerPieceId, int magnetPieceId, int windRadius, int twinWindColumns, int twinWindRows,
-            int sweepMaxLevel, int valueNumerator, int valueDenominator)
+            int sweepMaxLevel, int valueNumerator, int valueDenominator, MergeButterflySettings butterfly)
         {
+            Butterfly = butterfly;
             StylerPieceId = stylerPieceId;
             MagnetPieceId = magnetPieceId;
             WindRadius = windRadius;
@@ -131,10 +141,13 @@ namespace DGame.SharedGameplay
         /// 磁力龙卷只要有吸合就有效，此时这里的 <see cref="MergeWindPlan.Effective"/> 可能为 false，结算照样执行。
         /// </summary>
         public MergeWindPlan Wind { get; }
+        /// <summary>蝴蝶补上的各件，按补上的先后；没有效果或不是蝴蝶时为空。</summary>
+        public IReadOnlyList<MergeToolFill> Fills { get; }
 
         internal MergeToolPlan(MergeToolEffect effect, MergeRejection rejection, MergeWindPlan wind,
-            IReadOnlyList<IReadOnlyList<MergeToolPair>> rounds = null)
+            IReadOnlyList<IReadOnlyList<MergeToolPair>> rounds = null, IReadOnlyList<MergeToolFill> fills = null)
         {
+            Fills = fills ?? Array.Empty<MergeToolFill>();
             Effect = effect;
             Rejection = rejection;
             Wind = wind;
@@ -143,7 +156,7 @@ namespace DGame.SharedGameplay
     }
 
     /// <summary>道具棋子的规则：只读的预览查询，以及用同一份结果执行的指令。只有普通格上的道具能用，只有普通格上的普通产品受影响。</summary>
-    public static class MergeTools
+    public static partial class MergeTools
     {
         /// <summary>
         /// 预览造型机，参数同 <see cref="MergeCommand.UseStyler"/>；只读，拖动时可以反复调用。

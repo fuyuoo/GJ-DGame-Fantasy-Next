@@ -102,7 +102,17 @@ namespace GameLogic
             twinWindRows: row.TwinWindRows,
             sweepMaxLevel: row.SweepMaxLevel,
             valueNumerator: row.ValueNumerator,
-            valueDenominator: row.ValueDenominator);
+            valueDenominator: row.ValueDenominator,
+            butterfly: new MergeButterflySettings(
+                pieceId: row.ButterflyPieceId,
+                levelGaps: row.ButterflyLevelGaps.ConvertAll(gap => new ToolLevelGap(gap.MinLevel, gap.MaxGap)),
+                twinFills: row.ButterflyTwinFills,
+                twinAnchors: row.ButterflyTwinAnchors.ConvertAll(point => new BoardPoint(point.X, point.Y)),
+                spreadDistance: row.ButterflySpreadDistance,
+                spreadWeight: row.ButterflySpreadWeight,
+                windFillWeight: row.ButterflyWindFillWeight,
+                windSweptWeight: row.ButterflyWindSweptWeight,
+                windValueWeight: row.ButterflyWindValueWeight));
 
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 

@@ -461,11 +461,51 @@ internal static class ConfigurationCases
                 ],
                 ToolTable(Tools(stylerPieceId: 99)), ToolTable(Tools(magnetPieceId: 1)),
                 ToolTable(Tools(stylerPieceId: 8, magnetPieceId: 8)), ToolTable(Tools(stylerPieceId: 8, magnetPieceId: 9))),
+            // 蝴蝶字段（spec #607）：跨级上限从大到小、最后一条下限为 1、至少跨 1 级；双蝶至少补 1 件；参考格不少于件数、都在 2×2 棋盘里；
+            // 分散和权重不为负。边界值合法。
+            Case("config-butterfly-range",
+                [
+                    "MissingField TbMergeToolConfig.ButterflyLevelGaps",
+                    "MissingField TbMergeToolConfig.ButterflyLevelGaps[1].MinLevel",
+                    "MissingField TbMergeToolConfig.ButterflyLevelGaps[1].MinLevel",
+                    "MissingField TbMergeToolConfig.ButterflyLevelGaps[0].MinLevel",
+                    "MissingField TbMergeToolConfig.ButterflyLevelGaps[0].MaxGap",
+                    "MissingField TbMergeToolConfig.ButterflyTwinFills", "MissingField TbMergeToolConfig.ButterflyTwinAnchors",
+                    "BadReference TbMergeToolConfig.ButterflyTwinAnchors[2]=(2,0)",
+                    "BadReference TbMergeToolConfig.ButterflyTwinAnchors[2]=(0,-1)",
+                    "MissingField TbMergeToolConfig.ButterflySpreadDistance", "MissingField TbMergeToolConfig.ButterflySpreadWeight",
+                    "MissingField TbMergeToolConfig.ButterflyWindFillWeight", "MissingField TbMergeToolConfig.ButterflyWindSweptWeight",
+                    "MissingField TbMergeToolConfig.ButterflyWindValueWeight", Accepted
+                ],
+                ButterflyTable(Butterfly(levelGaps: [])), ButterflyTable(Butterfly(levelGaps: [new(6, 2), new(6, 2), new(1, 3)])),
+                ButterflyTable(Butterfly(levelGaps: [new(6, 2), new(2, 3)])), ButterflyTable(Butterfly(levelGaps: [new(2, 3)])),
+                ButterflyTable(Butterfly(levelGaps: [new(1, 0)])),
+                ButterflyTable(Butterfly(twinFills: 0)), ButterflyTable(Butterfly(twinFills: 4)),
+                ButterflyTable(Butterfly(twinAnchors: [new(0, 0), new(1, 1), new(2, 0)])),
+                ButterflyTable(Butterfly(twinAnchors: [new(0, 0), new(1, 1), new(0, -1)])),
+                ButterflyTable(Butterfly(spreadDistance: -1)), ButterflyTable(Butterfly(spreadWeight: -1)),
+                ButterflyTable(Butterfly(windFillWeight: -1)), ButterflyTable(Butterfly(windSweptWeight: -1)),
+                ButterflyTable(Butterfly(windValueWeight: -1)),
+                ButterflyTable(Butterfly(levelGaps: [new(1, 1)], twinFills: 1, twinAnchors: [new(1, 1)], spreadDistance: 0,
+                    spreadWeight: 0, windFillWeight: 0, windSweptWeight: 0, windValueWeight: 0))),
+            Case("config-butterfly-reference",
+                [
+                    "BadReference TbMergeToolConfig.ButterflyPieceId=99", "BadReference TbMergeToolConfig.ButterflyPieceId=1.Kind=Product",
+                    "Duplicate TbMergeToolConfig.ButterflyPieceId=8", "Duplicate TbMergeToolConfig.ButterflyPieceId=9", Accepted
+                ],
+                ButterflyTable(Butterfly(99)), ButterflyTable(Butterfly(1)),
+                ToolTable(Tools(stylerPieceId: 8, butterfly: Butterfly(8))), ToolTable(Tools(magnetPieceId: 9, butterfly: Butterfly(9))),
+                ToolTable(Tools(stylerPieceId: 8, butterfly: Butterfly(9)))),
             // 改任一规则字段后配置版本都变。两边用同一张棋子表。
             new FixedCase("config-tool-version",
                 [
                     "StylerPieceId changed", "MagnetPieceId changed", "WindRadius changed", "TwinWindColumns changed",
-                    "TwinWindRows changed", "SweepMaxLevel changed", "ValueNumerator changed", "ValueDenominator changed"
+                    "TwinWindRows changed", "SweepMaxLevel changed", "ValueNumerator changed", "ValueDenominator changed",
+                    "ButterflyPieceId changed", "ButterflyLevelGaps changed", "ButterflyLevelGaps.MinLevel changed",
+                    "ButterflyLevelGaps.MaxGap changed", "ButterflyTwinFills changed", "ButterflyTwinAnchors changed",
+                    "ButterflyTwinAnchors.X changed", "ButterflyTwinAnchors.Y changed", "ButterflySpreadDistance changed",
+                    "ButterflySpreadWeight changed", "ButterflyWindFillWeight changed", "ButterflyWindSweptWeight changed",
+                    "ButterflyWindValueWeight changed"
                 ],
                 ToolVersionChanges()),
             Case("config-accepted", [Accepted], Assemble(_ => { }))
@@ -479,15 +519,29 @@ internal static class ConfigurationCases
         tables.Tools = tools;
     });
 
+    private static Func<MergeRules> ButterflyTable(MergeButterflySettings butterfly) => ToolTable(Tools(butterfly: butterfly));
+
     private static string[] ToolVersionChanges()
     {
+        MergeToolSettings Changed(MergeButterflySettings butterfly) => Tools(butterfly: butterfly);
         string baseline = ToolTable(Tools())().ConfigurationVersion;
         (string Field, MergeToolSettings Tools)[] changes =
         [
             ("StylerPieceId", Tools(stylerPieceId: 8)), ("MagnetPieceId", Tools(magnetPieceId: 8)),
             ("WindRadius", Tools(windRadius: 2)), ("TwinWindColumns", Tools(twinWindColumns: 2)),
             ("TwinWindRows", Tools(twinWindRows: 3)), ("SweepMaxLevel", Tools(sweepMaxLevel: 4)),
-            ("ValueNumerator", Tools(valueNumerator: 4)), ("ValueDenominator", Tools(valueDenominator: 1))
+            ("ValueNumerator", Tools(valueNumerator: 4)), ("ValueDenominator", Tools(valueDenominator: 1)),
+            ("ButterflyPieceId", Changed(Butterfly(8))), ("ButterflyLevelGaps", Changed(Butterfly(levelGaps: [new(8, 1), new(1, 3)]))),
+            ("ButterflyLevelGaps.MinLevel", Changed(Butterfly(levelGaps: [new(8, 1), new(5, 2), new(1, 3)]))),
+            ("ButterflyLevelGaps.MaxGap", Changed(Butterfly(levelGaps: [new(8, 1), new(6, 2), new(1, 4)]))),
+            ("ButterflyTwinFills", Changed(Butterfly(twinFills: 2))),
+            ("ButterflyTwinAnchors", Changed(Butterfly(twinAnchors: [new(0, 0), new(0, 0), new(0, 0), new(0, 0)]))),
+            ("ButterflyTwinAnchors.X", Changed(Butterfly(twinAnchors: [new(0, 0), new(0, 0), new(1, 0)]))),
+            ("ButterflyTwinAnchors.Y", Changed(Butterfly(twinAnchors: [new(0, 0), new(0, 0), new(0, 1)]))),
+            ("ButterflySpreadDistance", Changed(Butterfly(spreadDistance: 2))), ("ButterflySpreadWeight", Changed(Butterfly(spreadWeight: 4))),
+            ("ButterflyWindFillWeight", Changed(Butterfly(windFillWeight: 9999))),
+            ("ButterflyWindSweptWeight", Changed(Butterfly(windSweptWeight: 99))),
+            ("ButterflyWindValueWeight", Changed(Butterfly(windValueWeight: 2)))
         ];
         return changes.Select(change =>
             $"{change.Field} {(ToolTable(change.Tools)().ConfigurationVersion == baseline ? "unchanged" : "changed")}").ToArray();

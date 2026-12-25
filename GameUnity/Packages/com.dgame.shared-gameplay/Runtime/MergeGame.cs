@@ -147,8 +147,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r16";
-        public const string CommandVersion = "p14";
+        public const string RuleVersion = "r17";
+        public const string CommandVersion = "p15";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -420,6 +420,7 @@ namespace DGame.SharedGameplay
                 MergeCommandType.RefreshShelf => RefreshShelf(working, command.A, events, ref random),
                 MergeCommandType.UseStyler => MergeTools.UseStyler(Rules, working, command.A, command.B, command.C, events),
                 MergeCommandType.UseMagnet => MergeTools.UseMagnet(Rules, working, command.A, command.B, events),
+                MergeCommandType.UseButterfly => MergeTools.UseButterfly(Rules, working, command.A, command.B, command.C, events),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)

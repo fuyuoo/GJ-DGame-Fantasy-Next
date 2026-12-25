@@ -92,7 +92,7 @@ internal static class RuleCases
 
     /// <summary>
     /// 每种指令的参数个数（spec #86 Q5）：按声明个数给参数时 <see cref="MergeCommand.Create"/> 成功，多给一个时被拒绝；
-    /// 工厂方法与 <see cref="MergeCommand.Create"/> 得到相等的指令。GmPutPiece、UseStyler 已用满 A/B/C，没有可多给的位置。
+    /// 工厂方法与 <see cref="MergeCommand.Create"/> 得到相等的指令。GmPutPiece、UseStyler、UseButterfly 已用满 A/B/C，没有可多给的位置。
     /// </summary>
     private static FixedCase CommandParameterCounts()
     {
@@ -122,7 +122,8 @@ internal static class RuleCases
             (MergeCommand.RefreshShelf(1), MergeCommand.Create(MergeCommandType.RefreshShelf, 1)),
             (MergeCommand.RecordSchedulePhoto(1, 2), MergeCommand.Create(MergeCommandType.RecordSchedulePhoto, 1, 2)),
             (MergeCommand.UseStyler(1, 2), MergeCommand.Create(MergeCommandType.UseStyler, 1, 2, -1)),
-            (MergeCommand.UseMagnet(1, 2), MergeCommand.Create(MergeCommandType.UseMagnet, 1, 2))
+            (MergeCommand.UseMagnet(1, 2), MergeCommand.Create(MergeCommandType.UseMagnet, 1, 2)),
+            (MergeCommand.UseButterfly(1, 1, 101), MergeCommand.Create(MergeCommandType.UseButterfly, 1, 1, 101))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -174,7 +175,8 @@ internal static class RuleCases
                 "RecordSchedulePhoto 2 declared accepted extra rejected factory True",
                 "UseStyler 3 declared accepted extra full factory True",
                 "UseMagnet 2 declared accepted extra rejected factory True",
-                "kinds 25", "factories 25", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "UseButterfly 3 declared accepted extra full factory True",
+                "kinds 26", "factories 26", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -342,6 +344,8 @@ internal static class RuleCases
         MergeEventKind.ToolMerged => $"ToolMerge r{item.MergeRound} {item.Source}>{item.Target} ={item.Piece}",
         MergeEventKind.PieceSwept => $"Sweep {item.Piece} from {item.Source}{(item.SweptAway ? "" : " back")}",
         MergeEventKind.ToolProduced => $"Produce {item.ProductIndex} {item.Piece}>{(item.Target < 0 ? "depot" : item.Target.ToString())}",
+        MergeEventKind.ButterflyFilled =>
+            $"Fill {item.Piece} {item.Source}>{(item.Target < 0 ? "depot" : item.Target.ToString())} #{item.FilledOrderId}",
         _ => item.Kind.ToString()
     };
 }

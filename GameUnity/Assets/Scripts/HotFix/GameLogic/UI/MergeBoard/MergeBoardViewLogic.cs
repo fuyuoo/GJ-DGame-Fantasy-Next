@@ -1455,7 +1455,7 @@ namespace GameLogic
                     { Kind: MergeEventKind.PiecesMerged } merged ? merged.Target : commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
                      or MergeCommandType.Delete or MergeCommandType.StoreToBag or MergeCommandType.PopBubble
-                     or MergeCommandType.UseStyler or MergeCommandType.UseMagnet)
+                     or MergeCommandType.UseStyler or MergeCommandType.UseMagnet or MergeCommandType.UseButterfly)
                 m_shown.Selected = -1;
 
             var stage = commit.Command.AdvancesDay ? null : m_view.StageOf(commit);

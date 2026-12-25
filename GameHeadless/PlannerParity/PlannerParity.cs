@@ -171,18 +171,23 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
             Days = days.Select(day => new MergeDay(day.Day, Rewards(day.Rewards), day.Orders.Select(order => order.Id).ToArray())).ToArray(),
             Schedules = [],
             Shop = CaseFixture.Shop(),
-            Tools = scene.Plan.Wind is { } wind ? Tools(wind) : CaseFixture.Tools()
+            Tools = scene.Plan.Wind is { } wind ? Tools(wind, scene.Plan.Butterfly) : CaseFixture.Tools()
         });
     }
 
-    /// <summary>道具编号是 <c>export.mjs</c> 换成的工程编号。</summary>
-    private static MergeToolSettings Tools(PlannerWind wind)
+    /// <summary>
+    /// 道具编号是 <c>export.mjs</c> 换成的工程编号。双蝶的件数、参考格和分散在策划版里写死在 <c>butterflyPlan</c>，这里照抄。
+    /// </summary>
+    private static MergeToolSettings Tools(PlannerWind wind, PlannerButterfly? butterfly)
     {
         if (wind.Range[0] != wind.Range[1])
             throw new InvalidDataException($"单风横纵半径不同（{wind.Range[0]}、{wind.Range[1]}），工程的配置只有一个半径");
         return CaseFixture.Tools(stylerPieceId: 1601, magnetPieceId: 1603, windRadius: wind.Range[0],
             twinWindColumns: wind.DualRange[0], twinWindRows: wind.DualRange[1], sweepMaxLevel: wind.MaxLevel,
-            valueNumerator: wind.Numerator, valueDenominator: wind.Denominator);
+            valueNumerator: wind.Numerator, valueDenominator: wind.Denominator,
+            butterfly: butterfly == null ? null : CaseFixture.Butterfly(pieceId: 1602,
+                levelGaps: butterfly.MaxGapByMinLevel.Select(item => new ToolLevelGap(item[0], item[1])).ToArray(),
+                twinFills: 3, twinAnchors: [new(1, 3), new(3, 7), new(5, 3)], spreadDistance: 3, spreadWeight: 5));
     }
 
     private static PieceCount[] Counts(int[][] items) => items.Select(item => new PieceCount(item[0], item[1])).ToArray();
@@ -223,7 +228,11 @@ internal sealed record PlannerScene(string Name, int Seed, long Sequence, long T
     JsonElement Operation, bool Accepted, JsonElement[] Events, PlannerState After, PlannerDay[]? Days = null);
 
 /// <param name="Wind">造型机的参数，只有用道具的局面才有。</param>
-internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerWind? Wind = null);
+/// <param name="Butterfly">蝴蝶的参数，只有用蝴蝶发夹的局面才有。</param>
+internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerWind? Wind = null, PlannerButterfly? Butterfly = null);
+
+/// <param name="MaxGapByMinLevel">目标等级下限、最多跨几级。</param>
+internal sealed record PlannerButterfly(int[][] MaxGapByMinLevel);
 
 /// <param name="Range">单风横、纵半径。</param>
 /// <param name="DualRange">双风横、纵半径。</param>

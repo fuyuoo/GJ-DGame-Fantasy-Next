@@ -25,7 +25,7 @@ namespace GameLogic
 
         /// <summary>道具指令给出整段表现，其他指令为 null。</summary>
         public static IMergeStage Of(MergeBoardUI board, MergeCommitted commit) =>
-            commit.Command.Kind is MergeCommandType.UseStyler or MergeCommandType.UseMagnet
+            commit.Command.Kind is MergeCommandType.UseStyler or MergeCommandType.UseMagnet or MergeCommandType.UseButterfly
                 ? new MergeToolStage(board, commit.Events[0].ToolEffect)
                 : null;
 
@@ -34,15 +34,17 @@ namespace GameLogic
             using var music = m_board.PauseMusic();
             await (m_effect switch
             {
-                // 完整表现：#585 换单风、双风、单磁铁、双磁铁，#586 换磁力龙卷。
+                // 完整表现：#585 换单风、双风、单磁铁、双磁铁，#586 换磁力龙卷，spec #607 换蝴蝶的四种。
                 MergeToolEffect.Wind or MergeToolEffect.TwinWind => PlayBrief(run),
                 MergeToolEffect.Magnet or MergeToolEffect.TwinMagnet => PlayBrief(run),
                 MergeToolEffect.MagnetStorm => PlayBrief(run),
+                MergeToolEffect.Butterfly or MergeToolEffect.TwinButterfly => PlayBrief(run),
+                MergeToolEffect.ButterflyWind or MergeToolEffect.ButterflyMagnet => PlayBrief(run),
                 _ => throw new ArgumentOutOfRangeException(nameof(run), m_effect, "道具效果没有表现")
             });
         }
 
-        // 占位：道具消失、每一轮吸合、卷走、产物落地各为一步，直接换成那一步之后的棋盘。
+        // 占位：道具消失、每一轮吸合、卷走、产物落地、蝴蝶补件各为一步，直接换成那一步之后的棋盘。
         private static async UniTask PlayBrief(IMergeStageRun run)
         {
             var events = run.Events;
@@ -68,7 +70,7 @@ namespace GameLogic
         {
             MergeEventKind.ToolMerged => new[] { MergeStageCell.Empty(item.Source), new MergeStageCell(item.Target, item.Piece) },
             MergeEventKind.PieceSwept when !item.SweptAway => Array.Empty<MergeStageCell>(),
-            MergeEventKind.ToolProduced => Array.Empty<MergeStageCell>(),
+            MergeEventKind.ToolProduced or MergeEventKind.ButterflyFilled => Array.Empty<MergeStageCell>(),
             _ => new[] { MergeStageCell.Empty(item.Source) }
         };
     }

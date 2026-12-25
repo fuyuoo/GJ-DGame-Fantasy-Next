@@ -954,7 +954,7 @@ namespace DGame.SharedGameplay
             }
             else
             {
-                // 0 为没有这种道具；填了就要是道具棋子，两种道具不能是同一颗。
+                // 0 为没有这种道具；填了就要是道具棋子，几种道具互不相同。
                 void RequireTool(int pieceId, string field)
                 {
                     RequirePiece(pieceId, true, ToolTable, "." + field);
@@ -971,6 +971,39 @@ namespace DGame.SharedGameplay
                 Require(tools.SweepMaxLevel >= 1, ToolTable, "." + nameof(tools.SweepMaxLevel));
                 Require(tools.ValueNumerator > 0, ToolTable, "." + nameof(tools.ValueNumerator));
                 Require(tools.ValueDenominator > 0, ToolTable, "." + nameof(tools.ValueDenominator));
+
+                // 蝴蝶的缺项按表里的列名（Butterfly 前缀加属性名）报。
+                var butterfly = tools.Butterfly;
+                string ButterflyField(string name) => "Butterfly" + name;
+                RequireTool(butterfly.PieceId, ButterflyField(nameof(butterfly.PieceId)));
+                if (butterfly.PieceId != 0 && (butterfly.PieceId == tools.StylerPieceId || butterfly.PieceId == tools.MagnetPieceId))
+                    Add(MergeRuleProblemKind.Duplicate, ToolTable,
+                        $".{ButterflyField(nameof(butterfly.PieceId))}={butterfly.PieceId}");
+                var gaps = butterfly.LevelGaps;
+                string gapField = "." + ButterflyField(nameof(butterfly.LevelGaps));
+                Require(gaps?.Count > 0, ToolTable, gapField);
+                for (int i = 0; i < (gaps?.Count ?? 0); i++)
+                {
+                    // 从大到小且最后一条为 1，任何等级都找得到一条。
+                    bool ordered = i == 0 || gaps[i].MinLevel < gaps[i - 1].MinLevel;
+                    Require(ordered && (i == gaps.Count - 1 ? gaps[i].MinLevel == 1 : gaps[i].MinLevel > 1), ToolTable,
+                        $"{gapField}[{i}].{nameof(ToolLevelGap.MinLevel)}");
+                    Require(gaps[i].MaxGap >= 1, ToolTable, $"{gapField}[{i}].{nameof(ToolLevelGap.MaxGap)}");
+                }
+                Require(butterfly.TwinFills >= 1, ToolTable, "." + ButterflyField(nameof(butterfly.TwinFills)));
+                var anchors = butterfly.TwinAnchors;
+                string anchorField = "." + ButterflyField(nameof(butterfly.TwinAnchors));
+                Require(anchors != null && anchors.Count >= butterfly.TwinFills, ToolTable, anchorField);
+                for (int i = 0; i < (anchors?.Count ?? 0); i++)
+                {
+                    if (board != null && ((uint)anchors[i].X >= (uint)board.Width || (uint)anchors[i].Y >= (uint)board.Height))
+                        Add(MergeRuleProblemKind.BadReference, ToolTable, $"{anchorField}[{i}]=({anchors[i].X},{anchors[i].Y})");
+                }
+                Require(butterfly.SpreadDistance >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.SpreadDistance)));
+                Require(butterfly.SpreadWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.SpreadWeight)));
+                Require(butterfly.WindFillWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.WindFillWeight)));
+                Require(butterfly.WindSweptWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.WindSweptWeight)));
+                Require(butterfly.WindValueWeight >= 0, ToolTable, "." + ButterflyField(nameof(butterfly.WindValueWeight)));
             }
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
@@ -1110,6 +1143,14 @@ namespace DGame.SharedGameplay
                 WriteAll(discount.Discount, discount.Weight);
             WriteAll(tools.StylerPieceId, tools.MagnetPieceId, tools.WindRadius, tools.TwinWindColumns, tools.TwinWindRows,
                 tools.SweepMaxLevel, tools.ValueNumerator, tools.ValueDenominator);
+            var butterfly = tools.Butterfly;
+            WriteAll(butterfly.PieceId, butterfly.TwinFills, butterfly.SpreadDistance, butterfly.SpreadWeight,
+                butterfly.WindFillWeight, butterfly.WindSweptWeight, butterfly.WindValueWeight, butterfly.LevelGaps.Count,
+                butterfly.TwinAnchors.Count);
+            foreach (var gap in butterfly.LevelGaps)
+                WriteAll(gap.MinLevel, gap.MaxGap);
+            foreach (var anchor in butterfly.TwinAnchors)
+                WriteAll(anchor.X, anchor.Y);
 
             using var sha = SHA256.Create();
             string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);

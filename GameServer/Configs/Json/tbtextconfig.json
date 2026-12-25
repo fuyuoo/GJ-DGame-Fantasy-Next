@@ -6121,5 +6121,77 @@
       "拖到有同款的单品上，自动连续合成",
       "Drag it onto an item with a match to chain merge"
     ]
+  },
+  {
+    "ID": 51000860,
+    "ArgNum": 1,
+    "Content": [
+      "松手升级为 {0}",
+      "Release to upgrade to {0}"
+    ]
+  },
+  {
+    "ID": 51000861,
+    "ArgNum": 1,
+    "Content": [
+      "双蝶追单 · 升级 {0} 件",
+      "Twin Butterflies · Upgrade {0} items"
+    ]
+  },
+  {
+    "ID": 51000862,
+    "ArgNum": 1,
+    "Content": [
+      "蝶舞旋风 · 补齐 {0} 件",
+      "Butterfly Whirl · Fill {0} items"
+    ]
+  },
+  {
+    "ID": 51000863,
+    "ArgNum": 1,
+    "Content": [
+      "吸合 4 件 · 获得 {0}",
+      "Merge 4 items · Get {0}"
+    ]
+  },
+  {
+    "ID": 51000864,
+    "ArgNum": 0,
+    "Content": [
+      "没有匹配的订单材料，松手保留道具",
+      "No matching order items. Release to keep the tool"
+    ]
+  },
+  {
+    "ID": 51000865,
+    "ArgNum": 0,
+    "Content": [
+      "在场订单已备齐，已保留道具",
+      "All current orders are ready. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000866,
+    "ArgNum": 0,
+    "Content": [
+      "需要 4 件比订单低三级的同款，已保留道具",
+      "Needs 4 matching items three levels below the order. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000867,
+    "ArgNum": 0,
+    "Content": [
+      "没有能补齐订单的 3×3 区域，已保留道具",
+      "No 3×3 area can fill an order. Tool kept"
+    ]
+  },
+  {
+    "ID": 51000868,
+    "ArgNum": 0,
+    "Content": [
+      "没有匹配的订单材料，已保留道具",
+      "No matching order items. Tool kept"
+    ]
   }
 ]
