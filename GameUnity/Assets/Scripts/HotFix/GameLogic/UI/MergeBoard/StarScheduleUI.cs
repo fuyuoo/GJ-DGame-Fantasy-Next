@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
 using GameProto;
@@ -103,6 +102,8 @@ namespace GameLogic
             var plate = m_rectSkipPlate.gameObject.AddComponent<StarLights>();
             plate.raycastTarget = false;
             plate.Skip();
+            // Prefab 上写的是策划版字号，要在记下原样之前换算。
+            foreach (var label in gameObject.GetComponentsInChildren<Text>(true)) StarFont.Size(label, label.resizeTextMaxSize);
             InitializeTitles();
             InitializeCard();
             InitializeSlots();
@@ -261,7 +262,6 @@ namespace GameLogic
             EndCrossing();
             m_leave = null;
             m_fadesIn = forward;
-            m_imgDiaryCollected.rectTransform.DOKill();
             m_imgDiaryCollected.gameObject.SetActive(false);
             m_stage = stage;
             m_view = view;
@@ -319,6 +319,7 @@ namespace GameLogic
             m_textSceneTitle.text = album ? G.R(TEXT_ALBUM) : settling ? G.R(m_row.SuccessTextId) :
                 stage == Stage.Intro ? G.R(m_row.TitleTextId) : ShotText(shot.TitleTextId);
             m_textSceneCaption.text = ShotText(shot.CaptionTextId);
+            m_textSceneCaption.color = StarLights.Rgb(0xfff5e3);
             var (titleY, titleSize) = TitlePlace();
             Place(m_textSceneTitle, 540, titleY, titleSize);
             Place(m_textSceneCaption, 540, backstage || stage == Stage.Intro ? 150 : 360, CAPTION_SIZE);
@@ -444,7 +445,7 @@ namespace GameLogic
             {
                 m_rig.gameObject.SetActive(false);
                 DrawCampaign(t, q);
-                m_audience.Campaign(stage, m_clock, t, m_choice, m_tones, m_colorTime);
+                m_audience.Campaign(stage, m_clock, t, m_choice, m_tones, m_colorTime, Appear);
             }
             else if (IsFanMeeting) DrawFanMeeting(t);
             else if (IsEncore) DrawEncore(t);
@@ -464,6 +465,9 @@ namespace GameLogic
             }
             if (stage == Stage.Backstage)
             {
+                m_title.Fade = Appear;
+                m_textSceneCaption.color = StarLights.Rgb(0xfff5e3, Appear);
+                foreach (var piece in new[] { m_imgLook0, m_imgLook1, m_imgLook2, m_imgLook3 }) piece.color = new Color(1, 1, 1, Appear);
                 m_textSceneLine.color = new Color(1, .91f, .78f, Mathf.Clamp01((t - .3f) * 3));
                 m_textSceneNote.text = t > 1.77f ? ShotText(shot.NoteTextId) : "";
             }
@@ -533,6 +537,8 @@ namespace GameLogic
                 FitViewport();
                 FitScene();
             }
+            // 开窗那一帧要加载素材、截棋盘，耗时不算进演出，不然转场一出来就跳过开头。
+            if (Time.frameCount <= m_openFrame + 1) return;
             m_seconds += Time.unscaledDeltaTime;
             m_clock += Time.unscaledDeltaTime;
             if (DrawLeaving()) return;
@@ -779,7 +785,7 @@ namespace GameLogic
             // 合成照片要占掉一帧里的一大段，不从相纸升起的时间里扣。
             if (snap && Framed) m_seconds -= Time.realtimeSinceStartup - before;
             if (!snap && !OwnsFrame && m_photo != null)
-                ShowDiaryPhotoStamp(false);
+                ShowDiaryPhotoStamp();
             if (!snap || !OwnsFrame) return;
             SetRewardVisible(false);
             Sound(Shot(Stage.Result).Sound);
@@ -809,7 +815,7 @@ namespace GameLogic
             if (album)
             {
                 // 入册贴纸只贴在当天的照片上。
-                if (photo.Day == Session.State.Day) ShowDiaryPhotoStamp(false);
+                if (photo.Day == Session.State.Day) ShowDiaryPhotoStamp();
                 int count = Session.State.Photos.Count - (MergeGame.HasPendingPhoto(Session.State) ? 1 : 0);
                 m_textSceneLine.text = G.R(TEXT_COLLECTED) + "   " + count + " / " + Session.Rules.Days.Count;
                 // 标题和收录数与网格同高，相纸占满中间。
@@ -820,13 +826,10 @@ namespace GameLogic
             m_btnStarAction.interactable = album && !Pending;
         }
 
-        private void ShowDiaryPhotoStamp(bool animate)
+        private void ShowDiaryPhotoStamp()
         {
-            var stamp = m_imgDiaryCollected.rectTransform;
-            stamp.localScale = animate ? Vector3.one * .66f : Vector3.one;
-            stamp.gameObject.SetActive(true);
-            if (animate)
-                stamp.DOScale(1, .26f).SetEase(Ease.OutBack).SetLink(gameObject);
+            m_imgDiaryCollected.gameObject.SetActive(true);
+            DrawSticker(1, 1);
         }
 
         void SavePhoto()

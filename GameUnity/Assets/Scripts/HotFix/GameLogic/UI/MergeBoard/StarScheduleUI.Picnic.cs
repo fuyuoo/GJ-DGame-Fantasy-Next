@@ -95,8 +95,9 @@ namespace GameLogic
         void DrawPicnic(float t, float q)
         {
             bool chat = m_stage == Stage.Chat;
+            if (!chat) m_title.Fade = Appear;
             m_textSceneTitle.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - .4f) / .37f)) : new Color(1, .98f, .88f);
-            m_textSceneCaption.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - 1.97f) / .37f)) : new Color(1, .98f, .88f);
+            m_textSceneCaption.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - 1.97f) / .37f)) : new Color(1, .98f, .88f, Appear);
             // 转场时衣帽间淡出，露出下面的咖啡馆。
             if (m_stage == Stage.Closet) return;
             if (chat || m_stage == Stage.Cafe)

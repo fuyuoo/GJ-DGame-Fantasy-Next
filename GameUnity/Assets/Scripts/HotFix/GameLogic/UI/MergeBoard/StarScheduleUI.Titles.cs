@@ -43,12 +43,12 @@ namespace GameLogic
             _ => (275, TITLE_SIZE)
         };
 
-        // 文字中心放在设计坐标 (x, y)，字号最大 size。
+        // 文字中心放在设计坐标 (x, y)，size 是策划版字号，放不下时自动缩小。
         static void Place(Text label, float x, float y, int size)
         {
             label.rectTransform.anchoredPosition = new Vector2(x - 540, 1200 - y);
             label.rectTransform.sizeDelta = new Vector2(label.rectTransform.sizeDelta.x, size * 1.8f);
-            label.resizeTextMaxSize = size;
+            StarFont.Size(label, size);
         }
 
         // 气泡里的对白没有描边；相册页面用窗口原来的描边。

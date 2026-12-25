@@ -51,7 +51,7 @@ namespace GameLogic
                     Sheet = sheet.gameObject.AddComponent<StarLights>(), Stamp = stamp.gameObject.AddComponent<StarLights>()
                 };
                 slot.Sheet.raycastTarget = slot.Stamp.raycastTarget = false;
-                slot.Stamp.Stamp(SLOT_SCALE);
+                slot.Stamp.Stamp(SLOT_SCALE, StarLights.StampFace.Album);
                 button.targetGraphic = slot.Sheet;
                 return slot;
             }
@@ -74,18 +74,21 @@ namespace GameLogic
             label.text = G.R(row.StampTextId);
         }
 
-        // 结算的片名和编号按当天配色，相册里统一用 Prefab 上的颜色。
+        // 结算的片名、编号和印章按当天的配色和字号，相册里统一用 Prefab 上的。
         void InkCard()
         {
-            (int title, int number) = m_row.Template switch
+            var (title, titleSize, number, numberSize, stampSize) = m_row.Template switch
             {
-                MergeScheduleTemplate.Concert => (0x513058, 0x614977),
-                MergeScheduleTemplate.Toast => (0x433530, 0x386856),
-                MergeScheduleTemplate.Signing => (0x492c40, 0x834566),
-                _ => (0x43344a, 0x255860)
+                MergeScheduleTemplate.Concert => (0x513058, 61, 0x614977, 55, 43),
+                MergeScheduleTemplate.Toast => (0x433530, 57, 0x386856, 55, 45),
+                MergeScheduleTemplate.Signing => (0x492c40, 58, 0x834566, 54, 44),
+                _ => (0x43344a, 59, 0x255860, 55, 44)
             };
             m_textPhotoTitle.color = StarLights.Rgb(title);
             m_textPhotoNumber.color = StarLights.Rgb(number);
+            StarFont.Size(m_textPhotoTitle, titleSize);
+            StarFont.Size(m_textPhotoNumber, numberSize);
+            StarFont.Size(m_textStamp, stampSize);
         }
 
         void ShowSlot(int index, int day, int capacity)
@@ -129,7 +132,7 @@ namespace GameLogic
             {
                 slot.Day.rectTransform.anchoredPosition = position;
                 slot.Day.rectTransform.sizeDelta = new Vector2(width, size * 1.8f);
-                slot.Day.fontSize = slot.Day.resizeTextMaxSize = size;
+                StarFont.Size(slot.Day, size);
                 slot.Day.color = color;
             }
         }

@@ -38,11 +38,26 @@ namespace GameLogic
         static readonly Color s_shadow = StarLights.Rgb(0x1d0a33, .035f);
 
         Style m_style;
+        float m_fade = 1;
         readonly List<UIVertex> m_glyphs = new();
+
+        /// <summary>
+        /// 前四天镜头里标题的淡入进度，换样式时回到 1。描边是一圈圈叠出来的，直接调文字的不透明度会让描边先变实，所以描边按叠加次数折算。
+        /// </summary>
+        internal float Fade
+        {
+            set
+            {
+                if (Mathf.Approximately(m_fade, value)) return;
+                m_fade = value;
+                graphic.SetVerticesDirty();
+            }
+        }
 
         internal void Show(in Style style)
         {
             m_style = style;
+            m_fade = 1;
             enabled = true;
             graphic.SetVerticesDirty();
         }
@@ -59,7 +74,7 @@ namespace GameLogic
             }
             mesh.Clear();
             var text = (Text)graphic;
-            float size = text.resizeTextMaxSize, stroke = m_style.Stroke * size * .5f;
+            float size = StarFont.Planned(text), stroke = m_style.Stroke * size * .5f;
             if (m_style.Shadow)
                 foreach (float blur in s_blur) Around(mesh, stroke + blur, SHADOW_DROP, s_shadow);
             Around(mesh, stroke, 0, m_style.Edge);
@@ -70,6 +85,8 @@ namespace GameLogic
         // 整行文字沿半径 radius 的圆周印一圈。
         void Around(VertexHelper mesh, float radius, float drop, Color color)
         {
+            // 描边上的一点大约被半圈盖住。
+            if (m_fade < 1) color.a *= 1 - Mathf.Pow(1 - m_fade, 2f / SIDES);
             for (int side = 0; side < SIDES; side++)
             {
                 float angle = side * (2 * Mathf.PI / SIDES);
@@ -97,7 +114,9 @@ namespace GameLogic
                 foreach (var vertex in new[] { left, right, lowRight, lowLeft })
                 {
                     float up = (vertex.position.y - center) / span;
-                    Add(mesh, vertex, Color.Lerp(m_style.Middle, up > 0 ? m_style.Top : m_style.Bottom, Mathf.Abs(up)));
+                    var color = Color.Lerp(m_style.Middle, up > 0 ? m_style.Top : m_style.Bottom, Mathf.Abs(up));
+                    color.a *= m_fade;
+                    Add(mesh, vertex, color);
                 }
                 Close(mesh);
             }

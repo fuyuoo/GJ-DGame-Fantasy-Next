@@ -8,13 +8,14 @@ namespace GameLogic
     {
         float m_elapsed, m_switched;
 
-        public void Campaign(MergeShotStage stage, float clock, float elapsed, int choice, Color[] palette, float switched)
+        /// <param name="first">片名气泡的不透明度。</param>
+        public void Campaign(MergeShotStage stage, float clock, float elapsed, int choice, Color[] palette, float switched, float first)
         {
             m_elapsed = elapsed;
             m_switched = switched;
             m_index = choice;
             m_palette = palette;
-            Sunlight(stage, clock, 0, 1, 1);
+            Sunlight(stage, clock, 0, first, 1);
         }
 
         void ShadeSwatches(VertexHelper v)

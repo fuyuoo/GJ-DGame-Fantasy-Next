@@ -38,6 +38,8 @@ namespace GameLogic
             public MergeScheduleTemplate Template;
             public MergeShotStage Stage;
             public Fade In, Out;
+            [Tooltip("标题和说明淡入的起止时刻，都为 0 时直接出现")]
+            public Span Text;
             [Tooltip("点按钮或演满时长以后，再停多久才换镜头")]
             public float Hold;
             [Tooltip("花瓣片数、闪星颗数和范围（设计坐标的上边和高度）、柔光点数")]
@@ -73,7 +75,12 @@ namespace GameLogic
             public float Linear(float t) => Mathf.Clamp01((t - From) / (To - From));
             /// <summary>第 <paramref name="t"/> 秒时走完的比例，两头慢。</summary>
             public float Smooth(float t) => Mathf.SmoothStep(0, 1, Linear(t));
+            /// <summary>第 <paramref name="t"/> 秒时走完的比例，先快后慢。</summary>
+            public float Out(float t) => 1 - Mathf.Pow(1 - Linear(t), 3);
         }
+
+        /// <summary>从 0 到 1，中途略微超过 1 再回来，贴纸弹出用。</summary>
+        public static float Overshoot(float k) => 1 + 2.55f * Mathf.Pow(k - 1, 3) + 1.55f * Mathf.Pow(k - 1, 2);
 
         /// <summary>一天的结算。时刻从结算画面出现算起，位置是 1080 × 2400 设计坐标，倾斜是逆时针的弧度。</summary>
         [Serializable]
@@ -95,8 +102,10 @@ namespace GameLogic
             [Tooltip("彩带的片数和开始飘落的时刻")]
             public int Confetti;
             public float ConfettiAt;
-            [Tooltip("贴上入册贴纸、闪光声和领奖声的时刻")]
-            public float StickerAt, GlitterAt, RewardAt;
+            [Tooltip("入册贴纸淡入弹出")]
+            public Span Sticker;
+            [Tooltip("闪光声和领奖声的时刻")]
+            public float GlitterAt, RewardAt;
             [Tooltip("点领取后停留多久才提交领取，0 为立即")]
             public float Stay;
             [Tooltip("停留时顶栏淡入、奖励棋子飞进临时奖励仓、画面淡白，时刻从点领取算起")]

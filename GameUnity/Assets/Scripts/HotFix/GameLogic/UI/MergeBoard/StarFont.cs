@@ -1,0 +1,27 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GameLogic
+{
+    /// <summary>
+    /// 日程窗口的文字大小。字号一律写策划版的数字，这里换算成工程字体的字号，让画出来的字宽与策划版一致：
+    /// 工程字体的汉字宽度只占字号的 85%，策划版的微软雅黑占满。
+    /// </summary>
+    internal static class StarFont
+    {
+        // 同一字号下工程字体与策划版的字宽比：汉字，“×1”，“×10”。
+        const float HAN = .85f, ONE_DIGIT = .975f, MORE_DIGITS = .92f;
+
+        /// <summary><paramref name="size"/> 是策划版字号。</summary>
+        internal static void Size(Text label, float size) => label.fontSize = label.resizeTextMaxSize = Convert(size);
+
+        /// <summary>“×10”这类奖励数量，写好文字以后再调。</summary>
+        internal static void Count(Text label, float size) =>
+            label.fontSize = label.resizeTextMaxSize = Mathf.RoundToInt(size / (label.text.Length > 2 ? MORE_DIGITS : ONE_DIGIT));
+
+        internal static int Convert(float size) => Mathf.RoundToInt(size / HAN);
+
+        /// <summary>这段文字的策划版字号，描边粗细按它算。</summary>
+        internal static float Planned(Text label) => label.resizeTextMaxSize * HAN;
+    }
+}

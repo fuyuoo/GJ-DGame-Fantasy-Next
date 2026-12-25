@@ -50,9 +50,9 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>前六天依次经界面走完演出，窗口开着的每一帧调 <paramref name="check"/>，停在结算时调 <paramref name="settled"/>。</summary>
-    private static IEnumerator PlayShows(IMergeBoardSession session, Action<int> check, Action<int> settled)
+    private static IEnumerator PlayShows(IMergeBoardSession session, Action<int> check, Action<int> settled, int last = 6)
     {
-        for (int day = 1; day <= 6; day++)
+        for (int day = 1; day <= last; day++)
         {
             if (day > 1)
             {
@@ -152,8 +152,89 @@ public sealed partial class OfflineMergeBoardTests
         if (!Exists("m_textSceneTitle"))
             return false;
         var title = Find("m_textSceneTitle");
-        return title.GetComponent<Text>().resizeTextMaxSize == size &&
+        // 工程字体的汉字宽度只占字号的 85%，字号照此放大。
+        return title.GetComponent<Text>().resizeTextMaxSize == Mathf.RoundToInt(size / .85f) &&
                Mathf.Abs(1200 - Find("m_rectStarFrame").transform.InverseTransformPoint(title.transform.position).y - y) < .5f;
+    }
+
+    // 各天结算的文字在策划版里的字号：标题、奖励标题、奖励数量、片名、编号、印章（第 5、6 天没有印章）。
+    private static readonly (int Title, int Prize, int Count, int Photo, int Number, int Stamp)[] ResultTextSizes =
+        { (106, 48, 55, 61, 55, 43), (90, 46, 52, 57, 55, 45), (88, 49, 62, 58, 54, 44), (84, 48, 51, 59, 55, 44), (82, 48, 52, 62, 57, 0), (82, 48, 52, 62, 57, 0) };
+
+    // 画出来的一行字的宽度，设计坐标，按自适应以后的字号。文字刚换上时控件里还是上一行的排版，所以自己排一遍。
+    private static float DrawnWidth(Text label)
+    {
+        var glyphs = new TextGenerator();
+        glyphs.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
+        return glyphs.characters.Take(glyphs.characterCountVisible).Sum(glyph => glyph.charWidth) / label.pixelsPerUnit;
+    }
+
+    /// <summary>
+    /// 六天演出和结算的文字，画出来的宽度与策划版一致，误差 3% 内：策划版的微软雅黑一个汉字宽度等于字号，工程字体窄 15%（#629）。
+    /// 演出途中的每一行都没有因为放不下而缩小；中文、英文都没有超出屏幕。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleTextMatchesThePlanner() => Run(TextWidthSteps());
+
+    private static IEnumerator TextWidthSteps()
+    {
+        yield return LoadLogin();
+        var report = new List<string>();
+        yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders),
+            session => PlayShows(session, day => AssertLinesFit(day, true), day => AssertResultWidths(day, report)));
+        if (Shooting)
+            File.WriteAllLines($"{SCREENSHOT_DIRECTORY}/star-text-widths.txt", report);
+        // 第 5、6 天的奖励名称还没有英文。
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
+            yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders),
+                session => PlayShows(session, day => AssertLinesFit(day, false), day => AssertLinesFit(day, false), 4));
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    private static void AssertLinesFit(int day, bool full)
+    {
+        foreach (var label in Find(nameof(StarScheduleUI)).GetComponentsInChildren<Text>())
+        {
+            if (string.IsNullOrWhiteSpace(label.text))
+                continue;
+            string at = $"第 {day} 天 {label.name}“{label.text}”";
+            Assert.That(DrawnWidth(label), Is.LessThan(1080), $"{at}：不超出屏幕");
+            if (full && label.resizeTextForBestFit && Regex.IsMatch(label.text, @"^\p{IsCJKUnifiedIdeographs}+$"))
+                Assert.That(DrawnWidth(label), Is.EqualTo(.85f * label.text.Length * label.resizeTextMaxSize).Within(3).Percent, $"{at}：没有因为放不下而缩小");
+        }
+    }
+
+    private static void AssertResultWidths(int day, List<string> report)
+    {
+        AssertLinesFit(day, true);
+        var size = ResultTextSizes[day - 1];
+        void Check(string name, float expected)
+        {
+            var label = Find(name).GetComponent<Text>();
+            float width = DrawnWidth(label);
+            report.Add($"第 {day} 天\t{label.text}\t策划版 {expected:0}\t工程 {width:0}\t{width / expected - 1:+0.0%;-0.0%}");
+            Assert.That(width, Is.EqualTo(expected).Within(.03f * expected), $"第 {day} 天 {name}“{label.text}”的宽度");
+        }
+        // 只有汉字的行：一个字宽一个字号。
+        void Han(string name, int font) => Check(name, Shown(name).Length * font);
+        Han("m_textSceneTitle", size.Title);
+        Han("m_textSceneLine", size.Prize);
+        Han("m_textPhotoTitle", size.Photo);
+        Han("m_textStarAction", 56);
+        Han("m_textStarAlt", 44);
+        if (size.Stamp > 0)
+            Han("m_textStamp", size.Stamp);
+        // 微软雅黑粗体的“×10”宽 2 个字号、“×1”和“×2”宽 1.38 个；编号在策划版是 Georgia 粗体，宽 3.88 个。
+        for (int i = 0; i < 3 && Exists("m_textPrize" + i); i++)
+            Check("m_textPrize" + i, size.Count * (Shown("m_textPrize" + i).Length == 3 ? 2 : 1.38f));
+        Check("m_textPhotoNumber", 3.88f * size.Number);
     }
 
     /// <summary>节点实际画出来的范围，1080×2400 设计坐标、左上原点。没有画东西时为空。</summary>

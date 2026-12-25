@@ -165,7 +165,7 @@ namespace GameLogic
                         Bubble(430, 218, 290, -1, 1);
                         if (m_elapsed >= 2.3f) Bubble(655, 415, 295, 1, 1);
                     }
-                    else Bubble(540, 395, 154, 1, 1);
+                    else Bubble(540, 395, 154, 1, m_first);
                 }
                 else if (m_stage == Stage.Fan)
                 {

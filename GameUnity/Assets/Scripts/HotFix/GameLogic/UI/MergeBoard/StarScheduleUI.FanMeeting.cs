@@ -39,9 +39,9 @@ namespace GameLogic
             // 相册页面会换到别的日程，文字样式回到窗口原样。
             m_textSceneTitle.color = m_textSceneCaption.color = m_textSceneLine.color = Color.white;
             m_textSceneNote.color = show ? new Color(1, .9f, .7f) : Color.white;
-            m_textSceneNote.resizeTextMaxSize = show ? 41 : 48;
-            m_textSceneTitle.resizeTextMaxSize = 82;
-            m_textSceneCaption.resizeTextMaxSize = 43;
+            StarFont.Size(m_textSceneNote, show ? 41 : 48);
+            StarFont.Size(m_textSceneTitle, 82);
+            StarFont.Size(m_textSceneCaption, 43);
             StyleLine(55, false);
             if (!show) return;
             m_textSceneNote.text = G.R(TEXT_DAY, m_day);
@@ -154,7 +154,7 @@ namespace GameLogic
 
         void StyleLine(int size, bool bubble)
         {
-            m_textSceneLine.resizeTextMaxSize = size;
+            StarFont.Size(m_textSceneLine, size);
             m_textSceneLine.GetComponent<Outline>().enabled = !bubble;
             m_textSceneLine.rectTransform.sizeDelta = new Vector2(bubble ? 800 : 975, 99);
         }
@@ -164,8 +164,7 @@ namespace GameLogic
         {
             StyleLine(48, true);
             m_textSceneLine.text = text;
-            // preferredWidth 按字号算，不看自适应后的 48。
-            m_frame.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth * 48 / m_textSceneLine.fontSize + 159, 538, 942);
+            m_frame.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth + 159, 538, 942);
             FadeLine(y, 1);
         }
 

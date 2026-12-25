@@ -89,7 +89,9 @@ namespace GameLogic
                     if (talking == m_title.enabled) StyleTitles();
                     m_textSceneTitle.text = talking ? ShotText(m_current.LaterTitleTextId) : G.R(m_row.TitleTextId);
                     if (talking) Place(m_textSceneTitle, 430, 218, 46);
-                    m_textSceneTitle.color = m_textSceneCaption.color = new Color(.09f,.27f,.29f);
+                    m_textSceneTitle.color = new Color(.09f,.27f,.29f);
+                    m_textSceneCaption.color = new Color(.09f, .27f, .29f, Appear);
+                    if (!talking) m_title.Fade = Appear;
                     m_textSceneCaption.text = talking ? (t >= 2.3f ? ShotText(m_current.LaterCaptionTextId) : "") : ShotText(m_current.CaptionTextId);
                     m_textSceneCaption.rectTransform.anchoredPosition = talking ? new Vector2(115,785) : Vector2.up * 805;
                     break;

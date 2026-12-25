@@ -132,6 +132,7 @@ public sealed partial class OfflineMergeBoardTests
             heard |= PlayingClip(music);
             yield return null;
         }
+        yield return FirstShotFadesIn(day, samples[0].Time);
         var (first, last) = (samples[0], samples[^1]);
         float frame = samples.Zip(samples.Skip(1), (a, b) => b.Time - a.Time).Max();
         Assert.That(last.Time - first.Time, Is.EqualTo(.7f).Within(.1f + frame), $"第 {day} 天转场时长");
@@ -153,6 +154,31 @@ public sealed partial class OfflineMergeBoardTests
         TakePhoto(session);
         yield return SkipForwardedPresentation();
         yield return NoCrossing(() => Exists("m_rimgPhotograph"), $"第 {day} 天直接进结算");
+    }
+
+    // 各天第一个镜头里，画面和标题各露出一半的时刻，从转场开始算起：策划版各天脚本的 boardScene 和第一个镜头。
+    private static readonly (float Veil, float Text)[] s_firstShotHalves = { (.855f, .88f), (.87f, .80f), (.88f, .931f), (.865f, .955f) };
+
+    private static IEnumerator FirstShotFadesIn(int day, float start)
+    {
+        float veil = -1, text = -1, frame = 0, dense = 0;
+        while (veil < 0 || text < 0)
+        {
+            float now = Time.unscaledTime - start, cover = FadeColor().a;
+            Assert.That(now, Is.LessThan(2), $"第 {day} 天第一个镜头淡入");
+            frame = Mathf.Max(frame, Time.unscaledDeltaTime);
+            dense = Mathf.Max(dense, cover);
+            if (veil < 0 && cover < dense * .5f)
+                veil = now;
+            // 填色最后画，最后一个顶点的不透明度就是标题的淡入进度。
+            var colors = TitleColors();
+            if (text < 0 && colors.Length > 0 && colors[^1].a > 127)
+                text = now;
+            yield return null;
+        }
+        var expected = s_firstShotHalves[day - 1];
+        Assert.That(veil, Is.EqualTo(expected.Veil).Within(.1f), $"第 {day} 天第一个镜头露出一半的时刻，最长一帧 {frame:0.000}");
+        Assert.That(text, Is.EqualTo(expected.Text).Within(.1f), $"第 {day} 天标题露出一半的时刻，最长一帧 {frame:0.000}");
     }
 
     private static IEnumerator NoCrossing(Func<bool> ready, string at)

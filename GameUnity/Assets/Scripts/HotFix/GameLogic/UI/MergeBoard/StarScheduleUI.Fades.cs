@@ -18,6 +18,9 @@ namespace GameLogic
         Vector2 m_actionSize;
 
         bool Leaving => m_leave != null;
+        // 标题和说明的淡入进度，比画面淡入晚一点开始。
+        bool Appears => m_fadesIn && m_style != null && m_style.Text.To > 0;
+        float Appear => Appears ? m_style.Text.Smooth(m_seconds) : 1;
 
         /// <summary>演完当前镜头的淡出再执行 <paramref name="next"/>。</summary>
         void Leave(Action next)

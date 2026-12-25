@@ -8,8 +8,22 @@ namespace GameLogic
     {
         // 一个绘制单位合多少设计像素。阴影和边缘渐隐按设计像素给，不随相纸缩放。
         float m_scale = 1;
-        // 印章画成 226×88 的几倍。
+        /// <summary>印章底框的宽高、圆角、描边粗细和颜色。</summary>
+        internal readonly struct StampFace
+        {
+            public readonly float Width, Height, Radius, Thick;
+            public readonly Color Fill, Edge;
+
+            public StampFace(float width, float height, float radius, float thick, Color fill, Color edge) =>
+                (Width, Height, Radius, Thick, Fill, Edge) = (width, height, radius, thick, fill, edge);
+
+            /// <summary>相册里各天统一的样子，也是第 4 天结算的。</summary>
+            public static readonly StampFace Album = new(226, 88, 12, 4, Rgb(0x0f323c, .62f), Rgb(0xffefc9));
+        }
+
+        // 印章画成原大的几倍。
         float m_stampSize = 1;
+        StampFace m_stampFace;
         bool m_halo;
         Color m_plate;
 
@@ -30,11 +44,12 @@ namespace GameLogic
             SetVerticesDirty();
         }
 
-        /// <summary>印章底框，画成 226×88 的 <paramref name="size"/> 倍。</summary>
-        internal void Stamp(float size)
+        /// <summary>印章底框，画成原大的 <paramref name="size"/> 倍。</summary>
+        internal void Stamp(float size, in StampFace face)
         {
             m_look = Look.Stamp;
             m_stampSize = size;
+            m_stampFace = face;
             SetVerticesDirty();
         }
 
@@ -57,8 +72,9 @@ namespace GameLogic
         void StampPlate(VertexHelper v)
         {
             float k = m_stampSize;
-            Round(v, 540, 1200, 226 * k, 88 * k, 12 * k, Rgb(0x0f323c, .62f), Rgb(0x0f323c, .62f));
-            Border(v, 226 * k, 88 * k, 12 * k, 4 * k, .5f, Rgb(0xffefc9));
+            var face = m_stampFace;
+            Round(v, 540, 1200, face.Width * k, face.Height * k, face.Radius * k, face.Fill, face.Fill);
+            Border(v, face.Width * k, face.Height * k, face.Radius * k, face.Thick * k, .5f, face.Edge);
         }
 
         // 相纸形状的柔光或阴影，从边里 blur/2 渐隐到边外 blur/2。

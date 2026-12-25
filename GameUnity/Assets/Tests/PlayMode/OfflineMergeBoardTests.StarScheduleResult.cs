@@ -30,6 +30,8 @@ public sealed partial class OfflineMergeBoardTests
     };
     private static readonly string[] s_resultBackdrops = { "StarDebut_wings_blur", "StarPicnic_cafe_blur", "StarSigning_fan_blur", "StarCampaign_fragrance_blur" };
     private static readonly int[] s_prizeTones = { 0xffebce, 0xffeba9, 0xffeaa9, 0xffeec9 };
+    // 入册贴纸开始淡入的时刻（策划版 albumTime），0.32 秒贴好。
+    private static readonly float[] s_stickerTimes = { 1.10f, .97f, 1.04f, 1.14f };
     // 点领取到提交领取的秒数。
     private static readonly float[] s_claimStays = { 1.11f, 0, .955f, 1.11f };
 
@@ -113,6 +115,9 @@ public sealed partial class OfflineMergeBoardTests
             Mark("扫光", Exists("m_rectSweep"));
             if (Exists("m_rectSweep"))
                 last = Time.unscaledTime - start;
+            float sticker = Exists("m_imgDiaryCollected") ? RendererAlpha("m_imgDiaryCollected") : 0;
+            Mark("贴纸露出", sticker > 0);
+            Mark("贴纸贴好", sticker >= 1);
             Mark("文字淡入", title > 0);
             Mark("停好", title >= 1);
             Mark("闪光声", PlayingClip(1100283));
@@ -130,7 +135,7 @@ public sealed partial class OfflineMergeBoardTests
         foreach (var (what, expected) in new[]
                  {
                      ("显影", times.Developed), ("盖章开始", times.StampFrom), ("盖好章", times.StampTo), ("扫光", times.SweepFrom),
-                     ("文字淡入", times.RestFrom), ("停好", times.RestTo), ("闪光声", times.Glitter), ("领奖声", times.Reward)
+                     ("贴纸露出", s_stickerTimes[day - 1]), ("贴纸贴好", s_stickerTimes[day - 1] + .32f), ("文字淡入", times.RestFrom), ("停好", times.RestTo), ("闪光声", times.Glitter), ("领奖声", times.Reward)
                  })
             Assert.That(first[what], Is.EqualTo(expected).Within(tolerance), $"{at}：{what}的时刻");
         Assert.That(last, Is.EqualTo(times.SweepTo).Within(tolerance), $"{at}：扫光结束的时刻");

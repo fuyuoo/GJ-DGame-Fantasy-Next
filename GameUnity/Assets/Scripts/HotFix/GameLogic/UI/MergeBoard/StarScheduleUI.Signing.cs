@@ -121,7 +121,7 @@ namespace GameLogic
                 case Stage.Fan:
                     FrameImage(m_imgCast, 540 - 7*q, 1222 + 57*q, 1228 + 37*q);
                     if (t > 1.55f && m_imgPrint.gameObject.activeSelf) m_imgPrint.gameObject.SetActive(false);
-                    m_textSceneTitle.color = new Color(.31f, .12f, .19f, Mathf.SmoothStep(0,1,t/.25f));
+                    m_textSceneTitle.color = new Color(.31f, .12f, .19f, Appears ? m_style.Text.Out(t) : 1);
                     m_textSceneCaption.color = new Color(.31f, .12f, .19f, Mathf.SmoothStep(0,1,(t-2.74f)/.24f));
                     m_textSceneTitle.text = ShotText(t < 1.49f ? m_current.TitleTextId : m_current.LaterTitleTextId);
                     m_textSceneCaption.text = t > 2.74f ? ShotText(m_current.LaterCaptionTextId) : "";

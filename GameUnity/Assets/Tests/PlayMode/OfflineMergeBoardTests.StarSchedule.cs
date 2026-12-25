@@ -349,7 +349,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertTilt(card, tilt, at);
         AssertPaper("m_rectSheet", at);
         if (!polaroid)
-            AssertStamp("m_textStamp", card, 1, day, TbMergeScheduleConfig.DataList.Single(row => row.Day == day), at);
+            AssertStamp("m_textStamp", card, 1, day, TbMergeScheduleConfig.DataList.Single(row => row.Day == day), at, s_resultStamps[day - 1]);
         var rewards = session.Rules.Days[day - 1].Rewards;
         for (int i = 0; i < 3; i++)
         {

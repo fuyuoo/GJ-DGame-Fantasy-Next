@@ -21,6 +21,8 @@ namespace GameLogic
     {
         RenderTexture m_boardShot;
         bool m_crossing;
+        // 起播转场的那一帧，没有转场时为负。
+        int m_openFrame = -1;
         // 转场开始时镜头已经走过的秒数的相反数，只有第 1 天不为 0。
         float m_lead;
         // 背景图在订单区里的位置和大小，棋盘上边和顶栏下边的高度，以画面中心为原点。
@@ -36,6 +38,7 @@ namespace GameLogic
             // 素材缺失时不转场，直接露出返回按钮。
             if (m_stage == null) return;
             CaptureBoard();
+            m_openFrame = Time.frameCount;
             m_crossing = true;
             m_seconds = -m_lead;
             if (m_lead > 0) Sound(SOUND_POP);

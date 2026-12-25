@@ -15,16 +15,18 @@ namespace GameLogic
         {
             /// <summary>照片显影前露出的底色，奖励标题的颜色。</summary>
             public readonly int Plate, PrizeTone;
-            public readonly int CaptionY, CaptionSize, PrizeY, PrizeSize, ActionY, LinkY;
+            public readonly int CaptionY, CaptionSize, PrizeY, PrizeSize, CountSize, ActionY, LinkY;
             /// <summary>标题两侧的星星离标题中心的位置。</summary>
             public readonly Vector2 LeftStar, RightStar;
+            public readonly StarLights.StampFace Stamp;
 
-            public ResultStyle(int plate, int captionY, int captionSize, int prizeY, int prizeSize, int prizeTone, int actionY, int linkY,
-                float left, float right, float drop)
+            public ResultStyle(int plate, int captionY, int captionSize, int prizeY, int prizeSize, int prizeTone, int countSize, int actionY, int linkY,
+                float left, float right, float drop, in StarLights.StampFace stamp)
             {
                 (Plate, PrizeTone) = (plate, prizeTone);
-                (CaptionY, CaptionSize, PrizeY, PrizeSize, ActionY, LinkY) = (captionY, captionSize, prizeY, prizeSize, actionY, linkY);
+                (CaptionY, CaptionSize, PrizeY, PrizeSize, CountSize, ActionY, LinkY) = (captionY, captionSize, prizeY, prizeSize, countSize, actionY, linkY);
                 (LeftStar, RightStar) = (new Vector2(left, 0), new Vector2(right, drop));
+                Stamp = stamp;
             }
         }
 
@@ -46,10 +48,13 @@ namespace GameLogic
 
         ResultStyle ResultLook => m_row.Template switch
         {
-            MergeScheduleTemplate.Concert => new ResultStyle(0x342043, 358, 43, 1518, 48, 0xffebce, 1892, 2116, -284, 284, 9),
-            MergeScheduleTemplate.Toast => new ResultStyle(0x302346, 364, 46, 1520, 46, 0xffeba9, 1894, 2118, -291, 291, -11),
-            MergeScheduleTemplate.Signing => new ResultStyle(0x362334, 360, 47, 1530, 49, 0xffeaa9, 1893, 2118, -318, 318, 9),
-            _ => new ResultStyle(0x103d49, 359, 45, 1529, 48, 0xffeec9, 1892, 2112, -310, 311, 8)
+            MergeScheduleTemplate.Concert => new ResultStyle(0x342043, 358, 43, 1518, 48, 0xffebce, 55, 1892, 2116, -284, 284, 9,
+                new StarLights.StampFace(232, 84, 12, 4, StarLights.Rgb(0x311034, .635f), StarLights.Rgb(0xffebc1))),
+            MergeScheduleTemplate.Toast => new ResultStyle(0x302346, 364, 46, 1520, 46, 0xffeba9, 52, 1894, 2118, -291, 291, -11,
+                new StarLights.StampFace(248, 88, 13, 5, StarLights.Rgb(0x3e3428, .44f), StarLights.Rgb(0xffebb8))),
+            MergeScheduleTemplate.Signing => new ResultStyle(0x362334, 360, 47, 1530, 49, 0xffeaa9, 62, 1893, 2118, -318, 318, 9,
+                new StarLights.StampFace(232, 88, 12, 5, StarLights.Rgb(0x491637, .525f), StarLights.Rgb(0xffefb8))),
+            _ => new ResultStyle(0x103d49, 359, 45, 1529, 48, 0xffeec9, 51, 1892, 2112, -310, 311, 8, StarLights.StampFace.Album)
         };
 
         void InitializePrints()
@@ -78,6 +83,8 @@ namespace GameLogic
             m_btnStarAlt.interactable = true;
             m_textSceneLine.GetComponent<Outline>().enabled = true;
             DrawStamp(1, 1);
+            m_stamp.Stamp(1, StarLights.StampFace.Album);
+            StarFont.Size(m_textStamp, 44);
         }
 
         void DrawStamp(float scale, float alpha)
@@ -85,6 +92,13 @@ namespace GameLogic
             m_rectStamp.localScale = Vector3.one * scale;
             m_stamp.canvasRenderer.SetAlpha(alpha);
             m_textStamp.canvasRenderer.SetAlpha(alpha);
+        }
+
+        // 入册贴纸。
+        void DrawSticker(float scale, float alpha)
+        {
+            m_imgDiaryCollected.rectTransform.localScale = Vector3.one * scale;
+            m_imgDiaryCollected.canvasRenderer.SetAlpha(alpha);
         }
 
         // 淡入淡出时按钮点不了，但不压暗；等服务器确认时照常压暗。
@@ -105,6 +119,12 @@ namespace GameLogic
             alt.anchoredPosition = Vector2.up * (1200 - look.LinkY);
             alt.sizeDelta = new Vector2(500, 142);
             Caption(m_textStarAlt, m_textStarAlt.rectTransform.anchoredPosition, LINK_SIZE, StarLights.Rgb(0xfff4ef));
+            m_stamp.Stamp(1, look.Stamp);
+            foreach (var (_, count) in Prizes)
+            {
+                Caption(count, count.rectTransform.anchoredPosition, look.CountSize, Color.white);
+                StarFont.Count(count, look.CountSize);
+            }
         }
 
         CardPose PoseAt(float t)
@@ -148,15 +168,16 @@ namespace GameLogic
                 Top = StarPhotoComposer.Hue(shade.Top), Middle = StarPhotoComposer.Hue(shade.Middle), Bottom = StarPhotoComposer.Hue(shade.Bottom),
                 Confetti = motion.Confetti, ConfettiTime = m_snapped ? m_seconds - motion.ConfettiAt : 0,
                 Title = ready, LeftStar = title + look.LeftStar, RightStar = title + look.RightStar,
-                // preferredWidth 按字号算，不看自适应后的大小。
-                Link = rest, LinkY = look.LinkY + 30, LinkWidth = m_textStarAlt.preferredWidth * LINK_SIZE / m_textStarAlt.fontSize
+                Link = rest, LinkY = look.LinkY + 30, LinkWidth = m_textStarAlt.preferredWidth
             };
             if (m_snapped)
             {
                 Cue(motion.GlitterAt, SOUND_GLITTER);
                 Cue(motion.RewardAt, SOUND_REWARD);
-                if (t >= motion.StickerAt && m_photo != null && !m_imgDiaryCollected.gameObject.activeSelf) ShowDiaryPhotoStamp(true);
             }
+            float sticker = m_photo != null ? motion.Sticker.Linear(t) : 0;
+            m_imgDiaryCollected.gameObject.SetActive(sticker > 0);
+            if (sticker > 0) DrawSticker(StarShowSettings.Overshoot(sticker), sticker);
             m_goClaim.SetActive(Staying);
             if (Staying) DrawStay(motion, stay, away);
         }

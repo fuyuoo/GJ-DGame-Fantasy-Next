@@ -86,7 +86,9 @@ MonoBehaviour:
     - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
     Confetti: 108
     ConfettiAt: 0.11
-    StickerAt: 1.1
+    Sticker:
+      From: 1.1
+      To: 1.4200001
     GlitterAt: 0.19
     RewardAt: 1.66
     Stay: 1.11
@@ -133,7 +135,9 @@ MonoBehaviour:
     - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
     Confetti: 0
     ConfettiAt: 0
-    StickerAt: 0.97
+    Sticker:
+      From: 0.97
+      To: 1.29
     GlitterAt: 0.33
     RewardAt: 1.56
     Stay: 0
@@ -180,7 +184,9 @@ MonoBehaviour:
     - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
     Confetti: 0
     ConfettiAt: 0
-    StickerAt: 1.04
+    Sticker:
+      From: 1.04
+      To: 1.3599999
     GlitterAt: 0.19
     RewardAt: 1.54
     Stay: 0.955
@@ -227,7 +233,9 @@ MonoBehaviour:
     - {r: 1, g: 0.98039216, b: 0.9372549, a: 0}
     Confetti: 0
     ConfettiAt: 0
-    StickerAt: 1.14
+    Sticker:
+      From: 1.14
+      To: 1.46
     GlitterAt: 0.32
     RewardAt: 1.68
     Stay: 1.11
@@ -256,6 +264,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 26
@@ -275,6 +286,9 @@ MonoBehaviour:
       Color: {r: 0.09411765, g: 0.05490196, b: 0.1882353, a: 1}
       Seconds: 0.37
       Curve: 0
+    Text:
+      From: 0
+      To: 0.36
     Hold: 0
     Petals: 0
     Dust: 19
@@ -293,6 +307,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -311,6 +328,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.9647059, b: 0.98039216, a: 1}
       Seconds: 0.38
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -329,6 +349,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
       Seconds: 0.13
       Curve: 2
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -347,6 +370,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
       Seconds: 0.13
       Curve: 2
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -365,6 +391,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
       Seconds: 0.13
       Curve: 2
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -383,6 +412,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.94509804, b: 0.9882353, a: 1}
       Seconds: 0.32
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -401,6 +433,9 @@ MonoBehaviour:
       Color: {r: 1, g: 1, b: 1, a: 1}
       Seconds: 0.25
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0.21
     Petals: 0
     Dust: 0
@@ -419,6 +454,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 33
@@ -437,6 +475,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -455,6 +496,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0.24
     Hold: 0
     Petals: 15
     Dust: 11
@@ -473,6 +517,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.972549, b: 0.89411765, a: 1}
       Seconds: 0.23
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 15
     Dust: 11
@@ -491,6 +538,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 17
     Dust: 0
@@ -509,6 +559,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 17
     Dust: 0
@@ -527,6 +580,9 @@ MonoBehaviour:
       Color: {r: 1, g: 1, b: 1, a: 1}
       Seconds: 0.18
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0.1
     Petals: 17
     Dust: 0
@@ -545,6 +601,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 34
     Dust: 19
@@ -563,6 +622,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.9529412, b: 0.89411765, a: 1}
       Seconds: 0.33
       Curve: 0
+    Text:
+      From: 0.13
+      To: 0.57
     Hold: 0
     Petals: 13
     Dust: 0
@@ -581,6 +643,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -599,6 +664,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.95686275, b: 0.9254902, a: 1}
       Seconds: 0.42
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0.44
     Petals: 0
     Dust: 0
@@ -617,6 +685,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 0
     Dust: 0
@@ -635,6 +706,9 @@ MonoBehaviour:
       Color: {r: 1, g: 1, b: 1, a: 1}
       Seconds: 0.21
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0.22
     Petals: 14
     Dust: 29
@@ -653,6 +727,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 36
     Dust: 25
@@ -671,6 +748,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.94509804, b: 0.8745098, a: 1}
       Seconds: 0.34
       Curve: 1
+    Text:
+      From: 0.08
+      To: 0.43
     Hold: 0
     Petals: 12
     Dust: 13
@@ -689,6 +769,9 @@ MonoBehaviour:
       Color: {r: 0.92941177, g: 1, b: 1, a: 1}
       Seconds: 0.43
       Curve: 1
+    Text:
+      From: 0
+      To: 0
     Hold: 0.51
     Petals: 0
     Dust: 0
@@ -707,6 +790,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 10
     Dust: 16
@@ -725,6 +811,9 @@ MonoBehaviour:
       Color: {r: 1, g: 0.9764706, b: 0.9254902, a: 1}
       Seconds: 0.52
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 10
     Dust: 16
@@ -743,6 +832,9 @@ MonoBehaviour:
       Color: {r: 1, g: 1, b: 1, a: 1}
       Seconds: 0.24
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0.21
     Petals: 0
     Dust: 36
@@ -761,6 +853,9 @@ MonoBehaviour:
       Color: {r: 0, g: 0, b: 0, a: 0}
       Seconds: 0
       Curve: 0
+    Text:
+      From: 0
+      To: 0
     Hold: 0
     Petals: 32
     Dust: 32

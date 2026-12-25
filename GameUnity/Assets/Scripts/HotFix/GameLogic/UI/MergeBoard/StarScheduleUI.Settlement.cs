@@ -39,7 +39,7 @@ namespace GameLogic
             m_glint = m_rectGlint.gameObject.AddComponent<StarLights>();
             m_stamp = m_rectStamp.gameObject.AddComponent<StarLights>();
             m_sheet.raycastTarget = m_glint.raycastTarget = m_stamp.raycastTarget = false;
-            m_stamp.Stamp(1);
+            m_stamp.Stamp(1, StarLights.StampFace.Album);
             InitializePrints();
             foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStarAlt,
                          m_imgPrize0, m_imgPrize1, m_imgPrize2, m_textPrize0, m_textPrize1, m_textPrize2 })
@@ -55,7 +55,7 @@ namespace GameLogic
                     rect.anchoredPosition = position;
                     rect.sizeDelta = size;
                     node.color = color;
-                    if (label) label.resizeTextMaxSize = font;
+                    if (label) label.fontSize = label.resizeTextMaxSize = font;
                     if (outline) outline.enabled = outlined;
                 });
             }
@@ -92,7 +92,7 @@ namespace GameLogic
         static void Caption(Text label, Vector2 position, int size, Color color)
         {
             label.rectTransform.anchoredPosition = position;
-            label.resizeTextMaxSize = size;
+            StarFont.Size(label, size);
             label.color = color;
             if (label.TryGetComponent<Outline>(out var outline)) outline.enabled = false;
         }
@@ -114,6 +114,7 @@ namespace GameLogic
             icon.rectTransform.anchoredPosition = new Vector2(x - 48, -421);
             icon.rectTransform.sizeDelta = Vector2.one * 135;
             Caption(count, new Vector2(x + 79, -424), 52, Color.white);
+            StarFont.Count(count, 52);
             Caption(name, new Vector2(x, -534), 35, Color.white);
             name.text = G.R(reward.Type == RewardType.Piece
                 ? TbMergePieceConfig.DataMap[reward.PieceId].NameTextId
@@ -153,8 +154,7 @@ namespace GameLogic
             }
             foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(ready);
             m_frame.Header = ready;
-            // preferredWidth 按字号算，不看自适应后的 44。
-            m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth * 44 / m_textStarAlt.fontSize;
+            m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth;
             m_sheet.Polaroid(m_clock, 1, false);
             m_glint.Polaroid(m_clock, ready, true);
             if (m_snapped)

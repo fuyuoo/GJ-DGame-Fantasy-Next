@@ -176,7 +176,7 @@ public sealed partial class OfflineMergeBoardTests
             var card = Find($"m_btnAlbumSlot{slot}").transform;
             AssertTilt(card, day == today ? -.054f : .044f, at);
             AssertPaper($"m_rectAlbumSheet{slot}", at);
-            AssertStamp($"m_textAlbumStamp{slot}", card, 375f / 900, day, row, at);
+            AssertStamp($"m_textAlbumStamp{slot}", card, 375f / 900, day, row, at, s_albumStamp);
             Assert.That(Shown($"m_textAlbumTitle{slot}"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
             Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo(pending && day == today ? G.R(51000641) : $"NO.{day:000}"), $"{at}：编号");
             Assert.That(Hex(Find($"m_textAlbumDay{slot}").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");
@@ -194,7 +194,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertDesignPoint("m_imgPrint", new Vector2(540, 1086), at);
         AssertTilt(card, .019f, at);
         AssertPaper("m_rectSheet", at);
-        AssertStamp("m_textStamp", card, 1, day, row, at);
+        AssertStamp("m_textStamp", card, 1, day, row, at, s_albumStamp);
         Assert.That(Shown("m_textPhotoTitle"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo($"NO.{day:000}"), $"{at}：编号");
         Assert.That(Hex(Find("m_textPhotoNumber").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");
@@ -214,8 +214,13 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(solid.Min(p => Vector2.Distance(p, new Vector2(450, 521))), Is.InRange(7, 12), $"{at}：圆角半径 22");
     }
 
+    // 印章底色和边框：相册里各天统一，前四天的结算各有一套。
+    private static readonly int[] s_albumStamp = { 0x0f323c, 0xffefc9 };
+    private static readonly int[][] s_resultStamps =
+        { new[] { 0x311034, 0xffebc1 }, new[] { 0x3e3428, 0xffebb8 }, new[] { 0x491637, 0xffefb8 }, s_albumStamp };
+
     /// <summary>印章：第 2、3 天在左下，其余在右下，往左抬；<paramref name="scale"/> 为卡片与 900×1042 相纸的比。</summary>
-    private static void AssertStamp(string label, Transform card, float scale, int day, MergeScheduleConfig row, string at)
+    private static void AssertStamp(string label, Transform card, float scale, int day, MergeScheduleConfig row, string at, int[] tones)
     {
         Assert.That(Shown(label), Is.EqualTo(G.R(row.StampTextId)), $"{at}：印章文字");
         var text = Find(label);
@@ -225,7 +230,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(angle, Is.EqualTo(.19f * Mathf.Rad2Deg).Within(.05f), $"{at}：印章倾斜");
         Assert.That(Hex(text.GetComponent<Text>().color), Is.EqualTo(0xfff1c6), $"{at}：印章字色");
         var plate = text.transform.parent.GetComponent<CanvasRenderer>().GetMesh();
-        Assert.That(plate.colors32.Select(Hex).Distinct(), Is.EquivalentTo(new[] { 0x0f323c, 0xffefc9 }), $"{at}：印章底色和边框");
+        Assert.That(plate.colors32.Select(Hex).Distinct(), Is.EquivalentTo(tones), $"{at}：印章底色和边框");
     }
 
     /// <summary>1080×2400 一档屏幕上，前四天照片都已收藏的 GM 离线棋盘。</summary>
