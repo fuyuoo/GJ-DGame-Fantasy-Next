@@ -108,7 +108,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar(button);
         float pressed = Time.unscaledTime - Time.unscaledDeltaTime;
         Assert.That(Exists("m_btnPump") || Exists("m_btnStarAlt") || Exists("m_btnShutter"), Is.False, "喷雾时没有别的入口");
-        yield return CoversScreen(run, "mist", true);
+        yield return CoversScreen(run, "mist", true, shader: "m_rimgMist");
         yield return EachFrame(WaitFor(() => !Exists("m_btnStarAction"), "主按钮淡出后收掉", 1), action.onClick.Invoke);
         yield return WaitFor(() => Exists("m_btnShutter"), "香雾散开后取景");
         Assert.That(Time.unscaledTime - pressed, Is.EqualTo(1.54f).Within(.1f + Time.unscaledDeltaTime), "连点没有让喷雾重来");

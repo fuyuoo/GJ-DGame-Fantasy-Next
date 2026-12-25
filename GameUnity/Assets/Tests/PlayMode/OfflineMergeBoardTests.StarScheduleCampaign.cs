@@ -153,15 +153,24 @@ public sealed partial class OfflineMergeBoardTests
         if (full && !Shooting)
             yield return HalfShown(() => 1 - ActionAlpha(), start, .14f, "喷洒后按钮淡出");
         yield return film.Shoot("mist", start, .2f, .3f, .5f);
+        int most = 0;
+        void CountMist()
+        {
+            if (Exists("m_rimgMist"))
+                most = Mathf.Max(most, Find("m_rimgMist").GetComponent<CanvasRenderer>().GetMesh().vertexCount);
+        }
         if (full)
         {
-            yield return WaitFor(() => Time.unscaledTime - start >= .7f, "星光散开");
+            yield return EachFrame(WaitFor(() => Time.unscaledTime - start >= .7f, "星光散开"), CountMist);
             Assert.That(Exists("m_btnStarAction"), Is.False, "按钮已经收掉");
-            Assert.That(SparkCount("m_goAudience", 0xfffae0), Is.GreaterThan(12), "星光从喷口散开");
+            // 每颗星光的光晕四个顶点。
+            Assert.That(SparkCount("m_rimgMist", 0xfffae0), Is.GreaterThan(4 * 12), "星光从喷口散开");
         }
         yield return film.Shoot("mist", start, .8f, 1.1f, 1.4f);
 
-        yield return WaitFor(() => Exists("m_btnShutter"), "取景");
+        yield return EachFrame(WaitFor(() => Exists("m_btnShutter"), "取景"), CountMist);
+        if (full)
+            Assert.That(most, Is.InRange(1000, 2500), "喷雾任一帧的顶点数");
         start = Time.unscaledTime;
         yield return film.Shoot("cam", start, .1f, .2f, .35f, .5f, .8f);
         if (full)

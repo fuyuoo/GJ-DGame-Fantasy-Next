@@ -176,9 +176,9 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 演出画面铺满整屏（外部 PR #469 的铺屏修复）：背景图和 <paramref name="opaque"/> 节点盖住目标纹理四边；
-    /// <paramref name="shade"/> 时遮光渐变实际绘制的网格也延到左右屏边（看顶点，不用背景图的大小替代）。人物入场有位移，先等它铺满。
+    /// <paramref name="shade"/> 时遮光渐变（画在 <paramref name="shader"/> 上）实际绘制的网格也延到左右屏边（看顶点，不用背景图的大小替代）。人物入场有位移，先等它铺满。
     /// </summary>
-    private static IEnumerator CoversScreen(ScheduleRun run, string view, bool shade, string opaque = null)
+    private static IEnumerator CoversScreen(ScheduleRun run, string view, bool shade, string opaque = null, string shader = "m_goAudience")
     {
         string name = $"{run.Target.name} {view}";
         int width = run.Target.width, height = run.Target.height;
@@ -192,7 +192,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Full("m_imgScene"), Is.True, $"{name}：背景 {ScreenRect(Find("m_imgScene"), camera)} 铺满整屏");
         if (!shade)
             yield break;
-        var layer = Find("m_goAudience").GetComponent<Graphic>();
+        var layer = Find(shader).GetComponent<Graphic>();
         var vertices = layer.canvasRenderer.GetMesh().vertices;
         bool Covers(float x)
         {

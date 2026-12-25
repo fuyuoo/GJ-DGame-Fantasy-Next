@@ -203,9 +203,9 @@ namespace GameLogic
             [Tooltip("喷洒后标题和按钮淡出，瓶身按下、弹回；按下的深度（设计像素）")]
             public Span BottleAway, Press, Release;
             public float PressDepth;
-            [Tooltip("香雾漫满全屏，星光从喷口散开；星光的颗数")]
+            [Tooltip("香雾漫满全屏，星光从喷口散开；雾团、雾点和星光的颗数")]
             public Span Fog, Stars;
-            public int StarCount;
+            public int PuffCount, DropCount, StarCount;
             [Tooltip("照片缩到位；一开始多放大的比例")]
             public Span Settle;
             public float SettleZoom;

@@ -18,7 +18,7 @@ namespace GameLogic
         }
 
         // 看得清形状的几颗星，腰身照策划版的星形图画宽一些。
-        const float WIDE_WAIST = 9;
+        internal const float WIDE_WAIST = 9;
 
         PicnicFrame m_picnic;
 
