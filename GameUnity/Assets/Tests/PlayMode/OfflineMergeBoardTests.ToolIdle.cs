@@ -35,13 +35,15 @@ public sealed partial class OfflineMergeBoardTests
         }), WhenWarmed);
         yield return WaitFor(() => IdleMeshes() == 0, "关页后没有残留的网格", 1);
 
-        // 开盘后道具表现还在分帧预热，收尾核对残留粒子前要等它做完。
         IEnumerator WhenWarmed(IMergeBoardSession session, RenderTexture screen)
         {
+            yield return WaitForWarm();
             yield return steps(session, screen);
-            yield return WaitFor(() => !IntroBoard().ToolShow.gameObject.activeSelf, "道具表现预热完");
         }
     }
+
+    // 开盘后道具表现分帧预热：量帧耗、核对残留粒子前要等它做完。
+    private static IEnumerator WaitForWarm() => WaitFor(() => !IntroBoard().ToolShow.gameObject.activeSelf, "道具表现预热完");
 
     private static MergeRules IdleRules(MergeRules production, Func<int, int> pieceAt)
     {
@@ -72,11 +74,22 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureTarget(screen, FormattableString.Invariant($"tool-idle-{Time.time:0.0000}"));
         }
 
-        // 切后台不影响之后接着动。
-        SimulatePause(true);
-        SimulatePause(false);
-        var paused = IdleShape(IDLE_BUTTERFLY, "m_rectIdleIcon");
-        yield return WaitFor(() => !IdleShape(IDLE_BUTTERFLY, "m_rectIdleIcon").SequenceEqual(paused), "回到前台接着动", 2);
+        // 被全屏窗口盖住时停下，露出后接着动。
+        var icon = IdleNode(IDLE_BUTTERFLY, "m_rectIdleIcon").GetComponent<CanvasRenderer>();
+        Vector3[] covered;
+        GameModule.UIModule.ShowWindow<GameMainUI>();
+        try
+        {
+            yield return WaitFor(() => !IntroBoard().IsVisible, "全屏窗口盖住棋盘页");
+            covered = icon.GetMesh().vertices;
+            yield return new WaitForSeconds(0.25f);
+            Assert.That(icon.GetMesh().vertices, Is.EqualTo(covered), "盖住时不重画");
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GameMainUI>();
+        }
+        yield return WaitFor(() => !icon.GetMesh().vertices.SequenceEqual(covered), "露出后接着动", 2);
     }
 
     /// <summary>拿起造型机时机身不晃、松手后又晃；发夹拿着时照样扇翅膀。</summary>
@@ -202,6 +215,7 @@ public sealed partial class OfflineMergeBoardTests
 
             IEnumerator Steps(IMergeBoardSession session, RenderTexture screen)
             {
+                yield return WaitForWarm();
                 Assert.That(Enumerable.Range(0, session.State.Cells.Count).Count(IdleShown), Is.EqualTo(tools ? 20 : 0));
                 if (tools)
                     yield return CaptureTarget(screen, "tool-idle-full");
