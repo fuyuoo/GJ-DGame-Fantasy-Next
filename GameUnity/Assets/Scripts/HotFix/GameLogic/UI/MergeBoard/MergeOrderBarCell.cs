@@ -44,6 +44,10 @@ namespace GameLogic
         private ParticleSystem[] m_readyParticles;
         // 这次可交付播过光效。
         private bool m_lit;
+        private Tween m_cameForward;
+
+        /// <summary>这次可交付已经播过光效。</summary>
+        public bool Lit => m_lit;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
         private RoleState m_roleState;
@@ -160,19 +164,29 @@ namespace GameLogic
 
         /// <summary>
         /// 途中亮起的卡在整段结束后滑到前面：角色先回待机，<paramref name="delay"/> 秒后到位，抖一下、再笑一次；
-        /// 亮起时没露出来、没播过光效的这时补播。
+        /// 亮起时没露出来、没播过光效的这时补播，并调用 <paramref name="lit"/>。
         /// </summary>
-        public void PlayCameForward(float delay)
+        public void PlayCameForward(float delay, Action lit)
         {
             DOTween.Kill(m_rectCard);
             Shake(delay);
             StopRoleFeedback();
-            DOVirtual.DelayedCall(delay, () =>
+            m_cameForward = DOVirtual.DelayedCall(delay, () =>
             {
                 if (!m_lit)
+                {
                     PlayReadyLight();
+                    lit?.Invoke();
+                }
                 PlayRoleFeedback();
             }, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
+        }
+
+        /// <summary>切后台、恢复快照时取消还没到位的补光、微笑和提示音。</summary>
+        public void CancelCameForward()
+        {
+            m_cameForward?.Kill();
+            m_cameForward = null;
         }
 
         private void Shake(float delay)
