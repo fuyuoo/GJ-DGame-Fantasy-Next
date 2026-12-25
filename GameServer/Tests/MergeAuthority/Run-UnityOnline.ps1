@@ -436,10 +436,11 @@ $exercise = {
                       -not ($summary.failed -or $summary.skipped -or $summary.inconclusive)
                 # 失败详情只保留到下一次 test run：逐段当场取下写进 results-<段号>.json，结束时再逐行列出，便于直接用 -TestFilter 重跑。
                 $detail = if (-not $ok) { & $read @('test', 'status', '--detail', 'failures') }
+                $resultsPath = Join-Path $RunDirectory "results-$done.json"
                 [ordered]@{ segment = $done; filter = $name; status = $result | Select-Object * -ExcludeProperty Activity; failures = $detail } |
-                    ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $RunDirectory "results-$done.json") -Encoding utf8
+                    ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resultsPath -Encoding utf8
                 $runs.Add([pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = @(& $prop $result 'results')
-                                             Failures = @(& $formatFailures $detail) })
+                                             Failures = @(& $formatFailures $detail $resultsPath) })
             }
         } catch {
             # 中途退出（blocked 或异常）：先列出前几段已取到的失败，再按原异常结束。

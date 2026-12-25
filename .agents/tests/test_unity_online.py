@@ -750,7 +750,7 @@ class SegmentDetailTests(OnlineScriptTestCase):
         return {"test status": rules + details}
 
     def test_failure_lines_carry_the_message_and_two_asset_frames(self):
-        """FailureDetail：Expected / But was 进续行，超过 6 行注明剩余，Windows 风格 Assets\\ 栈帧取前两条。"""
+        """FailureDetail：Expected / But was 进续行，超过 6 行注明剩余行数和完整结果的路径，Windows 风格 Assets\\ 栈帧取前两条。"""
         message = "\x1b[31m等待超时\x1b[0m\n  Expected: 3\n  But was:  2\n\n" + "\n".join(f"  第 {n} 行" for n in range(1, 7))
         stack = ("at Wait () [0x0] in D:\\W\\GameUnity\\Assets\\Tests\\PlayMode\\Fixture.cs:88\n"
                  "at Library.Run () [0x0] in <0>:0\n"
@@ -763,7 +763,8 @@ class SegmentDetailTests(OnlineScriptTestCase):
         self.assertEqual(result.code, 1, result.output)
         start = result.lines.index("FAIL OnlineMergeBoardTests.Broken: 等待超时")
         self.assertEqual(result.lines[start + 1:start + 10], [
-            "  Expected: 3", "  But was:  2", "  第 1 行", "  第 2 行", "  第 3 行", "  第 4 行", "  （另 2 行）",
+            "  Expected: 3", "  But was:  2", "  第 1 行", "  第 2 行", "  第 3 行", "  第 4 行",
+            f"  （另 2 行）{result.run_dir / 'results-1.json'}",
             r"  at Wait () [0x0] in D:\W\GameUnity\Assets\Tests\PlayMode\Fixture.cs:88",
             r"  at Case () [0x0] in D:\W\GameUnity\Assets\Tests\PlayMode\OnlineMergeBoardTests.cs:232",
         ])
