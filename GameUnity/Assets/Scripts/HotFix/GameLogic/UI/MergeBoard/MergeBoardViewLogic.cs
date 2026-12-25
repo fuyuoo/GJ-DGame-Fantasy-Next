@@ -303,7 +303,9 @@ namespace GameLogic
                     return null;
                 if (!m_introIdle && m_guide is { Opening: not null, Line: { Note: { } opening } })
                     return opening;
-                bool paused = !CanInteract || m_overlayOpen || m_detail.IsOpen || m_dragging || m_pressing || m_pointerDown;
+                // 交付动画播放时也不教生产和合成（策划版 hintsPaused 的 locked）。
+                bool paused = !CanInteract || m_overlayOpen || m_detail.IsOpen || m_dragging || m_pressing || m_pointerDown ||
+                    m_queue.PlaysOrder;
                 int hand = GuideLine is { Text: null, Hand: { Kind: MergeGuideTargetKind.Cell } target } ? target.Id : -1;
                 return m_tip.Text(hand, m_guide.AttractPair, paused);
             }

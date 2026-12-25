@@ -269,6 +269,16 @@ internal static partial class BoardGuideCases
         stage.Run.Complete();
         locked.Tick();
         AssertTip(locked, TipMerge(8), "解锁后");
+
+        var delivering = TipBoard(Wants([[new(8, 1)], [new(StageProductTop, 1)]]), [(0, 8), (1, Other), (2, Other)]);
+        AssertTip(delivering, TipDeliver(8), "可交付");
+        delivering.Logic.DeliverOrder(0);
+        delivering.Tick();
+        Check.True(!delivering.Logic.Idle, "交付还在播");
+        AssertTip(delivering, TipDefault, "交付动画播放时");
+        delivering.View.CompleteAll();
+        delivering.Tick();
+        AssertTip(delivering, TipMerge(8), "交付播完");
     }
 
     /// <summary>
