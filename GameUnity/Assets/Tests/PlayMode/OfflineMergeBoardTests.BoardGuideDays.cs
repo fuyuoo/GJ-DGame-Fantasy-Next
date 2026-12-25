@@ -198,6 +198,40 @@ public sealed partial class OfflineMergeBoardTests
         }));
     }
 
+    /// <summary>满盘时阿律说“腾出空格后点这里取出”，照着点仓：不弹“棋盘已满”、不响（策划版 <c>command</c>）；点掉对话后再点照常提示。</summary>
+    [UnityTest]
+    public IEnumerator BoardGuideKeepsTheFullBoardQuiet() => Run(OnPointerBoard(FullDepotSteps, (production, tables) =>
+    {
+        MergeGuideRecords.Offline(BoardGuideSaveData.Get).Clear();
+        ArrangeCells(production, tables, _ => (GUIDE_TOOL_MATERIAL_ID, CellState.Normal));
+        tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(GUIDE_TOOL_NEED_ID, 1) }, Array.Empty<RewardEntry>()) };
+        tables.Days = new[] { new MergeDay(1, production.Days[0].Rewards, new[] { 1 }) };
+    }));
+
+    private static IEnumerator FullDepotSteps(IMergeBoardSession session)
+    {
+        GuideOn();
+        yield return null;
+        Submit(session, MergeCommand.GmStoreReward(session.Rules.Tools.Butterfly.PieceId), "临时奖励仓放一只发夹");
+        yield return WaitSays(51000908, "满盘");
+        yield return WaitFor(() => TipText() == null, "之前的提示消失", 5);
+        using var log = new FeedbackLog();
+        yield return ClickDetailButton(Find("m_btnDepot"));
+        for (float until = Time.realtimeSinceStartup + 0.5f; Time.realtimeSinceStartup < until;)
+        {
+            Assert.That(TipText(), Is.Null, "对话在时不提示");
+            yield return null;
+        }
+        Assert.That(log.Sounds, Is.Empty, "对话在时不响");
+        Assert.That(session.State.RewardDepot, Has.Count.EqualTo(1), "取不出来");
+
+        yield return ClickDetailButton(Find("m_btnGuideDialogue"));
+        yield return WaitFor(() => !Exists("m_btnGuideDialogue"), "对话收起", 1);
+        yield return ClickDetailButton(Find("m_btnDepot"));
+        yield return WaitForTip(51000021, "对话收起后点仓");
+        Assert.That(log.Sounds.Select(sound => sound.Cause), Has.Member(MergeSoundCause.BoardFullRejected), "对话收起后照常响");
+    }
+
     private static IEnumerator GuideToolScreen(IMergeBoardSession session, RenderTexture target)
     {
         int butterfly = session.Rules.Tools.Butterfly.PieceId;

@@ -64,6 +64,9 @@ namespace GameLogic
         /// <summary>指令被拒绝时给玩家的一句提示。</summary>
         void ShowTip(string text);
 
+        /// <summary>阿律的对话正显示着，没有被点掉。</summary>
+        bool DialogueShown { get; }
+
         /// <summary>玩家点击发射器因体力不足被拒：打开体力不足弹窗（显示参数在 <see cref="MergeBoardViewData"/> 的体力商品字段）。</summary>
         void OpenStaminaPopup();
 
@@ -150,6 +153,7 @@ namespace GameLogic
         private const int TEXT_BUTTERFLY_NO_MERGE_MATERIAL = 51000866;
         private const int TEXT_BUTTERFLY_NO_AREA = 51000867;
         private const int TEXT_BUTTERFLY_NO_MATERIAL = 51000868;
+        private const int TEXT_CANNOT_OPERATE = 51000936;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -276,6 +280,19 @@ namespace GameLogic
 
         private bool CanBrowse => m_session.State != null && !m_shown.Modal && CanOpenPanels && PendingBubble == null;
         private bool CanInteract => CanBrowse && m_session.CanSubmit;
+
+        /// <summary>
+        /// 玩家点了要提交的操作：可操作时为真。只是会话不能提交（要重新登录、更新等，原因写在信息栏）时提示一句；
+        /// 换天、整段表现等锁住棋盘时不提示。
+        /// </summary>
+        private bool AcceptsOperation()
+        {
+            if (CanInteract)
+                return true;
+            if (CanBrowse)
+                m_view.ShowTip(m_texts.Text(TEXT_CANNOT_OPERATE));
+            return false;
+        }
 
         /// <summary>空闲：表现任务全部播完（没有锁定的格子和订单卡），棋盘接受输入。只读，不影响显示和操作。</summary>
         public bool Idle => CanInteract && m_queue.Idle;
@@ -709,7 +726,7 @@ namespace GameLogic
 
         /// <summary>
         /// 画面任意处按下或全部抬起（含订单栏、按钮；棋盘格另有 <see cref="OnCellPressed"/>，两边都告知也可以）：
-        /// 按下立刻藏起引导的手指并重新计停手。只影响引导。
+        /// 按下立刻藏起引导的手指并重新计停手，抬起前不弹应援解锁弹窗。只影响引导。
         /// </summary>
         public void SetPointerDown(bool down)
         {
@@ -1001,7 +1018,7 @@ namespace GameLogic
         /// <summary>交付订单栏里的一张订单；它的完成动画还在播放时不能再点。</summary>
         public void DeliverOrder(int index)
         {
-            if (!CanInteract || (uint)index >= (uint)m_shown.Done.Length || m_shown.Done[index] ||
+            if (!CanBrowse || (uint)index >= (uint)m_shown.Done.Length || m_shown.Done[index] ||
                 m_queue.IsOrderLocked(index) || m_session.State.Day != m_shown.Day)
                 return;
 
@@ -1055,7 +1072,7 @@ namespace GameLogic
                 return;
             if (!TeachesAssist)
             {
-                if (!GuideClear || !GuideSettled || m_dragging || m_pressing || m_data.Orders.Count == 0 ||
+                if (!GuideClear || !GuideSettled || m_dragging || m_pressing || m_pointerDown || m_data.Orders.Count == 0 ||
                     !m_assistGuide.Due(m_session.Rules, m_session.State))
                     return;
                 if (!m_guide.Enabled)
@@ -1360,7 +1377,7 @@ namespace GameLogic
 
         private bool UseTool(MergeToolAim aim)
         {
-            if (!CanInteract)
+            if (!AcceptsOperation())
                 return false;
             // 要等时选中不变，落稳后再点一次就能用（策划版 input.js 的 useMagnet、useButterfly）。
             if (!m_queue.Idle)
@@ -1424,7 +1441,7 @@ namespace GameLogic
         public void RequestPopBubble()
         {
             int cell = m_shown.Selected;
-            if (!CanInteract || cell < 0 || m_queue.IsLocked(cell))
+            if (cell < 0 || m_queue.IsLocked(cell) || !AcceptsOperation())
                 return;
 
             var now = m_session.Project();
@@ -1658,14 +1675,15 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 玩家指令的唯一提交入口：可操作（有状态、可提交、无模态）且涉及的格子都不在播放时，
-        /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。返回指令是否被接受。
+        /// 玩家指令的唯一提交入口：可操作（有状态、可提交、无模态，见 <see cref="AcceptsOperation"/>）且涉及的格子都不在播放时，
+        /// 清掉快照恢复提示、提交，被拒绝时按原因提示；阿律的对话显示着时，满盘既不提示也不响（策划版 base.js 的 command）。
+        /// 被挡下的不算操作，提示保留。返回指令是否被接受。
         /// </summary>
         /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
-        public bool Photograph(int day, int choice, ScheduleInk ink = null) => ProgressCard == MergeProgressCard.Schedule &&
+        public bool Photograph(int day, int choice, ScheduleInk ink = null) => ProgressCard == MergeProgressCard.Schedule && CanInteract &&
             Submit(MergeCommand.RecordSchedulePhoto(day, choice, ink));
 
-        public bool ClaimSchedule() => ProgressCard == MergeProgressCard.Schedule &&
+        public bool ClaimSchedule() => ProgressCard == MergeProgressCard.Schedule && CanInteract &&
             m_session.PendingCount == 0 && Submit(MergeCommand.ClaimDayReward());
 
         /// <summary>有已经收藏的日程照片、没有未确认的操作时可以打开相册；当天待领取的那张不算收藏。</summary>
@@ -1679,7 +1697,7 @@ namespace GameLogic
         private bool Submit(MergeCommand command, out MergeRejection rejection, params int[] cells)
         {
             rejection = MergeRejection.None;
-            if (!CanInteract)
+            if (!AcceptsOperation())
                 return false;
             if (m_guide != null && m_guide.Blocks(command))
             {
@@ -1698,8 +1716,11 @@ namespace GameLogic
                 rejection = MergeRejection.None;
                 return false;
             }
-            ShowRejection(rejection);
-            CueRejection(command, rejection);
+            if (rejection != MergeRejection.BoardFull || !m_view.DialogueShown)
+            {
+                ShowRejection(rejection);
+                CueRejection(command, rejection);
+            }
             if (rejection == MergeRejection.BoardFull)
                 m_guide?.OnBoardFull();
             // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。

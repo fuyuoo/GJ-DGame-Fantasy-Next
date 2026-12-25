@@ -164,6 +164,10 @@ internal static class AssistCases
         Expect(board, 2, 2, true, "满星待领");
 
         int popups = board.View.AssistPopups;
+        board.Session.CanSubmit = false;
+        board.Logic.TapAssist();
+        Check.Equal((0, SubmitEntryCases.TextCannotOperate), (Claims(), board.View.Tips.Single()), "会话不能提交时点领取：不提交，提示一句");
+        board.Session.CanSubmit = true;
         board.Logic.TapAssist();
         Check.Equal(popups, board.View.AssistPopups, "待领时直接领取，不打开弹窗");
         board.Logic.TapAssist();

@@ -95,7 +95,7 @@ public sealed partial class OnlineMergeBoardTests
 
     /// <summary>
     /// 首批确认被暂扣时再合成一对；放行的确认带“更新重登”目标：先记下第一条原确认，第二条留在账本、不再发送，
-    /// 说明栏提示保留并重连，不回登录页；点重试重新协商后按原序号 2 补发一次。
+    /// 说明栏提示保留并重连，不回登录页，这时点发射器提示不能操作；点重试重新协商后按原序号 2 补发一次。
     /// </summary>
     [UnityTest]
     public IEnumerator PatchNegotiationKeepsTheLedgerWhenATargetArrivesWithAConfirmation() => Run(PlayOnline(KeepLedgerOnTarget));
@@ -123,6 +123,13 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Not.Null, "不回登录页、不自动重启");
         Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Not.Null);
         Assert.That(Exists("m_btnRetry"), Is.True, "可手动重连");
+
+        // 这时不能操作：点发射器提示一句，不产出。
+        int emitter = ProductionStepPicker.FirstManualEmitter(session.Rules, session.State);
+        yield return Tap(emitter);
+        yield return Tap(emitter);
+        yield return WaitForTip(51000936, "不能操作时点发射器");
+        Assert.That(session.PendingCount, Is.EqualTo(1), "没有提交");
 
         yield return ClickDetailButton(Find("m_btnRetry"));
         yield return WaitFor(() => online.Confirmed == 2, "重连协商后补发第二条并得到确认", 30);
