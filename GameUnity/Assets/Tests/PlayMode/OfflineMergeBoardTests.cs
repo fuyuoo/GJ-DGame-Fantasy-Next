@@ -1301,7 +1301,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// GM 表的「摆当天订单棋子」快捷项（触屏设备走完一天、领日奖励用）：按当天订单顺序在空格上摆出未交付订单还缺的棋子，
+    /// GM 表的 <c>merge_put_orders</c> 快捷项（触屏设备走完一天、领日奖励用）：按订单顺序在空格上摆出在场订单还缺的棋子，
     /// 已凑齐时再执行不多摆；交付一单后再执行，补上共用棋子被扣掉的那一单。受控配置见 <see cref="OrderRules"/>（大单 a×2+b，小单 a）。
     /// </summary>
     [UnityTest]
