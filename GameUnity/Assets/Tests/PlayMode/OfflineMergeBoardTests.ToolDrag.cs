@@ -62,7 +62,7 @@ public sealed partial class OfflineMergeBoardTests
                     if (other >= 0)
                     {
                         pointer.MoveTo(CellCenter(other));
-                        yield return WaitFor(() => Exists("TwinPiece"), $"{what}：停够后合为一体", 3);
+                        yield return WaitFor(() => Exists("m_imgTwinPiece"), $"{what}：停够后合为一体", 3);
                     }
                     pointer.MoveTo(CellCenter(cell));
                     // 棋子平滑追上指针。
@@ -96,7 +96,7 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.That(Exists("m_rectToolArea") || Enumerable.Range(0, before.Cells.Count).Any(TileShown), Is.False, $"{what}：盘外收起");
                     pointer.Release();
                     yield return WaitSettled();
-                    Assert.That(Exists("TwinPiece"), Is.False, $"{what}：变回一台");
+                    Assert.That(Exists("m_imgTwinPiece"), Is.False, $"{what}：变回一台");
                     Assert.That(session.State, Is.SameAs(before), $"{what}：盘外松手什么也没变");
                     AssertBoard(session.State);
                 }
