@@ -28,7 +28,8 @@ namespace GameLogic
 
         internal static int Convert(float size) => Mathf.RoundToInt(size / HAN);
 
-        /// <summary>这段文字的策划版字号，描边粗细按它算。</summary>
-        internal static float Planned(Text label) => label.resizeTextMaxSize * HAN;
+        /// <summary>描边粗细按它算的字号：<see cref="Size"/> 调过的文字是策划版字号，别的文字（如升级派对的横幅）是自己的字号。</summary>
+        internal static float Planned(Text label) =>
+            label.resizeTextMaxSize * (label.TryGetComponent<StarBaseline>(out _) ? HAN : 1);
     }
 }
