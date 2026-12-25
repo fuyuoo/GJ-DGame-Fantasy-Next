@@ -14,14 +14,15 @@ using UnityEngine.UI;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    // 受控棋盘（7 列）：q 的订单已凑齐，两枚 p 的订单还差一枚，w 没有订单要，其余为空格。
+    // 受控棋盘（7 列）：q 的订单已凑齐，两枚 p 的订单还差一枚（一共要三枚，照样垫底），w 没有订单要，其余为空格。
     private const int LIFT_Q = 22, LIFT_P = 24, LIFT_P2 = 26, LIFT_W = 36, LIFT_EMPTY = 30, LIFT_EMPTY2 = 32, LIFT_EMPTY3 = 40,
         LIFT_EMPTY4 = 44;
-    private const string BADGE_READY = MergeOrderBar.ORDER_READY, BADGE_NEEDED = MergeOrderBar.ORDER_PARTIAL;
+    // 留给订单的格子只有这一种底板；一共要两件只齐一件的画绿勾，不垫底。
+    private const string BADGE_READY = MergeOrderBar.ORDER_READY;
 
     /// <summary>
-    /// 整单已齐、部分满足两种底板：只按下、没到起拖阈值时不变，拿起后原格隐藏；拿着时别处放入棋子（包括让原格自己的底板换成另一种）
-    /// 原格仍隐藏，其他格照常更新；松手后底板出现在新格上。
+    /// 整单已齐、三枚只齐两枚都垫底：只按下、没到起拖阈值时不变，拿起后原格隐藏；拿着时别处放入棋子
+    /// 原格仍隐藏，其他格照常更新，多出来的同款不标；松手后底板出现在新格上。
     /// </summary>
     [UnityTest]
     public IEnumerator BoardLiftHidesTheOrderBadgeUntilRelease() =>
@@ -30,36 +31,35 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardLiftHidesSteps(IMergeBoardSession session)
     {
         int q = session.State.Cells[LIFT_Q], p = session.State.Cells[LIFT_P];
-        yield return WaitForBadges((LIFT_Q, BADGE_READY), (LIFT_P, BADGE_NEEDED), (LIFT_P2, BADGE_NEEDED));
+        yield return WaitForBadges((LIFT_Q, BADGE_READY), (LIFT_P, BADGE_READY), (LIFT_P2, BADGE_READY));
 
-        // 整单已齐。
+        // 整单已齐。拿着时在更靠右的一列放一枚多出来的 q：订单仍留原来那枚，新放的不标。
         var pointer = PressCell(LIFT_Q, false);
         pointer.MoveTo(CellCenter(LIFT_Q) + Vector2.up * 3);
         yield return Capture("board-lift-ready-1-pressed");
         Assert.That(Settling(), Is.False, "只按下没有拿起");
-        AssertBadges("只按下", (LIFT_Q, BADGE_READY), (LIFT_P, BADGE_NEEDED), (LIFT_P2, BADGE_NEEDED));
+        AssertBadges("只按下", (LIFT_Q, BADGE_READY), (LIFT_P, BADGE_READY), (LIFT_P2, BADGE_READY));
         pointer.MoveTo(CellCenter(LIFT_EMPTY));
         Assert.That(Settling(), Is.True, "已拿起");
         yield return Capture("board-lift-ready-2-lifted");
-        AssertBadges("拿起整单已齐的棋子", (LIFT_P, BADGE_NEEDED), (LIFT_P2, BADGE_NEEDED));
+        AssertBadges("拿起整单已齐的棋子", (LIFT_P, BADGE_READY), (LIFT_P2, BADGE_READY));
         yield return PutPiece(session, LIFT_EMPTY2, q);
-        yield return WaitForBadges((LIFT_P, BADGE_NEEDED), (LIFT_P2, BADGE_NEEDED), (LIFT_EMPTY2, BADGE_READY));
+        AssertBadges("多出来的同款不标，原格仍隐藏", (LIFT_P, BADGE_READY), (LIFT_P2, BADGE_READY));
         pointer.Release();
-        yield return WaitForBadges((LIFT_EMPTY, BADGE_READY), (LIFT_P, BADGE_NEEDED), (LIFT_P2, BADGE_NEEDED), (LIFT_EMPTY2, BADGE_READY));
+        yield return WaitForBadges((LIFT_EMPTY, BADGE_READY), (LIFT_P, BADGE_READY), (LIFT_P2, BADGE_READY));
         yield return CaptureSettled("board-lift-ready-3-released");
 
-        // 部分满足：拿着时补上最后一枚，原格的底板数据变成整单已齐，仍不显示。
+        // 三枚只齐两枚：拿着时补上最后一枚，新放的垫底，原格仍不显示。
         pointer = PressCell(LIFT_P, false);
         yield return Capture("board-lift-needed-1-pressed");
-        AssertBadges("只按下", (LIFT_EMPTY, BADGE_READY), (LIFT_P, BADGE_NEEDED), (LIFT_P2, BADGE_NEEDED), (LIFT_EMPTY2, BADGE_READY));
+        AssertBadges("只按下", (LIFT_EMPTY, BADGE_READY), (LIFT_P, BADGE_READY), (LIFT_P2, BADGE_READY));
         pointer.MoveTo(CellCenter(LIFT_EMPTY4));
         yield return Capture("board-lift-needed-2-lifted");
-        AssertBadges("拿起部分满足的棋子", (LIFT_EMPTY, BADGE_READY), (LIFT_P2, BADGE_NEEDED), (LIFT_EMPTY2, BADGE_READY));
+        AssertBadges("拿起三枚里的一枚", (LIFT_EMPTY, BADGE_READY), (LIFT_P2, BADGE_READY));
         yield return PutPiece(session, LIFT_EMPTY3, p);
-        yield return WaitForBadges((LIFT_EMPTY, BADGE_READY), (LIFT_P2, BADGE_READY), (LIFT_EMPTY2, BADGE_READY), (LIFT_EMPTY3, BADGE_READY));
+        yield return WaitForBadges((LIFT_EMPTY, BADGE_READY), (LIFT_P2, BADGE_READY), (LIFT_EMPTY3, BADGE_READY));
         pointer.Release();
-        yield return WaitForBadges((LIFT_EMPTY, BADGE_READY), (LIFT_P2, BADGE_READY), (LIFT_EMPTY2, BADGE_READY), (LIFT_EMPTY3, BADGE_READY),
-            (LIFT_EMPTY4, BADGE_READY));
+        yield return WaitForBadges((LIFT_EMPTY, BADGE_READY), (LIFT_P2, BADGE_READY), (LIFT_EMPTY3, BADGE_READY), (LIFT_EMPTY4, BADGE_READY));
         yield return CaptureSettled("board-lift-needed-3-released");
     }
 
@@ -74,7 +74,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardLiftRestoresSteps(IMergeBoardSession session)
     {
         var failures = new List<string>();
-        var badges = new Dictionary<int, string> { [LIFT_Q] = BADGE_READY, [LIFT_P] = BADGE_NEEDED, [LIFT_P2] = BADGE_NEEDED };
+        var badges = new Dictionary<int, string> { [LIFT_Q] = BADGE_READY, [LIFT_P] = BADGE_READY, [LIFT_P2] = BADGE_READY };
         yield return WaitForBadges(Expected());
 
         (int, string)[] Expected() => badges.Select(badge => (badge.Key, badge.Value)).ToArray();
@@ -117,7 +117,7 @@ public sealed partial class OfflineMergeBoardTests
         // 交换：原格换来的 p 也有底板。
         Lift(LIFT_EMPTY, CellCenter(LIFT_P), "交换").Release();
         badges[LIFT_P] = BADGE_READY;
-        badges[LIFT_EMPTY] = BADGE_NEEDED;
+        badges[LIFT_EMPTY] = BADGE_READY;
         yield return Settled("交换");
 
         // 退回原格：收拢还没播完底板就在。
@@ -194,7 +194,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator WaitForBadges(params (int, string)[] expected) =>
         WaitFor(() => Describe(ShownBadges()) == Describe(expected), $"订单底板为 {Describe(expected)}", 3);
 
-    /// <summary>BoardLift 的受控棋盘、单格背包与订单：1 个 q；3 个 p；2 个 r（p 的合成结果）。</summary>
+    /// <summary>BoardLift 的受控棋盘、单格背包与订单：1 个 q；3 个 p；3 个 r（p 的合成结果），只有一枚 r 时照样垫底。</summary>
     private static void ArrangeLiftBoard(MergeRules production, MergeRuleSources tables)
     {
         Assert.That(production.Width, Is.EqualTo(7), "受控棋盘按 7 列摆");
@@ -218,7 +218,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             new MergeOrder(id, new[] { new PieceCount(q, 1) }, reward),
             new MergeOrder(id + 1, new[] { new PieceCount(p.Id, 3) }, reward),
-            new MergeOrder(id + 2, new[] { new PieceCount(p.MergeResultId, 2) }, reward)
+            new MergeOrder(id + 2, new[] { new PieceCount(p.MergeResultId, 3) }, reward)
         };
         tables.Days = new[] { new MergeDay(1, reward, new[] { id, id + 1, id + 2 }) };
     }

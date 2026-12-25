@@ -574,7 +574,7 @@ namespace GameLogic
                 if (m_data.OrderBadges[cell] != MergeOrderBadge.None)
                     continue;
                 bool merges = m_query.CanMergeFrom(cell);
-                anyMerges |= merges;
+                anyMerges |= merges && m_query.CanMergeFrom(cell, m_data.OrderBadges);
                 if (m_rules.Pieces[m_now.Cells[cell]].Kind != PieceKind.Product ||
                     !MergeCellAccess.Allows(m_rules, m_now.States[cell], CellAction.Store) ||
                     !(spare < 0 || spareMerges && !merges))

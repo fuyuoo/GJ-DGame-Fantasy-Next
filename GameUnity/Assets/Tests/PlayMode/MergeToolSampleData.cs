@@ -58,6 +58,19 @@ internal static class MergeToolSampleData
         return MergeToolWindPlan.Create(Columns, Rows, Target, true, 3, 4, Speed, taken, arrivals);
     }
 
+    /// <summary>单风的局面：<see cref="Target"/> 格不放道具，放一件 903；造型机从 <see cref="Source"/> 拖到 <see cref="SingleTarget"/>。</summary>
+    public const int SingleTarget = 24;
+    public const int SinglePiece = 903;
+
+    public static MergeToolWindPlan SingleWind()
+    {
+        // 扣掉 17、18、25、30、31 五件，换来两件 305；其余两件飞回原格。
+        var taken = new[] { 17, 18, 23, 24, 25, 30, 31 }
+            .Select(cell => new MergeToolPiece(cell, cell == Target ? SinglePiece : Board[cell])).ToArray();
+        var arrivals = new[] { new MergeToolPiece(17, 305), new MergeToolPiece(18, 305), taken[2], taken[3] };
+        return MergeToolWindPlan.Create(Columns, Rows, SingleTarget, false, 1, 1, Speed, taken, arrivals);
+    }
+
     public static MergeToolMagnetPlan TwinMagnet() => MergeToolMagnetPlan.Create(Target, true, s_rounds.Select(round =>
         round.Split(',').Select(pair => pair.Split(' ').Select(int.Parse).ToArray())
             .Select(pair => new MergeToolPair(pair[0], pair[1], pair[2], pair[3])).ToArray()).ToArray());

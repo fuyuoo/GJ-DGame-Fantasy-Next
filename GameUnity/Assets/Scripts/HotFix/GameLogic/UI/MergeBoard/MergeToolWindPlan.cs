@@ -50,6 +50,9 @@ namespace GameLogic
         private const float TWIN_TEMPO = 1.44f;
         // 主风眼出现后到整段结束。
         private const float SETTLE_SECONDS = 6.16f;
+        // 主风眼出现后到第一件飞出、到信息栏恢复。
+        private const float RETURN_SECONDS = 3.07f;
+        private const float NOTE_SECONDS = 5.24f;
         private const float TAU = (float)(Math.PI * 2);
 
         /// <summary>一格的卷入与飞回。</summary>
@@ -81,6 +84,9 @@ namespace GameLogic
         }
 
         private readonly List<Item> m_items = new();
+        // 两股小风、主风眼沿途取样的位置和时刻。
+        private readonly List<(float X, float Y, int Lane, float Time)> m_twinPath = new();
+        private readonly List<(float X, float Y, int Lane, float Time)> m_mainPath = new();
         private float m_centerX;
         private float m_centerY;
 
@@ -99,6 +105,12 @@ namespace GameLogic
 
         /// <summary>主风眼出现的时刻：单风为 0。</summary>
         public float Shift { get; private set; }
+
+        /// <summary>第一件从风口飞出的时刻。</summary>
+        public float Return => Shift + RETURN_SECONDS;
+
+        /// <summary>信息栏的卷入件数显示到这时。</summary>
+        public float NoteEnd => Shift + NOTE_SECONDS;
 
         /// <summary>内部时间比真实时间快的倍率。</summary>
         public float Tempo { get; private set; }
@@ -143,6 +155,12 @@ namespace GameLogic
             };
             plan.m_centerX = plan.Left + plan.Width / 2;
             plan.m_centerY = plan.Top + plan.Height / 2;
+            if (dual)
+            {
+                plan.Trace(plan.m_twinPath, -1, 0.22f, 1.94f);
+                plan.Trace(plan.m_twinPath, 1, 0.22f, 1.94f);
+            }
+            plan.Trace(plan.m_mainPath, 0, plan.Shift + 0.24f, plan.Shift + 1.94f);
             foreach (var piece in taken)
                 plan.Take(plan.Add(columns, piece.Cell, piece.Piece));
             for (int i = 0; i < arrivals.Count; i++)
@@ -155,7 +173,7 @@ namespace GameLogic
                 }
                 float order = i / (float)Math.Max(1, arrivals.Count - 1);
                 item.To = arrivals[i].Piece;
-                item.Send = plan.Shift + 3.07f + 1.15f * order;
+                item.Send = plan.Return + 1.15f * order;
                 item.Land = plan.Shift + 3.69f + 1.15f * order + 0.14f * Math.Min(1f, Distance(item.X - plan.X, item.Y - plan.Y) / 800f);
             }
             return plan;
@@ -209,14 +227,11 @@ namespace GameLogic
         {
             var pass = (Distance: float.MaxValue, Lane: 0, Time: 0f);
             if (Dual)
-            {
-                Nearest(item, -1, 0.22f, 1.94f, ref pass);
-                Nearest(item, 1, 0.22f, 1.94f, ref pass);
-            }
+                Nearest(item, m_twinPath, ref pass);
             if (pass.Distance > 130)
             {
                 pass = (float.MaxValue, 0, 0);
-                Nearest(item, 0, Shift + 0.24f, Shift + 1.94f, ref pass);
+                Nearest(item, m_mainPath, ref pass);
             }
             float lead = Dual ? 0.16f - 0.065f * Step(0, 2, pass.Time - (pass.Lane != 0 ? 0 : Shift)) : 0.18f;
             item.Lane = pass.Lane;
@@ -226,16 +241,25 @@ namespace GameLogic
             item.Angle = (float)Math.Atan2(item.Y - eye.Y, item.X - eye.X);
         }
 
-        private void Nearest(Item item, int lane, float from, float to, ref (float Distance, int Lane, float Time) best)
+        // 风眼经过的位置每件棋子都要比一遍，只算一次：整盘卷入时逐件重算要上万次三角函数，起播那一帧会停顿。
+        private void Trace(List<(float X, float Y, int Lane, float Time)> path, int lane, float from, float to)
         {
             int steps = Dual ? 96 : 60;
             for (int i = 0; i <= steps; i++)
             {
                 float time = Mix(from, to, i / (float)steps);
                 var eye = Eye(lane, time);
-                float distance = Distance(eye.X - item.X, eye.Y - item.Y);
+                path.Add((eye.X, eye.Y, lane, time));
+            }
+        }
+
+        private static void Nearest(Item item, List<(float X, float Y, int Lane, float Time)> path, ref (float Distance, int Lane, float Time) best)
+        {
+            foreach (var point in path)
+            {
+                float distance = Distance(point.X - item.X, point.Y - item.Y);
                 if (distance < best.Distance)
-                    best = (distance, lane, time);
+                    best = (distance, point.Lane, point.Time);
             }
         }
 

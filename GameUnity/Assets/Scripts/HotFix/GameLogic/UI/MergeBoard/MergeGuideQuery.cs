@@ -63,11 +63,13 @@ namespace GameLogic
             return false;
         }
 
-        /// <summary>这一格能拖到别的某一格上合成。</summary>
-        public bool CanMergeFrom(int cell)
+        /// <summary>这一格能拖到别的某一格上合成；给出 <paramref name="badges"/> 时，有订单标记的格子不算目标。</summary>
+        public bool CanMergeFrom(int cell, MergeOrderBadge[] badges = null)
         {
             for (int target = 0; target < Now.Cells.Count; target++)
             {
+                if (badges != null && badges[target] != MergeOrderBadge.None)
+                    continue;
                 if (Now.Cells[target] == Now.Cells[cell] && MergeCellAccess.CanMerge(Rules, Now, cell, target))
                     return true;
             }
