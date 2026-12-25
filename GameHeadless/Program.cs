@@ -51,7 +51,7 @@ try
             .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
             .. ToolCases.Run(), .. ToolWindCases.Run(), .. ToolMagnetCases.Run(),
-            .. PartyCases.Run(), .. PlannerParityCases.Run()],
+            .. PartyCases.Run(), .. AssistCases.Run(), .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }

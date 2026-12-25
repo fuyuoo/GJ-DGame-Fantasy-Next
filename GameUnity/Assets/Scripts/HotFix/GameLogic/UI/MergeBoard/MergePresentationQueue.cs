@@ -15,6 +15,7 @@ namespace GameLogic
     /// 同时起播这条指令的其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；换天的表现没放行就播完时
     /// 视为放行加播完。放行即把进度卡切到新一天（<see cref="DayReleased"/>）；它和其余事件全部播完后请求界面播放新一天弹窗，
     /// 界面回报完成时换天自己的其余显示变化（经营日、新一天订单与入场、解除模态）才落地。
+    /// 交付得到的应援星与订单完成同时起播，自己落地，不挡后面的奖励；它也播完任务才结束。
     /// 指令带整段表现（<see cref="IMergeStage"/>）时，全部事件的起播与落地由它决定，还可以锁住整盘、推迟可交付反馈；
     /// 任务从队列移除（播完、出错、<see cref="Skip"/>）时两者一起解除。
     /// </summary>
@@ -40,6 +41,10 @@ namespace GameLogic
             public bool[] Landed;
             /// <summary>每条事件的表现是否已经播完，顺序同 <see cref="Events"/>；遮罩格在涉及它的事件都播完后提前解锁。</summary>
             public bool[] Played;
+            /// <summary>与订单完成同时起播的加星事件下标，-1 为没有。</summary>
+            public int Star = -1;
+            /// <summary>其余事件都播完了，只等 <see cref="Star"/> 播完。</summary>
+            public bool AwaitsStar;
             /// <summary>任务已经结束；同批其他事件之后的回调一律忽略。</summary>
             public bool Ended;
             /// <summary>换天已经放行（玩家点了领取，或弹窗没放行就关掉）。</summary>
@@ -126,10 +131,13 @@ namespace GameLogic
             public readonly int Depot;
             /// <summary>完成的订单在当天序列里的位置，-1 为没有。</summary>
             public readonly int OrderIndex;
+            /// <summary>落地才显示的应援星。</summary>
+            public readonly int Star;
 
             public EventPresentation(int[] cells, bool immediate, bool cost = false, RewardType gainType = default,
-                int gain = 0, int depot = 0, int orderIndex = -1)
+                int gain = 0, int depot = 0, int orderIndex = -1, int star = 0)
             {
+                Star = star;
                 Cells = cells;
                 Immediate = immediate;
                 Cost = cost;
@@ -187,8 +195,30 @@ namespace GameLogic
         /// <summary>还没落地的临时奖励仓件数。</summary>
         public int PendingDepot { get; private set; }
 
+        /// <summary>还没落地的应援星数。</summary>
+        public int PendingStars { get; private set; }
+
+        /// <summary>礼盒发到棋盘、还没落地的件数；<paramref name="piece"/> 不为 0 时只数这种棋子。</summary>
+        public int PendingGifts(int piece = 0)
+        {
+            int count = 0;
+            foreach (var task in m_tasks)
+            {
+                for (int i = 0; i < task.Events.Length; i++)
+                {
+                    var item = task.Events[i];
+                    if (item.Kind == MergeEventKind.AssistGiftGiven && item.Target >= 0 && !task.Landed[i] && (piece == 0 || item.Piece == piece))
+                        count++;
+                }
+            }
+            return count;
+        }
+
         /// <summary>还没落地的某种资源收益。</summary>
         public int PendingGain(RewardType type) => m_pendingGains[(int)type];
+
+        /// <summary>有资源收益还没落地。</summary>
+        public bool HasPendingGain => Array.Exists(m_pendingGains, gain => gain != 0);
 
         public bool IsLocked(int cell)
         {
@@ -242,6 +272,7 @@ namespace GameLogic
                 if (presentation.Gain != 0)
                     m_pendingGains[(int)presentation.GainType] += presentation.Gain;
                 PendingDepot += presentation.Depot;
+                PendingStars += presentation.Star;
             }
 
             m_tasks.Add(task);
@@ -264,10 +295,10 @@ namespace GameLogic
             }
         }
 
-        /// <summary>从 <paramref name="index"/> 起第一条要播放的事件（跳过花费），没有时为事件条数。</summary>
+        /// <summary>从 <paramref name="index"/> 起第一条要播放的事件（跳过花费和已经起播的加星），没有时为事件条数。</summary>
         private static int NextPlayed(PresentationTask task, int index)
         {
-            while (index < task.Events.Length && task.Presentations[index].Cost)
+            while (index < task.Events.Length && (task.Presentations[index].Cost || index == task.Star))
                 index++;
             return index;
         }
@@ -330,8 +361,17 @@ namespace GameLogic
             index = NextPlayed(task, index);
             if (index == task.Events.Length)
             {
-                Finish(task);
+                task.AwaitsStar = task.Star >= 0 && !task.Played[task.Star];
+                if (!task.AwaitsStar)
+                    Finish(task);
                 return;
+            }
+
+            if (task.Events[index].Kind == MergeEventKind.OrderDelivered)
+            {
+                PlayStar(task, index);
+                if (!Running(task))
+                    return;
             }
 
             if (task.Events[index].Kind is MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted)
@@ -354,6 +394,23 @@ namespace GameLogic
                         PlayFrom(task, end);
                 });
             }
+        }
+
+        /// <summary>
+        /// 订单完成（第 <paramref name="index"/> 条）起播前先起播这条指令的加星：星星从还没收起的订单卡上飞出（策划版 board-motion.js 的 orderItemEnd），
+        /// 播完时其余事件已经播完就结束任务。出错时从订单完成起直接落地。没有加星时什么也不做。
+        /// </summary>
+        private void PlayStar(PresentationTask task, int index)
+        {
+            int star = Array.FindIndex(task.Events, index, item => item.Kind == MergeEventKind.AssistStarAdded);
+            if (star < 0)
+                return;
+            task.Star = star;
+            PlayEvent(task, star, index, () => LandOnce(task, star), () =>
+            {
+                if (task.AwaitsStar)
+                    Finish(task);
+            });
         }
 
         /// <summary>
@@ -561,6 +618,7 @@ namespace GameLogic
             if (presentation.Gain != 0)
                 m_pendingGains[(int)presentation.GainType] -= presentation.Gain;
             PendingDepot -= presentation.Depot;
+            PendingStars -= presentation.Star;
             var unsettled = UnsettledCells(task, index);
             bool last = task.Stage == null && EndsOnLanding(task.Events[index].Kind) &&
                 NextPlayed(task, index + 1) == task.Events.Length;
@@ -603,7 +661,7 @@ namespace GameLogic
 
         /// <summary>
         /// 每种事件对表现意味着什么，新增事件类型改这里，再看它是否属于 <see cref="LandsOnStart"/>、<see cref="EndsOnLanding"/>；没有列出的类型直接报错。
-        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟，其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
+        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新和打开礼盒不延迟，其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
         /// </summary>
         private static EventPresentation Classify(MergeEvent item) => item.Kind switch
         {
@@ -624,6 +682,13 @@ namespace GameLogic
                 : new EventPresentation(Array.Empty<int>(), immediate: false, gainType: item.ResourceType,
                     gain: item.Amount),
             MergeEventKind.RewardStored => new EventPresentation(Array.Empty<int>(), immediate: false, depot: item.Amount),
+            // 每次交付只加一颗；GM 一次加几颗时没有飞行，当场落地，记几颗看不出来。
+            MergeEventKind.AssistStarAdded => new EventPresentation(Array.Empty<int>(), immediate: false, star: 1),
+            MergeEventKind.AssistBoxOpened => Now(),
+            // 礼盒发到棋盘的一件改它的落点格，放不下的计入待入仓件数。
+            MergeEventKind.AssistGiftGiven => item.Target >= 0
+                ? Later(item.Target)
+                : new EventPresentation(Array.Empty<int>(), immediate: false, depot: 1),
             MergeEventKind.OrderDelivered =>
                 new EventPresentation(Array.Empty<int>(), immediate: false, orderIndex: item.OrderIndex),
             // 道具：用掉的道具和卷入的棋子变它们所在的格，落点格由合成、卷入、产物各自给出；进临时奖励仓的产物按入仓一件算。
@@ -652,7 +717,7 @@ namespace GameLogic
                 task.Run?.Stop();
             m_tasks.Clear();
             Array.Clear(m_pendingGains, 0, m_pendingGains.Length);
-            PendingDepot = 0;
+            PendingDepot = PendingStars = 0;
         }
 
         public void Dispose()

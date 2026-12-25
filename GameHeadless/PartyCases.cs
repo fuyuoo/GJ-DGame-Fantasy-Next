@@ -216,7 +216,8 @@ internal static class PartyCases
             Days = [new(1, [], [order]), new(2, [], [order])],
             Schedules = [],
             Shop = Shop(shelfUnlockDay: 2, shelfFallbackPool: [107, 108, 109, 407, 408, 409]),
-            Tools = tools ?? Tools()
+            Tools = tools ?? Tools(),
+            Assist = Assist()
         });
     }
 }

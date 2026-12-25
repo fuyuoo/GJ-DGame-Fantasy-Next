@@ -6,7 +6,7 @@ using DGame.SharedGameplay;
 /// 脚本每一步按固定优先级选一条指令（见 <see cref="ProductionStepPicker.Next"/>，与 PlayMode 联机纯生产用例共用），没有可做的事时把逻辑时间推进到下一次充能或体力恢复。
 /// 固定时间变体 <c>orders-3days-fixed</c> 只打前 3 天，全部指令取开局逻辑时间，需要等待时停下并报告原因：
 /// 服务器拒绝晚于“收到时间 + 容差”的逻辑时间，原脚本每步推进 1 秒，指令无法在容差内提交给服务端权威验收。
-/// 固定时间变体打完 3 天后再接商城结算与买货架棋子两条。
+/// 固定时间变体打完 3 天后再接商城结算、买货架棋子和领取应援礼盒三条。
 /// 报告逐步记录拒绝原因、事件和状态摘要，并按经营日汇总操作数与体力消耗；回放时重新执行记录的指令逐项比较。
 /// </summary>
 internal static class OrderPlaythrough
@@ -59,6 +59,8 @@ internal static class OrderPlaythrough
             int cheapest = Enumerable.Range(0, MergeShopSettings.ShelfSlots)
                 .MinBy(slot => MergeGame.ShelfSlotPrice(rules, shelf, slot).Price);
             Add(MergeCommand.BuyShelfPiece(shelf.ShelfRevision, cheapest));
+            // 第 3 天交单攒满了首盒的星，领取也走一遍服务端权威验收；领不了时后面会报出被拒绝的这一条。
+            Add(MergeCommand.ClaimAssistBox());
         }
 
         void Add(MergeCommand command)

@@ -122,7 +122,9 @@ internal static class RuleCases
             (MergeCommand.RefreshShelf(1), MergeCommand.Create(MergeCommandType.RefreshShelf, 1)),
             (MergeCommand.RecordSchedulePhoto(1, 2), MergeCommand.Create(MergeCommandType.RecordSchedulePhoto, 1, 2)),
             (MergeCommand.UseStyler(1, 2), MergeCommand.Create(MergeCommandType.UseStyler, 1, 2, -1)),
-            (MergeCommand.UseMagnet(1, 2), MergeCommand.Create(MergeCommandType.UseMagnet, 1, 2))
+            (MergeCommand.UseMagnet(1, 2), MergeCommand.Create(MergeCommandType.UseMagnet, 1, 2)),
+            (MergeCommand.ClaimAssistBox(), MergeCommand.Create(MergeCommandType.ClaimAssistBox)),
+            (MergeCommand.GmAddAssistStars(2), MergeCommand.Create(MergeCommandType.GmAddAssistStars, 2))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -174,7 +176,9 @@ internal static class RuleCases
                 "RecordSchedulePhoto 2 declared accepted extra rejected factory True",
                 "UseStyler 3 declared accepted extra full factory True",
                 "UseMagnet 2 declared accepted extra rejected factory True",
-                "kinds 25", "factories 25", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "ClaimAssistBox 0 declared accepted extra rejected factory True",
+                "GmAddAssistStars 1 declared accepted extra rejected factory True",
+                "kinds 27", "factories 27", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -296,7 +300,8 @@ internal static class RuleCases
             Days = Days(),
             Schedules = [],
             Shop = Shop(),
-            Tools = Tools()
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 
@@ -344,6 +349,9 @@ internal static class RuleCases
         MergeEventKind.ToolProduced => $"Produce {item.ProductIndex} {item.Piece}>{(item.Target < 0 ? "depot" : item.Target.ToString())}",
         MergeEventKind.PartyStarted => $"Party {item.Piece} at {item.Source} x{item.UpgradeCount}",
         MergeEventKind.PartyPieceUpgraded => $"Upgrade {item.Target} {item.UpgradedFrom}>{item.Piece} by {item.Source}",
+        MergeEventKind.AssistStarAdded => $"Star {item.AssistStars}/{item.AssistTarget}",
+        MergeEventKind.AssistBoxOpened => $"AssistBox {item.AssistBox}",
+        MergeEventKind.AssistGiftGiven => $"Gift{item.GiftIndex} {item.Piece}>{(item.Target < 0 ? "depot" : item.Target)}",
         _ => item.Kind.ToString()
     };
 }

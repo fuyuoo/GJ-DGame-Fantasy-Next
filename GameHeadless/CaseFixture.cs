@@ -65,6 +65,23 @@ internal static class CaseFixture
         new(stylerPieceId, magnetPieceId, windRadius, twinWindColumns, twinWindRows, sweepMaxLevel, valueNumerator,
             valueDenominator);
 
+    /// <summary>默认应援解锁经营日：大于任何自建夹具的经营日数，攒不到星，道具可以留空、产品链不必凑齐等级。</summary>
+    public const int AssistLockedDay = 99;
+
+    /// <summary>
+    /// 受控的应援配置表，默认值取 spec #588 的正式值，只有解锁经营日为 <see cref="AssistLockedDay"/>、道具为空：
+    /// 自建棋子表没有道具棋子。用例只写与默认值不同的项。
+    /// </summary>
+    public static MergeAssistSettings Assist(int unlockDay = AssistLockedDay, int firstTarget = 2, int laterTarget = 4,
+        int firstMaterialCount = 5, int[]? fixedTools = null, WeightedPiece[]? toolWeights = null,
+        WeightedValue[]? laterCounts = null, WeightedValue[]? laterLevels = null, DayLimit[]? dayClaimLimits = null,
+        int needMissingFromDay = 5) =>
+        new(unlockDay: unlockDay, firstTarget: firstTarget, laterTarget: laterTarget, firstMaterialCount: firstMaterialCount,
+            fixedTools: fixedTools ?? [], toolWeights: toolWeights ?? [],
+            laterCounts: laterCounts ?? [new(4, 1), new(5, 1), new(6, 1), new(7, 1)],
+            laterLevels: laterLevels ?? [new(1, 1), new(2, 6), new(3, 4), new(4, 2)],
+            dayClaimLimits: dayClaimLimits ?? [new(5, 1)], needMissingFromDay: needMissingFromDay);
+
     /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；
     /// <paramref name="halfMaskActivates"/> 为 true 时半遮罩上的发射器可以激活（点击、领取资源、自动补位）。
@@ -115,7 +132,7 @@ internal static class CaseFixture
     /// 存档的副本，其中一个字段改成 <paramref name="value"/>，用来摆出坏存档或指令到不了的局面。
     /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单用 <paramref name="index"/> 选第几个。
     /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
-    /// 末尾往回：升级派对已触发的各等级 4、等级数 4、货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
+    /// 末尾往回：当天已领应援礼盒数 4、累计已领盒数 4、应援星数 4、升级派对已触发的各等级 4、等级数 4、货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
     /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、首件固定已用 1、全部完成 1、可领取 1、各单各 5（是否完成 1、可变需求棋子 4）、订单数 4、扣回金币 4、
     /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日与刷新点是 8 字节整数，其余整数 4 字节。
     /// 货架格用 <paramref name="index"/> 选第几格。
@@ -190,12 +207,17 @@ internal static class CaseFixture
     /// <summary>存档的副本，升级派对已触发的等级换成 <paramref name="levels"/>。</summary>
     public static byte[] WithPartyLevels(byte[] saved, IMergeQuery state, IReadOnlyCollection<int> levels) =>
     [
-        .. saved[..^(4 + 4 * state.PartyLevels.Count)], .. BitConverter.GetBytes(levels.Count), .. levels.SelectMany(BitConverter.GetBytes)
+        .. saved[..^(4 + 4 * state.PartyLevels.Count + AssistBytes)], .. BitConverter.GetBytes(levels.Count),
+        .. levels.SelectMany(BitConverter.GetBytes), .. saved[^AssistBytes..]
     ];
+
+    /// <summary>存档最末尾应援三个字段（星数、累计盒数、当天盒数）的字节数。</summary>
+    private const int AssistBytes = 12;
 
     private static int Offset(byte[] saved, IMergeQuery state, SavedField field, int index = 0)
     {
-        int partyLevels = saved.Length - 4 * state.PartyLevels.Count;
+        int assist = saved.Length - AssistBytes;
+        int partyLevels = assist - 4 * state.PartyLevels.Count;
         int shelfSlots = partyLevels - 4 - 12 * MergeShopSettings.ShelfSlots;
         int paidRefreshes = shelfSlots - 4;
         int refreshPoint = paidRefreshes - 8;
@@ -231,6 +253,9 @@ internal static class CaseFixture
             SavedField.ShelfRemaining => shelfSlots + 12 * index + 4,
             SavedField.ShelfFirstDiscount => shelfSlots + 12 * index + 8,
             SavedField.PartyLevel => partyLevels + 4 * index,
+            SavedField.AssistStars => assist,
+            SavedField.AssistBoxes => assist + 4,
+            SavedField.AssistBoxesToday => assist + 8,
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
     }
@@ -244,7 +269,7 @@ internal enum SavedField
 {
     Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, OrderFirstNeed, DayRewardReady,
     AllDaysCompleted, FirstEmissionUsed, StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
-    ShelfRemaining, ShelfFirstDiscount, PartyLevel
+    ShelfRemaining, ShelfFirstDiscount, PartyLevel, AssistStars, AssistBoxes, AssistBoxesToday
 }
 
 /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。状态打印哪些字段由各用例文件决定。</summary>

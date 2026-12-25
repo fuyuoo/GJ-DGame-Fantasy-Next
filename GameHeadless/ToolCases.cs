@@ -112,7 +112,8 @@ internal static class ToolCases
             Days = Days(),
             Schedules = [],
             Shop = Shop(),
-            Tools = Tools(stylerPieceId: Styler, magnetPieceId: Magnet)
+            Tools = Tools(stylerPieceId: Styler, magnetPieceId: Magnet),
+            Assist = Assist()
         });
     }
 }

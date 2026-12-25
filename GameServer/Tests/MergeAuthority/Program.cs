@@ -500,7 +500,7 @@ FTask<G2C_MergeCommandResponse> SubmitPending(Session gate, string branch, Merge
 // 纯生产 3 个经营日：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless 跑固定时间脚本试玩，
 // 不用 GM，只靠发射器产出、合成、交付和换天。全部指令取开局逻辑时间：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，
 // 原脚本每步推进 1 秒，3 天的指令会超出容差。逐条提交，每条的拒绝原因、事件和状态摘要都与 Headless 一致。
-// 到第 4 天后脚本再接商城结算与买货架棋子，同样逐条比较。
+// 到第 4 天后脚本再接商城结算、买货架棋子与领取应援礼盒，同样逐条比较；领取礼盒另外重发两次。
 async FTask ProductionOnlyThreeDays()
 {
     var (gate, _) = await NewAccount("_p", "纯生产");
@@ -538,6 +538,28 @@ async FTask ProductionOnlyThreeDays()
     Require(claims.Length == 3 && advanced.Length == 3 && advanced[^1].Day == 4,
         "纯生产-服务器确认 3 次领取日奖励并换天，经营日到 4");
 
+    // 最后一条是领取应援礼盒：同一序号并发重发两次，返回原确认、同一份发放事件，存档里只发了一次。
+    var box = play.Operations[^1];
+    var opening = play.Steps[^1];
+    var gifts = opening.Events.Where(item => item.Kind == MergeEventKind.AssistGiftGiven).ToArray();
+    Require(box.Kind == MergeCommandType.ClaimAssistBox && opening.Events[0].Kind == MergeEventKind.AssistBoxOpened &&
+        gifts.Length == opening.Events.Length - 1 && gifts.Length > 0 &&
+        events.Any(item => item.Kind == MergeEventKind.AssistStarAdded),
+        $"纯生产-交单攒星后领取应援礼盒，发放 {gifts.Length} 件，服务端确认与 Headless 一致");
+    var resending = Submit(gate, version, opened.Branch, box);
+    var resendingAgain = Submit(gate, version, opened.Branch, box);
+    using (var first = await resending)
+    using (var second = await resendingAgain)
+    using (var claimed = await Open(gate, version))
+    {
+        var state = MergeGame.Restore(rules, claimed.Snapshot.State).State;
+        Require(new[] { first, second }.All(item => Confirms(item, [(int)opening.Rejection], opening.Events.Select(FromReplay),
+                opening.Digest, box.Sequence)) &&
+            claimed.Snapshot.ConfirmedSequence == box.Sequence && claimed.Snapshot.Digest == opening.Digest &&
+            state.AssistBoxes == 1 && state.AssistBoxesToday == 1 && state.AssistStars == 0,
+            "纯生产-重发同一条领取应援礼盒两次，都返回原确认，存档只领了一盒、星数清零");
+    }
+
     var signed = play.Operations.Single(item => item.Kind == MergeCommandType.RecordSchedulePhoto && item.Ink != null);
     // 签名日的领取：签名拍照之后的第一条领取日奖励。
     var paid = play.Operations.Skip(Array.IndexOf(play.Operations, signed)).First(item => item.Kind == MergeCommandType.ClaimDayReward);
@@ -549,9 +571,9 @@ async FTask ProductionOnlyThreeDays()
             DigestOf(before.Snapshot.State, before.Snapshot.ConfirmedSequence + 2), before.Snapshot.ConfirmedSequence + 2), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
 
     // 第 4 天货架解锁：Headless 在 3 天之后接了商城结算和买货架棋子，上面逐条比较已覆盖它们的拒绝原因、事件和摘要。
-    var settle = play.Steps[^2].Events.Select(FromReplay).ToArray();
-    var bought = play.Steps[^1].Events.Select(FromReplay).ToArray();
-    Require(play.Operations[^2].Kind == MergeCommandType.SettleShop && play.Operations[^1].Kind == MergeCommandType.BuyShelfPiece &&
+    var settle = play.Steps[^3].Events.Select(FromReplay).ToArray();
+    var bought = play.Steps[^2].Events.Select(FromReplay).ToArray();
+    Require(play.Operations[^3].Kind == MergeCommandType.SettleShop && play.Operations[^2].Kind == MergeCommandType.BuyShelfPiece &&
         settle.Any(item => item.Kind == MergeEventKind.ShelfRefreshed && !item.PaidRefresh && item.ShelfRevision == 1) &&
         bought.Any(item => item.Kind == MergeEventKind.ResourceChanged && item.ResourceType == RewardType.Diamond && item.Amount < 0) &&
         bought.Any(item => item.Kind == MergeEventKind.RewardStored),
@@ -614,7 +636,7 @@ async FTask UpgradeParty(Session gate)
         $"升级派对-续接快照与本地逐字节相同，这次触发的等级为 {level}");
 }
 
-// 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，
+// 重启阶段以 Release 启动，非开发模式不接受 GM 指令，三种 GM 指令各一条。前两条的参数在开发模式下都能生效，
 // 被拒绝只因运行模式：照常确认序号，没有事件，状态不变。返回确认后的序号。
 async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
 {
@@ -622,12 +644,13 @@ async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Repla
     int piece = end.RewardDepot[0];
     using var rejected = await SubmitBatch(gate, version, reloaded.Branch,
         new Operation(last + 1, end.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
-        new Operation(last + 2, end.LogicalTime, MergeCommandType.GmStoreReward, piece, 0));
-    Require(Confirms(rejected, [(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed], [],
-            DigestOf(reloaded.Snapshot.State, last + 2), last + 2),
-        $"GM-非开发模式拒绝：Release 下 GmPutPiece 与 GmStoreReward 一批提交，序号 {last + 2} 确认，" +
-        "两条均为 GmNotAllowed、零事件，摘要等于提交前状态在该序号上的摘要");
-    return last + 2;
+        new Operation(last + 2, end.LogicalTime, MergeCommandType.GmStoreReward, piece, 0),
+        new Operation(last + 3, end.LogicalTime, MergeCommandType.GmAddAssistStars, 1, 0));
+    Require(Confirms(rejected, Enumerable.Repeat((int)MergeRejection.GmNotAllowed, 3), [],
+            DigestOf(reloaded.Snapshot.State, last + 3), last + 3),
+        $"GM-非开发模式拒绝：Release 下 GmPutPiece、GmStoreReward 与 GmAddAssistStars 一批提交，序号 {last + 3} 确认，" +
+        "三条均为 GmNotAllowed、零事件，摘要等于提交前状态在该序号上的摘要");
+    return last + 3;
 }
 
 // 回执窗口：服务端只保留最近 MaxCommandsPerBatch 条确认。连续确认窗口加一条指令，

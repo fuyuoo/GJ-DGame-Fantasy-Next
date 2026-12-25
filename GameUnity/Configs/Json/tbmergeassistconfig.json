@@ -1,0 +1,80 @@
+[
+  {
+    "UnlockDay": 3,
+    "FirstTarget": 2,
+    "LaterTarget": 4,
+    "FirstMaterialCount": 5,
+    "FixedTools": [
+      1601,
+      1602
+    ],
+    "ToolWeights": [
+      {
+        "PieceId": 1601,
+        "Weight": 1
+      },
+      {
+        "PieceId": 1602,
+        "Weight": 1
+      },
+      {
+        "PieceId": 1603,
+        "Weight": 1
+      }
+    ],
+    "LaterCounts": [
+      {
+        "Value": 4,
+        "Weight": 1
+      },
+      {
+        "Value": 5,
+        "Weight": 1
+      },
+      {
+        "Value": 6,
+        "Weight": 1
+      },
+      {
+        "Value": 7,
+        "Weight": 1
+      }
+    ],
+    "LaterLevels": [
+      {
+        "Value": 1,
+        "Weight": 1
+      },
+      {
+        "Value": 2,
+        "Weight": 6
+      },
+      {
+        "Value": 3,
+        "Weight": 4
+      },
+      {
+        "Value": 4,
+        "Weight": 2
+      }
+    ],
+    "DayClaimLimits": [
+      {
+        "Day": 5,
+        "Limit": 1
+      }
+    ],
+    "NeedMissingFromDay": 5,
+    "OpenSeconds": 1.35,
+    "DockSeconds": 2.53,
+    "LaunchSeconds": 2.73,
+    "LaunchIntervalSeconds": 0.16,
+    "NoticeSeconds": 3.8,
+    "ShakeCycleSeconds": 3.2,
+    "PreviewPieceIds": [
+      302,
+      902,
+      503
+    ]
+  }
+]

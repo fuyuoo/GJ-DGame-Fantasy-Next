@@ -74,6 +74,69 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 任何锁整盘的整段表现期间，手指滑不动订单栏：锁定前就按着的、锁定后才按的都一样；解锁时还按着的手指再动也不跳，重新按下就能滑。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BoardLockStopsTheOrderBarFromScrolling() => Run(OnOrderRulesBoard(BoardLockStopsTheOrderBarSteps));
+
+    private static IEnumerator BoardLockStopsTheOrderBarSteps(IMergeBoardSession session)
+    {
+        int piece = session.Rules.Pieces.Values.Where(item => item.Kind == PieceKind.Product).Min(item => item.Id);
+        // 临时奖励仓入口占一格，订单栏才比一屏宽。
+        Assert.That(session.TrySubmit(MergeCommand.GmStoreReward(piece), out _), Is.True, "临时奖励仓放一件");
+        yield return WaitForIdle();
+        yield return WaitFor(() => PlayingAnimations().Length == 0, "订单补位结束");
+        var content = (RectTransform)Find("m_rectOrderContent").transform;
+        var bar = (RectTransform)Find("m_rectOrderScroll").transform;
+        Assert.That(content.rect.width, Is.GreaterThan(bar.rect.width), "订单比一屏多");
+        var from = ScreenCenter(bar.gameObject);
+        // 每步不大，滑不到尽头，不受回弹影响。
+        var step = Vector2.left * (Screen.width * 0.04f);
+        float X() => content.anchoredPosition.x;
+
+        // 过了阈值的那次移动只开始拖动，下一次才带着内容走。
+        ScreenPointer Drag()
+        {
+            var pointer = ScreenPointer.Press(from);
+            pointer.MoveTo(from + step);
+            pointer.MoveTo(from + step * 2);
+            return pointer;
+        }
+
+        var board = IntroBoard();
+        var done = new UniTaskCompletionSource();
+        var finger = Drag();
+        float scrolled = X();
+        Assert.That(scrolled, Is.LessThan(-1f), "平时能滑");
+        board.StageSource = _ => new ProbeStage(_ => done.Task);
+        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, piece, 0), out var rejection) &&
+            rejection == MergeRejection.None, Is.True, "放棋子被接受");
+        board.StageSource = _ => null;
+        Assert.That(board.Idle, Is.False, "整盘锁定");
+
+        finger.MoveTo(from + step * 3);
+        yield return null;
+        Assert.That(X(), Is.EqualTo(scrolled).Within(1e-3f), "锁定前按着的手指滑不动");
+        finger.Release();
+        finger = Drag();
+        yield return null;
+        Assert.That(X(), Is.EqualTo(scrolled).Within(1e-3f), "锁定后按下的手指滑不动");
+
+        done.TrySetResult();
+        yield return WaitForIdle();
+        float unlocked = X();
+        finger.MoveTo(from + step * 3);
+        yield return null;
+        Assert.That(X(), Is.EqualTo(unlocked).Within(1e-3f), "解锁时还按着的手指不会让它跳");
+        finger.Release();
+        finger = ScreenPointer.Press(from);
+        finger.MoveTo(from - step);
+        finger.MoveTo(from - step * 2);
+        Assert.That(X(), Is.GreaterThan(unlocked + 1f), "解锁后能滑");
+        finger.Release();
+    }
+
     private sealed class ProbeStage : MergeAsyncStage
     {
         private readonly Func<IMergeStageRun, UniTask> m_play;

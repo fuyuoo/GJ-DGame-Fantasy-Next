@@ -17,7 +17,9 @@ namespace GameLogic
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
     /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，引导画面在 <see cref="MergeBoardGuide"/>（接线在 <c>MergeBoardUI.Guide.cs</c>），
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
-    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
+    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，
+    /// 应援礼盒的入口和弹窗在 <see cref="MergeAssistEntry"/>、<see cref="MergeAssistPopupUI"/>（接线在 <c>MergeBoardUI.Assist.cs</c>），
+    /// 发奖画面在 <see cref="MergeAssistGiftShow"/>（接线在 <c>MergeBoardUI.AssistGift.cs</c>），新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -140,8 +142,9 @@ namespace GameLogic
                 [RewardType.Gold] = m_goRewardFlyGold,
                 [RewardType.Diamond] = m_goRewardFlyDiamond
             }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons, LandDiaryOrder);
+            InitializeAssist();
             m_intro = new MergeBoardIntro(gameObject, m_grid, m_orderBar, (RectTransform)m_canvasTopBar.transform, m_rectDesign,
-                (RectTransform)m_btnDay.transform, () => m_viewData);
+                new[] { (RectTransform)m_btnDay.transform, (RectTransform)m_btnBoardGm.transform, m_assist.rectTransform }, () => m_viewData);
             InitializeDiary();
             if (Rules.Tools.StylerPieceId != 0)
                 ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, gameObject.GetCancellationTokenOnDestroy()).Forget();
@@ -176,7 +179,7 @@ namespace GameLogic
 
             MergeSounds.PlayUI(SOUND_SHOP_OPEN);
             m_shopData.View = m_viewData;
-            // 顶栏和商城同以 1080 为设计宽。头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
+            // 顶栏和商城同以 1080 为设计宽。商城打开时 GM 按钮和应援礼盒隐藏，头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
             var topBar = (RectTransform)m_canvasTopBar.transform;
             m_shopData.TopBarHeight = -topBar.offsetMax.y - ((RectTransform)m_btnDay.transform).offsetMin.y;
             GameModule.UIModule.ShowWindow<MergeShopUI>(m_shopData);
@@ -191,6 +194,7 @@ namespace GameLogic
                 m_viewLogic.OnShopOpened();
             m_btnShop.gameObject.SetActive(shop == null);
             m_btnBoardGm.gameObject.SetActive(m_offline != null && shop == null);
+            m_assist.gameObject.SetActive(shop == null);
             m_canvasTopBar.overrideSorting = shop != null;
             SortTopBar();
         }
@@ -423,6 +427,7 @@ namespace GameLogic
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
             UpdateGuide(Time.unscaledDeltaTime);
+            m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -552,8 +557,10 @@ namespace GameLogic
             m_textGold.text = data.Gold.ToString();
             m_textDiamond.text = data.Diamond.ToString();
             RenderOrderBackdrop(data);
+            m_orderBar.Lock(!m_viewLogic.CanOpenPanels);
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
+            ShowAssist(data);
             RefreshDiaryPreview(data);
             m_intro.Keep();
 
@@ -616,8 +623,8 @@ namespace GameLogic
         // 道具整段表现期间信息栏的一句，没有时为空。
         private string m_toolNote;
 
-        /// <summary>信息栏整条换成的一句：道具生效的说明最优先，其余先后见 <see cref="MergeBoardViewLogic.InfoNote"/>。</summary>
-        private string InfoNote => m_toolNote ?? m_viewLogic.InfoNote(m_partyNote);
+        /// <summary>信息栏整条换成的一句：道具生效的说明和发奖时的礼盒名称最优先，其余先后见 <see cref="MergeBoardViewLogic.InfoNote"/>。</summary>
+        private string InfoNote => m_toolNote ?? m_giftNote ?? m_viewLogic.InfoNote(m_partyNote);
 
         /// <summary>道具整段表现期间换掉信息栏，给空时恢复。</summary>
         internal void ShowToolNote(string note)
@@ -629,9 +636,9 @@ namespace GameLogic
 
         internal MergeRules Rules => m_viewLogic.Session.Rules;
 
-        // 正式的整段表现接在这里：道具（#579）、升级派对（#595）；应援（#588）待接。
+        // 正式的整段表现接在这里：道具（#579）、领取应援礼盒（#588）、升级派对（#595）；一条指令至多命中一种。
         IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) =>
-            StageSource(commit) ?? MergeToolStage.Of(this, commit) ?? PartyStageOf(commit);
+            StageSource(commit) ?? MergeToolStage.Of(this, commit) ?? AssistStageOf(commit) ?? PartyStageOf(commit);
 
         private MergeToolShow m_toolShow;
 
@@ -718,6 +725,7 @@ namespace GameLogic
         void IMergeBoardView.CompleteAnimations()
         {
             CompleteDiaryAnimations();
+            m_assist.CompleteAnimations();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)
@@ -809,7 +817,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
+        /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页、应援弹窗。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
         /// 新一天弹窗和气泡确认由跳到终态（<see cref="IMergeBoardView.CompleteAnimations"/>）关，不在这里。
         /// </summary>
         private static void CloseBoardPopups()
@@ -819,6 +827,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
             GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
+            GameModule.UIModule.CloseWindow<MergeAssistPopupUI>();
         }
 
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
@@ -889,7 +898,7 @@ namespace GameLogic
     /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID；各窗口独有的留在窗口里）与播放入口。</summary>
     internal static class MergeSounds
     {
-        /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。</summary>
+        /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。应援弹窗的按钮也用它，与策划版的点击音是同一段。</summary>
         public const int BuyClick = 1100037;
         /// <summary>
         /// 不可购买。三处的播放条件照各自来源，有意不同：商城（来源 ShopInteractionAdapter）是钻石不足或点了售罄格，
@@ -905,10 +914,10 @@ namespace GameLogic
         public static void PlayUI(int soundId) => Play(soundId, DGame.AudioType.UISound);
 
         /// <summary>按给定类型播放，发起时在 <see cref="MergeFeedbackOutput.SoundRecorded"/> 记一条 <see cref="MergeSoundCause.Window"/>。</summary>
-        public static void Play(int soundId, DGame.AudioType type)
+        public static AudioSourceAgent Play(int soundId, DGame.AudioType type)
         {
             MergeFeedbackOutput.RecordWindow(soundId);
-            SoundConfigMgr.Instance.Play(soundId, type);
+            return SoundConfigMgr.Instance.Play(soundId, type);
         }
     }
 }

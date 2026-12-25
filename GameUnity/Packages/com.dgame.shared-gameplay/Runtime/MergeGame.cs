@@ -70,6 +70,12 @@ namespace DGame.SharedGameplay
         IReadOnlyList<int> ShelfFirstDiscounts { get; }
         /// <summary>已经触发过升级派对的等级，按触发先后，跨天保留。</summary>
         IReadOnlyList<int> PartyLevels { get; }
+        /// <summary>当前应援星数，跨天保留，领取礼盒后清零；目标见 <see cref="MergeAssist.Target"/>。</summary>
+        int AssistStars { get; }
+        /// <summary>累计领取的应援礼盒数。</summary>
+        int AssistBoxes { get; }
+        /// <summary>当前经营日领取的应援礼盒数，换天清零。</summary>
+        int AssistBoxesToday { get; }
         /// <summary>发射器每一层次数都用完时，最早恢复的那一层的恢复时间（Unix 秒）；还有可用次数或不是发射器为 0。</summary>
         long ChargeEndTime(int cell);
     }
@@ -149,8 +155,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r17";
-        public const string CommandVersion = "p14";
+        public const string RuleVersion = "r18";
+        public const string CommandVersion = "p15";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -279,6 +285,8 @@ namespace DGame.SharedGameplay
             if (state.PartyLevels.Distinct().Count() != state.PartyLevels.Count ||
                 state.PartyLevels.Exists(level => level < rules.Settings.PartyTriggerLevel || level > maxLevel))
                 throw new InvalidDataException("The saved party levels are invalid.");
+            if (!MergeAssist.IsValid(rules, state))
+                throw new InvalidDataException("The saved assist state is out of range.");
 
             return new MergeGame(rules, state);
         }
@@ -397,7 +405,7 @@ namespace DGame.SharedGameplay
             var working = _state.Clone();
             var events = new List<MergeEvent>();
             Settle(working, logicalTime);
-            // 这条指令里需要随机的规则（合成后掉落、掉落袋抽取、货架生成）都从这一条流取数。
+            // 这条指令里需要随机的规则（合成后掉落、掉落袋抽取、货架生成、应援礼盒）都从这一条流取数。
             var random = MergeRandom.ForCommand(working.Seed, sequence);
             var rejection = command.Kind switch
             {
@@ -426,6 +434,8 @@ namespace DGame.SharedGameplay
                 MergeCommandType.RefreshShelf => RefreshShelf(working, command.A, events, ref random),
                 MergeCommandType.UseStyler => MergeTools.UseStyler(Rules, working, command.A, command.B, command.C, events),
                 MergeCommandType.UseMagnet => MergeTools.UseMagnet(Rules, working, command.A, command.B, events),
+                MergeCommandType.ClaimAssistBox => MergeAssist.Claim(Rules, working, events, ref random),
+                MergeCommandType.GmAddAssistStars => GmAddAssistStars(working, command.A, events),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)
@@ -782,7 +792,7 @@ namespace DGame.SharedGameplay
         /// 加权抽取的唯一实现：权重和为 0 时返回 -1，不取随机数；否则取 1 次随机数，
         /// 逐项减去权重直到落入区间，零权重项被跳过。权重都不为负。
         /// </summary>
-        private static int PickWeighted<T>(IReadOnlyList<T> items, Func<T, int> weight, ref MergeRandom random)
+        internal static int PickWeighted<T>(IReadOnlyList<T> items, Func<T, int> weight, ref MergeRandom random)
         {
             int total = 0;
             foreach (var item in items)
@@ -1357,10 +1367,21 @@ namespace DGame.SharedGameplay
             return MergeRejection.None;
         }
 
+        private MergeRejection GmAddAssistStars(MergeState state, int count, List<MergeEvent> events)
+        {
+            if (!MergeAssist.IsUnlocked(Rules, state))
+                return MergeRejection.AssistLocked;
+            if (count < 1 || !MergeAssist.EarnsStar(Rules, state))
+                return MergeRejection.GmInvalid;
+
+            MergeAssist.AddStars(Rules, state, count, events);
+            return MergeRejection.None;
+        }
+
         /// <summary>
         /// 交付当天序列里的该 ID 订单，判定顺序：订单不存在 → 已完成 → 不在场 → 棋子不够。当前需求依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
         /// 不足再按背包位置升序扣，背包其余棋子前移。被拒绝时不扣任何棋子。
-        /// 奖励按 <see cref="MergeOrders.Rewards"/> 的顺序发。
+        /// 奖励按 <see cref="MergeOrders.Rewards"/> 的顺序发，之后按 <see cref="MergeAssist.EarnsStar"/> 加一颗应援星。
         /// </summary>
         private MergeRejection DeliverOrder(MergeState state, int orderId, List<MergeEvent> events)
         {
@@ -1411,6 +1432,8 @@ namespace DGame.SharedGameplay
             state.OrderDone[index] = true;
             events.Add(new MergeEvent(MergeEventKind.OrderDelivered, -1, orderId, 0, index));
             Grant(state, rewards, -1, events);
+            if (MergeAssist.EarnsStar(Rules, state))
+                MergeAssist.AddStars(Rules, state, 1, events);
             if (IsDayRewardReady(Rules, state))
             {
                 state.DayRewardReady = true;
@@ -1472,6 +1495,7 @@ namespace DGame.SharedGameplay
             }
 
             state.Day++;
+            state.AssistBoxesToday = 0;
             MergeOrders.Load(Rules, state);
             events.Add(new MergeEvent(MergeEventKind.DayAdvanced, finished.Day, -1, 0, state.Day));
             Grant(state, finished.Rewards, -1, events);

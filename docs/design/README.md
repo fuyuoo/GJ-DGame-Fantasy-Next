@@ -61,7 +61,7 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 策划先行版 S2 · 第 5、6 天演出与相册外观 | [明星日程](系统/明星日程/设计.md) | [#562](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/562) | 已验收（与策划版的其余差异转 [#625](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/625)） |
 | 策划先行版 S3 · 棋盘新手引导 | [新手引导](系统/新手引导/设计.md) | [#570](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/570) | 已验收 |
 | 策划先行版 S4 · 星风造型机与爱心磁铁 | [道具棋子](系统/道具棋子/设计.md) | [#579](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/579) | 已验收 |
-| 策划先行版 S5 · 粉丝应援礼盒 | [粉丝应援](系统/粉丝应援/设计.md) | [#588](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/588) | 规划 |
+| 策划先行版 S5 · 粉丝应援礼盒 | [粉丝应援](系统/粉丝应援/设计.md) | [#588](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/588) | 已验收 |
 | 策划先行版 S6 · 升级派对 | [棋盘与生产](系统/棋盘与生产/设计.md#升级派对) | [#595](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/595) | 已验收 |
 | 策划先行版 S7 · 蝴蝶发夹 | [道具棋子](系统/道具棋子/设计.md#规划607) | [#607](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/607) | 规划 |
 | 策划先行版 S8 · 应援教学、道具教学与常驻提示 | [新手引导](系统/新手引导/设计.md#规划615) | [#615](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/615) | 规划 |

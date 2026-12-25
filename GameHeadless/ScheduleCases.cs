@@ -238,7 +238,7 @@ internal static class ScheduleCases
             [
                 "round trip", "immutable", "version format length", "bounds and empty strokes", "non photo", "one ink per batch",
                 "RecordSchedulePhoto has invalid schedule ink.", "ClaimDayReward has invalid schedule ink.",
-                "hand and flower differ", "versions r17 p14"
+                "hand and flower differ", "versions r18 p15"
             ],
             observed.ToArray());
     }
@@ -261,7 +261,8 @@ internal static class ScheduleCases
             .ToArray(),
         Schedules = schedules,
         Shop = Shop(),
-        Tools = Tools()
+        Tools = Tools(),
+        Assist = Assist()
     });
 
     private sealed class Script(MergeRules rules) : CaseScript(rules)
