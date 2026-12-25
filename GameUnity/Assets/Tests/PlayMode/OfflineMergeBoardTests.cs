@@ -2101,7 +2101,8 @@ public sealed partial class OfflineMergeBoardTests
             backpackMaxSlots: defaults.BackpackMaxSlots,
             commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds, activeOrderLimit: defaults.ActiveOrderLimit,
             orderGoldPerLevelOne: defaults.OrderGoldPerLevelOne, bubblePopGold: defaults.BubblePopGold,
-            openingMerges: Array.Empty<OpeningMerge>(), firstEmission: null);
+            openingMerges: Array.Empty<OpeningMerge>(), firstEmission: null, partyUnlockDay: defaults.PartyUnlockDay,
+            partyTriggerLevel: defaults.PartyTriggerLevel, partyTargetLevel: defaults.PartyTargetLevel);
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>

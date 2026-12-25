@@ -669,6 +669,27 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 升级派对表现配置表
+        /// </summary>
+        private TbMergePartyShowConfig m_TbMergePartyShowConfig;
+        public TbMergePartyShowConfig TbMergePartyShowConfig 
+        {
+            get
+            {
+                if (m_TbMergePartyShowConfig == null)
+                {
+                    m_TbMergePartyShowConfig = new TbMergePartyShowConfig(m_defaultLoader("tbmergepartyshowconfig"));
+                    m_TbMergePartyShowConfig.ResolveRef(this);
+                }
+                return m_TbMergePartyShowConfig;
+            }
+            set
+            {
+                m_TbMergePartyShowConfig = value;
+                m_TbMergePartyShowConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -768,6 +789,8 @@ namespace GameProto
             m_TbBoardAttractConfig = null;
             global::GameProto.TbBoardGuideConfig.ResetCache();
             m_TbBoardGuideConfig = null;
+            global::GameProto.TbMergePartyShowConfig.ResetCache();
+            m_TbMergePartyShowConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

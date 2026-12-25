@@ -626,6 +626,8 @@ namespace GameLogic
             MergeEventKind.RewardStored => new EventPresentation(Array.Empty<int>(), immediate: false, depot: item.Amount),
             MergeEventKind.OrderDelivered =>
                 new EventPresentation(Array.Empty<int>(), immediate: false, orderIndex: item.OrderIndex),
+            MergeEventKind.PartyStarted => Later(),
+            MergeEventKind.PartyPieceUpgraded => Later(item.Target),
             _ => throw new ArgumentOutOfRangeException(nameof(item), item.Kind, "事件类型没有表现分类")
         };
 

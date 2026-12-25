@@ -332,6 +332,8 @@ internal static class RuleCases
         MergeEventKind.DayAdvanced => $"Day {item.FinishedDay}>{item.Day}",
         MergeEventKind.AllDaysCompleted => $"AllDays {item.FinishedDay}",
         MergeEventKind.ShelfRefreshed => $"Shelf r{item.ShelfRevision} {(item.PaidRefresh ? "paid" : "settle")}",
+        MergeEventKind.PartyStarted => $"Party {item.Piece} at {item.Source} x{item.UpgradeCount}",
+        MergeEventKind.PartyPieceUpgraded => $"Upgrade {item.Target} {item.UpgradedFrom}>{item.Piece} by {item.Source}",
         _ => item.Kind.ToString()
     };
 }

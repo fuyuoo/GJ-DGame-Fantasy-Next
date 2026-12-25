@@ -555,6 +555,55 @@ async FTask ProductionOnlyThreeDays()
         bought.Any(item => item.Kind == MergeEventKind.ResourceChanged && item.ResourceType == RewardType.Diamond && item.Amount < 0) &&
         bought.Any(item => item.Kind == MergeEventKind.RewardStored),
         "纯生产-第 4 天接商城结算（生成第 1 版货架）与买货架棋子（扣钻、棋子入临时奖励仓），服务端确认与 Headless 一致");
+    await UpgradeParty(gate);
+}
+
+// 升级派对（#596）：接着纯生产打到的第 4 天（开放日），用 GM 指令摆两件在场订单不要的 1 级产品和一对触发等级低一级的产品，
+// 拖动合成一次。预期由共享规则在本地重放；摆的两件都不在订单里，所以一定升级，件数至少为 2。
+async FTask UpgradeParty(Session gate)
+{
+    using var opened = await Open(gate, version);
+    var game = MergeGame.Restore(rules, opened.Snapshot.State);
+    var settings = rules.Settings;
+    Require(opened.Status == MergePlayStatus.Success && game.State.Day >= settings.PartyUnlockDay && game.State.PartyLevels.Count == 0,
+        $"升级派对-第 {game.State.Day} 天已开放，还没触发过");
+
+    var orderIds = rules.Days[game.State.Day - 1].OrderIds;
+    var needed = MergeOrders.Active(rules, game.State)
+        .SelectMany(index => MergeOrders.Needs(rules, game.State, orderIds[index])).Select(need => need.PieceId).ToHashSet();
+    var products = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0 &&
+        !needed.Contains(piece.Id)).OrderBy(piece => piece.Id).ToArray();
+    int low = products.First(piece => piece.Level == 1).Id;
+    int source = products.First(piece => piece.Level == settings.PartyTriggerLevel - 1).Id;
+    int[] cells = Enumerable.Range(0, game.State.Cells.Count).Where(cell => game.State.States[cell] == CellState.Empty).Take(4).ToArray();
+    Require(cells.Length == 4, "升级派对-棋盘有 4 个空格摆棋子");
+
+    long sequence = opened.Snapshot.ConfirmedSequence;
+    var events = Array.Empty<MergeEvent>();
+    foreach (var command in new[]
+             {
+                 MergeCommand.GmPutPiece(cells[0], low, 0), MergeCommand.GmPutPiece(cells[1], low, 0),
+                 MergeCommand.GmPutPiece(cells[2], source, 0), MergeCommand.GmPutPiece(cells[3], source, 0),
+                 MergeCommand.Drag(cells[2], cells[3])
+             })
+    {
+        var outcome = game.Submit(command, ++sequence, opened.ServerTime, allowGm: true);
+        using var confirmed = await Submit(gate, version, opened.Branch, ToOperation(sequence, opened.ServerTime, command));
+        Require(outcome.Accepted && Confirms(confirmed, [0], outcome.Events, game.ComputeStateDigest(sequence), sequence),
+            $"升级派对-{command.Kind}（序号 {sequence}）的事件与状态摘要和本地共享规则一致");
+        events = confirmed.Events.Select(FromWire).ToArray();
+    }
+
+    var party = events.Single(item => item.Kind == MergeEventKind.PartyStarted);
+    var upgrades = events.Where(item => item.Kind == MergeEventKind.PartyPieceUpgraded).ToArray();
+    Require(party.Source == cells[3] && party.Piece == rules.Pieces[source].MergeResultId && party.UpgradeCount == upgrades.Length &&
+        cells.Take(2).All(cell => upgrades.Any(item => item.Target == cell && item.UpgradedFrom == low &&
+            rules.Pieces[item.Piece].Level == settings.PartyTargetLevel)),
+        $"升级派对-服务器确认派对事件：格 {party.Source} 合出 {party.Piece}，升级 {party.UpgradeCount} 件，含摆上的两件 {low}");
+    using var reopened = await Open(gate, version, opened.Branch);
+    Require(reopened.Snapshot.State.AsSpan().SequenceEqual(game.SaveState()) &&
+        game.State.PartyLevels.SequenceEqual([settings.PartyTriggerLevel]),
+        $"升级派对-续接快照与本地逐字节相同，已触发的等级为 {settings.PartyTriggerLevel}");
 }
 
 // 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，

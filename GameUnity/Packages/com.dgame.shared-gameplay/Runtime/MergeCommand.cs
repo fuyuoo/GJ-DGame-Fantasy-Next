@@ -376,7 +376,11 @@ namespace DGame.SharedGameplay
         /// <summary>拍下第 Source 个经营日的日程照片，Value 是选项；日奖励可领取事件紧随其后。</summary>
         SchedulePhotoRecorded = 24,
         /// <summary>领取了最后一个配置日（第 Source 个经营日）的日奖励，全部完成，经营日仍为 Value；日奖励的事件紧随其后，不发换天事件。</summary>
-        AllDaysCompleted = 25
+        AllDaysCompleted = 25,
+        /// <summary>升级派对：Source 是触发的格子，Piece 是合成结果，Value 是升级件数（可以为 0）；每件的升级事件紧随其后。</summary>
+        PartyStarted = 60,
+        /// <summary>升级派对把 Target 的棋子 Value 换成 Piece；Source 是触发的格子。</summary>
+        PartyPieceUpgraded = 61
     }
 
     /// <summary>
@@ -419,6 +423,10 @@ namespace DGame.SharedGameplay
         public int ShelfRevision => Value;
         /// <summary>货架刷新：付费刷新为 true，商城结算为 false。</summary>
         public bool PaidRefresh => Piece == 1;
+        /// <summary>升级派对：升级件数。</summary>
+        public int UpgradeCount => Value;
+        /// <summary>派对升级一件：升级前的棋子。</summary>
+        public int UpgradedFrom => Value;
 
         public MergeEvent(MergeEventKind kind, int source, int target, int piece, int value)
         {
