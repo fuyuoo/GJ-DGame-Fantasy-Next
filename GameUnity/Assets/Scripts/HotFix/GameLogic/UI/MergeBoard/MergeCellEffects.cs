@@ -20,10 +20,20 @@ namespace GameLogic
         internal GameObject MergeBurst => m_goMergeBurst;
         /// <summary>发射器角标（Widget <see cref="MergeCellEmitterBadge"/> 的模板）。</summary>
         internal GameObject EmitterBadge => m_itemEmitterBadge;
+        /// <summary>道具棋子的待机画面（Widget <see cref="MergeToolIdle"/> 的模板）。</summary>
+        internal GameObject ToolIdle => m_itemToolIdle;
+        /// <summary>画待机网格的两种画笔（<see cref="MergeToolIdleMotion"/>），自己不显示。</summary>
+        internal MergeToolPaint IdlePaint { get; private set; }
+        internal MergeToolWings IdleWings { get; private set; }
 
         /// <summary>落地光环一次播完的秒数。</summary>
         internal float LandingRingSeconds { get; private set; }
 
-        protected override void OnCreate() => LandingRingSeconds = MergeCellEffect.OnceSeconds(m_goLandingRing);
+        protected override void OnCreate()
+        {
+            LandingRingSeconds = MergeCellEffect.OnceSeconds(m_goLandingRing);
+            IdlePaint = m_rectIdlePaint.GetComponent<MergeToolPaint>();
+            IdleWings = m_rectIdleWings.GetComponent<MergeToolWings>();
+        }
     }
 }

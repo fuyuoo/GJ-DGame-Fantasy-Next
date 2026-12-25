@@ -20,6 +20,8 @@ namespace GameLogic
         private const float LIFT = 0.34f;
 
         private readonly List<UIVertex> m_vertices = new();
+        // 只有写共用网格时才用。
+        private VertexHelper m_helper;
         private Sprite m_sprite;
 
         public override Texture mainTexture => m_sprite != null ? m_sprite.texture : s_WhiteTexture;
@@ -34,6 +36,23 @@ namespace GameLogic
         internal void Begin() => m_vertices.Clear();
 
         internal void End() => SetVerticesDirty();
+
+        /// <summary>把画好的图形写进 <paramref name="mesh"/>：几个节点共用一张网格时，本节点只负责画、自己不显示，不调 <see cref="End"/>。</summary>
+        internal void Write(Mesh mesh)
+        {
+            m_helper ??= new VertexHelper();
+            OnPopulateMesh(m_helper);
+            m_helper.FillMesh(mesh);
+        }
+
+        /// <summary>整张图标，不拆翅膀；<paramref name="size"/> 是图案的宽，1 是一格。</summary>
+        internal void Plain(float x, float y, float size, float angle)
+        {
+            if (m_sprite == null)
+                return;
+            var pose = new Pose(new Vector2(x, y), size * MergeToolWindPlan.CELL, angle, Color.white, DataUtility.GetOuterUV(m_sprite));
+            Quad(pose, -ART / 2, ART / 2, 0, 1, 0);
+        }
 
         /// <param name="size">翼展，1 是一格宽。</param>
         /// <param name="angle">顺时针弧度。</param>

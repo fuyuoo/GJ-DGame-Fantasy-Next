@@ -58,6 +58,9 @@ namespace GameLogic
         private readonly List<Color32> m_colors = new();
         private readonly List<int> m_triangles = new();
         private Mesh m_shape;
+        // 每次重画都留着的顶点和三角形下标的个数，见 Keep。
+        private int m_keptVertices;
+        private int m_keptTriangles;
         // 上一个折线点，没有时宽度小于 0。
         private Vector2 m_from;
         private float m_fromWidth = -1;
@@ -73,12 +76,18 @@ namespace GameLogic
         {
             if (m_shape == null)
                 m_shape = new Mesh { name = nameof(MergeToolPaint), hideFlags = HideFlags.HideAndDontSave };
-            m_shape.Clear();
-            m_shape.SetVertices(m_vertices);
-            m_shape.SetUVs(0, m_uvs);
-            m_shape.SetColors(m_colors);
-            m_shape.SetTriangles(m_triangles, 0);
+            Write(m_shape);
             canvasRenderer.SetMesh(m_shape);
+        }
+
+        /// <summary>把画好的图形写进 <paramref name="mesh"/>：几个节点共用一张网格时，本节点只负责画、自己不显示，不调 <see cref="End"/>。</summary>
+        internal void Write(Mesh mesh)
+        {
+            mesh.Clear();
+            mesh.SetVertices(m_vertices);
+            mesh.SetUVs(0, m_uvs);
+            mesh.SetColors(m_colors);
+            mesh.SetTriangles(m_triangles, 0);
         }
 
         protected override void OnDestroy()
@@ -90,10 +99,18 @@ namespace GameLogic
 
         internal void Begin()
         {
-            m_vertices.Clear();
-            m_uvs.Clear();
-            m_colors.Clear();
-            m_triangles.Clear();
+            int count = m_vertices.Count - m_keptVertices;
+            m_vertices.RemoveRange(m_keptVertices, count);
+            m_uvs.RemoveRange(m_keptVertices, count);
+            m_colors.RemoveRange(m_keptVertices, count);
+            m_triangles.RemoveRange(m_keptTriangles, m_triangles.Count - m_keptTriangles);
+        }
+
+        /// <summary>已经画好的部分不再变：之后每次 <see cref="Begin"/> 都留着它，只重画后面的。</summary>
+        internal void Keep()
+        {
+            m_keptVertices = m_vertices.Count;
+            m_keptTriangles = m_triangles.Count;
         }
 
         internal void End() => SetVerticesDirty();
@@ -279,19 +296,36 @@ namespace GameLogic
             return h * h * h * a + 3 * k * h * h * b + 3 * k * k * h * c + k * k * k * d;
         }
 
+        /// <summary>椭圆描边，线宽处处相同，分段比 <see cref="Ring"/> 细，画不变的图形用；<paramref name="tilt"/> 是长轴的顺时针弧度。</summary>
+        internal void Ellipse(float x, float y, float radiusX, float radiusY, float tilt, float width, Color32 color, float alpha)
+        {
+            const int steps = 60;
+            float cos = Mathf.Cos(tilt), sin = Mathf.Sin(tilt);
+            Lift();
+            for (int i = 0; i <= steps; i++)
+            {
+                float angle = TAU * i / steps, along = Mathf.Cos(angle) * radiusX, down = Mathf.Sin(angle) * radiusY;
+                LineTo(x + along * cos - down * sin, y + along * sin + down * cos, width, color, alpha);
+            }
+        }
+
         /// <summary>圆角矩形填色。</summary>
-        internal void Panel(float x, float y, float width, float height, float radius, Color32 color, float alpha)
+        internal void Panel(float x, float y, float width, float height, float radius, Color32 color, float alpha) =>
+            Panel(x, y, width, height, radius, color, color, alpha);
+
+        /// <summary>圆角矩形填色，从 <paramref name="top"/> 到 <paramref name="bottom"/> 上下渐变。</summary>
+        internal void Panel(float x, float y, float width, float height, float radius, Color32 top, Color32 bottom, float alpha)
         {
             if (alpha <= 0)
                 return;
             const int steps = 5;
-            var tint = Fade(color, alpha);
+            Color32 from = Fade(top, alpha), to = Fade(bottom, alpha);
             int center = m_vertices.Count;
-            Add(x + width / 2, y + height / 2, s_solid.x, s_solid.y, tint);
+            Add(x + width / 2, y + height / 2, s_solid.x, s_solid.y, Color32.Lerp(from, to, 0.5f));
             for (int i = 0; i < 4 * (steps + 1); i++)
             {
                 var (px, py) = Corner(x, y, width, height, radius, i, steps);
-                Add(px, py, s_solid.x, s_solid.y, tint);
+                Add(px, py, s_solid.x, s_solid.y, Color32.Lerp(from, to, (py - y) / height));
                 Triangle(center, center + 1 + i, center + 1 + (i + 1) % (4 * (steps + 1)));
             }
         }

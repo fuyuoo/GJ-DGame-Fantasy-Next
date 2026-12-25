@@ -61,6 +61,10 @@ namespace GameLogic
         private const float TWIN_SCALE = 0.87f / 1.08f;
         // 合为一体时右边那台，第一次用到时从模板克隆。
         private Image m_twinPiece;
+        // 道具棋子的待机画面，代替图标显示：这一格第一次放道具、第一次合为一体时创建。
+        private MergeToolIdleMotion m_idleMotion;
+        private MergeToolIdle m_idle;
+        private MergeToolIdle m_twinIdle;
         // 发射器角标粒子，这一格第一次放发射器时创建。
         private MergeCellEmitterBadge m_emitterBadge;
         // 图标的点按反馈（Play_3）或普通落地回弹（Play_2），同一时间只播一个。
@@ -128,6 +132,33 @@ namespace GameLogic
             m_mergeBurst = new MergeCellEffect(effects.MergeBurst, m_tfFX, m_canMerge);
         }
 
+        /// <summary>建格后、第一次显示前给出道具棋子的待机动效；不给时道具只显示图标。</summary>
+        internal void UseIdle(MergeToolIdleMotion motion) => m_idleMotion = motion;
+
+        // 道具棋子由待机画面代替图标，两者都在图标节点上：改图标缩放、旋转的动画照样作用。棋子换了、拿起、放下时调用。
+        private void ShowIdle()
+        {
+            if (m_idleMotion == null)
+                return;
+            var kind = m_idleMotion.KindOf(m_shownPiece, m_dragging);
+            ShowIdle(ref m_idle, m_imgPiece, kind);
+            if (kind != MergeToolIdleKind.None)
+                m_imgPiece.enabled = false;
+        }
+
+        private void ShowIdle(ref MergeToolIdle idle, Image piece, MergeToolIdleKind kind)
+        {
+            if (idle == null)
+            {
+                if (kind == MergeToolIdleKind.None)
+                    return;
+                idle = CreateWidgetByPrefab<MergeToolIdle>(m_idleMotion.Template, piece.transform, false);
+                idle.gameObject.name = m_idleMotion.Template.name;
+                idle.transform.SetAsFirstSibling();
+            }
+            idle.Show(m_idleMotion, kind);
+        }
+
         /// <summary>建格时按行列设置音乐图案，四角只翻转底板，图案、天数和奖励保持正向。</summary>
         internal void SetMaskArtwork(int index, int width, int count, Sprite[] patterns, Sprite corner)
         {
@@ -177,6 +208,7 @@ namespace GameLogic
             Item.gameObject.SetActive(m_pieceShown);
             m_imgPiece.sprite = icon;
             m_imgPiece.enabled = icon != null;
+            ShowIdle();
             m_rectBubble.gameObject.SetActive(state == CellState.Bubble);
             m_goHalfMask.SetActive(state == CellState.HalfMask);
             m_imgPiece.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
@@ -469,6 +501,7 @@ namespace GameLogic
             StopSettle();
             m_iconBounce?.Kill();
             m_dragging = true;
+            ShowIdle();
             m_dragConfig = config;
             m_dragVelocity = Vector2.zero;
             m_canvasGroup.blocksRaycasts = false;
@@ -538,6 +571,11 @@ namespace GameLogic
             }
             m_twinPiece.sprite = m_imgPiece.sprite;
             m_twinPiece.gameObject.SetActive(twin);
+            if (m_idleMotion != null)
+            {
+                m_twinPiece.enabled = false;
+                ShowIdle(ref m_twinIdle, m_twinPiece, twin ? MergeToolIdleKind.HeldStyler : MergeToolIdleKind.None);
+            }
             Pose(m_imgPiece.rectTransform, -1);
             Pose(m_twinPiece.rectTransform, 1);
 
@@ -565,6 +603,7 @@ namespace GameLogic
             StopSettle();
             KillAttract();
             m_dragging = false;
+            ShowIdle();
             m_dragConfig = null;
             m_canvasGroup.blocksRaycasts = true;
             // 先回到格子取原大小，再挂到飞行层保持显示大小。
@@ -691,6 +730,7 @@ namespace GameLogic
                 return;
 
             m_dragging = false;
+            ShowIdle();
             m_dragConfig = null;
             AttachHome();
             m_canvasGroup.blocksRaycasts = true;
