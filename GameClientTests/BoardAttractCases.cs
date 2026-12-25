@@ -14,7 +14,8 @@ internal static class BoardAttractCases
     [
         (nameof(BoardAttractPairsAnyTwoMergeableCellsOnceInStableOrder), BoardAttractPairsAnyTwoMergeableCellsOnceInStableOrder),
         (nameof(BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells), BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells),
-        (nameof(BoardAttractHalfMaskPairsNeedExactlyOneHalfMask), BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),
+        (nameof(BoardAttractPairsTheSparesOfAnOrderedPiece), BoardAttractPairsTheSparesOfAnOrderedPiece),
+        (nameof(BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),
         (nameof(BoardAttractPriorityPairsShutOutNormalPairs), BoardAttractPriorityPairsShutOutNormalPairs),
         (nameof(BoardAttractRotatesWithinTheTierAndReplaysASinglePair), BoardAttractRotatesWithinTheTierAndReplaysASinglePair),
         (nameof(BoardAttractChecksProjectTheStateOnlyOnce), BoardAttractChecksProjectTheStateOnlyOnce),
@@ -95,6 +96,23 @@ internal static class BoardAttractCases
         Check.Sequence([(-1, -1)], Plays(locked, 1), "合成结果的格子被锁住不成对");
         locked.View.CompleteAll();
         Check.Sequence([(1, 2)], Plays(locked, 1), "表现播完解锁后成对");
+    }
+
+    /// <summary>三件同款只留一件时，另外两件成对；正在播的一对有一件变成保留的就停，剩下一件不再成对。</summary>
+    private static void BoardAttractPairsTheSparesOfAnOrderedPiece()
+    {
+        var spares = Open("5N 5N 5N", orders: OrderNeeding(5, 1));
+        Check.Sequence([(1, 2), (1, 2)], Plays(spares, 2), "多出来的两件成对");
+
+        // 在场上限 1：交付 7 后补位的订单要两件 5，多出来的一件变成保留的。
+        var board = new Board(Build(4, "5N 5N 5N 7N", Settings(activeOrderLimit: 1),
+            orders: [new(1, [new(7, 1)], []), new(2, [new(5, 2)], [])], days: [new(1, [], [1, 2])])) { AttractInterval = Interval };
+        Check.Sequence([(0, 1), (0, 2), (1, 2)], Plays(board, 3), "没有订单要时三件都成对");
+        Check.Equal(0, board.View.AttractStops, "还没停过");
+        board.Logic.DeliverOrder(0);
+        Check.Equal(1, board.View.AttractStops, "格 1 变成保留的，正在播的一对停下");
+        board.View.CompleteAll();
+        Check.Sequence([(-1, -1)], Plays(board, 1), "只剩一件多出来的，不成对");
     }
 
     /// <summary>半遮罩格里的棋子只能作目标：两枚都在半遮罩格不成对；恰好一枚在半遮罩格成对，且是优先组合。</summary>

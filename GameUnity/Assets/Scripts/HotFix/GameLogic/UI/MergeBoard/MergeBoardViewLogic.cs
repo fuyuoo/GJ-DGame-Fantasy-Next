@@ -180,6 +180,9 @@ namespace GameLogic
         private HashSet<int> m_barOrders;
         // 各订单最近一次按逻辑状态算出的已有数量和是否凑齐，整段表现推迟可交付反馈期间照它显示。
         private readonly Dictionary<int, (IReadOnlyList<int> Owned, bool Complete)> m_orderProgress = new();
+        // 订单保留的格子各自的标记，只对这一个逻辑状态成立；状态随指令整个换掉，时间结算不改棋子和订单。
+        private readonly List<(int Cell, MergeOrderBadge Badge)> m_badges = new();
+        private IMergeQuery m_badgeState;
         // 订单栏排列用：第几次重算，以及各订单是否凑齐、从第几次重算起是这样、是否先显示为没凑齐再凑齐（见 SortOrders）。
         private long m_orderRefresh;
         private readonly Dictionary<int, (bool Ready, long Since, bool Promoted)> m_orderReady = new();
@@ -660,7 +663,8 @@ namespace GameLogic
         /// 上一次重算时不在栏里的订单标“刚进入”，打开页面和跳到终态后的第一次重算只登记不标。
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
-        /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，订单底板与排序随之不变，结束后的重算才标“刚变为可交付”。
+        /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，排序随之不变，结束后的重算才标“刚变为可交付”；
+        /// 只有棋盘格的订单底板不推迟，见 <see cref="ShowOrderBadges"/>。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -704,17 +708,6 @@ namespace GameLogic
                     m_nextDeliverableOrders.Add(order.Id);
                 if (locked)
                     m_nextLockedOrders.Add(order.Id);
-                var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
-                foreach (var need in needs)
-                {
-                    for (int cell = 0; !locked && cell < m_shown.Pieces.Length; cell++)
-                    {
-                        if (m_shown.Pieces[cell] == need.PieceId && m_shown.ShowsLogic(now, cell) &&
-                            MergeCellAccess.CanSubmitOrder(rules, now, cell) &&
-                            badge > data.OrderBadges[cell])
-                            data.OrderBadges[cell] = badge;
-                    }
-                }
                 data.Orders.Add(new MergeOrderViewData
                 {
                     Index = index,
@@ -738,6 +731,71 @@ namespace GameLogic
             m_ordersRegistered = true;
 
             SortOrders(data.Orders, orderIds);
+            if (current)
+                ShowOrderBadges(data, now);
+        }
+
+        /// <summary>
+        /// 棋盘格的订单底板：只标订单保留（<see cref="MergeOrders.Reserve"/>）的格子，始终按最新逻辑状态，不受整段表现推迟可交付反馈影响；
+        /// 显示的棋子还没换成逻辑上的棋子的格子先不标，换图后的那次重算再标。逻辑状态没变时沿用上次算好的。
+        /// </summary>
+        private void ShowOrderBadges(MergeBoardViewData data, IMergeQuery now)
+        {
+            if (!ReferenceEquals(m_badgeState, m_session.State))
+            {
+                m_badgeState = m_session.State;
+                m_badges.Clear();
+                JudgeOrderBadges(now);
+            }
+            foreach (var (cell, badge) in m_badges)
+            {
+                if (m_shown.ShowsLogic(now, cell))
+                    data.OrderBadges[cell] = badge;
+            }
+        }
+
+        /// <summary>
+        /// 保留的格子垫底；一共要两件、只齐了一件的订单，那一件改画勾（策划版 <c>board.js</c> 的 <c>partialOrderCells</c>）。
+        /// 同款被几张订单要时，按分配次序先把底给已经可交付的订单，数量用完后剩下的才画勾。
+        /// </summary>
+        private void JudgeOrderBadges(IMergeQuery now)
+        {
+            var rules = m_session.Rules;
+            var orderIds = rules.Days[now.Day - 1].OrderIds;
+            var plates = new Dictionary<int, int>();
+            var halves = new HashSet<int>();
+            foreach (int index in MergeOrders.Active(rules, now))
+            {
+                var needs = MergeOrders.Needs(rules, now, orderIds[index]);
+                var progress = MergeGame.OrderProgress(rules, now, orderIds[index]);
+                int needed = 0, present = 0, half = 0;
+                for (int i = 0; i < needs.Count; i++)
+                {
+                    var need = needs[i];
+                    if (progress.Deliverable)
+                        plates[need.PieceId] = plates.GetValueOrDefault(need.PieceId) + need.Count;
+                    // 两个需求项是同一种棋子时，已有的先算给前一项。
+                    int owned = progress.Owned[i];
+                    for (int earlier = 0; earlier < i; earlier++)
+                        owned -= needs[earlier].PieceId == need.PieceId ? needs[earlier].Count : 0;
+                    needed += need.Count;
+                    if (owned <= 0)
+                        continue;
+                    present += Math.Min(owned, need.Count);
+                    half = need.PieceId;
+                }
+                if (needed == 2 && present == 1)
+                    halves.Add(half);
+            }
+            foreach (int cell in MergeOrders.Reserve(rules, now).Cells)
+            {
+                int piece = now.Cells[cell];
+                int left = plates.GetValueOrDefault(piece);
+                bool tick = halves.Contains(piece) && left == 0;
+                if (left > 0)
+                    plates[piece] = left - 1;
+                m_badges.Add((cell, tick ? MergeOrderBadge.Tick : MergeOrderBadge.Ready));
+            }
         }
 
         /// <summary>

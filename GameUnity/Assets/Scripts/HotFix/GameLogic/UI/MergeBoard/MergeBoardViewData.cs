@@ -77,6 +77,11 @@ namespace GameLogic
         public MergeProgressPopupViewData ProgressPopup { get; } = new();
         /// <summary>每格的订单底板；订单栏变化时单独比较。</summary>
         public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
+
+        /// <summary>这一格现在画出来的订单标记：拿起中的原格（<paramref name="lifted"/>，没有时为 -1）底和勾都不画，其余照数据。</summary>
+        public static MergeOrderBadge BadgeWhileLifting(MergeOrderBadge[] badges, int cell, int lifted) =>
+            cell == lifted ? MergeOrderBadge.None : badges[cell];
+
         /// <summary>体力商品（商城体力格与体力不足弹窗共用）：每次购买得到的体力。</summary>
         public int StaminaPerPurchase;
         /// <summary>还有免费次数：显示“免费”，不显示价格、钻石图标和划线原价。</summary>
@@ -271,13 +276,13 @@ namespace GameLogic
         StarAndStamina
     }
 
-    /// <summary>棋盘格的订单底板，按优先级从低到高：一格被多张订单需要时显示最高的。</summary>
+    /// <summary>棋盘格的订单标记：只标留给在场订单的格子，多出来的同款不标。</summary>
     internal enum MergeOrderBadge
     {
         None,
-        /// <summary>被订单需要。</summary>
-        Needed,
-        /// <summary>所在订单已经凑齐。</summary>
+        /// <summary>勾：订单一共要两件、只齐了这一件，不垫底，棋子右下角画绿勾。</summary>
+        Tick,
+        /// <summary>底：其余留给订单的棋子，格子垫底板。</summary>
         Ready
     }
 

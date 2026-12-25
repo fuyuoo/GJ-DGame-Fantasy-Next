@@ -187,7 +187,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 每格按最新显示数据显示订单底板，拿起中的原格不显示（来源 SlotViewMono.HideOrderStatus）；只更新变化的格子。
+        /// 每格按最新显示数据显示订单标记，拿起中的原格底和勾都不显示（来源 SlotViewMono.HideOrderStatus）；只更新变化的格子。
         /// 拿起、刷新和手势结束时各调用一次。
         /// </summary>
         private void ShowOrderBadges()
@@ -195,17 +195,12 @@ namespace GameLogic
             int lifted = LiftedCell;
             for (int i = 0; i < m_orderBadges.Length; i++)
             {
-                var badge = i == lifted ? MergeOrderBadge.None : m_orderBadges[i];
+                var badge = MergeBoardViewData.BadgeWhileLifting(m_orderBadges, i, lifted);
                 if (badge == m_shownBadges[i])
                     continue;
 
                 m_shownBadges[i] = badge;
-                m_cells[i].ShowOrderBadge(badge switch
-                {
-                    MergeOrderBadge.Ready => MergeOrderBar.ORDER_READY,
-                    MergeOrderBadge.Needed => MergeOrderBar.ORDER_PARTIAL,
-                    _ => null
-                });
+                m_cells[i].ShowOrderBadge(badge);
             }
         }
 

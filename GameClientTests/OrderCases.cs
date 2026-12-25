@@ -149,7 +149,7 @@ internal static class OrderCases
         Check.Sequence([new PieceCount(chosen, 2)], card.Requirements, "需求是手上有的 6，数量照订单表");
         Check.Sequence([1], card.Owned, "已有一件 6");
         Check.Sequence([Gold(2 * 2 * UnitGold)], card.Rewards, "金币按 6 的等级算");
-        Check.Sequence([MergeOrderBadge.Needed, MergeOrderBadge.None], data.OrderBadges.Take(2), "底板亮在 6 上，不在 7 上");
+        Check.Sequence([MergeOrderBadge.Tick, MergeOrderBadge.None], data.OrderBadges.Take(2), "要两件只齐一件：勾画在 6 上，不在 7 上");
 
         Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, chosen, 0), out var put) &&
                    put == MergeRejection.None, "GM 再放一件 6");

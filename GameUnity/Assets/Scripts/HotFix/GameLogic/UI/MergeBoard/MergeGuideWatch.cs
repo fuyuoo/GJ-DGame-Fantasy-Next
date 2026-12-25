@@ -601,7 +601,7 @@ namespace GameLogic
                 if (m_data.OrderBadges[cell] != MergeOrderBadge.None)
                     continue;
                 bool merges = CanMergeFrom(cell);
-                anyMerges |= merges;
+                anyMerges |= merges && CanMergeFrom(cell, skipMarked: true);
                 if (m_rules.Pieces[m_now.Cells[cell]].Kind != PieceKind.Product ||
                     !MergeCellAccess.Allows(m_rules, m_now.States[cell], CellAction.Store) ||
                     !(spare < 0 || spareMerges && !merges))
@@ -753,10 +753,12 @@ namespace GameLogic
         }
 
         /// <summary>这一格能拖到别的某一格上合成。</summary>
-        private bool CanMergeFrom(int cell)
+        private bool CanMergeFrom(int cell, bool skipMarked = false)
         {
             for (int target = 0; target < m_now.Cells.Count; target++)
             {
+                if (skipMarked && m_data.OrderBadges[target] != MergeOrderBadge.None)
+                    continue;
                 if (m_now.Cells[target] == m_now.Cells[cell] && MergeCellAccess.CanMerge(m_rules, m_now, cell, target))
                     return true;
             }

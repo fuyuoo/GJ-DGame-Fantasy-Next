@@ -148,12 +148,13 @@ namespace GameLogic
         // 棋子图标由棋盘格从图标缓存同步取图（落地当帧就有图），加载失败时不显示。
         // 订单底板和奖励图标按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
 
-        /// <summary>来源 SlotViewMono.ApplyOrderBadge：订单需要的棋子所在的格子垫一块底板，空为不显示。</summary>
-        /// <param name="badge">底板图片地址。</param>
-        public void ShowOrderBadge(string badge)
+        /// <summary>这一格的订单标记：<see cref="MergeOrderBadge.Ready"/> 垫底板，<see cref="MergeOrderBadge.Tick"/> 在棋子右下角画绿勾。</summary>
+        internal void ShowOrderBadge(MergeOrderBadge badge)
         {
-            m_imgOrderBadge.gameObject.SetActive(badge != null);
-            m_imgOrderBadge.SetSprite(badge, callback: s_drawLoaded, cancellationToken: m_destroyToken);
+            string plate = badge == MergeOrderBadge.Ready ? MergeOrderBar.ORDER_READY : null;
+            m_imgOrderBadge.gameObject.SetActive(plate != null);
+            m_imgOrderBadge.SetSprite(plate, callback: s_drawLoaded, cancellationToken: m_destroyToken);
+            // TODO #636 的 Unity 部分：Prefab 加好绿勾节点并重新生成绑定后，在这里按 badge == MergeOrderBadge.Tick 显隐它。
         }
 
         /// <param name="view">这一格的显示内容。</param>

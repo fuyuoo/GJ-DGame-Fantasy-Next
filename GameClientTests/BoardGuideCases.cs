@@ -34,6 +34,7 @@ internal static class BoardGuideCases
         (nameof(BoardGuideMakeupTakesBrushesFromTheBagFirst), BoardGuideMakeupTakesBrushesFromTheBagFirst),
         (nameof(BoardGuideMakeupSkipsWhatIsDone), BoardGuideMakeupSkipsWhatIsDone),
         (nameof(BoardGuideTeachesTheBagOnceWhenFull), BoardGuideTeachesTheBagOnceWhenFull),
+        (nameof(BoardGuideTreatsSparesOfAnOrderedPieceAsFree), BoardGuideTreatsSparesOfAnOrderedPieceAsFree),
         (nameof(BoardGuideBagWaitsForIdleOrRejection), BoardGuideBagWaitsForIdleOrRejection),
         (nameof(BoardGuideRailSlidesWithoutTakingOver), BoardGuideRailSlidesWithoutTakingOver),
         (nameof(BoardGuideLaterDaysKeepThePriority), BoardGuideLaterDaysKeepThePriority),
@@ -955,6 +956,32 @@ internal static class BoardGuideCases
         var needed = Open(FullRules("8N 64N 11N 13N 61N"));
         needed.Tick(10, Step);
         AssertSilent(needed, "只有订单要的产品");
+    }
+
+    /// <summary>
+    /// 订单要一件 7：多出来的 7 可以选来入包，保留的那件不选；多出来的一件只能和保留的合时不算可合的一对，两件多出来的才算。
+    /// 指着订单时选中保留的 6 才说明已备齐，多出来的 6 照旧。
+    /// </summary>
+    private static void BoardGuideTreatsSparesOfAnOrderedPieceAsFree()
+    {
+        // 还缺两件 41，这张订单不能交付，免得引导改教交付。
+        static MergeRules Rules7(string cells) => Build(5, cells,
+            orders: [new(FirstOrder, [new(Other, 1), new(41, 2)], [])], days: [new(1, [], [FirstOrder])]);
+
+        AssertSays(Open(Rules7("7N 7N 64N 61N 13N")), "G6", 51000513, 51000514, "多出来的一件可以入包，不用等", Cell(1), Bag);
+        var pair = Open(Rules7("7N 7N 7N 61N 13N"));
+        AssertSilent(pair, "多出来的两件能合，先等玩家动手");
+        pair.Tick((int)(FullIdleSeconds / Step), Step);
+        AssertSays(pair, "G6", 51000513, 51000514, "停手够久", Cell(1), Bag);
+
+        var deliver = Open("6N 6N 0E 0E 0E");
+        deliver.Logic.Tap(0);
+        deliver.Tick();
+        Check.Equal("#51000541", deliver.Logic.GuideSelectedNote, "保留的一件");
+        deliver.Logic.Tap(1);
+        deliver.Tick();
+        Check.Equal(1, deliver.View.Data.Selected, "选中了多出来的一件");
+        Check.Equal(null, deliver.Logic.GuideSelectedNote, "多出来的一件照旧");
     }
 
     /// <summary>
