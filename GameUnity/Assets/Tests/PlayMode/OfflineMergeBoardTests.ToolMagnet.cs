@@ -83,13 +83,13 @@ public sealed partial class OfflineMergeBoardTests
                 { G.R(51000816, title, plan.Wind.SweptCells.Count), G.R(51000817, title, plan.Wind.Products.Count) }), "龙卷的件数");
     }
 
-    // 看到的整盘棋子：格子里显示的，加上表现层画在格子中央的；同一格两处都有时必须相同。
-    private static void AssertSeen(IReadOnlyList<int> expected, string what)
+    // 看到的整盘棋子：格子里显示的，加上表现层画在格子中央的；同一格两处都有时必须相同。carried 是悬在盘上、不算棋子的道具图。
+    private static void AssertSeen(IReadOnlyList<int> expected, string what, string carried = null)
     {
         var seen = Enumerable.Range(0, expected.Count).Select(IconName).ToArray();
         foreach (var image in IntroBoard().ToolShow.gameObject.GetComponentsInChildren<Image>())
         {
-            if (!image.name.StartsWith("m_imgToolPiece"))
+            if (!image.name.StartsWith("m_imgToolPiece") || image.sprite.name == carried)
                 continue;
             var at = image.rectTransform.anchoredPosition / MergeToolWindPlan.CELL;
             int cell = Mathf.FloorToInt(-at.y) * MergeToolSampleData.Columns + Mathf.FloorToInt(at.x);
