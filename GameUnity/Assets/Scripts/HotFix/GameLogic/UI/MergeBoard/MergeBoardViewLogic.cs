@@ -258,6 +258,9 @@ namespace GameLogic
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
             (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
 
+        /// <summary>信息栏的短句：会话状态文字最优先（此时为空），其次是整段表现的 <paramref name="stageNote"/>，最后是 <see cref="GuideNote"/>。</summary>
+        public string InfoNote(string stageNote) => string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote : null;
+
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 board.js:664）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
 
