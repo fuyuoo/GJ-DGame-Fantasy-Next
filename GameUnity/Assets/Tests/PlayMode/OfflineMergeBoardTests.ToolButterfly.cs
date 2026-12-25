@@ -428,7 +428,7 @@ public sealed partial class OfflineMergeBoardTests
             void Whole(int step, string when)
             {
                 seen.Add(step);
-                AssertSeen(after[step], $"{when}：第 {step + 1} 步之后");
+                AssertSeen(after[step], $"{when}：第 {step + 1} 步之后", PieceIcon(MergeToolSampleData.Magnet));
             }
         }
     }

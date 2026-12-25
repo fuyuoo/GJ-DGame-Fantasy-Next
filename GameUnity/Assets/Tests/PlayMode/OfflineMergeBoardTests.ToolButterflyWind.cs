@@ -199,31 +199,54 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>补三件卷入时切后台、有一件入仓的最后一件飞出后恢复快照：当场解锁、显示结果和仓里件数，旋风声一起停，没有残留。</summary>
+    private enum CycloneMoment
+    {
+        Sweeping,
+        Storing,
+        Returning
+    }
+
+    /// <summary>
+    /// 补三件卷入时切后台、有一件入仓的最后一件飞出后恢复快照、没被扣的正飞回原格时恢复快照：当场解锁、显示结果和仓里件数，
+    /// 旋风声一起停，没有残留。
+    /// </summary>
     [UnityTest]
     public IEnumerator ToolPlayButterflyWindReleasesWhenInterrupted() => Run(CycloneInterruptSteps());
 
     private static IEnumerator CycloneInterruptSteps()
     {
         yield return LoadLogin();
-        for (int i = 0; i < 2; i++)
+        foreach (var item in new[] { CycloneMoment.Sweeping, CycloneMoment.Storing, CycloneMoment.Returning })
         {
-            int way = i;
-            yield return OnToolSampleBoard("cyclone-stop", way == 0 ? CycloneThreeRules : CycloneDepotRules, (session, _) => InterruptCyclone(session, way));
+            var moment = item;
+            yield return OnToolSampleBoard("cyclone-stop", moment == CycloneMoment.Storing ? CycloneDepotRules : CycloneThreeRules,
+                (session, _) => InterruptCyclone(session, moment));
         }
     }
 
-    private static IEnumerator InterruptCyclone(IMergeBoardSession session, int way)
+    private static IEnumerator InterruptCyclone(IMergeBoardSession session, CycloneMoment moment)
     {
         const string spin = "MergeTool_ButterflyWind";
         var board = IntroBoard();
-        var (what, interrupt) = Interruptions(session)[way];
-        UseSampleCyclone(session, way == 0 ? MergeToolSampleData.ButterflyWindThreeEvents : MergeToolSampleData.ButterflyWindDepotEvents);
+        var (way, interrupt) = Interruptions(session)[moment == CycloneMoment.Sweeping ? 0 : 1];
+        string what = $"{moment} {way}";
+        UseSampleCyclone(session, moment == CycloneMoment.Storing ? MergeToolSampleData.ButterflyWindDepotEvents : MergeToolSampleData.ButterflyWindThreeEvents);
         yield return WaitFor(() => WindSounds().Contains(spin), $"{what}：旋风声响起", 5);
-        // 旋风声 1.18 秒；入仓的那件在旋风出现后 1.35 秒飞出。
-        yield return new WaitForSeconds(way == 0 ? 0.4f : 1.5f);
+        if (moment == CycloneMoment.Returning)
+        {
+            // 卷完后表现层上一件棋子也没有，再出现的就是没被扣的。
+            yield return WaitFor(() => !OnToolLayer("m_rectToolPieces").Any(), $"{what}：全部卷入", 3);
+            yield return WaitFor(() => OnToolLayer("m_rectToolPieces").Any(), $"{what}：棋子重新出现", 3);
+            Assert.That(OnToolLayer("m_rectToolPieces").All(item => (item.At - Vector2.one / 2 - new Vector2(Mathf.Floor(item.At.x), Mathf.Floor(item.At.y))).magnitude > 1e-3f),
+                Is.True, $"{what}：正在飞回，还没到格子中央");
+        }
+        else
+        {
+            // 旋风声 1.18 秒；入仓的那件在旋风出现后 1.35 秒飞出。
+            yield return new WaitForSeconds(moment == CycloneMoment.Sweeping ? 0.4f : 1.5f);
+        }
         Assert.That(board.ToolShow.Playing, Is.True, $"{what}：还在播");
-        if (way == 0)
+        if (moment == CycloneMoment.Sweeping)
             Assert.That(WindSounds(), Has.Some.EqualTo(spin), $"{what}：旋风声还在响");
         interrupt();
         Assert.That(board.Idle, Is.True, $"{what}：当场解锁");
