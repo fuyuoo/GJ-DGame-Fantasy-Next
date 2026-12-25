@@ -136,7 +136,9 @@ namespace DGame.Tests
             Orders = tables.TbMergeOrderConfig.dataList.ConvertAll(MergeRuleRows.Order),
             Schedules = tables.TbMergeScheduleConfig.dataList.ConvertAll(MergeRuleRows.Schedule),
             Days = tables.TbMergeDayRewardConfig.dataList.ConvertAll(MergeRuleRows.Day),
-            Shop = MergeRuleRows.Shop(tables.TbMergeShopConfig.Data)
+            Shop = MergeRuleRows.Shop(tables.TbMergeShopConfig.Data),
+            Tools = MergeRuleRows.Tools(tables.TbMergeToolConfig.Data),
+            Assist = MergeRuleRows.Assist(tables.TbMergeAssistConfig.Data)
         });
 
         private static MergeCommand Command(JToken item) => MergeCommand.Create(Kind(item), (int)item["a"], (int)item["b"], (int)item["c"], Ink(item));
