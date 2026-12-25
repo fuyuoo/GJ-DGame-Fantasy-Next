@@ -50,9 +50,9 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>前六天依次经界面走完演出，窗口开着的每一帧调 <paramref name="check"/>，停在结算时调 <paramref name="settled"/>。</summary>
-    private static IEnumerator PlayShows(IMergeBoardSession session, Action<int> check, Action<int> settled, int last = 6)
+    private static IEnumerator PlayShows(IMergeBoardSession session, Action<int> check, Action<int> settled)
     {
-        for (int day = 1; day <= last; day++)
+        for (int day = 1; day <= 6; day++)
         {
             if (day > 1)
             {
@@ -184,13 +184,13 @@ public sealed partial class OfflineMergeBoardTests
             session => PlayShows(session, day => AssertLinesFit(day, true), day => AssertResultWidths(day, report)));
         if (Shooting)
             File.WriteAllLines($"{SCREENSHOT_DIRECTORY}/star-text-widths.txt", report);
-        // 第 5、6 天的奖励名称还没有英文。
+        // 英文走一遍，结算里的奖励名称等文字都取得到。
         var language = GameModule.LocalizationModule.CurrentLanguage;
         try
         {
             GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
             yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders),
-                session => PlayShows(session, day => AssertLinesFit(day, false), day => AssertLinesFit(day, false), 4));
+                session => PlayShows(session, day => AssertLinesFit(day, false), day => AssertLinesFit(day, false)));
         }
         finally
         {

@@ -25,7 +25,7 @@ namespace GameLogic
         (float Y, int Size) TitlePlace() => m_view != StarView.Show ? (275, TITLE_SIZE) : (m_row.Template, m_stage) switch
         {
             (MergeScheduleTemplate.Concert, Stage.Backstage) => (309, 80),
-            (MergeScheduleTemplate.Concert, Stage.Choose) => (121, 69),
+            (MergeScheduleTemplate.Concert, Stage.Choose or Stage.Ignite) => (121, 69),
             (MergeScheduleTemplate.Concert, Stage.Intro) => (239, 111),
             (MergeScheduleTemplate.Concert, Stage.Camera) => (213, 57),
             (MergeScheduleTemplate.Concert, Stage.Result) => (235, 106),

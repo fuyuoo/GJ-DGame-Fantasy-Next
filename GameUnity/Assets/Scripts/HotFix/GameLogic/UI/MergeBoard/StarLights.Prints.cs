@@ -27,9 +27,7 @@ namespace GameLogic
 
         void PrintBackdrop(VertexHelper v, in ResultFrame frame)
         {
-            Shade(v, 0, 1200, frame.Top, frame.Middle);
-            Shade(v, 1200, 2400, frame.Middle, frame.Bottom);
-            Aura(v, 120, 574, 613, Rgb(0xffcd8b, .44f), 32);
+            Backdrop(v, frame.Top, frame.Middle, frame.Bottom);
             Confetti(v, frame.ConfettiTime, frame.Confetti);
             Floating(v);
             if (frame.Title > 0)
@@ -96,6 +94,29 @@ namespace GameLogic
             }
             Array.Copy(s_cut, s_strip, kept);
             return kept;
+        }
+
+        int m_sparkles;
+
+        /// <summary>贴纸弹出时从中心散开的 <paramref name="count"/> 颗闪星，<paramref name="progress"/> 从 0 到 1。原点在贴纸中心，单位是相纸坐标。</summary>
+        internal void Flare(float progress, int count)
+        {
+            m_look = Look.Flare;
+            m_progress = progress;
+            m_sparkles = count;
+            SetVerticesDirty();
+        }
+
+        void Sparkles(VertexHelper v)
+        {
+            float t = m_progress, away = 117 * (1 - Mathf.Pow(1 - t, 3));
+            if (t is <= 0 or >= 1) return;
+            for (int i = 0; i < m_sparkles; i++)
+            {
+                float angle = 2.4f * i + .43f, reach = away * (.48f + .7f * Scatter(i + 14));
+                Spark(v, 540 + reach * Mathf.Cos(angle), 1194 + .77f * reach * Mathf.Sin(angle) + 37 * t * t,
+                    (.26f + .54f * Scatter(i + 90)) * Mathf.Pow(Mathf.Sin(Mathf.PI * t), .55f), 1 - t * t, 1.6f * t + i);
+            }
         }
 
         Vector2[] m_comets;

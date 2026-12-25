@@ -461,8 +461,14 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台进入选色");
         yield return CoversScreen(run, "choose", false);
-        int color = run.Row.Choices.Count - 1;
-        yield return PressStar("m_btnTone" + color);
+        // 三种颜色各选一次，停在最后一种。
+        int color = 0;
+        for (; ; color++)
+        {
+            yield return PressStar("m_btnTone" + color);
+            if (color == run.Row.Choices.Count - 1)
+                break;
+        }
         yield return run.Shot("choose", Tones(run).Concat(new[] { "m_btnCrystal", "m_btnStarAction" }).ToArray());
         yield return PressStar("m_btnCrystal");
         yield return WaitFor(() => Exists("m_btnStarSkip"), "点燃后演出可跳过");
@@ -487,6 +493,12 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(run.Session.State.Photos.Last().Choice, Is.EqualTo(run.Choice(color)), "照片记下所选的应援色");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "成片");
         run.Print = SignedImage();
+        // 星棒内靠边的一点，色相是所选的应援色。
+        var photo = (Texture2D)Find("m_rimgPhotograph").GetComponent<RawImage>().texture;
+        ColorUtility.TryParseHtmlString("#" + run.Row.Tones[color], out var tone);
+        Color.RGBToHSV(tone, out float expected, out _, out _);
+        Color.RGBToHSV(photo.GetPixel(590, 1253 - 1030), out float hue, out _, out _);
+        Assert.That(Mathf.Abs(Mathf.DeltaAngle(hue * 360, expected * 360)), Is.LessThan(20), $"照片里的星棒是第 {color} 种颜色");
         if (!run.Full)
             yield break;
         yield return CloseSettlement();

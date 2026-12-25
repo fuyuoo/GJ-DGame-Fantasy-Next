@@ -118,6 +118,7 @@ public sealed partial class OfflineMergeBoardTests
             float sticker = Exists("m_imgDiaryCollected") ? RendererAlpha("m_imgDiaryCollected") : 0;
             Mark("贴纸露出", sticker > 0);
             Mark("贴纸贴好", sticker >= 1);
+            Mark("贴纸闪星", Exists("m_rectFlare"));
             Mark("文字淡入", title > 0);
             Mark("停好", title >= 1);
             Mark("闪光声", PlayingClip(1100283));
@@ -135,7 +136,8 @@ public sealed partial class OfflineMergeBoardTests
         foreach (var (what, expected) in new[]
                  {
                      ("显影", times.Developed), ("盖章开始", times.StampFrom), ("盖好章", times.StampTo), ("扫光", times.SweepFrom),
-                     ("贴纸露出", s_stickerTimes[day - 1]), ("贴纸贴好", s_stickerTimes[day - 1] + .32f), ("文字淡入", times.RestFrom), ("停好", times.RestTo), ("闪光声", times.Glitter), ("领奖声", times.Reward)
+                     ("贴纸露出", s_stickerTimes[day - 1]), ("贴纸贴好", s_stickerTimes[day - 1] + .32f), ("贴纸闪星", s_stickerTimes[day - 1] + .07f),
+                     ("文字淡入", times.RestFrom), ("停好", times.RestTo), ("闪光声", times.Glitter), ("领奖声", times.Reward)
                  })
             Assert.That(first[what], Is.EqualTo(expected).Within(tolerance), $"{at}：{what}的时刻");
         Assert.That(last, Is.EqualTo(times.SweepTo).Within(tolerance), $"{at}：扫光结束的时刻");

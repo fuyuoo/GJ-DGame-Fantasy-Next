@@ -46,6 +46,9 @@ namespace GameLogic
             public int Petals, Dust;
             public float DustTop, DustHeight;
             public int Motes;
+            [Tooltip("彩带的片数和开始飘落的时刻，可以早于这个镜头")]
+            public int Confetti;
+            public float ConfettiAt;
             [Tooltip("主按钮宽度（设计像素）和呼吸时放大的比例")]
             public float ButtonWidth, ButtonPulse;
         }
@@ -104,6 +107,8 @@ namespace GameLogic
             public float ConfettiAt;
             [Tooltip("入册贴纸淡入弹出")]
             public Span Sticker;
+            [Tooltip("贴纸弹出时散开的闪星")]
+            public Span Flare;
             [Tooltip("闪光声和领奖声的时刻")]
             public float GlitterAt, RewardAt;
             [Tooltip("点领取后停留多久才提交领取，0 为立即")]
@@ -111,6 +116,16 @@ namespace GameLogic
             [Tooltip("停留时顶栏淡入、奖励棋子飞进临时奖励仓、画面淡白，时刻从点领取算起")]
             public Span Bar, Fly, White;
             public Color WhiteTone;
+        }
+
+        /// <summary>第 1 天首演的舞台。</summary>
+        [Serializable]
+        public sealed class Concert
+        {
+            [Tooltip("后台看台灯、点亮时散开的星光、舞台频谱条和星尘的数量")]
+            public int Lamps, Burst, Bars, Dust;
+            [Tooltip("合唱时主唱左右轻摇的幅度（设计像素）和快慢（弧度每秒）")]
+            public float Sway, SwaySpeed;
         }
 
         [Header("转场")]
@@ -130,6 +145,10 @@ namespace GameLogic
         [SerializeField] private Vector2 m_flyArc;
         [Tooltip("奖励棋子飞到一半时放大的比例，起飞和落进奖励仓时的大小")]
         [SerializeField] private float m_flySwell, m_flySize, m_landSize;
+        [Tooltip("贴纸弹出时闪星的颗数")]
+        [SerializeField] private int m_sparkles;
+        [Header("首演")]
+        [SerializeField] private Concert m_concert;
         [Header("各镜头")]
         [SerializeField] private Shot m_album;
         [SerializeField] private Shot[] m_shots;
@@ -150,6 +169,8 @@ namespace GameLogic
         public float FlySwell => m_flySwell;
         public float FlySize => m_flySize;
         public float LandSize => m_landSize;
+        public int Sparkles => m_sparkles;
+        public Concert Debut => m_concert;
 
         /// <summary>转场第 <paramref name="t"/> 秒时棋盘截图的不透明度。</summary>
         public float Still(float t) => 1 - Mathf.SmoothStep(0, 1, t / m_stillSeconds);

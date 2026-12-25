@@ -89,6 +89,9 @@ MonoBehaviour:
     Sticker:
       From: 1.1
       To: 1.4200001
+    Flare:
+      From: 1.1700001
+      To: 1.62
     GlitterAt: 0.19
     RewardAt: 1.66
     Stay: 1.11
@@ -138,6 +141,9 @@ MonoBehaviour:
     Sticker:
       From: 0.97
       To: 1.29
+    Flare:
+      From: 1.0400001
+      To: 1.49
     GlitterAt: 0.33
     RewardAt: 1.56
     Stay: 0
@@ -187,6 +193,9 @@ MonoBehaviour:
     Sticker:
       From: 1.04
       To: 1.3599999
+    Flare:
+      From: 1.11
+      To: 1.56
     GlitterAt: 0.19
     RewardAt: 1.54
     Stay: 0.955
@@ -236,6 +245,9 @@ MonoBehaviour:
     Sticker:
       From: 1.14
       To: 1.46
+    Flare:
+      From: 1.21
+      To: 1.66
     GlitterAt: 0.32
     RewardAt: 1.68
     Stay: 1.11
@@ -253,6 +265,14 @@ MonoBehaviour:
   m_flySwell: 0.44
   m_flySize: 136
   m_landSize: 145
+  m_sparkles: 8
+  m_concert:
+    Lamps: 502
+    Burst: 52
+    Bars: 43
+    Dust: 40
+    Sway: 15
+    SwaySpeed: 3
   m_album:
     Template: 0
     Stage: 11
@@ -273,6 +293,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 2400
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   m_shots:
@@ -295,6 +317,8 @@ MonoBehaviour:
     DustTop: 86
     DustHeight: 491
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 1
@@ -309,13 +333,15 @@ MonoBehaviour:
       Curve: 0
     Text:
       From: 0
-      To: 0
+      To: 0.48
     Hold: 0
     Petals: 0
     Dust: 0
     DustTop: 0
     DustHeight: 0
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 723
     ButtonPulse: 0.019
   - Template: 1
@@ -337,8 +363,10 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 0
-    ButtonWidth: 0
-    ButtonPulse: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 723
+    ButtonPulse: 0.019
   - Template: 1
     Stage: 6
     In:
@@ -358,6 +386,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 1
@@ -375,10 +405,12 @@ MonoBehaviour:
       To: 0
     Hold: 0
     Petals: 0
-    Dust: 0
-    DustTop: 0
-    DustHeight: 0
+    Dust: 18
+    DustTop: 1100
+    DustHeight: 1260
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 1
@@ -396,10 +428,12 @@ MonoBehaviour:
       To: 0
     Hold: 0
     Petals: 0
-    Dust: 0
-    DustTop: 0
-    DustHeight: 0
+    Dust: 32
+    DustTop: 977
+    DustHeight: 1360
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 1
@@ -421,6 +455,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 0
+    Confetti: 161
+    ConfettiAt: -0.12
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 1
@@ -435,13 +471,15 @@ MonoBehaviour:
       Curve: 0
     Text:
       From: 0
-      To: 0
+      To: 0.61
     Hold: 0.21
     Petals: 0
-    Dust: 0
+    Dust: 19
     DustTop: 0
-    DustHeight: 0
+    DustHeight: 1540
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 661
     ButtonPulse: 0.016
   - Template: 1
@@ -463,6 +501,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 2400
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 701
     ButtonPulse: 0.014
   - Template: 2
@@ -484,6 +524,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 2
@@ -505,6 +547,8 @@ MonoBehaviour:
     DustTop: 65
     DustHeight: 2042
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 2
@@ -526,6 +570,8 @@ MonoBehaviour:
     DustTop: 65
     DustHeight: 2042
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 2
@@ -547,6 +593,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 706
     ButtonPulse: 0.017
   - Template: 2
@@ -568,6 +616,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 2
@@ -589,6 +639,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 2
@@ -610,6 +662,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 2200
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 711
     ButtonPulse: 0.012
   - Template: 3
@@ -631,6 +685,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 3
@@ -652,6 +708,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 657
     ButtonPulse: 0.015
   - Template: 3
@@ -673,6 +731,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 684
     ButtonPulse: 0.013
   - Template: 3
@@ -694,6 +754,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 3
@@ -715,6 +777,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 2350
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 653
     ButtonPulse: 0.016
   - Template: 3
@@ -736,6 +800,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 2300
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 717
     ButtonPulse: 0.014
   - Template: 4
@@ -757,6 +823,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 2210
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 4
@@ -778,6 +846,8 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 0
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 735
     ButtonPulse: 0.011
   - Template: 4
@@ -799,6 +869,8 @@ MonoBehaviour:
     DustTop: 60
     DustHeight: 1840
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 670
     ButtonPulse: 0.014
   - Template: 4
@@ -820,6 +892,8 @@ MonoBehaviour:
     DustTop: 60
     DustHeight: 1840
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
   - Template: 4
@@ -841,6 +915,8 @@ MonoBehaviour:
     DustTop: 90
     DustHeight: 2300
     Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 745
     ButtonPulse: 0.013
   - Template: 4
@@ -862,5 +938,7 @@ MonoBehaviour:
     DustTop: 0
     DustHeight: 2400
     Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
     ButtonWidth: 699
     ButtonPulse: 0.013

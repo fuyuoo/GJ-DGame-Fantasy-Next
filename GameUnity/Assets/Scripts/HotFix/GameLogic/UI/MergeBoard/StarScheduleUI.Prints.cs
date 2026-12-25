@@ -32,7 +32,7 @@ namespace GameLogic
 
         const int LINK_SIZE = 44;
 
-        StarLights m_shine, m_cometGlow, m_cometSpark;
+        StarLights m_shine, m_flare, m_cometGlow, m_cometSpark;
         CanvasGroup m_actionFade, m_altFade;
         // 点下领取时镜头已经走过的秒数，没有在停留时为负。
         float m_stayAt = -1;
@@ -66,6 +66,7 @@ namespace GameLogic
                 return layer;
             }
             m_shine = Layer(m_rectSweep);
+            m_flare = Layer(m_rectFlare);
             m_cometGlow = Layer(m_rectClaimGlow);
             m_cometSpark = Layer(m_rectClaimSpark);
             m_actionFade = m_btnStarAction.gameObject.AddComponent<CanvasGroup>();
@@ -77,8 +78,10 @@ namespace GameLogic
         {
             m_stayAt = -1;
             m_audience.Settling = null;
+            m_audience.Alt = null;
             m_goClaim.SetActive(false);
             m_rectSweep.gameObject.SetActive(false);
+            m_rectFlare.gameObject.SetActive(false);
             m_actionFade.alpha = m_altFade.alpha = 1;
             m_btnStarAlt.interactable = true;
             m_textSceneLine.GetComponent<Outline>().enabled = true;
@@ -178,6 +181,9 @@ namespace GameLogic
             float sticker = m_photo != null ? motion.Sticker.Linear(t) : 0;
             m_imgDiaryCollected.gameObject.SetActive(sticker > 0);
             if (sticker > 0) DrawSticker(StarShowSettings.Overshoot(sticker), sticker);
+            float flare = motion.Flare.Linear(t);
+            m_rectFlare.gameObject.SetActive(flare is > 0 and < 1);
+            m_flare.Flare(flare, m_show.Sparkles);
             m_goClaim.SetActive(Staying);
             if (Staying) DrawStay(motion, stay, away);
         }
