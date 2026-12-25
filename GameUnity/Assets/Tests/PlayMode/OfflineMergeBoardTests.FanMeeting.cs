@@ -206,17 +206,17 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnShutter");
     }
 
-    /// <summary>第 5 天的 GM 离线棋盘，已跳过递卡停在签名页。</summary>
-    private static IEnumerator OnSignPage(System.Func<IMergeBoardSession, IEnumerator> steps)
+    /// <summary>签名日的 GM 离线棋盘，已跳过开头的演出停在签名页；默认第 5 天。</summary>
+    private static IEnumerator OnSignPage(System.Func<IMergeBoardSession, IEnumerator> steps, int day = 5)
     {
         yield return LoadLogin();
-        yield return OnStarBoard(null, session => FastForwardTo(session, 5, ForwardStop.AllOrders), Sign);
+        yield return OnStarBoard(null, session => FastForwardTo(session, day, ForwardStop.AllOrders), Sign);
 
         IEnumerator Sign(IMergeBoardSession session)
         {
             yield return PressStar("m_btnStarEntry");
             yield return PressStar("m_btnStarSkip");
-            yield return WaitFor(() => Exists("m_rectSigning"), "跳过到纪念卡");
+            yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名页");
             yield return null;
             yield return steps(session);
         }
