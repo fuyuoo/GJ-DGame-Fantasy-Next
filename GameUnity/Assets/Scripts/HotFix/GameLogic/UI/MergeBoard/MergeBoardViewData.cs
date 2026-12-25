@@ -322,7 +322,7 @@ namespace GameLogic
         /// （<see cref="IMergeStageRun.ReleaseOrder"/>）先标 <see cref="BecameDeliverable"/>，结束后重新排序时才标这一项。
         /// </summary>
         public bool ComesForward;
-        /// <summary>整段表现途中放行凑齐，整段还没结束：订单栏让这张卡停在聚焦的样子，亮起时不抖、交付按钮不跳。</summary>
+        /// <summary>整段表现正在给它补件，或途中放行凑齐、整段还没结束：订单栏让这张卡停在聚焦的样子，亮起时不抖、交付按钮不跳。</summary>
         public bool Focused;
         /// <summary>
         /// 交付刚被本地接受：这张卡在这次重算里第一次锁定（完成动画排队或在播），只在这一次重算为真，订单栏据此让顾客角色从头再笑一次。

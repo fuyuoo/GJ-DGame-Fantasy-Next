@@ -42,6 +42,8 @@ namespace GameLogic
         // 显示参数要不要应援星标，和星星是不是已经从这张卡飞走。
         private bool m_assistStar, m_starLaunched;
         private ParticleSystem[] m_readyParticles;
+        // 这次可交付播过光效。
+        private bool m_lit;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
         private RoleState m_roleState;
@@ -116,6 +118,10 @@ namespace GameLogic
             button.gameObject.SetActive(deliverable);
             if (!deliverable)
             {
+                // 还没到位的抖动和微笑也停下，不落到正在交付的卡上。
+                DOTween.Kill(m_rectCard);
+                m_rectCard.localScale = Vector3.one;
+                m_lit = false;
                 StopDeliverableEffects();
                 // 失去可交付（含交付锁定）：凑齐的微笑停下回待机；交付锁定时订单栏随后让角色再笑一次。
                 StopRoleFeedback();
@@ -145,18 +151,28 @@ namespace GameLogic
         /// <summary>整段表现途中亮起：只播光效，卡片在聚焦，不抖。</summary>
         public void PlayReadyLight()
         {
+            m_lit = true;
             StopDeliverableEffects();
             // 粒子启用时自己起播。
             m_goOrderReadyGlow.SetActive(true);
             m_goOrderReadyBurst.SetActive(true);
         }
 
-        /// <summary>途中亮起的卡在整段结束后滑到前面：<paramref name="delay"/> 秒后到位，抖一下，角色再笑一次，不重播光效。</summary>
+        /// <summary>
+        /// 途中亮起的卡在整段结束后滑到前面：角色先回待机，<paramref name="delay"/> 秒后到位，抖一下、再笑一次；
+        /// 亮起时没露出来、没播过光效的这时补播。
+        /// </summary>
         public void PlayCameForward(float delay)
         {
             DOTween.Kill(m_rectCard);
             Shake(delay);
-            DOVirtual.DelayedCall(delay, PlayRoleFeedback, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
+            StopRoleFeedback();
+            DOVirtual.DelayedCall(delay, () =>
+            {
+                if (!m_lit)
+                    PlayReadyLight();
+                PlayRoleFeedback();
+            }, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
         }
 
         private void Shake(float delay)

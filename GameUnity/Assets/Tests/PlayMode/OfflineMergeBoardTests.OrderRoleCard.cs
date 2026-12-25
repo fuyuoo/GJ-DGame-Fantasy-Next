@@ -320,6 +320,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForVisibleOrderRoles("开局");
         yield return CloseBoard();
+        using var fallbacks = new RoleFallbacks();
         var baseline = OrderRoleRefs();
         foreach (var (what, interrupt) in Interruptions(session).Append(("关页", null)))
         {
@@ -328,15 +329,15 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => Exists("MergeOrder0"), $"{what}：订单卡建好");
             // 资源两三帧就到，之后在读骨骼数据。
             yield return WatchOrderRoles(session, what, 4);
+            Assert.That(OrderCards().Any(card => OrderCardVisible(card.gameObject) && CardRole(card.gameObject) == null), Is.True, $"{what}：还有角色没读完");
             if (interrupt != null)
             {
                 interrupt();
                 yield return WatchOrderRoles(session, what);
             }
             yield return CloseBoard();
-            yield return WaitRealtime(1);
+            yield return WaitFor(() => baseline.Keys.Sum(SkeletonDataRefs) == baseline.Values.Sum(), $"{what}：引用都归还");
             Assert.That(SceneOrderRoles(), Is.Empty, $"{what}：关页后没有角色");
-            AssertOrderRoleRefs(baseline, 0, $"{what}：引用都归还");
         }
 
         GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -348,6 +349,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WatchOrderRoles(session, "换天");
         yield return WaitForIdle();
         yield return AssertNewDayRoles(session, "换天后");
+        Assert.That(fallbacks.Count, Is.Zero, "都在工作线程解析，没有退回主线程");
 
         static IEnumerator CloseBoard()
         {

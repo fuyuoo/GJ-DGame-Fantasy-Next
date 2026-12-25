@@ -312,6 +312,7 @@ internal static class StageCases
             var view = board.View;
             var stage = UseButterfly(board, 1);
             AssertOrders(board, $"{what}：放行前", (ready, 1, true), (target, 0, false), (same, 0, false));
+            Focuses(target);
 
             stage.Run.ReleaseOrder(target, piece);
             AssertOrders(board, $"{what}：放行一件", (ready, 1, true), (target, 1, false), (same, 0, false));
@@ -322,7 +323,7 @@ internal static class StageCases
                 AssertOrders(board, $"{what}：放行两件", (ready, 1, true), (target, 2, true), (same, 0, false));
                 Check.Sequence([target], view.BecameDeliverable, $"{what}：凑齐时播一次反馈");
                 Check.Sequence([], view.ComesForward, $"{what}：订单栏不滑回最前");
-                Check.Sequence([target], view.Data.Orders.Where(order => order.Focused).Select(order => order.OrderId), $"{what}：途中亮起的停在聚焦的样子");
+                Focuses(target);
                 stage.Run.ReleaseOrder(target, piece);
                 stage.Run.ReleaseOrder(999, piece);
                 board.Logic.Refresh();
@@ -340,13 +341,16 @@ internal static class StageCases
             if (what == "关页")
                 continue;
             board.Logic.Refresh();
-            Check.True(view.Data.Orders.All(order => !order.Focused), $"{what}：结束后不再聚焦");
+            Focuses();
             AssertOrders(board, $"{what}：结束后重算并排序", (target, 2, true), (same, 2, true), (ready, 1, true));
             Check.Sequence(what == "正常结束" ? [target, same] : releases == 2 ? [target] : [], view.BecameDeliverable,
                 $"{what}：放行时播过的不重播，跳到终态不补播");
             Check.Sequence(what == "正常结束" ? [target, same] : [], view.ComesForward, $"{what}：重新排序时才滑回最前，跳到终态不滑");
             board.Logic.DeliverOrder(0);
             Check.Equal(MergeCommand.DeliverOrder(target), board.Session.Submitted[^1].Command, $"{what}：解锁后能交付");
+
+            void Focuses(params int[] orders) =>
+                Check.Sequence(orders, view.Data.Orders.Where(order => order.Focused).Select(order => order.OrderId), $"{what}：聚焦的订单");
         }
     }
 
@@ -380,6 +384,7 @@ internal static class StageCases
         var board = Day("82N 2N 3N", new(keeper, [new(piece, 1)], []), new(target, [new(piece, 1)], []));
         var stage = UseButterfly(board, 0);
         AssertOrders(board, "放行前", (keeper, 1, true), (target, 1, true));
+        Check.Sequence([target], board.View.Data.Orders.Where(order => order.Focused).Select(order => order.OrderId), "使用前已可交付的目标也聚焦");
         stage.Run.ReleaseOrder(target, piece);
         AssertOrders(board, "放行后", (keeper, 1, true), (target, 2, true));
         stage.Run.Complete();

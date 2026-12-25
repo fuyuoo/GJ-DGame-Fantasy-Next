@@ -449,6 +449,8 @@ namespace GameLogic
             bool scrollToFront = false;
             // 这次重算里刚变为可交付或交付刚被接受的卡：排位定下后，本次自动排位途中进入视口的让角色笑一次。
             var smiles = new List<Card>();
+            // 整段表现途中亮起、现在才排到前面的卡。
+            var forward = new List<Card>();
             foreach (var order in data.Orders)
             {
                 shown.Add(order.OrderId);
@@ -471,13 +473,13 @@ namespace GameLogic
                         .SetLink(card.Body.gameObject);
                 }
                 // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。整段表现途中亮起的不抖，
-                // 没露出来的连光效也不播；它们等整段结束、滑到前面再抖一下、笑一次（策划版 prepareOrders）。
+                // 没露出来的连光效也不播；它们等整段结束、滑到前面再抖一下、笑一次，没播过光效的补上（策划版 prepareOrders）。
                 if (became && !order.Focused)
                     card.Widget.PlayBecameDeliverable();
                 else if (became && InView(card, m_content.anchoredPosition.x))
                     card.Widget.PlayReadyLight();
                 else if (fresh && order.ComesForward)
-                    card.Widget.PlayCameForward(SHIFT_SECONDS);
+                    forward.Add(card);
                 if (became || (fresh && order.DeliveryAccepted))
                     smiles.Add(card);
                 x += CARD_WIDTH + GAP;
@@ -510,6 +512,11 @@ namespace GameLogic
             {
                 if (InView(card, contentTarget))
                     card.Widget.PlayRoleFeedback();
+            }
+            foreach (var card in forward)
+            {
+                if (InView(card, contentTarget))
+                    card.Widget.PlayCameForward(SHIFT_SECONDS);
             }
         }
 

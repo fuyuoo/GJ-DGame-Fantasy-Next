@@ -75,7 +75,9 @@ public sealed partial class OfflineMergeBoardTests
         var notes = new[] { (0f, G.R(51000871, 3)), (1.22f, G.R(51000875, 3)), (3.13f, G.R(51000879, G.R(51000880), 3)) };
 
         float start = Time.time;
-        bool nearGlowed = false;
+        var nearLight = new LightWatch(near);
+        var farLight = new LightWatch(far);
+        var nearRole = new RoleWatch(near, RoleOf(BUTTERFLY_NEAR));
         while (!board.Idle)
         {
             float age = Time.time - start;
@@ -99,8 +101,9 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(count, Is.EqualTo("2/2"), $"{when}：两颗都到");
             Lights(near, stars[2]);
             Lights(far, stars[0]);
-            nearGlowed |= Glows(near);
-            Assert.That(Glows(far), Is.False, $"{when}：没露出来的卡不播光效");
+            nearLight.Look();
+            farLight.Look();
+            Assert.That(farLight.Count, Is.Zero, $"{when}：没露出来的卡不播光效");
             foreach (var (from, text) in notes.Reverse())
             {
                 if (!Before(from) && !After(from))
@@ -126,34 +129,87 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(Find(card, "m_rectCard").transform.localScale, Is.EqualTo(Vector3.one), $"{when}：{card.name} 不放大");
             }
         }
-        Assert.That(nearGlowed, Is.True, "露出来的卡亮起时播光效");
+        Assert.That(nearLight.Count, Is.EqualTo(1), "露出来的卡亮起时播一次光效");
+        Assert.That(nearRole.Count, Is.EqualTo(1), "露出来的卡亮起时笑一次");
         Assert.That(Exists("m_textGuideNote"), Is.False, "信息栏恢复");
 
-        // 滑到最前之后才抖。
+        // 滑到最前之后才抖、才笑，没播过光效的才补上。
         var scroll = Find("m_rectOrderScroll").GetComponent<ScrollRect>();
         var shaken = new HashSet<GameObject>();
-        var smiled = new HashSet<GameObject>();
-        int glowing = Glows(near) ? 1 : 0;
-        for (float end = Time.time + 6; (shaken.Count < 2 || smiled.Count < 2) && Time.time < end;)
+        bool farSmiled = false;
+        for (float end = Time.time + 2; Time.time < end || !farSmiled && Time.time < end + 5;)
         {
+            nearLight.Look();
+            farLight.Look();
+            bool arrived = Mathf.Abs(scroll.content.anchoredPosition.x) <= 1;
             foreach (var card in new[] { near, far })
             {
                 if (Find(card, "m_rectCard").transform.localScale.y > 1.05f && shaken.Add(card))
-                    Assert.That(scroll.content.anchoredPosition.x, Is.EqualTo(0).Within(1f), $"{card.name} 滑到位后才抖");
-                var role = CardRole(card);
-                if (role != null && !OrderRoleTrack(role).Loop)
-                    smiled.Add(card);
-                Assert.That(Glows(card) && (card == far || glowing == 0), Is.False, $"{card.name} 不重播光效");
+                    Assert.That(arrived, Is.True, $"{card.name} 滑到位后才抖");
             }
+            if (nearRole.Count > 1 || farLight.Count > 0)
+                Assert.That(arrived, Is.True, "滑到位后才笑、才补光效");
+            // 屏幕外的那张这时才加载角色，加载完就笑。
+            var role = CardRole(far);
+            farSmiled |= role != null && OrderRoleTrack(role).Animation.Name == RoleOf(BUTTERFLY_FAR).FeedbackAnimation;
             yield return null;
         }
         Assert.That(shaken, Is.EquivalentTo(new[] { near, far }), "途中亮起的卡都抖一下");
-        Assert.That(smiled, Is.EquivalentTo(new[] { near, far }), "角色都再笑一次");
+        Assert.That(nearRole.Count == 2 && farSmiled, Is.True, "角色都再笑一次");
+        Assert.That((nearLight.Count, farLight.Count), Is.EqualTo((1, 1)), "没播过光效的补一次，播过的不重播");
         yield return WaitForIdle();
         AssertOrderBar(session);
+    }
 
-        static bool Glows(GameObject card) => Find(card, "m_goOrderReadyGlow").activeSelf ||
-                                              Find(card, "m_goOrderReadyBurst").activeSelf;
+    /// <summary>数一张订单卡的可交付光效从头播了几次：每帧看粒子的播放时间，刚露出来或往回跳就是重新起播。</summary>
+    private sealed class LightWatch
+    {
+        private readonly ParticleSystem m_glow;
+        private float m_time = float.PositiveInfinity;
+
+        public LightWatch(GameObject card) => m_glow = Find(card, "m_goOrderReadyGlow").GetComponentInChildren<ParticleSystem>(true);
+
+        public int Count { get; private set; }
+
+        public void Look()
+        {
+            float time = m_glow.gameObject.activeInHierarchy ? m_glow.time : float.PositiveInfinity;
+            if (time < m_time)
+                Count++;
+            m_time = time;
+        }
+    }
+
+    /// <summary>
+    /// 途中亮起的卡刚滑回最前就点交付：抖动、微笑和补播的光效都不落到正在交付的卡上，照常交付。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ToolPlayDeliversRightAfterTheShow()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return OnToolSampleBoard("butterfly-deliver", ButterflyOrderRules, (session, _) => Deliver(session));
+        }
+
+        static IEnumerator Deliver(IMergeBoardSession session)
+        {
+            var board = IntroBoard();
+            var far = Find("MergeOrder3");
+            var light = new LightWatch(far);
+            Submit(session, MergeCommand.UseButterfly(MergeToolSampleData.Source, MergeToolSampleData.Target), "双蝶");
+            yield return WaitFor(() => board.Idle, "播完解锁", 10);
+            Submit(session, MergeCommand.DeliverOrder(BUTTERFLY_FAR), "交付");
+            while (Exists("MergeOrder3"))
+            {
+                light.Look();
+                Assert.That(light.Count, Is.Zero, "不补光效");
+                yield return null;
+            }
+            yield return WaitForIdle();
+        }
     }
 
     // 道具表现在这一格画的棋子，没有为空。

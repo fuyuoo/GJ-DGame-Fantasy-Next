@@ -96,10 +96,10 @@ namespace GameLogic
             {
                 await parsing.Task;
             }
-            else if (!asset.IsLoaded && asset.skeletonJSON != null && asset.skeletonDataModifiers.Count == 0 &&
-                     !asset.blendModeMaterials.RequiresBlendModeMaterials)
+            else if (!asset.IsLoaded && asset.skeletonJSON != null && !asset.skeletonJSON.name.ToLower().Contains(".skel") &&
+                     asset.skeletonDataModifiers.Count == 0 && !asset.blendModeMaterials.RequiresBlendModeMaterials)
             {
-                // 改骨骼数据的附加资源和混合材质只在 Spine 自己的加载里处理，用到的照旧在主线程加载。
+                // 二进制骨骼、改骨骼数据的附加资源和混合材质只在 Spine 自己的加载里处理，用到的照旧在主线程加载。
                 s_parsing[asset] = parsing = new UniTaskCompletionSource();
                 try
                 {

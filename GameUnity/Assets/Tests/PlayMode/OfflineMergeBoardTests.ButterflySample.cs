@@ -123,10 +123,17 @@ public sealed partial class OfflineMergeBoardTests
         AssertButterflyUnfocused(what);
         AssertNothingFloats(what);
         Assert.That(Exists("m_textGuideNote"), Is.False, $"{what}：信息栏恢复");
+        for (float end = Time.time + 1; Time.time < end;)
+        {
+            foreach (var card in ButterflyCards())
+            {
+                Assert.That(Find(card, "m_rectCard").transform.localScale, Is.EqualTo(Vector3.one), $"{what}：{card.name} 不补抖");
+                Assert.That(Find(card, "m_goOrderReadyGlow").activeSelf, Is.False, $"{what}：{card.name} 不补光效");
+            }
+            yield return null;
+        }
         yield return WaitFor(() => !WindSounds().Any(), $"{what}：短促的声音放完", 2);
         AssertNoWindLeft(what);
-        Assert.That(ButterflyCards().Select(card => Find(card, "m_rectCard").transform.localScale), Has.All.EqualTo(Vector3.one),
-            $"{what}：途中亮起的卡不补抖");
 
         // 还有一张订单没补齐，再放一只，单独用掉。
         Submit(session, MergeCommand.GmPutPiece(MergeToolSampleData.Source, MergeToolSampleData.Butterfly, 0), "再放一只");

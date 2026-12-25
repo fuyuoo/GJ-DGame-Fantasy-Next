@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using DGame;
+using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
 using NUnit.Framework;
@@ -121,6 +122,37 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.LocalizationModule.SetLanguage(language);
             GameModule.UIModule.CloseWindow<MainLoginUI>();
             GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+        }
+    }
+
+    /// <summary>离线棋盘的 GM 面板上，直接执行的摆棋和加星快捷项逐个点一次：盘上多出那件棋子、应援星增加，随后面板关闭。</summary>
+    [UnityTest]
+    public IEnumerator QuickGmPutsToolsAndAddsStars() => Run(QuickGmSteps());
+
+    private static IEnumerator QuickGmSteps()
+    {
+        yield return LoadLogin();
+        var rows = TbGmConfig.DataList.Where(row => row.ExecuteDirectly && row.GmOrder is "merge_put" or "merge_assist").ToArray();
+        // 应援解锁的那天才能加星。
+        yield return AssistScreen(null, default, (session, _) => Click(session), session =>
+        {
+            FastForwardTo(session, session.Rules.Assist.UnlockDay, ForwardStop.DayStart);
+            LeaveEmpty(session, rows.Length);
+        });
+
+        IEnumerator Click(IMergeBoardSession session)
+        {
+            foreach (var row in rows)
+            {
+                bool put = row.GmOrder == "merge_put";
+                int Count() => put ? session.State.Cells.Count(piece => piece == row.OrderID) : session.State.AssistStars;
+                int before = Count();
+                yield return RunQuickGm(row.GmDesc);
+                // 加星加满为止。
+                Assert.That(Count(), Is.EqualTo(put ? before + 1 : Mathf.Min(before + row.OrderID, session.Rules.Assist.FirstTarget)), row.GmDesc);
+                yield return WaitForIdle();
+                AssertBoard(session.State);
+            }
         }
     }
 

@@ -23,8 +23,8 @@ public sealed partial class OfflineMergeBoardTests
     private const int TOOL_SAMPLE_FPS = 60;
     private const int MAGNET_FILLER = 301;
 
-    // 起播前后各留半秒静止画面，与策划版的录法相同。
-    private const float TOOL_SAMPLE_PAUSE = 0.5f;
+    // 起播前留半秒静止画面，播完后多录一段，看得到订单栏滑回最前后的反馈；与策划版的录法相同。
+    private const float TOOL_SAMPLE_PAUSE = 0.5f, TOOL_SAMPLE_TAIL = 2.5f;
 
     /// <summary>
     /// 规则在样片局面上算出的卷入与产物就是策划版取样的那一份；播完后整盘解锁，表现节点全部收起、没有残留粒子，棋盘停在最终状态。
@@ -273,11 +273,11 @@ public sealed partial class OfflineMergeBoardTests
                 var bytes = samples.Reinterpret<byte>(sizeof(float)).ToArray();
                 sound.Write(bytes, 0, bytes.Length);
             };
-            yield return Still();
+            yield return Still(TOOL_SAMPLE_PAUSE);
             Debug.Log($"[ToolSample] 起播前已录 {number} 帧");
             File.WriteAllText(folder + ".start", number.ToString());
             yield return PlayToolSample(session, use, null);
-            yield return Still();
+            yield return Still(TOOL_SAMPLE_TAIL);
             host.OnFrame = null;
             File.WriteAllText(folder + ".audio", $"{AudioSettings.outputSampleRate} {channels}");
         }
@@ -289,9 +289,9 @@ public sealed partial class OfflineMergeBoardTests
             Object.Destroy(pixels);
         }
 
-        static IEnumerator Still()
+        static IEnumerator Still(float seconds)
         {
-            for (int i = 0; i < TOOL_SAMPLE_PAUSE * TOOL_SAMPLE_FPS; i++)
+            for (int i = 0; i < seconds * TOOL_SAMPLE_FPS; i++)
                 yield return null;
         }
     }

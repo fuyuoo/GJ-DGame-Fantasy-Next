@@ -256,15 +256,35 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 骨骼数据还没读过时，两个实例同时要同一个角色都能显示、各持一份引用；读到一半清空的不留节点、不占引用，
-    /// 早清晚清都一样，接着再要一次照常显示。
+    /// 骨骼数据还没读过时，两个实例同时要同一个角色都能显示、共用一份骨骼数据、各持一份引用；读到一半清空的不留节点、不占引用，
+    /// 早清晚清都一样，接着再要一次照常显示。平时在工作线程解析，那里出错时退回主线程。
     /// </summary>
     [UnityTest]
-    public IEnumerator OrderRoleAssetReadsOnceForSeveralCards() => Run(OrderRoleAssetReadsOnceForSeveralCardsSteps());
+    public IEnumerator OrderRoleAssetSharesTheDataBeingRead() => Run(OrderRoleAssetSharesTheDataBeingReadSteps());
 
-    private static IEnumerator OrderRoleAssetReadsOnceForSeveralCardsSteps()
+    /// <summary>数订单角色的骨骼数据退回主线程解析的次数（看警告）；看到时先调 <see cref="Seen"/>，这时还没开始在主线程解析。</summary>
+    private sealed class RoleFallbacks : IDisposable
+    {
+        public int Count { get; private set; }
+        public Action Seen { get; set; }
+
+        public RoleFallbacks() => Application.logMessageReceived += OnLog;
+
+        public void Dispose() => Application.logMessageReceived -= OnLog;
+
+        private void OnLog(string message, string stack, LogType type)
+        {
+            if (type != LogType.Warning || !message.Contains("在工作线程解析失败"))
+                return;
+            Count++;
+            Seen?.Invoke();
+        }
+    }
+
+    private static IEnumerator OrderRoleAssetSharesTheDataBeingReadSteps()
     {
         yield return LoadLogin();
+        using var fallbacks = new RoleFallbacks();
         var role = TbMergeOrderRoleConfig.DataMap[1];
         int baseline = SkeletonDataRefs(role.SkeletonData);
         var stage = OrderRoleStage(2);
@@ -294,32 +314,25 @@ public sealed partial class OfflineMergeBoardTests
             yield return spines[0].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
             Assert.That(spines[0].Graphic.SkeletonData, Is.SameAs(spines[1].Graphic.SkeletonData), "共用一份骨骼数据");
 
-            // 工作线程这条路出错（图集列表里有空项）：打警告、退回主线程，角色照样出来。看到警告时换回好的图集列表，主线程才读得出来。
+            Assert.That(fallbacks.Count, Is.Zero, "都在工作线程解析，没有退回主线程");
+
+            // 文本读不出来时工作线程会失败：打警告、退回主线程，角色照样出来。看到警告就换回好的文本，主线程才读得出来。
             foreach (var spine in spines)
                 spine.Clear();
             yield return null;
             asset.Clear();
-            var atlases = asset.atlasAssets;
-            asset.atlasAssets = atlases.Append(null).ToArray();
-            bool warned = false;
-            void OnLog(string message, string stack, LogType type)
-            {
-                if (type != LogType.Warning || !message.Contains($"{role.SkeletonData} 在工作线程解析失败"))
-                    return;
-                warned = true;
-                asset.atlasAssets = atlases;
-            }
-            Application.logMessageReceived += OnLog;
+            var json = asset.skeletonJSON;
+            asset.skeletonJSON = new TextAsset("{\"bones\":[");
+            fallbacks.Seen = () => asset.skeletonJSON = json;
             try
             {
                 yield return spines[0].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
             }
             finally
             {
-                Application.logMessageReceived -= OnLog;
-                asset.atlasAssets = atlases;
+                asset.skeletonJSON = json;
             }
-            Assert.That(warned, Is.True, "解析失败时打警告");
+            Assert.That(fallbacks.Count, Is.EqualTo(1), "解析失败时打一次警告");
             Assert.That(spines[0].Graphic.IsValid, Is.True, "解析失败时角色照样显示");
             Assert.That(OrderRoleTrack(spines[0].Graphic).Animation.Name, Is.EqualTo(role.IdleAnimation), "照样待机");
         }
