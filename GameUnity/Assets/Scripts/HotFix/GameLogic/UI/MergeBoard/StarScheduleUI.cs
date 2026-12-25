@@ -29,8 +29,6 @@ namespace GameLogic
 
         // 通用文字不随日程或镜头变化；随日程或镜头变化的文字在明星日程表与日程镜头表。
         private const int TEXT_SKIP = 51000604;
-        private const int TEXT_PREV = 51000625;
-        private const int TEXT_NEXT = 51000626;
         internal const int TEXT_ALBUM = 51000613;
         private const int TEXT_BACK_TO_BOARD = 51000614;
         private const int TEXT_SYNCING = 51000616;
@@ -41,8 +39,8 @@ namespace GameLogic
         internal const int TEXT_DAY = 51000635;
         internal const int TEXT_BACK_TO_ALBUM = 51000636;
         private const int TEXT_BACK_TO_RESULT = 51000640;
-        private const int TEXT_PREVIEW = 51000641;
         private const int SOUND_CHIME = 1100221;
+        private const int SOUND_PAGE = 1100399;
 
         readonly MergeIconCache m_assets = new();
         StarScheduleData m_data;
@@ -106,12 +104,9 @@ namespace GameLogic
             foreach (var label in gameObject.GetComponentsInChildren<Text>(true)) StarFont.Size(label, label.resizeTextMaxSize);
             InitializeTitles();
             InitializeCard();
-            InitializeSlots();
             FitViewport();
             m_textStarExit.text = "×";
             m_textStarSkip.text = G.R(TEXT_SKIP);
-            m_textStarPrev.text = G.R(TEXT_PREV);
-            m_textStarNext.text = G.R(TEXT_NEXT);
             m_day = Session.State.Day;
             int last = Session.State.Photos.Count - 1;
             if (m_data.Album)
@@ -119,7 +114,7 @@ namespace GameLogic
                 if (MergeGame.HasPendingPhoto(Session.State)) last--;
                 if (last < 0) { Close(); return; }
                 Load(Session.Rules.Schedules[Session.State.Photos[last].Day].Id);
-                Grid((Session.State.Photos[last].Day - 1) / PageSize);
+                Grid(true);
                 return;
             }
             if (!MergeGame.SchedulePrepared(Session.Rules, Session.State)) { Close(); return; }
@@ -159,6 +154,7 @@ namespace GameLogic
             m_imgStarCover.rectTransform.sizeDelta = new Vector2(1080, 2400) * Mathf.Max(m_windowSize.x / 1080f, m_windowSize.y / 2400f);
             m_imgStarFlash.rectTransform.sizeDelta = m_viewSize;
             m_rig.rectTransform.sizeDelta = m_audience.rectTransform.sizeDelta = m_viewSize;
+            m_album?.Fit(m_viewSize, scale);
         }
 
         // 角色对话和全屏背景在运镜中也要盖住最远的屏边。保留原比例，不拉伸人物。
@@ -279,16 +275,19 @@ namespace GameLogic
             var shot = m_current = Shot(stage);
             bool grid = view == StarView.Grid, album = view == StarView.Album;
             bool camera = stage == Stage.Camera, print = stage == Stage.Result;
-            m_goStarGrid.SetActive(grid);
-            // 演出和结算没有返回按钮，相册页面有；素材缺失、进行不下去时由 MissingArt 露出来。
-            m_btnStarExit.gameObject.SetActive(view != StarView.Show);
+            // 相册页面有自己的背景，盖住演出画面，下面的不用再画。
+            m_rectAlbumPage.gameObject.SetActive(grid || album);
+            m_imgScene.gameObject.SetActive(view == StarView.Show);
+            m_audience.gameObject.SetActive(view == StarView.Show);
+            // 演出、结算和相册都没有返回按钮；素材缺失、进行不下去时由 MissingArt 露出来。
+            m_btnStarExit.gameObject.SetActive(false);
             // 第 1 天的配乐等转场演完再起，见 EndCrossing。
             // 它的取景和结算没有配乐；结算那一行填的是棋盘大厅曲，相册页面照放。
             if (IsConcert && view == StarView.Show && (camera || print)) StopMusic();
             else if (m_lead == 0) Music(shot.Music);
             m_syncing = false;
             if (OwnsFrame) StopOverlays();
-            if (!sounded) Sound(grid ? 1100062 : album ? SOUND_POP : stage switch
+            if (!sounded) Sound(album ? SOUND_PAGE : stage switch
             {
                 // 登台、合唱和咖啡馆片名的声音不在镜头开头，见 DrawConcert、DrawPicnic。
                 Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live or Stage.Cafe => 0,
@@ -324,13 +323,13 @@ namespace GameLogic
                 IsFanMeeting ? stage == Stage.Welcome : IsEncore ? stage is Stage.SideStage or Stage.LightUp : !wings && !print));
             if (m_imgCast.gameObject.activeSelf)
                 m_imgCast.sprite = m_assets.Get(backstage ? Shot(Stage.Huddle).Image : shot.Image);
-            if (m_imgScene.sprite == null || m_imgCast.gameObject.activeSelf && m_imgCast.sprite == null)
+            if (view == StarView.Show && m_imgScene.sprite == null || m_imgCast.gameObject.activeSelf && m_imgCast.sprite == null)
             {
                 MissingArt();
                 return;
             }
             // 镜头表的文字先铺上，各模板再改位置、样式或换成日程表的文字。
-            m_textSceneTitle.text = album ? G.R(TEXT_ALBUM) : settling ? G.R(m_row.SuccessTextId) :
+            m_textSceneTitle.text = settling ? G.R(m_row.SuccessTextId) :
                 stage == Stage.Intro ? G.R(m_row.TitleTextId) : ShotText(shot.TitleTextId);
             m_textSceneCaption.text = ShotText(shot.CaptionTextId);
             m_textSceneCaption.color = StarLights.Rgb(0xfff5e3);
@@ -345,13 +344,11 @@ namespace GameLogic
             m_btnStarAction.gameObject.SetActive(choose || camera || print);
             m_btnStarAction.transform.localPosition = Vector3.down * (print ? 720 : camera ? 818 : 896);
             m_textStarAction.text = settling ? G.R(m_row.CollectTextId) : print ? G.R(m_row.SaveTextId) : ShotText(shot.ActionTextId);
-            m_btnStarAlt.gameObject.SetActive((camera || print) && !grid);
-            m_textStarAlt.text = settling ? G.R(TEXT_ALBUM) : print ? G.R(TEXT_BACK_TO_BOARD) : ShotText(shot.AltTextId);
+            m_btnStarAlt.gameObject.SetActive(camera || settling);
+            m_textStarAlt.text = settling ? G.R(TEXT_ALBUM) : ShotText(shot.AltTextId);
             m_btnStarPreset.gameObject.SetActive(false);
             m_btnCrystal.gameObject.SetActive(choose);
             m_btnShutter.gameObject.SetActive(camera);
-            m_btnStarPrev.gameObject.SetActive(false);
-            m_btnStarNext.gameObject.SetActive(false);
             m_imgPrint.gameObject.SetActive(print && !grid);
             void Option(Button button, Text label, int i)
             {
@@ -395,6 +392,7 @@ namespace GameLogic
             FitScene();
             StyleShot();
             if (Framed) PreparePrint();
+            StyleAlbum();
             Draw();
         }
 
@@ -445,6 +443,7 @@ namespace GameLogic
 
         void Draw()
         {
+            if (m_view != StarView.Show) { DrawAlbum(); return; }
             float t = m_seconds;
             var shot = m_current;
             var stage = m_stage.Value;
@@ -467,13 +466,6 @@ namespace GameLogic
                 m_audience.Sunlight(stage, m_clock, m_textSceneTitle.color.a, m_textSceneCaption.color.a);
             }
             if (Framed) DrawPrint(m_snapped ? t : float.MaxValue);
-            else if (InAlbum) // 第 5、6 天的结算见 DrawPolaroid。
-            {
-                var pose = Pose;
-                m_imgPrint.rectTransform.anchoredPosition = Vector2.up * pose.Up;
-                m_imgPrint.rectTransform.localScale = Vector3.one * (pose.Scale * (.76f + .24f * q));
-                m_imgPrint.rectTransform.localRotation = Quaternion.Euler(0, 0, pose.Tilt + 7 * (1 - q));
-            }
             // 见面会和演唱会开场从暖白里露出来。
             m_imgStarFlash.color = stage is Stage.Welcome or Stage.Training ? new Color(1, .96f, .875f, 1 - Mathf.SmoothStep(0, 1, t / .36f))
                 : stage is Stage.LightUp or Stage.Chorus ? new Color(1, 1, 1, m_encoreFlash)
@@ -536,7 +528,7 @@ namespace GameLogic
                 else Enter(m_shots.First(s => s.Id > m_current.Id && s.Stage != Stage.Stage).Stage, forward: true);
             }
             else Draw();
-            if (InGrid && m_unprinted.TryDequeue(out var next)) ShowThumb(next.Thumb, GetPrint(next.Record, next.Row));
+            if (m_view != StarView.Show) m_album.Tick(m_clock);
         }
 
         private partial void OnClickStarExitBtn() => Close();
@@ -545,68 +537,25 @@ namespace GameLogic
         private partial void OnClickTone2Btn() => Choose(2);
         private partial void OnClickCrystalBtn() => StartShow();
         private partial void OnClickShutterBtn() => Snap();
-        int m_gridPage;
         internal const int PageSize = 6;
-        // 缩略图、大图和导出共用同一份成片。每个槽只持有最近一次有照片的记录，翻到空页不重复合成。
-        readonly (SchedulePhoto Record, Texture2D Image)[] m_prints = new (SchedulePhoto, Texture2D)[PageSize];
-        // 当前页还没合成的照片，停在网格时每帧合成一张；翻页或回到网格时重排。
-        readonly Queue<(SchedulePhoto Record, MergeScheduleConfig Row, RawImage Thumb)> m_unprinted = new();
-
-        Texture2D CachedPrint(SchedulePhoto record)
-        {
-            var slot = m_prints[(record.Day - 1) % PageSize];
-            return slot.Image != null && slot.Record.Equals(record) ? slot.Image : null;
-        }
+        readonly StarPrints m_prints = new();
+        StarAlbumPage m_album;
 
         Texture2D GetPrint(SchedulePhoto record, MergeScheduleConfig row)
         {
-            var image = CachedPrint(record);
+            var image = m_prints.Find(record);
             if (image != null) return image;
             var plate = m_assets.Get(row.Photo);
             if (plate == null) return null;
             image = StarPhotoComposer.Compose(plate, row, record);
-            ref var slot = ref m_prints[(record.Day - 1) % PageSize];
-            if (slot.Image != null) UnityEngine.Object.Destroy(slot.Image);
-            slot = (record, image);
+            m_prints.Add(record, image);
             return image;
         }
 
-        // 没有成片时藏起缩略图，露出空相框。
-        static void ShowThumb(RawImage thumb, Texture2D photo)
+        /// <param name="fromTop">刚打开相册从顶部看起，从大图返回停在原位。</param>
+        void Grid(bool fromTop)
         {
-            thumb.texture = photo;
-            thumb.gameObject.SetActive(photo != null);
-        }
-
-        private partial void OnClickAlbumSlot0Btn() => SelectCard(0);
-        private partial void OnClickAlbumSlot1Btn() => SelectCard(1);
-        private partial void OnClickAlbumSlot2Btn() => SelectCard(2);
-        private partial void OnClickAlbumSlot3Btn() => SelectCard(3);
-        private partial void OnClickAlbumSlot4Btn() => SelectCard(4);
-        private partial void OnClickAlbumSlot5Btn() => SelectCard(5);
-        private partial void OnClickStarPrevBtn() => Grid(m_gridPage - 1);
-        private partial void OnClickStarNextBtn() => Grid(m_gridPage + 1);
-
-        int PhotoIndex(int slot)
-        {
-            int day = m_gridPage * PageSize + slot + 1;
-            for (int i = 0; i < Session.State.Photos.Count; i++)
-                if (Session.State.Photos[i].Day == day) return i;
-            return -1;
-        }
-
-        void SelectCard(int slot)
-        {
-            int index = PhotoIndex(slot);
-            if (index >= 0) Album(index);
-        }
-
-        void Grid(int page)
-        {
-            int capacity = Session.Rules.Days.Count;
-            if (page < 0 || page * PageSize >= capacity) return;
-            m_gridPage = page;
-            // 看过其他日的照片后，回到打开相册时的日程背景和音乐。
+            // 看过其他日的照片后，回到打开相册时的音乐。
             if (m_albumSchedule == 0) m_albumSchedule = m_row.Id;
             if (m_row.Id != m_albumSchedule)
             {
@@ -614,22 +563,11 @@ namespace GameLogic
                 m_choice = 0;
             }
             Enter(Stage.Result, StarView.Grid);
-            m_btnStarPrev.gameObject.SetActive(page > 0);
-            m_btnStarNext.gameObject.SetActive((page + 1) * PageSize < capacity);
-            m_btnStarPrev.transform.localPosition = new Vector3(-300, -710);
-            m_btnStarNext.transform.localPosition = new Vector3(300, -710);
-            m_textAlbumPage.text = $"{page + 1} / {(capacity + PageSize - 1) / PageSize}";
-            m_textSceneTitle.text = G.R(TEXT_ALBUM);
-            m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 1005;
-            m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 855;
-            int count = Session.State.Photos.Count - (MergeGame.HasPendingPhoto(Session.State) ? 1 : 0);
-            m_textSceneCaption.text = G.R(TEXT_COLLECTED) + "   " + count + " / " + capacity;
-            m_btnStarAction.gameObject.SetActive(true);
+            // 滚远的成片会释放，大图不再占着刚看过的那张。
+            m_rimgPhotograph.texture = m_photo = null;
             m_btnStarAction.interactable = true;
-            m_btnStarAction.transform.localPosition = Vector3.down * 937;
             m_textStarAction.text = G.R(m_data.Album ? TEXT_BACK_TO_BOARD : TEXT_BACK_TO_RESULT);
-            m_unprinted.Clear();
-            for (int i = 0; i < PageSize; i++) ShowSlot(i, page * PageSize + i + 1, capacity);
+            m_album.ShowGrid(fromTop);
         }
         private partial void OnClickStarSkipBtn()
         {
@@ -726,8 +664,7 @@ namespace GameLogic
                 Enter(Stage.Choose, sounded: true);
                 Sound(SOUND_RETRY);
             }
-            else if (Settling) Grid((m_day - 1) / PageSize);
-            else if (InAlbum) Grid(m_gridPage);
+            else if (Settling) Grid(true);
         }
 
         void Snap()
@@ -745,13 +682,6 @@ namespace GameLogic
             }
             else if (m_stage == Stage.Cheers) Enter(Stage.Toast);
             m_submitting = false;
-        }
-
-        void Album(int index)
-        {
-            if (index < 0 || index >= Session.State.Photos.Count) return;
-            Print(Session.State.Photos[index], true);
-            m_textStarAlt.text = G.R(TEXT_BACK_TO_ALBUM);
         }
 
         void Result(SchedulePhoto photo, bool snap)
@@ -774,6 +704,7 @@ namespace GameLogic
             if (m_row?.Id != schedule) Load(schedule);
             m_choice = m_row.Choices.IndexOf(photo.Choice);
             Enter(Stage.Result, album ? StarView.Album : StarView.Show, forward);
+            if (album) m_album.ShowLarge();
             m_photo = GetPrint(photo, m_row);
             m_rimgPhotograph.texture = m_photo;
             if (m_photo == null)
@@ -786,20 +717,9 @@ namespace GameLogic
             m_textPhotoTitle.text = G.R(m_row.PhotoTitleTextId);
             StampCard(m_stamp, m_textStamp, m_row, 1);
             m_textPhotoNumber.text = $"NO.{photo.Day:000}";
-            // 前四天的“已入册”只在结算显示，相册里仍写选项名。
-            m_textSceneCaption.text = m_current.CaptionTextId != 0 && (OwnsFrame || !album)
-                ? ShotText(m_current.CaptionTextId) : G.R(m_row.NameTextIds[m_choice]);
-            if (album)
-            {
-                // 入册贴纸只贴在当天的照片上。
-                if (photo.Day == Session.State.Day) ShowDiaryPhotoStamp();
-                int count = Session.State.Photos.Count - (MergeGame.HasPendingPhoto(Session.State) ? 1 : 0);
-                m_textSceneLine.text = G.R(TEXT_COLLECTED) + "   " + count + " / " + Session.Rules.Days.Count;
-                // 标题和收录数与网格同高，相纸占满中间。
-                Place(m_textSceneTitle, 540, 195, TITLE_SIZE);
-                Place(m_textSceneLine, 540, 345, CAPTION_SIZE);
-                Place(m_textSceneCaption, 540, 440, CAPTION_SIZE);
-            }
+            // 入册贴纸在相册里只贴当天的照片。
+            if (album && photo.Day == Session.State.Day) ShowDiaryPhotoStamp();
+            if (!album) m_textSceneCaption.text = m_current.CaptionTextId != 0 ? ShotText(m_current.CaptionTextId) : G.R(m_row.NameTextIds[m_choice]);
             m_btnStarAction.interactable = album && !Pending;
         }
 
@@ -840,7 +760,7 @@ namespace GameLogic
             m_music?.Stop();
             m_sound?.Stop();
             StopOverlays();
-            foreach (var slot in m_prints) if (slot.Image != null) UnityEngine.Object.Destroy(slot.Image);
+            m_prints.Dispose();
             m_assets.Dispose();
         }
     }
