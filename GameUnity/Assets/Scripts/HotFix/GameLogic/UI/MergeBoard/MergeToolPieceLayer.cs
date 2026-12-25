@@ -5,7 +5,8 @@ using UnityEngine.UI;
 namespace GameLogic
 {
     /// <summary>
-    /// 道具表现里画棋子的一层：每件棋子按编号固定用一个从模板克隆的节点，这一帧没画到的收起。
+    /// 道具表现里画棋子的一层：每件棋子按编号占一个从模板克隆的节点，这一帧没画到的收起、留给之后的棋子用，
+    /// 所以节点数只到同时在场的最多件数。后出现的盖在上面。
     /// 坐标是棋盘像素，向下为正；大小 1 是一格宽，与棋盘上的棋子一样大。
     /// </summary>
     internal sealed class MergeToolPieceLayer
@@ -21,6 +22,8 @@ namespace GameLogic
         private readonly Image m_template;
         private readonly MergeIconCache m_icons;
         private readonly Dictionary<int, Node> m_nodes = new();
+        private readonly Stack<Node> m_free = new();
+        private readonly List<int> m_unused = new();
 
         /// <param name="root">这一层的节点，克隆挂在它下面。</param>
         /// <param name="template">棋子模板，pivot 居中、锚点在左上角、宽高一格。</param>
@@ -29,6 +32,13 @@ namespace GameLogic
             m_root = root;
             m_template = template;
             m_icons = icons;
+        }
+
+        /// <summary>先备好 <paramref name="count"/> 个节点，播放中不再克隆。</summary>
+        public void Warm(int count)
+        {
+            while (m_nodes.Count + m_free.Count < count)
+                m_free.Push(Create());
         }
 
         public void Begin()
@@ -45,14 +55,16 @@ namespace GameLogic
             if (size <= 0 || alpha <= 0)
                 return;
             if (!m_nodes.TryGetValue(key, out var node))
-                m_nodes[key] = node = new Node { Image = Object.Instantiate(m_template, m_root, false) };
+            {
+                m_nodes[key] = node = m_free.Count > 0 ? m_free.Pop() : Create();
+                node.Image.transform.SetAsLastSibling();
+                node.Image.gameObject.SetActive(true);
+            }
             if (node.Piece != piece)
             {
                 node.Piece = piece;
                 node.Image.sprite = m_icons.Get(MergeIcons.Piece(piece));
             }
-            if (!node.Image.gameObject.activeSelf)
-                node.Image.gameObject.SetActive(true);
             node.Used = true;
             var rect = node.Image.rectTransform;
             rect.anchoredPosition = new Vector2(x, -y);
@@ -63,11 +75,21 @@ namespace GameLogic
 
         public void End()
         {
-            foreach (var node in m_nodes.Values)
+            m_unused.Clear();
+            foreach (var pair in m_nodes)
             {
-                if (!node.Used && node.Image.gameObject.activeSelf)
-                    node.Image.gameObject.SetActive(false);
+                if (!pair.Value.Used)
+                    m_unused.Add(pair.Key);
+            }
+            foreach (int key in m_unused)
+            {
+                m_nodes.Remove(key, out var node);
+                node.Image.gameObject.SetActive(false);
+                m_free.Push(node);
             }
         }
+
+        // 模板是收起的，克隆出来也是。
+        private Node Create() => new() { Image = Object.Instantiate(m_template, m_root, false) };
     }
 }

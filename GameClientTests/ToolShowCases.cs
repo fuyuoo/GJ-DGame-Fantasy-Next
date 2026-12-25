@@ -1,7 +1,10 @@
+using DGame.SharedGameplay;
 using GameLogic;
+using static ControlledRules;
+using MergeToolPair = GameLogic.MergeToolPair;
 
 /// <summary>
-/// 道具表现的排期（#583）：同一局面下与策划版逐项比对。预期值是策划版 <c>wind.items</c>、<c>magnet.waves</c> 与 <c>magnet.events</c>
+/// 道具表现的排期（#583、#585）：同一局面下与策划版逐项比对。预期值是策划版 <c>wind.items</c>、<c>magnet.waves</c> 与 <c>magnet.events</c>
 /// 在样片局面（<see cref="MergeToolSampleData"/>）上的取样，不是由本工程算出来的。
 /// </summary>
 internal static class ToolShowCases
@@ -11,6 +14,8 @@ internal static class ToolShowCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(ToolShowTwinWindFollowsThePlannerSchedule), ToolShowTwinWindFollowsThePlannerSchedule),
+        (nameof(ToolShowSingleWindFollowsThePlannerSchedule), ToolShowSingleWindFollowsThePlannerSchedule),
+        (nameof(ToolShowSweepTellsProductsOriginalsAndDepotApart), ToolShowSweepTellsProductsOriginalsAndDepotApart),
         (nameof(ToolShowSingleWindClipsAtTheBoardEdge), ToolShowSingleWindClipsAtTheBoardEdge),
         (nameof(ToolShowTwinMagnetFollowsThePlannerSchedule), ToolShowTwinMagnetFollowsThePlannerSchedule),
         (nameof(ToolShowSingleMagnetPlaysOnePairPerRound), ToolShowSingleMagnetPlaysOnePairPerRound)
@@ -45,6 +50,55 @@ internal static class ToolShowCases
             Near(want.Send, item.Send, $"{what}起飞");
             Near(want.Land, item.Land, $"{what}落地");
         }
+    }
+
+    /// <summary>3×3 单风：两件产物落在被扣的格子，另三件被扣没有产物，两件原件飞回。</summary>
+    private static void ToolShowSingleWindFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.SingleWind();
+        Near(6.16f / 1.2f, plan.Seconds, "整段秒数");
+        const float never = float.PositiveInfinity;
+        (int Cell, int From, int To, float Take, float Vanish, float Angle, float Send, float Land)[] expected =
+        [
+            (17, 1001, 305, 1.6183f, 2.5987f, -0.8628f, 3.07f, 3.7159f),
+            (18, 303, 305, 1.76f, 2.7843f, -0.3107f, 3.4533f, 4.11f),
+            (23, 1002, 1002, 1.165f, 2.1273f, -2.4409f, 3.8367f, 4.4826f),
+            (24, 301, 301, 0.08f, 1.0056f, 2.5255f, 4.22f, 4.84f),
+            (25, 903, 0, 0.2583f, 1.226f, 0.0468f, never, never),
+            (30, 504, 0, 0.91f, 1.9052f, 2.7535f, never, never),
+            (31, 903, 0, 0.655f, 1.621f, 2.2716f, never, never)
+        ];
+        Check.Sequence(expected.Select(want => (want.Cell, want.From, want.To, 0)),
+            plan.Items.Select(item => (item.Cell, item.From, item.To, item.Lane)), "卷入的格子、原件、飞回的棋子");
+        for (int i = 0; i < expected.Length; i++)
+        {
+            var (want, item) = (expected[i], plan.Items[i]);
+            string what = $"第 {want.Cell} 格";
+            Near(want.Take, item.Take, $"{what}离格");
+            Near(want.Vanish, item.Vanish, $"{what}消失");
+            Near(want.Angle, item.Angle, $"{what}方向");
+            Check.Equal(want.To == 0, float.IsPositiveInfinity(item.Send) && float.IsPositiveInfinity(item.Land), $"{what}不飞回");
+            if (want.To == 0)
+                continue;
+            Near(want.Send, item.Send, $"{what}起飞");
+            Near(want.Land, item.Land, $"{what}落地");
+        }
+    }
+
+    /// <summary>
+    /// 满盘卷入一件 3 级（价值 4）和两件 1 级，预算 9 够换三件缺的 2 级，只扣那件 3 级：第一件落在被扣的格子，
+    /// 第二件落在造型机腾出的格子，第三件进临时奖励仓，不在飞回里；两件 1 级飞回原格，排在产物后面。
+    /// </summary>
+    private static void ToolShowSweepTellsProductsOriginalsAndDepotApart()
+    {
+        var board = new Board(Build(2, $"{Styler}N 3N 1N 1N",orders: [new MergeOrder(1, [new PieceCount(2, 3)], [])]));
+        board.Session.TrySubmit(MergeCommand.UseStyler(0, 1), out _);
+        var events = board.Session.Committed.Single().Events;
+        var sweep = MergeToolSweep.Of(events);
+        Check.Sequence([(1, 3), (2, 1), (3, 1)], sweep.Taken.Select(piece => (piece.Cell, piece.Piece)), "卷入");
+        Check.Sequence([(1, 2), (0, 2), (2, 1), (3, 1)], sweep.Arrivals.Select(piece => (piece.Cell, piece.Piece)), "飞回");
+        Check.Equal(2, events[sweep.Stored.Single()].Piece, "入仓的产物");
+        Check.Sequence([2], board.Session.State.RewardDepot, "逻辑上也进了临时奖励仓");
     }
 
     /// <summary>角上的单风只剩 2×2；入仓的产物没有落点，不在飞回里；被扣而没有产物的格子不飞回。</summary>

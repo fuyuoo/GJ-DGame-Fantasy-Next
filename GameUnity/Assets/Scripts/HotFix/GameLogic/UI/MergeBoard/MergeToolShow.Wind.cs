@@ -45,6 +45,8 @@ namespace GameLogic
         private MergeToolWindPlan m_wind;
         private int m_windTool;
         private float m_windTime;
+        private Action m_windReturning;
+        private Action m_windCalm;
         private AudioSourceAgent m_sound;
 
         /// <summary>
@@ -52,12 +54,17 @@ namespace GameLogic
         /// 道具所在的格子由调用方在起播前清空。
         /// </summary>
         /// <param name="tool">造型机的棋子编号。</param>
-        internal UniTask PlayWind(MergeToolWindPlan plan, int tool, Action<int, int> show, CancellationToken token)
+        /// <param name="returning">第一件从风口飞出时调一次。</param>
+        /// <param name="calm">信息栏该恢复时调一次。</param>
+        internal UniTask PlayWind(MergeToolWindPlan plan, int tool, Action<int, int> show, CancellationToken token,
+            Action returning = null, Action calm = null)
         {
             Stop();
             m_wind = plan;
             m_windTool = tool;
             m_windTime = -1;
+            m_windReturning = returning;
+            m_windCalm = calm;
             foreach (var item in plan.Items)
             {
                 if (item.From != 0)
@@ -106,11 +113,15 @@ namespace GameLogic
             EndFrame();
         }
 
-        // 到时发射的粒子：起手、汇合、散开和每件落地。
+        // 到时的回调和粒子：起手、汇合、散开和每件落地。
         private void Burst(float t)
         {
             var plan = m_wind;
             bool Reached(float time) => m_windTime < time && t >= time;
+            if (Reached(plan.Return))
+                m_windReturning?.Invoke();
+            if (Reached(plan.NoteEnd))
+                m_windCalm?.Invoke();
             if (Reached(0))
                 m_sparks.Flare(plan.X, plan.Y, 15, 202, 0.49f / plan.Tempo);
             if (plan.Dual && Reached(plan.Shift - 0.22f))
