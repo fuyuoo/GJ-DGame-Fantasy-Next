@@ -13,6 +13,7 @@ internal static class AssistCases
         (nameof(AssistEntryFollowsTheProgress), AssistEntryFollowsTheProgress),
         (nameof(AssistOrderStarsShowOnlyWhenTheyCount), AssistOrderStarsShowOnlyWhenTheyCount),
         (nameof(AssistReadyEntryClaimsWithOneTap), AssistReadyEntryClaimsWithOneTap),
+        (nameof(AssistOnlyTheFillingStarIsDrawnAsLast), AssistOnlyTheFillingStarIsDrawnAsLast),
         (nameof(AssistEntryHoldsBackWhenTheGiftCannotBeClaimed), AssistEntryHoldsBackWhenTheGiftCannotBeClaimed),
         (nameof(AssistNoticeWaitsForAClearBoard), AssistNoticeWaitsForAClearBoard),
         (nameof(AssistPopupExplainsEveryState), AssistPopupExplainsEveryState),
@@ -168,6 +169,36 @@ internal static class AssistCases
         Expect(board, 0, 3, false, "领取后");
         board.View.CompleteAll();
         board.AssertShows(board.Session.State, "全部播完");
+    }
+
+    /// <summary>连交两单攒满：两颗星同时在飞，只有后一颗按攒满画；当天到了领取上限时都不按攒满画。</summary>
+    private static void AssistOnlyTheFillingStarIsDrawnAsLast()
+    {
+        IEnumerable<bool> Last(Board board) => Playing(board, MergeEventKind.AssistStarAdded)
+            .Select(play => MergeAssistView.FillsBox(board.Session.Rules, board.Session.State, play.Event));
+
+        var board = Open(OpenAssist(), 2, 4);
+        DeliverUntilTheStarsFly(board, 0, 1);
+        Check.Equal(2, board.Session.State.AssistStars, "前一颗还在飞，逻辑已满星");
+        Check.Sequence([false, true], Last(board), "只有后一颗攒满");
+
+        board = Open(OpenAssist(limits: [new(1, 1)]), 0, 5);
+        AddStars(board, 2);
+        Check.True(board.Logic.ClaimAssist(), "领到当日上限");
+        AddStars(board, 1);
+        Put(board, Need);
+        Put(board, Need);
+        DeliverUntilTheStarsFly(board, 0, 1);
+        Check.Sequence([false, false], Last(board), "到了当日上限");
+    }
+
+    private static void DeliverUntilTheStarsFly(Board board, params int[] orders)
+    {
+        foreach (int index in orders)
+            board.Logic.DeliverOrder(index);
+        foreach (var piece in Playing(board, MergeEventKind.PieceDelivered).ToArray())
+            piece.Complete();
+        Check.Equal(orders.Length, Playing(board, MergeEventKind.AssistStarAdded).Count(), "星星都在飞");
     }
 
     /// <summary>

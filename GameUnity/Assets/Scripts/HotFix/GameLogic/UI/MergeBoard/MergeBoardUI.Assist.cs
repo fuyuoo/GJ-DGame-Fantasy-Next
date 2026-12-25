@@ -56,13 +56,11 @@ namespace GameLogic
             m_assist.Fold(fold, scale, m_diaryEntryTween != null);
         }
 
-        private UniTask FlyAssistStar(int orderId, CancellationToken token)
+        private UniTask FlyAssistStar(int orderId, MergeEvent star, CancellationToken token)
         {
             if (!m_orderBar.LaunchAssistStar(orderId, out var from, out float scale))
                 return UniTask.CompletedTask;
-            var rules = m_viewLogic.Session.Rules;
-            var state = m_viewLogic.Session.State;
-            bool last = state.AssistStars >= MergeAssist.Target(rules, state) && !MergeAssist.IsDayLimitReached(rules, state);
+            bool last = MergeAssistView.FillsBox(m_viewLogic.Session.Rules, m_viewLogic.Session.State, star);
             return m_assist.FlyStar(m_tfRewardFly, from, scale, last, token);
         }
     }

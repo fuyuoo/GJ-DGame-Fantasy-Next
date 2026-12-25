@@ -54,6 +54,13 @@ namespace GameLogic
             _ => false
         };
 
+        /// <summary>
+        /// 这颗星（<see cref="MergeEventKind.AssistStarAdded"/>）攒满了今天还能领的一盒，飞行时画得更大、带光。
+        /// 星数取事件自带的：连交两单时，前一颗起飞那一刻最新状态已经满了。
+        /// </summary>
+        public static bool FillsBox(MergeRules rules, IMergeQuery now, in MergeEvent star) =>
+            star.AssistStars >= star.AssistTarget && !MergeAssist.IsDayLimitReached(rules, now);
+
         /// <summary>领取被拒的提示文本；不是应援的拒绝时为 0。</summary>
         public static int RejectionText(MergeRules rules, IMergeQuery now, MergeRejection rejection) => rejection switch
         {
