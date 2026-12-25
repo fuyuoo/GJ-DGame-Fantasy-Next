@@ -343,7 +343,7 @@ public sealed partial class OfflineMergeBoardTests
 
     // 结算自己的音效：前四天的闪光声，第 5、6 天的闪光声和领奖声；都随结算时间自动响，不是玩家点出来的。
     private const int SOUND_CLAIMED = 1100061;
-    private static int[] SettlementSounds(int day) => day < 5 ? new[] { 1100207 } : new[] { 1100283, 1100284 };
+    private static int[] SettlementSounds(int day) => day < 5 ? new[] { 1100283 } : new[] { 1100283, 1100284 };
 
     /// <summary>
     /// 六天都从快门走到结算：闪光声（第 5、6 天还有领奖声）各响过；等它们播完再点领取，窗口关掉以后棋盘的领取音效仍在播（#562 评审 M1）。

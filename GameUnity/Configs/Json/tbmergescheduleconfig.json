@@ -45,11 +45,23 @@
     "PhotoTitleTextId": 51000600,
     "InkAreas": [],
     "InkPrintAreas": [],
-    "Deeps": [],
+    "Deeps": [
+      "C31265",
+      "007CCC",
+      "ED7B05"
+    ],
     "InkTones": [],
     "InkWidths": [],
     "InkPrintTones": [],
-    "InkPrintWidths": []
+    "InkPrintWidths": [],
+    "BlurBackdrop": "StarDebut_wings_blur",
+    "BackdropGradient": {
+      "Top": "17063884",
+      "Middle": "37133882",
+      "Bottom": "160E30E5"
+    },
+    "AlbumTint": "190F393D",
+    "SwatchGradients": []
   },
   {
     "Id": 102,
@@ -85,7 +97,15 @@
     "InkTones": [],
     "InkWidths": [],
     "InkPrintTones": [],
-    "InkPrintWidths": []
+    "InkPrintWidths": [],
+    "BlurBackdrop": "StarPicnic_cafe_blur",
+    "BackdropGradient": {
+      "Top": "6938229E",
+      "Middle": "62402156",
+      "Bottom": "193B34DA"
+    },
+    "AlbumTint": "1E2B244F",
+    "SwatchGradients": []
   },
   {
     "Id": 103,
@@ -179,7 +199,15 @@
         "x": 2,
         "y": 2
       }
-    ]
+    ],
+    "BlurBackdrop": "StarSigning_fan_blur",
+    "BackdropGradient": {
+      "Top": "32132ED9",
+      "Middle": "5116388C",
+      "Bottom": "261832EB"
+    },
+    "AlbumTint": "36132752",
+    "SwatchGradients": []
   },
   {
     "Id": 104,
@@ -208,8 +236,8 @@
     ],
     "Tunes": [
       1100241,
-      1100241,
-      1100241
+      1100373,
+      1100374
     ],
     "Template": 4,
     "EntryTextId": 51000693,
@@ -231,7 +259,31 @@
     "InkTones": [],
     "InkWidths": [],
     "InkPrintTones": [],
-    "InkPrintWidths": []
+    "InkPrintWidths": [],
+    "BlurBackdrop": "StarCampaign_fragrance_blur",
+    "BackdropGradient": {
+      "Top": "062D37A8",
+      "Middle": "0F656A66",
+      "Bottom": "10323DEF"
+    },
+    "AlbumTint": "0A393E52",
+    "SwatchGradients": [
+      {
+        "Top": "FFA98A",
+        "Middle": "EF8459",
+        "Bottom": "BF5340"
+      },
+      {
+        "Top": "EB5877",
+        "Middle": "C11649",
+        "Bottom": "8B1039"
+      },
+      {
+        "Top": "FFA2B4",
+        "Middle": "F05591",
+        "Bottom": "C43169"
+      }
+    ]
   },
   {
     "Id": 105,
@@ -306,7 +358,15 @@
         "x": 2.55,
         "y": 2.18
       }
-    ]
+    ],
+    "BlurBackdrop": "StarFanMeeting_welcome_blur",
+    "BackdropGradient": {
+      "Top": "522D4E99",
+      "Middle": "65235599",
+      "Bottom": "261832EB"
+    },
+    "AlbumTint": "36132752",
+    "SwatchGradients": []
   },
   {
     "Id": 106,
@@ -362,6 +422,14 @@
     "InkTones": [],
     "InkWidths": [],
     "InkPrintTones": [],
-    "InkPrintWidths": []
+    "InkPrintWidths": [],
+    "BlurBackdrop": "StarDebut_arena_blur",
+    "BackdropGradient": {
+      "Top": "17063884",
+      "Middle": "37133882",
+      "Bottom": "160E30E5"
+    },
+    "AlbumTint": "190F393D",
+    "SwatchGradients": []
   }
 ]

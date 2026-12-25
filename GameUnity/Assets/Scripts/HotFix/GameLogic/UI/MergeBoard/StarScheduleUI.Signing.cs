@@ -9,6 +9,7 @@ namespace GameLogic
     public partial class StarScheduleUI
     {
         private const int TEXT_OUTSIDE_POCKET = 51000678;
+        private const int SOUND_GOLD_INK = 1100372;
         // 对白时左上角那张昨天的照片。
         private const float YESTERDAY_SCALE = .245f;
 
@@ -179,7 +180,7 @@ namespace GameLogic
         {
             m_ink = ScheduleInk.Flower;
             Enter(Stage.Sign);
-            Sound(1100207);
+            Sound(SOUND_GOLD_INK);
         }
 
         void ResetSignature()

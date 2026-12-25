@@ -42,6 +42,7 @@ namespace GameLogic
         private const int TEXT_BACK_TO_ALBUM = 51000636;
         private const int TEXT_BACK_TO_RESULT = 51000640;
         private const int TEXT_PREVIEW = 51000641;
+        private const int SOUND_CHIME = 1100221;
 
         readonly MergeIconCache m_assets = new();
         StarScheduleData m_data;
@@ -266,11 +267,11 @@ namespace GameLogic
             Music(stage == Stage.Camera ? Shot(Stage.Result).Music : shot.Music);
             m_shimmer = m_syncing = false;
             if (OwnsFrame) StopOverlays();
-            Sound(grid ? 1100062 : album ? 1100208 : stage switch
+            Sound(grid ? 1100062 : album ? SOUND_POP : stage switch
             {
                 Stage.Result => 0,
                 Stage.Cheers => 0,
-                Stage.Choose => 1100209,
+                Stage.Choose => SOUND_CHIME,
                 _ => shot.Sound
             });
             // 杯音的尾韵和快门叠播，快门不会截断碰杯。
@@ -531,7 +532,7 @@ namespace GameLogic
                 {
                     m_shimmer = true;
                     if (OwnsFrame) Overlay(SOUND_GLITTER);
-                    else Sound(1100207);
+                    else Sound(SOUND_GLITTER);
                 }
                 if (Pending != m_syncing)
                 {
@@ -784,7 +785,9 @@ namespace GameLogic
             m_textPhotoTitle.text = G.R(m_row.PhotoTitleTextId);
             StampCard(m_stamp, m_textStamp, m_row, 1);
             m_textPhotoNumber.text = $"NO.{photo.Day:000}";
-            m_textSceneCaption.text = m_current.CaptionTextId != 0 ? ShotText(m_current.CaptionTextId) : G.R(m_row.NameTextIds[m_choice]);
+            // 前四天的“已入册”只在结算显示，相册里仍写选项名。
+            m_textSceneCaption.text = m_current.CaptionTextId != 0 && (OwnsFrame || !album)
+                ? ShotText(m_current.CaptionTextId) : G.R(m_row.NameTextIds[m_choice]);
             if (album)
             {
                 // 入册贴纸只贴在当天的照片上。

@@ -4782,7 +4782,7 @@
     "ID": 51000619,
     "ArgNum": 0,
     "Content": [
-      "登台前一分钟",
+      "上台前一分钟",
       "One minute to showtime"
     ]
   },
@@ -5366,8 +5366,8 @@
     "ID": 51000705,
     "ArgNum": 1,
     "Content": [
-      "香氛系列  /  {0}",
-      "Fragrance line  /  {0}"
+      "香氛系列   /   {0}",
+      "Fragrance line   /   {0}"
     ]
   },
   {
@@ -6024,6 +6024,38 @@
     "Content": [
       "安可舞台",
       "Encore Stage"
+    ]
+  },
+  {
+    "ID": 51000950,
+    "ArgNum": 1,
+    "Content": [
+      "首演合影已入册   ·   {0}",
+      "Debut photo added to album   ·   {0}"
+    ]
+  },
+  {
+    "ID": 51000951,
+    "ArgNum": 0,
+    "Content": [
+      "生活照已入册",
+      "Day-off photo added to album"
+    ]
+  },
+  {
+    "ID": 51000952,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝合影已入册",
+      "Fan photo added to album"
+    ]
+  },
+  {
+    "ID": 51000953,
+    "ArgNum": 1,
+    "Content": [
+      "品牌照已入册   ·   {0}",
+      "Campaign photo added to album   ·   {0}"
     ]
   }
 ]

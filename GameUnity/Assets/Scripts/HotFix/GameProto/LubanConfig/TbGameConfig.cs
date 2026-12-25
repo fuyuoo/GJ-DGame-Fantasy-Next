@@ -105,6 +105,10 @@ public partial class TbGameConfig
     /// 首件固定：经营日,发射器,棋子；当天第一次点该发射器固定产出这个棋子
     /// </summary>
      public static MergeFirstEmission FirstEmission => Instance._data.FirstEmission;
+    /// <summary>
+    /// 相册照片格数
+    /// </summary>
+     public static int AlbumCapacity => Instance._data.AlbumCapacity;
     
     public void ResolveRef(Tables tables)
     {

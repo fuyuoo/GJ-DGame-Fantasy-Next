@@ -64,6 +64,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         {int n0 = _buf.ReadSize(); InkWidths = new System.Collections.Generic.List<float>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { float _e0;  _e0 = _buf.ReadFloat(); InkWidths.Add(_e0);}}
         {int n0 = _buf.ReadSize(); InkPrintTones = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); InkPrintTones.Add(_e0);}}
         {int n0 = _buf.ReadSize(); InkPrintWidths = new System.Collections.Generic.List<UnityEngine.Vector2>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector2 _e0;  _e0 = ExternalTypeUtil.NewVector2(global::GameProto.vector2.Deserializevector2(_buf)); InkPrintWidths.Add(_e0);}}
+        BlurBackdrop = _buf.ReadString();
+        BackdropGradient = global::GameProto.MergeGradient.DeserializeMergeGradient(_buf);
+        AlbumTint = _buf.ReadString();
+        {int n0 = _buf.ReadSize(); SwatchGradients = new System.Collections.Generic.List<MergeGradient>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeGradient _e0;  _e0 = global::GameProto.MergeGradient.DeserializeMergeGradient(_buf); SwatchGradients.Add(_e0);}}
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -206,6 +210,22 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// 照片笔迹各层粗细（横,竖，1254&#215;1254 像素），与颜色逐项对应
     /// </summary>
     public System.Collections.Generic.List<UnityEngine.Vector2> InkPrintWidths;
+    /// <summary>
+    /// 结算与相册的虚化背景图（单图地址，432&#215;960）
+    /// </summary>
+    public string BlurBackdrop;
+    /// <summary>
+    /// 盖在虚化背景上的三段渐变RGBA，由上到下
+    /// </summary>
+    public MergeGradient BackdropGradient;
+    /// <summary>
+    /// 相册背景最上面的淡色罩RGBA
+    /// </summary>
+    public string AlbumTint;
+    /// <summary>
+    /// 试色色球的三段渐变RGB，与选项逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<MergeGradient> SwatchGradients;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -231,6 +251,8 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         PreviewLineTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreviewLineTextId);
         LobbyMusic_Ref = tables.TbSoundConfig.GetOrDefaultNoStatic(LobbyMusic);
         PhotoTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PhotoTitleTextId);
+        BackdropGradient?.ResolveRef(tables);
+        foreach (var _e in SwatchGradients) { _e?.ResolveRef(tables); }
     }
 
     private void CopyToBase(MergeScheduleConfig other)
@@ -265,6 +287,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.InkWidths = InkWidths == null ? null : new System.Collections.Generic.List<float>(InkWidths);
         other.InkPrintTones = InkPrintTones == null ? null : new System.Collections.Generic.List<string>(InkPrintTones);
         other.InkPrintWidths = InkPrintWidths == null ? null : new System.Collections.Generic.List<UnityEngine.Vector2>(InkPrintWidths);
+        other.BlurBackdrop = BlurBackdrop;
+        other.BackdropGradient = BackdropGradient == null ? null : (MergeGradient)BackdropGradient.DeepCopyObject();
+        other.AlbumTint = AlbumTint;
+        other.SwatchGradients = SwatchGradients == null ? null : new System.Collections.Generic.List<MergeGradient>(); if (SwatchGradients != null) foreach (var _e in SwatchGradients) { other.SwatchGradients.Add(_e == null ? null : (MergeGradient)_e.DeepCopyObject()); }
     }
 
 
@@ -322,6 +348,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "InkWidths:" + Luban.StringUtil.CollectionToString(InkWidths) + ","
         + "InkPrintTones:" + Luban.StringUtil.CollectionToString(InkPrintTones) + ","
         + "InkPrintWidths:" + Luban.StringUtil.CollectionToString(InkPrintWidths) + ","
+        + "BlurBackdrop:" + BlurBackdrop + ","
+        + "BackdropGradient:" + BackdropGradient + ","
+        + "AlbumTint:" + AlbumTint + ","
+        + "SwatchGradients:" + Luban.StringUtil.CollectionToString(SwatchGradients) + ","
         + "}";
     }
 }

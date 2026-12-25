@@ -131,7 +131,7 @@ namespace DGame.Tests
             MergeShotStage.Welcome, MergeShotStage.LightUp, MergeShotStage.Chorus
         };
 
-        // 首演和演唱会按选项给应援棒着色，品牌日按选项试色，都逐项取 Tones、Lights 与选色音效；演唱会的应援棒另取 Deeps。
+        // 首演和演唱会按选项给应援棒着色，品牌日按选项试色，都逐项取 Tones、Lights 与选色音效；首演和演唱会另取 Deeps，品牌日另取 SwatchGradients。
         private static readonly MergeScheduleTemplate[] PerChoicePalette =
             { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign, MergeScheduleTemplate.EncoreConcert };
 
@@ -145,6 +145,12 @@ namespace DGame.Tests
             var texts = new TbTextConfig(Binary("tbtextconfig")).dataList.Select(row => row.ID).ToHashSet();
             var sounds = new TbSoundConfig(Binary("tbsoundconfig")).dataList.Select(row => row.ID).ToHashSet();
             Assert.That(CheckRuns(schedules, shots, texts, sounds), Is.Empty);
+            // 图和音频按地址加载，表里写错文件名要到演出时才发现。
+            Assert.That(schedules.Select(row => row.BlurBackdrop).Where(name => !File.Exists(Path.Combine(Application.dataPath,
+                $"BundleAssets/UIRaw/Raw/StarSchedule/{name}/{name}.png"))), Is.Empty, "虚化背景图都在");
+            Assert.That(new TbSoundConfig(Binary("tbsoundconfig")).dataList.Select(row => row.Location)
+                .Where(name => name.StartsWith("Star") && !File.Exists(Path.Combine(Application.dataPath, $"BundleAssets/Audios/{name}.wav"))),
+                Is.Empty, "演出音频都在");
         }
 
         /// <summary>各模板每个阶段的必填列逐个清空，都报出表、行、主键、阶段与列，且只报这一处。</summary>
@@ -283,6 +289,36 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void StarScheduleConfigReportsDebutAndCampaignColorsShorterThanChoices()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[0].Deeps.RemoveAt(2);
+            schedules[3].SwatchGradients.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 1 行（Id=11） Deeps 有 2 项，应与 Choices 的 3 项等长",
+                "TbMergeScheduleConfig 第 4 行（Id=14） SwatchGradients 有 0 项，应与 Choices 的 3 项等长"
+            }));
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsMissingBackdrops()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[1].BlurBackdrop = "";
+            schedules[4].BackdropGradient.Middle = "";
+            schedules[4].AlbumTint = "";
+            schedules[5].BackdropGradient.Bottom = "ZZ";
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 2 行（Id=12） 没填 BlurBackdrop",
+                "TbMergeScheduleConfig 第 5 行（Id=15） 没填 BackdropGradient.Middle",
+                "TbMergeScheduleConfig 第 5 行（Id=15） 没填 AlbumTint",
+                "TbMergeScheduleConfig 第 6 行（Id=16） BackdropGradient.Bottom 不是颜色：ZZ"
+            }));
+        }
+
+        [Test]
         public void StarScheduleConfigReportsInkAreaWithoutPrintArea()
         {
             var (schedules, shots) = Controlled();
@@ -389,8 +425,28 @@ namespace DGame.Tests
                 Column("NameTextIds", row.NameTextIds.Count, true);
                 Column("Tones", row.Tones.Count, perChoice);
                 Column("Lights", row.Lights.Count, perChoice);
-                Column("Deeps", row.Deeps.Count, row.Template == MergeScheduleTemplate.EncoreConcert);
+                Column("Deeps", row.Deeps.Count, row.Template is MergeScheduleTemplate.Concert or MergeScheduleTemplate.EncoreConcert);
+                Column("SwatchGradients", row.SwatchGradients.Count, row.Template == MergeScheduleTemplate.Campaign);
                 Column("Tunes", row.Tunes.Count, perChoice);
+                void Text(string name, string value)
+                {
+                    if (string.IsNullOrEmpty(value)) errors.Add($"{at} 没填 {name}");
+                }
+                void Tone(string name, string value)
+                {
+                    if (string.IsNullOrEmpty(value)) errors.Add($"{at} 没填 {name}");
+                    else if (!ColorUtility.TryParseHtmlString("#" + value, out _)) errors.Add($"{at} {name} 不是颜色：{value}");
+                }
+                void Gradient(string name, MergeGradient value)
+                {
+                    Tone(name + ".Top", value.Top);
+                    Tone(name + ".Middle", value.Middle);
+                    Tone(name + ".Bottom", value.Bottom);
+                }
+                Text("BlurBackdrop", row.BlurBackdrop);
+                Gradient("BackdropGradient", row.BackdropGradient);
+                Tone("AlbumTint", row.AlbumTint);
+                for (int n = 0; n < row.SwatchGradients.Count; n++) Gradient($"SwatchGradients[{n}]", row.SwatchGradients[n]);
                 void InkPair(string name, int count, string other, int others)
                 {
                     if (!row.RequiresInk || count > 0 && count == others) return;
@@ -463,6 +519,8 @@ namespace DGame.Tests
             return (schedules, shots);
         }
 
+        private static MergeGradient Stops(string tone) => new() { Top = tone, Middle = tone, Bottom = tone };
+
         private static MergeScheduleConfig Schedule(int id, MergeScheduleTemplate template, int choices, bool palette, int inkAreas = 0)
         {
             var options = Enumerable.Range(1, choices).ToList();
@@ -472,7 +530,9 @@ namespace DGame.Tests
                 Id = id, Template = template, Choices = options,
                 NameTextIds = options.Select(option => 90000 + option).ToList(),
                 Tones = PerChoice(option => "FF000" + option), Lights = PerChoice(option => "00FF0" + option),
-                Deeps = template == MergeScheduleTemplate.EncoreConcert ? PerChoice(option => "0000F" + option) : new List<string>(),
+                Deeps = template is MergeScheduleTemplate.Concert or MergeScheduleTemplate.EncoreConcert ? PerChoice(option => "0000F" + option) : new List<string>(),
+                SwatchGradients = template == MergeScheduleTemplate.Campaign ? PerChoice(option => Stops("FFFFF" + option)) : new List<MergeGradient>(),
+                BlurBackdrop = "Blur" + id, BackdropGradient = Stops("10203040"), AlbumTint = "50607080",
                 Tunes = PerChoice(option => 80000 + option), RequiresInk = inkAreas > 0,
                 InkAreas = Enumerable.Repeat(new Vector4(0, 0, 400, 260), inkAreas).ToList(),
                 InkPrintAreas = Enumerable.Repeat(new Vector4(0, 0, 200, 130), inkAreas).ToList(),
