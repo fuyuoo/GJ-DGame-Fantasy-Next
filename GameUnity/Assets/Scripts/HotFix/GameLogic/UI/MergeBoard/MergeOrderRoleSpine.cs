@@ -1,9 +1,15 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
 using GameProto;
+using Spine;
 using Spine.Unity;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace GameLogic
 {
@@ -15,6 +21,12 @@ namespace GameLogic
     /// </summary>
     public sealed class MergeOrderRoleSpine
     {
+        // 把解析好的骨骼数据写回资源：Spine 没有公开的入口。
+        private const string INITIALIZE = "InitializeWithData";
+        private static readonly MethodInfo s_initialize = typeof(SkeletonDataAsset).GetMethod(INITIALIZE, BindingFlags.Instance | BindingFlags.NonPublic);
+        // 正在解析的，解析完就移走；都在主线程读写。
+        private static readonly Dictionary<SkeletonDataAsset, UniTaskCompletionSource> s_parsing = new();
+
         private readonly RectTransform m_mount;
         private readonly Material m_material;
         private SkeletonDataAsset m_asset;
@@ -45,6 +57,7 @@ namespace GameLogic
             Clear();
             int request = m_request;
             var asset = await GameModule.ResourceModule.LoadAssetAsync<SkeletonDataAsset>(role.SkeletonData, token);
+            var data = asset != null && request == m_request ? await Read(asset) : null;
             if (request != m_request || token.IsCancellationRequested || m_mount == null)
             {
                 if (asset != null)
@@ -52,7 +65,6 @@ namespace GameLogic
                 return false;
             }
 
-            var data = asset != null ? asset.GetSkeletonData(true) : null;
             string error = data == null ? Describe(context, role, nameof(role.SkeletonData), role.SkeletonData, "资源缺失或骨骼数据无效")
                 : data.FindAnimation(role.IdleAnimation) == null
                     ? Describe(context, role, nameof(role.IdleAnimation), role.IdleAnimation, $"{role.SkeletonData} 没有这个动作")
@@ -72,6 +84,54 @@ namespace GameLogic
             Graphic = CreateGraphic($"OrderRole{role.Id}", m_mount, m_material, asset);
             Player.AnimationState.SetAnimation(0, role.IdleAnimation, true);
             return true;
+        }
+
+        /// <summary>
+        /// 骨骼数据，读过的直接返回；几张卡同时要同一个角色时只解析一次，其余等它。资源缺失或骨骼数据无效时返回 null。
+        /// 调用方在它返回之前一直持有 <paramref name="asset"/> 的引用，途中清空或关页也等解析完才归还。
+        /// </summary>
+        private static async UniTask<SkeletonData> Read(SkeletonDataAsset asset)
+        {
+            if (s_parsing.TryGetValue(asset, out var parsing))
+            {
+                await parsing.Task;
+            }
+            else if (!asset.IsLoaded && asset.skeletonJSON != null && asset.skeletonDataModifiers.Count == 0 &&
+                     !asset.blendModeMaterials.RequiresBlendModeMaterials)
+            {
+                // 改骨骼数据的附加资源和混合材质只在 Spine 自己的加载里处理，用到的照旧在主线程加载。
+                s_parsing[asset] = parsing = new UniTaskCompletionSource();
+                try
+                {
+                    await Parse(asset);
+                }
+                catch (Exception exception)
+                {
+                    DLogger.Warning($"{asset.name} 在工作线程解析失败，改在主线程解析：{exception}");
+                }
+                finally
+                {
+                    s_parsing.Remove(asset);
+                    parsing.TrySetResult();
+                }
+            }
+            return asset.GetSkeletonData(true);
+        }
+
+        /// <summary>
+        /// 一份骨骼 JSON 约 1 MB，在主线程解析会卡住两三百毫秒，所以放到工作线程；Unity 的对象只在主线程读写，工作线程只用取出来的文本和图集。
+        /// </summary>
+        private static async UniTask Parse(SkeletonDataAsset asset)
+        {
+            if (s_initialize == null)
+                throw new MissingMethodException(nameof(SkeletonDataAsset), INITIALIZE);
+            var atlases = Array.ConvertAll(asset.atlasAssets, item => item.GetAtlas());
+            string text = asset.skeletonJSON.text;
+            float scale = asset.scale;
+            var data = await UniTask.RunOnThreadPool(() => new SkeletonJson(atlases) { Scale = scale }.ReadSkeletonData(new StringReader(text)));
+            // 等的时候别处可能已经加载过：不换掉正在用的骨骼数据。
+            if (asset != null && !asset.IsLoaded)
+                s_initialize.Invoke(asset, new object[] { data });
         }
 
         /// <summary>从头播一次反馈动作，播完回待机。没有角色时不播。</summary>
