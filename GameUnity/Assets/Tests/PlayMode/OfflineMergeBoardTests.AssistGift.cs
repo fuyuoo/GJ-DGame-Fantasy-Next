@@ -26,7 +26,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 三档屏幕各领一盒：三件落到棋盘、其余进临时奖励仓。每帧核对：落地前目标格是空的，落地后格子和仓角标逐件更新；礼盒在中央打开、
     /// 按配置的时刻回到入口；起飞时刻与间隔取配置。期间背包、商城、订单和礼盒都点不动。播完与逻辑状态一致并提示入仓件数。
-    /// 第一档接着换一组时刻再领一盒，之后没有残留的画面和声音。
+    /// 第一档接着换一组时刻再领一盒，之后没有残留的画面和声音。最后一档开播前仓是空的，第一件入仓时入口才出现。
     /// 三档各播完整一段（约 4.5 秒）加开局，单条超过 20 秒。
     /// </summary>
     [UnityTest]
@@ -34,8 +34,17 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator AssistGiftSteps(IMergeBoardSession session, RenderTexture target)
     {
+        if (target.name.EndsWith($"{s_boardScreens[^1].x}x{s_boardScreens[^1].y}"))
+        {
+            LeaveEmpty(session, session.State.RewardDepot.Count);
+            while (session.State.RewardDepot.Count > 0)
+                Submit(session, MergeCommand.ClaimReward(session.State.RewardDepot[^1]), "取空临时奖励仓");
+            // 领取的件落地后会被选中，落地前不能处置掉。
+            yield return WaitForIdle();
+        }
+        else
+            Submit(session, MergeCommand.GmStoreReward(session.Rules.Assist.FixedTools[0]), "临时奖励仓放一件");
         LeaveEmpty(session, 3);
-        Submit(session, MergeCommand.GmStoreReward(session.Rules.Assist.FixedTools[0]), "临时奖励仓放一件");
         yield return ReadyGift(session);
         yield return PlayGift(session, target);
         if (target.width != s_boardScreens[0].x)
@@ -73,14 +82,16 @@ public sealed partial class OfflineMergeBoardTests
 
         static IEnumerator Interrupted(IMergeBoardSession session)
         {
-            var exits = new (string What, float At, Action Exit)[]
+            // 中断的时刻从排期算：礼盒打开之前；中间一件还在飞的时候。
+            var exits = new (string What, Func<MergeAssistGiftPlan, float> At, Action Exit)[]
             {
-                ("开盒时切后台", 0.5f, () =>
+                ("开盒时切后台", plan => plan.Times.Open / 2, () =>
                 {
                     SimulatePause(true);
                     SimulatePause(false);
                 }),
-                ("发到一半恢复快照", 3.45f, () => DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session))
+                ("发到一半恢复快照", plan => (plan.Gifts[plan.Gifts.Count / 2].Launch + plan.Gifts[plan.Gifts.Count / 2].Land) / 2,
+                    () => DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session))
             };
             foreach (var (what, at, exit) in exits)
             {
@@ -88,7 +99,8 @@ public sealed partial class OfflineMergeBoardTests
                 yield return ReadyGift(session);
                 ClaimGift(session);
                 var show = GiftBoard().AssistGift;
-                yield return WaitFor(() => show.Age >= at, what);
+                float time = at(show.Plan);
+                yield return WaitFor(() => show.Age >= time, what);
                 exit();
                 Assert.That(GiftGraphics(), Is.Empty, $"{what}：画面当场收起");
                 Assert.That(GiftSounds(), Is.Empty, $"{what}：声音停下");
@@ -122,6 +134,69 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>粉丝欢呼声只在“必须有缺件”那天起播，整段播完时播一次，之前不播。</summary>
+    [UnityTest]
+    public IEnumerator AssistGiftEndsWithCheersOnLateDays()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => Cheers(session, 0));
+            // 等上一局的棋盘页销毁。
+            yield return null;
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => Cheers(session, 1),
+                session => FastForwardTo(session, session.Rules.Assist.NeedMissingFromDay));
+        }
+
+        static IEnumerator Cheers(IMergeBoardSession session, int expected)
+        {
+            yield return ReadyGift(session);
+            using var log = new FeedbackLog();
+            int Count() => log.AllSounds.Count(sound => sound.SoundId == 1100204);
+            ClaimGift(session);
+            var board = GiftBoard();
+            while (!board.Idle)
+            {
+                Assert.That(Count(), Is.Zero, "播完之前没有欢呼声");
+                yield return null;
+            }
+            Assert.That(Count(), Is.EqualTo(expected), $"第 {session.State.Day} 天的欢呼声");
+        }
+    }
+
+    /// <summary>领取时订单栏自动滑回最前，露出临时奖励仓；整盘锁定不挡它。</summary>
+    [UnityTest]
+    public IEnumerator AssistGiftSlidesTheOrderBarBack()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => Slides(session));
+        }
+
+        static IEnumerator Slides(IMergeBoardSession session)
+        {
+            yield return ReadyGift(session);
+            var content = (RectTransform)Find("m_rectOrderContent").transform;
+            var from = ScreenCenter(Find("m_rectOrderScroll"));
+            var step = Vector2.left * (Screen.width * 0.1f);
+            var finger = ScreenPointer.Press(from);
+            finger.MoveTo(from + step);
+            finger.MoveTo(from + step * 2);
+            Assert.That(content.anchoredPosition.x, Is.LessThan(-1f), "先滑开");
+            ClaimGift(session);
+            var show = GiftBoard().AssistGift;
+            float dock = show.Plan.Times.Dock;
+            yield return WaitFor(() => show.Age >= dock, "礼盒归位");
+            Assert.That(content.anchoredPosition.x, Is.EqualTo(0f).Within(1f), "滑回最前");
+            finger.Release();
+        }
+    }
+
     private static MergeBoardUI GiftBoard() => (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
 
     /// <summary>用订单不要的可出售棋子填到只剩 <paramref name="count"/> 个空格；空格不够时从后往前处置产品，没有可处置的就照常玩一步。</summary>
@@ -150,7 +225,8 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForIdle();
         yield return CloseAssistPopup();
-        Submit(session, MergeCommand.GmAddAssistStars(session.Rules.Assist.LaterTarget), "加到满星");
+        if (!MergeAssistPopupView.IsFull(session.Rules, session.State))
+            Submit(session, MergeCommand.GmAddAssistStars(session.Rules.Assist.LaterTarget), "加到满星");
         yield return WaitFor(() => Exists("m_btnAssistReady") && GiftBoard().AssistGift is { Prepared: true }, "待领，画面备好");
         yield return WaitForIdle();
         yield return WaitFor(() => TipText() == null, "之前的提示消失");
@@ -205,7 +281,9 @@ public sealed partial class OfflineMergeBoardTests
                     if (gift.Cell >= 0)
                         Assert.That(IconName(gift.Cell), Is.EqualTo(i < show.Landed ? TbMergePieceConfig.DataMap[gift.Piece].Icon : null), what + "的目标格");
                 }
-                Assert.That(DepotShown(), Is.EqualTo(depotBefore + given.Take(show.Landed).Count(gift => gift.Cell < 0)), $"{age:0.000} 秒：仓角标");
+                int stored = depotBefore + given.Take(show.Landed).Count(gift => gift.Cell < 0);
+                Assert.That(DepotShown(), Is.EqualTo(stored), $"{age:0.000} 秒：仓角标");
+                Assert.That(Exists("MergeRewardDepot"), Is.EqualTo(stored > 0), $"{age:0.000} 秒：仓里有东西才有入口");
                 if (opened < 0 && log.AllSounds.Any(sound => sound.SoundId == 1100207))
                     opened = age;
                 if (docked < 0 && Exists("m_textAssistCount"))
@@ -215,7 +293,7 @@ public sealed partial class OfflineMergeBoardTests
                     Vector2 home = show.ToStage(board.Assist.Gift.position);
                     Assert.That(Vector2.Distance(show.GiftCenter, home), Is.LessThan(1), "礼盒停在入口的位置");
                 }
-                if (age < config.DockSeconds - 0.5f)
+                if (age < plan.Times.Dock - plan.Times.Return)
                     Assert.That(Vector2.Distance(show.GiftCenter, new Vector2(540, 1150)), Is.LessThan(1), "礼盒在中央打开");
                 if (shooting && shot < s_giftShots.Length && age >= s_giftShots[shot] - 1e-4f)
                     yield return CaptureTarget(target, $"{target.name}-{s_giftShots[shot++]:0.00}");

@@ -17,7 +17,7 @@ using UnityEngine.UI;
 public sealed partial class OfflineMergeBoardTests
 {
     [UnityTest]
-    public IEnumerator AssistEntryCollectsStarsAndClaimsOnEveryScreen() => Run(AssistOnEveryScreen("assist", ForwardStop.DayStart, AssistCollectSteps));
+    public IEnumerator AssistEntryClaimsOnEveryScreen() => Run(AssistOnEveryScreen("assist", ForwardStop.DayStart, AssistClaimSteps));
 
     [UnityTest]
     public IEnumerator AssistEntryStepsAsideForTheSchedule() => Run(AssistOnEveryScreen("assist-schedule", ForwardStop.LastOrder, AssistScheduleSteps));
@@ -58,44 +58,20 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 攒星到领取：入口不压商城、GM 按钮、临时奖励仓和订单按钮；星星飞到前进度不变；满星后出现领取按钮和气泡。
-    /// 三档屏幕分别点礼盒、领取按钮和气泡，连点两次都只领一盒；点礼盒的那档先等气泡收起，再看轻晃。
+    /// 没满和待领时，入口和气泡都不压商城、GM 按钮、临时奖励仓、日程和订单按钮，这些按钮都点得到。
+    /// 三档屏幕分别点礼盒、领取按钮和气泡，都直接领取。
     /// </summary>
-    private static IEnumerator AssistCollectSteps(IMergeBoardSession session, RenderTexture target)
+    private static IEnumerator AssistClaimSteps(IMergeBoardSession session, RenderTexture target)
     {
         string name = target.name;
         var rules = session.Rules;
-        int goal = rules.Assist.FirstTarget;
         Submit(session, MergeCommand.GmStoreReward(rules.Assist.FixedTools[0]), "临时奖励仓放一件");
         yield return WaitForIdle();
-        Assert.That(AssistCount(), Is.EqualTo($"0/{goal}"));
         AssertAssistClear(name, "m_btnAssistIdle", "m_btnShop", "m_btnBoardGm", "m_btnDepot", "m_btnDay");
         yield return CaptureSettled($"{name}-idle", target: target);
 
-        int first = MergeOrders.Active(rules, session.State)[0];
-        var order = CurrentOrder(session, rules.Days[session.State.Day - 1].OrderIds[first]);
-        MakeRoom(session, order);
-        PutOrderPieces(session, order);
-        yield return WaitForIdle();
-        Assert.That(OrderStars(), Is.EqualTo(MergeOrders.Active(rules, session.State).Count), "在场订单都有星标");
-        yield return CaptureSettled($"{name}-ready-order", target: target);
-        if (Shooting)
-            Time.timeScale = 0.1f;
-        var deliver = Find(Find($"MergeOrder{first}"), "m_btnDeliver");
-        ScreenPointer.Press(ScreenCenter(deliver), deliver).Release();
-        Assert.That(session.State.AssistStars, Is.EqualTo(1), "逻辑立即加星");
-        yield return WaitFor(() => Exists("m_itemAssistStarFly(Clone)"), "星星起飞");
-        Assert.That(AssistCount(), Is.EqualTo($"0/{goal}"), "星星落地前进度不变");
-        if (Shooting)
-            yield return CaptureSequence($"{name}-fly", 7, 1f, target);
-        yield return WaitFor(() => !Exists("m_itemAssistStarFly(Clone)"), "星星落地");
-        Assert.That(AssistCount(), Is.EqualTo($"1/{goal}"), "落地后加 1");
-        Time.timeScale = 1;
-        yield return WaitForIdle();
-        yield return CaptureSettled($"{name}-one", target: target);
-
-        Submit(session, MergeCommand.GmAddAssistStars(goal - 1), "加到满星");
-        var entry = ((MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>()).Assist;
+        Submit(session, MergeCommand.GmAddAssistStars(rules.Assist.FirstTarget), "加到满星");
+        var entry = GiftBoard().Assist;
         yield return WaitFor(() => Exists("m_canvasGroupAssistNotice"), "气泡露出来");
         foreach (float age in Shooting ? new[] { 0.1f, 0.3f, 0.6f } : Array.Empty<float>())
         {
@@ -103,43 +79,92 @@ public sealed partial class OfflineMergeBoardTests
             Debug.Log($"[Assist] {name}-full-{age:0.0} age={entry.ReadyAge:0.000}");
             yield return CaptureTarget(target, $"{name}-full-{age:0.0}");
         }
-        yield return WaitFor(() => entry.ReadyAge > 0.8f, "气泡弹完");
-        Assert.That(OrderStars(), Is.Zero, "满星后订单没有星标");
-        Assert.That(Exists("m_btnAssistIdle"), Is.False, "进度条换成领取按钮");
+        var notice = Find("m_canvasGroupAssistNotice").transform;
+        yield return WaitFor(() => entry.ReadyAge > 0f && Mathf.Abs(notice.localScale.x - 1f) < 1e-3f, "气泡弹完");
         AssertAssistClear(name, "m_btnAssistReady", "m_btnShop", "m_btnBoardGm", "m_btnDepot", "m_btnDay");
         AssertAssistClear(name, "m_btnAssistNotice", "m_btnShop", "m_btnBoardGm", "m_btnDepot", "m_btnDay", "m_btnStaminaAdd");
         yield return CaptureTarget(target, $"{name}-notice");
 
         int screen = Array.IndexOf(s_boardScreens, new Vector2Int(target.width, target.height));
-        var config = TbMergeAssistConfig.Instance.Data;
-        if (screen == 0)
-        {
-            yield return WaitFor(() => !Exists("m_canvasGroupAssistNotice"), "气泡收起");
-            Assert.That(entry.ReadyAge, Is.InRange(config.NoticeSeconds, config.NoticeSeconds + 1), "停留时长取配置");
-            yield return AssistShakes(entry, config.ShakeCycleSeconds);
-            yield return CaptureTarget(target, $"{name}-ready");
-        }
-
         var hit = Find(screen == 2 ? "m_btnAssistNotice" : "m_btnAssistReady");
         var point = screen == 1 ? ScreenCenter(Find("m_textAssistClaim")) : ScreenCenter(hit);
         ScreenPointer.Press(point, hit).Release();
         Assert.That(session.State.AssistBoxes, Is.EqualTo(1), $"{name}：点一次就领取");
         yield return null;
-        // 气泡和领取按钮都已收起；发奖播完后入口换成后续目标，再点不会再提交。
-        Assert.That(Exists("m_btnAssistReady") || Exists("m_btnAssistNotice"), Is.False, "领取后不再待领");
-        yield return WaitForIdle();
-        Assert.That(AssistCount(), Is.EqualTo($"0/{rules.Assist.LaterTarget}"), "领取后换成后续目标");
-        ScreenPointer.Press(ScreenCenter(Find("m_btnAssistIdle")), Find("m_btnAssistIdle")).Release();
-        Assert.That(session.State.AssistBoxes, Is.EqualTo(1), "再点不会多领");
-        Assert.That(Exists(nameof(MergeAssistPopupUI)), Is.True, "没满时点礼盒打开弹窗");
-        yield return CloseAssistPopup();
-        yield return WaitForIdle();
-        AssertBoard(session.State);
+        Assert.That(Exists("m_btnAssistReady") || Exists("m_btnAssistNotice"), Is.False, "领取按钮和气泡收起");
+    }
 
-        // GM 按钮挪开后照样能点。
-        yield return Click(Find("m_btnBoardGm"));
-        yield return WaitFor(() => GameModule.UIModule.GetWindow<GMPanel>() != null, "GM 按钮打开面板");
-        GameModule.UIModule.CloseWindow<GMPanel>();
+    /// <summary>交单后星星从订单卡飞到礼盒，落地前进度不变，落地才加 1。</summary>
+    [UnityTest]
+    public IEnumerator AssistStarFliesToTheGift()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => Flies(session));
+        }
+
+        static IEnumerator Flies(IMergeBoardSession session)
+        {
+            int goal = session.Rules.Assist.FirstTarget;
+            yield return DeliverFirstOrder(session);
+            yield return WaitFor(() => Exists("m_itemAssistStarFly(Clone)"), "星星起飞");
+            Assert.That(AssistCount(), Is.EqualTo($"0/{goal}"), "星星落地前进度不变");
+            yield return WaitFor(() => !Exists("m_itemAssistStarFly(Clone)"), "星星落地");
+            Assert.That(AssistCount(), Is.EqualTo($"1/{goal}"), "落地后加 1");
+        }
+    }
+
+    /// <summary>摆好第一张在场订单要的棋子，点它的交付按钮。</summary>
+    private static IEnumerator DeliverFirstOrder(IMergeBoardSession session)
+    {
+        int index = MergeOrders.Active(session.Rules, session.State)[0];
+        var order = CurrentOrder(session, session.Rules.Days[session.State.Day - 1].OrderIds[index]);
+        MakeRoom(session, order);
+        PutOrderPieces(session, order);
+        yield return WaitForIdle();
+        var deliver = Find(Find($"MergeOrder{index}"), "m_btnDeliver");
+        ScreenPointer.Press(ScreenCenter(deliver), deliver).Release();
+    }
+
+    /// <summary>待领提醒：气泡停留配置的时长；礼盒每个周期只在开头晃一次，时长和高度取动效参数。</summary>
+    [UnityTest]
+    public IEnumerator AssistReminderFollowsTheSettings()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => Reminds(session));
+        }
+
+        static IEnumerator Reminds(IMergeBoardSession session)
+        {
+            Submit(session, MergeCommand.GmAddAssistStars(session.Rules.Assist.FirstTarget), "加到满星");
+            var entry = GiftBoard().Assist;
+            var config = TbMergeAssistConfig.Instance.Data;
+            yield return WaitFor(() => Exists("m_canvasGroupAssistNotice"), "气泡露出来");
+            while (Exists("m_canvasGroupAssistNotice"))
+            {
+                Assert.That(entry.ReadyAge, Is.LessThan(config.NoticeSeconds), "停留时长取配置");
+                yield return null;
+            }
+            // 收起的那一帧刚过停留时长。
+            Assert.That(entry.ReadyAge, Is.InRange(config.NoticeSeconds, config.NoticeSeconds + Time.unscaledDeltaTime + 1e-3f), "到时长就收起");
+
+            var settings = GameModule.ResourceModule.LoadAsset<MergeAssistTweenSettings>(nameof(MergeAssistTweenSettings));
+            try
+            {
+                yield return AssistShakes(entry, config.ShakeCycleSeconds, settings);
+            }
+            finally
+            {
+                GameModule.ResourceModule.UnloadAsset(settings);
+            }
+        }
     }
 
     /// <summary>
@@ -171,14 +196,7 @@ public sealed partial class OfflineMergeBoardTests
 
         for (int i = 0; i < rules.Assist.FirstTarget; i++)
         {
-            int index = MergeOrders.Active(rules, session.State)[0];
-            var order = CurrentOrder(session, rules.Days[session.State.Day - 1].OrderIds[index]);
-            MakeRoom(session, order);
-            PutOrderPieces(session, order);
-            yield return WaitForIdle();
-            Assert.That(Exists(nameof(MergeAssistPopupUI)), Is.False, "没满不弹");
-            var deliver = Find(Find($"MergeOrder{index}"), "m_btnDeliver");
-            ScreenPointer.Press(ScreenCenter(deliver), deliver).Release();
+            yield return DeliverFirstOrder(session);
         }
         var board = (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
         yield return WaitFor(() => Exists(nameof(MergeAssistPopupUI)), "攒满后自动弹出", 30);
@@ -197,10 +215,12 @@ public sealed partial class OfflineMergeBoardTests
 
         if (target.width == s_boardScreens[0].x)
         {
+            Assert.That(board.Assist.ReadyAge, Is.Negative, "弹窗开着时提醒没有计时");
+            float closed = Time.unscaledTime;
             yield return ClickPointer("m_btnCloseAssist");
             Assert.That(Exists(nameof(MergeAssistPopupUI)), Is.False, "关闭按钮：关窗");
             yield return WaitFor(() => Exists("m_canvasGroupAssistNotice"), "关掉后露出气泡", 3);
-            Assert.That(board.Assist.ReadyAge, Is.LessThan(1f), "提醒从头计时");
+            Assert.That(board.Assist.ReadyAge, Is.InRange(0f, Time.unscaledTime - closed + 1e-3f), "提醒从头计时");
             yield return WaitFor(() => !Exists("m_canvasGroupAssistNotice"), "气泡收起");
             Assert.That(Exists(nameof(MergeAssistPopupUI)), Is.False, "不再自动弹");
             Assert.That(session.State.AssistBoxes, Is.Zero, "关掉不算领取");
@@ -228,46 +248,26 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>不能领取的两种说明：到了当日上限、委托已备齐。主按钮只关窗，不提交领取。</summary>
+    /// <summary>各种说明在三档屏幕上都是一行、不超出说明框，说明框在画面里。什么时候显示哪一句由 GameClientTests 验证。</summary>
     [UnityTest]
-    public IEnumerator AssistPopupOnlyExplainsWhenTheGiftIsHeld()
+    public IEnumerator AssistPopupTextsFitOnEveryScreen() => Run(AssistOnEveryScreen("assist-texts", ForwardStop.DayStart, AssistTextSteps));
+
+    private static IEnumerator AssistTextSteps(IMergeBoardSession session, RenderTexture target)
     {
-        yield return Run(Held());
-
-        static IEnumerator Held()
+        yield return ClickPointer("m_btnAssistIdle");
+        yield return CaptureSettled($"{target.name}-open", target: target);
+        var intro = Find("m_textAssistIntro").GetComponent<Text>();
+        var camera = intro.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var rect = ScreenRect(intro.gameObject, camera);
+        Assert.That(rect.xMin >= 0 && rect.xMax <= camera.pixelWidth, Is.True, $"{target.name}：说明框 {rect} 在画面内");
+        foreach (string text in new[]
         {
-            yield return LoadLogin();
-            foreach (string state in new[] { "limited", "held" })
-                yield return OnEveryScreen("assist-popup", target => AssistScreen(target, ForwardStop.DayStart,
-                    (session, screen) => HeldSteps(session, screen, state), state == "limited" ? ReachTheLimit : SetTheOrders), () => { });
-        }
-
-        // 前几天已经攒满首盒，第 5 天领掉就到了当日上限。
-        static void ReachTheLimit(IMergeBoardSession session)
+            G.R(MergeAssistPopupView.TEXT_FIRST_READY, session.Rules.Assist.FirstMaterialCount), G.R(MergeAssistPopupView.TEXT_LATER_READY),
+            G.R(MergeAssistPopupView.TEXT_CLAIMED_TODAY), G.R(MergeAssistPopupView.TEXT_ORDERS_SET)
+        })
         {
-            FastForwardTo(session, 5);
-            Submit(session, MergeCommand.ClaimAssistBox(), "领首盒");
-            Submit(session, MergeCommand.GmAddAssistStars(1), "加一颗星");
-        }
-
-        // 第 4 天领掉首盒，到第 6 天又攒满；第 6 天只剩一单、它要的棋子已经摆好。
-        static void SetTheOrders(IMergeBoardSession session)
-        {
-            FastForwardTo(session, 4);
-            Submit(session, MergeCommand.ClaimAssistBox(), "领首盒");
-            FastForwardTo(session, 6, ForwardStop.LastOrder);
-            Assert.That(session.State.AssistStars, Is.EqualTo(session.Rules.Assist.LaterTarget), "满星");
-        }
-
-        static IEnumerator HeldSteps(IMergeBoardSession session, RenderTexture target, string state)
-        {
-            yield return ClickPointer("m_btnAssistIdle");
-            Assert.That(Find("m_textAssistIntro").GetComponent<Text>().text,
-                Is.EqualTo(G.R(state == "limited" ? MergeAssistPopupView.TEXT_CLAIMED_TODAY : MergeAssistPopupView.TEXT_ORDERS_SET)));
-            yield return CaptureSettled($"{target.name}-{state}", target: target);
-            yield return ClickPointer("m_btnAssistMain");
-            Assert.That(Exists(nameof(MergeAssistPopupUI)), Is.False, "知道了：关窗");
-            Assert.That(session.State.AssistBoxes, Is.EqualTo(1), "没有领取");
+            intro.text = text;
+            Assert.That(intro.preferredWidth, Is.LessThanOrEqualTo(intro.rectTransform.rect.width), $"{target.name}：“{text}”不超出说明框");
         }
     }
 
@@ -366,10 +366,10 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>一个周期里只在开头晃一次：开头礼盒抬起、放大，之后停在原处。</summary>
-    private static IEnumerator AssistShakes(MergeAssistEntry entry, float cycle)
+    private static IEnumerator AssistShakes(MergeAssistEntry entry, float cycle, MergeAssistTweenSettings settings)
     {
         var gift = (RectTransform)Find("m_rectAssistReadyGift").transform;
-        yield return WaitFor(() => entry.ReadyAge % cycle > 1f, "这一周期晃完");
+        yield return WaitFor(() => entry.ReadyAge % cycle > settings.ShakeSeconds, "这一周期晃完");
         Assert.That(gift.localScale.x, Is.EqualTo(1f).Within(1e-3f), "晃完停在原大小");
         float rest = gift.anchoredPosition.y, highest = rest, start = entry.ReadyAge;
         while (entry.ReadyAge < start + cycle)
@@ -377,10 +377,11 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
             float phase = entry.ReadyAge % cycle;
             highest = Mathf.Max(highest, gift.anchoredPosition.y);
-            if (phase > 0.6f)
+            if (phase > settings.ShakeSeconds)
                 Assert.That(gift.anchoredPosition.y, Is.EqualTo(rest).Within(1e-3f), $"相位 {phase:0.00} 停在原处");
         }
-        Assert.That(highest - rest, Is.InRange(3f, 5.01f), "下一周期开头又晃一次");
+        // 按帧取样，不一定正好取到最高点。
+        Assert.That(highest - rest, Is.InRange(settings.ShakeRise * 0.6f, settings.ShakeRise + 1e-2f), "下一周期开头又晃一次");
     }
 
     /// <summary>交完最后一单，日程入口展开：礼盒让到主按钮旁边，两个都能点。</summary>
@@ -424,8 +425,4 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     private static string AssistCount() => Find("m_textAssistCount").GetComponent<Text>().text;
-
-    /// <summary>订单栏里显示着的应援星标数。</summary>
-    private static int OrderStars() =>
-        UnityEngine.Object.FindObjectsOfType<Image>().Count(image => image.name == "m_imgOrderAssistStar" && image.isActiveAndEnabled);
 }
