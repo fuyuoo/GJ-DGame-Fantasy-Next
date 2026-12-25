@@ -132,6 +132,76 @@ public sealed partial class OfflineMergeBoardTests
             yield return log.Wait(1.5f);
     }
 
+    /// <summary>
+    /// 派对画面在起播延迟里就已创建好：从合成到派对开始、以及派对结束之后，它的任何图、网格和文字都不能露出来，订单栏照常显示。
+    /// 每帧在画完时核对，刚创建的那一帧也算。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PartyStaysHiddenBeforeItStartsAndAfterItEnds()
+    {
+        return Run(Steps());
+
+        IEnumerator Steps()
+        {
+            // 延迟比正式配置长，画面创建后到开始前有足够多的帧；全长缩到最后一件刚好播完。
+            using var scope = MergePartyShowConfigMgr.OverrideForTests(new GameProto.MergePartyShowConfig
+            {
+                StartDelaySeconds = 1, TotalSeconds = 3.6f, WaveStartSeconds = 1, WaveSeconds = 1, SwapDelaySeconds = 0.2f
+            });
+            yield return LoadLogin();
+            yield return OnPointerBoard(PartyHiddenSteps, ArrangePartyBoard);
+        }
+    }
+
+    private static IEnumerator PartyHiddenSteps(IMergeBoardSession session)
+    {
+        var board = IntroBoard();
+        board.StageSource = board.PartyStageOf;
+        int cards = OrderCards().Length;
+        Assert.That(cards, Is.GreaterThan(0), "有订单卡");
+        var frameEnd = new WaitForEndOfFrame();
+
+        var pointer = ScreenPointer.Press(CellCenter(PARTY_FROM), Find($"MergeCell{PARTY_FROM}"));
+        pointer.MoveTo(CellCenter(PARTY_AT));
+        pointer.Release();
+        Assert.That(session.State.Cells[PARTY_AT], Is.EqualTo(307), "合出 7 级");
+
+        int waited = 0, played = 0;
+        while (!board.Idle)
+        {
+            yield return frameEnd;
+            if (board.Party is { Age: >= 0 })
+            {
+                played++;
+                Assert.That(PartyGraphics(), Is.Not.Empty, "派对开始后画面显示");
+                continue;
+            }
+            if (played > 0)
+                break;
+            AssertPartyHidden("派对开始前");
+            if (board.Party != null)
+                waited++;
+        }
+        Assert.That(waited, Is.GreaterThan(5), "画面创建后、派对开始前查过多帧");
+        Assert.That(played, Is.GreaterThan(5), "派对播过");
+        for (float until = Time.time + 0.5f; Time.time < until;)
+        {
+            yield return frameEnd;
+            AssertPartyHidden("派对结束后");
+        }
+
+        void AssertPartyHidden(string when)
+        {
+            Assert.That(PartyGraphics(), Is.Empty, when + "派对画面不露出来");
+            Assert.That(OrderCards(), Has.Length.EqualTo(cards), when + "订单栏照常显示");
+        }
+    }
+
+    // 派对画面里激活着的图、网格和文字。按实例名找，不经 MergeBoardUI.Party：加载完、还没登记到界面的那一刻也要查到。
+    private static string[] PartyGraphics() => UnityEngine.Object.FindObjectsOfType<Graphic>()
+        .Where(graphic => graphic.GetComponentsInParent<RectTransform>().Any(node => node.name.StartsWith(nameof(MergePartyShow))))
+        .Select(graphic => graphic.name).ToArray();
+
     private static string TbMergePieceIcon(int piece) => GameProto.TbMergePieceConfig.DataMap[piece].Icon;
 
     /// <summary>录制：画面与声音交给 <see cref="StarCapture"/>，这里按同一时钟逐帧记派对时刻、件数、顶点数和帧耗。</summary>

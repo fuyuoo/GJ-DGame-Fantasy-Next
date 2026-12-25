@@ -58,8 +58,8 @@ namespace GameLogic
             };
             try
             {
-                // 合成动画播着时异步载入画面，派对开始那一帧不再加载。
-                m_party ??= await CreateWidgetByPathAsync<MergePartyShow>(m_rectDesign, nameof(MergePartyShow));
+                // 合成动画播着时异步载入画面，派对开始那一帧不再加载；创建后先隐藏，由 Play 显示。
+                m_party ??= await CreateWidgetByPathAsync<MergePartyShow>(m_rectDesign, nameof(MergePartyShow), false);
                 run.Token.ThrowIfCancellationRequested();
                 m_party.Align(m_grid.Cell(0).rectTransform, m_grid.Cell(rules.Width - 1).rectTransform, rules.Width);
                 foreach (var item in upgrades)

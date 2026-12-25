@@ -64,7 +64,6 @@ namespace GameLogic
             m_bannerEdge = m_rectPartyBannerEdge.GetComponent<MergePartyPaint>();
             m_title = m_textPartyTitle.GetComponent<MergePartyTitle>();
             m_itemPartyPiece.SetActive(false);
-            gameObject.SetActive(false);
         }
 
         /// <summary>把舞台对齐到棋盘：第一格、最后一列第一格的位置定出格距。在起播前调用。</summary>
