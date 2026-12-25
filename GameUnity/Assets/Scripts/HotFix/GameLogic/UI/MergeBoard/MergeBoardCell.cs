@@ -351,13 +351,25 @@ namespace GameLogic
             PlayIconBounce(s_landedScaleX, s_landedScaleY, LANDED_SECONDS);
         }
 
-        // 图标按来源动画片段的 x、y 缩放曲线播一次，替换正在播的点按反馈或落地回弹；停下时回到 1 倍。
-        private void PlayIconBounce(AnimationCurve scaleX, AnimationCurve scaleY, float seconds)
+        /// <summary>
+        /// 从临时奖励仓取出的棋子落到这一格：图标按 <paramref name="scale"/>（落地后的秒数 → 倍数）放大一下。不锁格，打断同落地回弹。
+        /// </summary>
+        public void PlayTaken(Func<float, float> scale, float seconds) => PlayIconBounce(time =>
+        {
+            float size = scale(time);
+            return new Vector3(size, size, 1f);
+        }, seconds);
+
+        // 图标按来源动画片段的 x、y 缩放曲线播一次。
+        private void PlayIconBounce(AnimationCurve scaleX, AnimationCurve scaleY, float seconds) =>
+            PlayIconBounce(time => new Vector3(scaleX.Evaluate(time), scaleY.Evaluate(time), 1f), seconds);
+
+        // 替换正在播的点按反馈或落地回弹；停下时回到 1 倍。
+        private void PlayIconBounce(Func<float, Vector3> scale, float seconds)
         {
             m_iconBounce?.Kill();
             var piece = m_imgPiece.transform;
-            m_iconBounce = DOVirtual.Float(0f, seconds, seconds,
-                    time => piece.localScale = new Vector3(scaleX.Evaluate(time), scaleY.Evaluate(time), 1f))
+            m_iconBounce = DOVirtual.Float(0f, seconds, seconds, time => piece.localScale = scale(time))
                 .SetEase(Ease.Linear).SetTarget(piece).SetLink(gameObject).OnKill(() => piece.localScale = Vector3.one);
         }
 

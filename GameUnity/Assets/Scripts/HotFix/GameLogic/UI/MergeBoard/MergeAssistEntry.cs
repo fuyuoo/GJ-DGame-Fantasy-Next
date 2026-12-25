@@ -104,6 +104,9 @@ namespace GameLogic
         /// <summary>应援解锁演出的时刻，按此刻的动效参数。</summary>
         internal MergeAssistRevealTimes RevealTimes() => m_settings.RevealTimes;
 
+        /// <summary>从临时奖励仓取出一件的时长，按此刻的动效参数；发奖画面还没载入时也取得到。</summary>
+        internal MergeDepotTakeTimes TakeTimes => m_settings.TakeTimes;
+
         /// <summary>演出开始时订单栏滑回最前用多久。</summary>
         internal float RailSeconds => m_settings.RailSeconds;
 

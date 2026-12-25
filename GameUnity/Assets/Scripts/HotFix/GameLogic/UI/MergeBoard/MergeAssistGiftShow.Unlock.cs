@@ -37,7 +37,6 @@ namespace GameLogic
         {
             m_unlockHome = home;
             m_unlockStars = stars;
-            m_flashes.Clear();
             m_unlockRest = (m_imgGiftStar.rectTransform.anchoredPosition, m_imgGiftSmall.rectTransform.anchoredPosition,
                 m_textGiftCaption.rectTransform.anchoredPosition, m_textGiftCaption.color);
             m_textGiftCaption.rectTransform.anchoredPosition = new Vector2(CENTER_X, -UNLOCK_CAPTION_Y);
@@ -60,21 +59,24 @@ namespace GameLogic
             DrawUnlockGift(t, turn, dock, opacity);
             DrawUnlockStars(plan, t);
             DrawUnlockCaption(plan, t, target, opacity);
+            DrawTakes();
             EndLayers();
         }
 
-        /// <summary>演出之外：<paramref name="flashing"/> 时让第一张订单的星标放大闪动，否则什么也不画。</summary>
+        /// <summary>演出之外：<paramref name="flashing"/> 时让第一张订单的星标放大闪动，否则演出的内容什么也不画。</summary>
         internal void DrawFirstStar(float t, bool flashing)
         {
             Blank();
-            if (!flashing || !m_unlockStars(0, out var world))
-                return;
-            var at = ToStage(world);
-            m_over.Begin();
-            m_over.Glow(at.x, at.y, 82, s_unlockMark, 0.75f);
-            m_over.Star(at.x, at.y, 68 + 8 * Mathf.Sin(t * 5));
-            m_over.Twinkle(at.x - 32, at.y - 19, 0.52f, 0.7f, t);
-            m_over.End();
+            BeginLayers();
+            DrawTakes();
+            if (flashing && m_unlockStars(0, out var world))
+            {
+                var at = ToStage(world);
+                m_over.Glow(at.x, at.y, 82, s_unlockMark, 0.75f);
+                m_over.Star(at.x, at.y, 68 + 8 * Mathf.Sin(t * 5));
+                m_over.Twinkle(at.x - 32, at.y - 19, 0.52f, 0.7f, t);
+            }
+            EndLayers();
         }
 
         /// <summary>收起。<paramref name="cut"/> 为中途打断，连还在播的声音一起停。重复调用无效。</summary>
@@ -96,11 +98,7 @@ namespace GameLogic
         }
 
         /// <summary>播应援教学的一处声音，<paramref name="volume"/> 是策划版的绝对音量，按音效表的音量折算。</summary>
-        internal void PlayUnlockSound(int sound, float volume)
-        {
-            if (PlaySound(sound) is { } agent)
-                agent.Volume *= volume / SoundConfigMgr.Instance.GetOrDefault(sound).VolumeMax;
-        }
+        internal void PlayUnlockSound(int sound, float volume) => PlaySound(sound, volume);
 
         // 大星和礼盒：先是大星在中央，转成礼盒，最后缩小飞到入口；背后有柔光、光束、光圈和星点。
         private void DrawUnlockGift(float t, float turn, float dock, float opacity)

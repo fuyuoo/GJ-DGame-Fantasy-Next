@@ -219,9 +219,18 @@ namespace GameLogic
         private AudioSourceAgent PlaySound(int sound)
         {
             var agent = MergeSounds.Play(sound, DGame.AudioType.Sound);
+            // 取出棋子的声音不分段播，播完的在这里清出去。
+            m_playing.RemoveAll(item => item.Agent == null || item.Agent.IsFree || item.Agent.AudioSource.clip != item.Clip);
             if (m_clips.TryGetValue(sound, out var clip))
                 m_playing.Add((agent, clip));
             return agent;
+        }
+
+        // volume 是策划版的绝对音量，按音效表的音量折算。
+        private void PlaySound(int sound, float volume)
+        {
+            if (PlaySound(sound) is { } agent)
+                agent.Volume *= volume / SoundConfigMgr.Instance.GetOrDefault(sound).VolumeMax;
         }
 
         private void PrepareIcon()

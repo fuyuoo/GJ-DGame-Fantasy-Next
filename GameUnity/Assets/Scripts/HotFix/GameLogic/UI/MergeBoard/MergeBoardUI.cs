@@ -426,12 +426,13 @@ namespace GameLogic
                 if (m_guideWatch.NeedsOrderBar)
                     WatchOrderBar();
             }
+            m_viewLogic.DepotTakes.Advance(Time.deltaTime);
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
             UpdateGuide(Time.unscaledDeltaTime);
             ShowAssistGuide();
             m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
-            m_giftShow?.TickFlashes(Time.deltaTime);
+            ShowTakes();
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -447,7 +448,12 @@ namespace GameLogic
         {
             AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => m_viewLogic.Refresh());
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
-                (session, commit) => m_viewLogic.OnCommitted(session, commit));
+                (session, commit) =>
+                {
+                    if (session == m_viewLogic.Session)
+                        MarkTakeOrigin(commit);
+                    m_viewLogic.OnCommitted(session, commit);
+                });
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged,
                 session => m_viewLogic.OnBoardChanged(session));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
@@ -739,7 +745,7 @@ namespace GameLogic
         {
             CompleteDiaryAnimations();
             m_assist.CompleteAnimations();
-            m_giftShow?.ClearFlashes();
+            m_giftShow?.CutTakes();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)
