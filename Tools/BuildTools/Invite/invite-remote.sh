@@ -43,7 +43,8 @@ TOOLS_REPO=https://repo.mongodb.org/apt/ubuntu/dists/resolute/mongodb-org/8.0/mu
 MONGO_BIN=$OPT/$MONGO_TGZ/bin
 TOOLS_BIN=$OPT/mongodb-database-tools-$TOOLS_VERSION/usr/bin
 MONGO_URI="mongodb://127.0.0.1:$MONGO_PORT"
-DATABASES=(dgame_invite_auth dgame_invite_game dgame_invite_log)
+# 放存档的游戏库，新旧都列：备份后逐个比对，备份里没有的跳过。
+SAVE_DATABASES=(dgame_invite_game dgame_invite_game_r19)
 PROBE_TABLE=${SERVICE//-/_}_probe
 
 say() { echo "$*"; }
@@ -347,13 +348,13 @@ sample() {
     say "restarts $(systemctl show -p NRestarts --value "$SERVICE")"
 }
 
-dump_counts() {
-    # 每个集合的文档数与 MergeSaveData 的确认序号（导出后排序），供恢复后比对。
-    local uri=$1 prefix=$2
-    for db in "${DATABASES[@]}"; do
-        local name=${db/dgame_invite/$prefix}
-        "$TOOLS_BIN/mongoexport" --quiet --uri "$uri" --db "$name" --collection MergeSaveData --fields _id,ConfirmedSequence --type csv 2>/dev/null |
-            tail -n +2 | sort | sed "s/^/$db MergeSaveData /" || true
+dump_saves() {
+    # 备份日志里有存档集合的每个游戏库：MergeSaveData 的确认序号（导出后排序），供恢复后比对。有一个导不出就失败。
+    local uri=$1 prefix=$2 log=$3
+    for db in "${SAVE_DATABASES[@]}"; do
+        grep -qF "done dumping $db.MergeSaveData (" "$log" || continue
+        "$TOOLS_BIN/mongoexport" --quiet --uri "$uri" --db "${db/dgame_invite/$prefix}" --collection MergeSaveData --fields _id,ConfirmedSequence --type csv |
+            tail -n +2 | sort | sed "s/^/$db MergeSaveData /" || return 1
     done
 }
 
@@ -363,7 +364,7 @@ backup() {
     # 私有实例只有内测库，整库导出；恢复时再按 dgame_invite_* 过滤。
     "$TOOLS_BIN/mongodump" --uri "$MONGO_URI" --archive="$archive" --gzip 2>"$ROOT/backup/$stamp.log" ||
         { tail -n 3 "$ROOT/backup/$stamp.log"; die "导出失败"; }
-    dump_counts "$MONGO_URI" dgame_invite >"$ROOT/backup/$stamp.saves"
+    dump_saves "$MONGO_URI" dgame_invite "$ROOT/backup/$stamp.log" >"$ROOT/backup/$stamp.saves" || die "存档确认点导出失败"
     chmod 600 "$archive" "$ROOT/backup/$stamp.log" "$ROOT/backup/$stamp.saves"
     say "备份 $stamp.archive.gz $(stat -c %s "$archive") 字节 sha256 $(sha256sum "$archive" | cut -c1-16)"
     grep -oE 'done dumping [^ ]+ \([0-9]+ documents?\)' "$ROOT/backup/$stamp.log" | sed 's/^done dumping /集合 /'
@@ -382,10 +383,17 @@ restore_check() {
     "$TOOLS_BIN/mongorestore" --uri "$uri" --archive="$archive" --gzip --nsInclude 'dgame_invite_*.*' --nsFrom 'dgame_invite_$x$.$y$' --nsTo 'dgame_restore_$x$.$y$' 2>"$dir/restore.log" ||
         { tail -n 3 "$dir/restore.log"; die "恢复失败"; }
     grep -oE '[0-9]+ document\(s\) restored successfully.*' "$dir/restore.log" | head -n 1 | sed 's/^/恢复 /' || true
-    dump_counts "$uri" dgame_restore >"$dir/restored.saves"
-    local saves="${archive%.archive.gz}.saves" result=FAIL
-    if [ -s "$saves" ] && diff -q "$saves" "$dir/restored.saves" >/dev/null; then result=PASS; fi
-    say "$result 隔离库 dgame_restore_* 的存档确认点与备份时一致（$(wc -l <"$dir/restored.saves") 个）"
+    local log="${archive%.archive.gz}.log" saves="${archive%.archive.gz}.saves" result=PASS want got
+    # 导不出时按空的比，下面自然对不上；临时实例照样清理。
+    dump_saves "$uri" dgame_restore "$log" >"$dir/restored.saves" || result=FAIL
+    [ -s "$saves" ] || result=FAIL
+    for db in "${SAVE_DATABASES[@]}"; do
+        if ! grep -qF "done dumping $db." "$log"; then say "跳过 $db：备份里没有这个库"; continue; fi
+        want=$(grep "^$db " "$saves" || true) got=$(grep "^$db " "$dir/restored.saves" || true)
+        if [ "$want" = "$got" ]; then say "一致 $db：$(grep -c . <<<"$got" || true) 份存档"
+        else say "不一致 $db：备份时 $(grep -c . <<<"$want" || true) 份，恢复后 $(grep -c . <<<"$got" || true) 份或确认序号不同"; result=FAIL; fi
+    done
+    say "$result 隔离库 dgame_restore_* 的存档确认点与备份时比对（$(wc -l <"$dir/restored.saves") 个）"
     sudo -u "$DB_USER" "$MONGO_BIN/mongod" --dbpath "$dir" --shutdown >/dev/null
     rm -rf "$dir"
     say "临时隔离实例已停止并删除"
