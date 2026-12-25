@@ -236,9 +236,46 @@ namespace GameLogic
                 if (shot.ScheduleId == schedule.Id && shot.Stage == MergeShotStage.Result)
                 {
                     m_lobby = SoundConfigMgr.Instance.Play(shot.Music, DGame.AudioType.Music, false, false);
-                    if (m_lobby != null) m_lobby.IsLoop = true;
+                    if (m_lobby == null) return;
+                    m_lobby.IsLoop = true;
+                    if (m_musicHolds > 0) m_lobby.Pause();
                     return;
                 }
+        }
+
+        private int m_musicHolds;
+
+        /// <summary>
+        /// 暂停棋盘音乐，直到返回值被 Dispose；可以重叠持有，全部放开才从停下的地方接着播，重复 Dispose 无效。
+        /// 整段表现在 <see cref="MergeAsyncStage.PlayAsync"/> 里 <c>using var music = board.PauseMusic();</c>，
+        /// 播完、抛异常、Token 取消都会放开。期间换天换上的音乐同样停着；关页后再放开无作用。
+        /// </summary>
+        internal IDisposable PauseMusic()
+        {
+            m_musicHolds++;
+            m_lobby?.Pause();
+            return new MusicHold(this);
+        }
+
+        // 队列在前一段放开之后、同一次调用里才开始下一段：晚一帧恢复，接连播放时中间不会响一下。
+        private async UniTaskVoid ReleaseMusic()
+        {
+            m_musicHolds--;
+            await UniTask.Yield();
+            if (m_musicHolds == 0) m_lobby?.UnPause();
+        }
+
+        private sealed class MusicHold : IDisposable
+        {
+            private MergeBoardUI m_board;
+
+            public MusicHold(MergeBoardUI board) => m_board = board;
+
+            public void Dispose()
+            {
+                m_board?.ReleaseMusic().Forget();
+                m_board = null;
+            }
         }
 
         private void ShowSchedule(bool album)
@@ -432,6 +469,8 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
             m_lobby?.Stop();
+            // 声道停下后会给别处用，关页后才放开的持有不能再碰它。
+            m_lobby = null;
             ReleaseOrderBackdrop();
             m_viewLogic?.Dispose();
             ReleaseDiaryPortrait();
