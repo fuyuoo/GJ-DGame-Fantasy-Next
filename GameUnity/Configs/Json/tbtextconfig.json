@@ -6121,5 +6121,13 @@
       "拖到有同款的单品上，自动连续合成",
       "Drag it onto an item with a match to chain merge"
     ]
+  },
+  {
+    "ID": 51000812,
+    "ArgNum": 1,
+    "Content": [
+      "旋风造型  ·  {0} 件卷入",
+      "Whirlwind Styling  ·  {0} swept up"
+    ]
   }
 ]

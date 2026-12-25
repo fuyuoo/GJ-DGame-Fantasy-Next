@@ -143,6 +143,8 @@ namespace GameLogic
             m_intro = new MergeBoardIntro(gameObject, m_grid, m_orderBar, (RectTransform)m_canvasTopBar.transform, m_rectDesign,
                 (RectTransform)m_btnDay.transform, () => m_viewData);
             InitializeDiary();
+            if (Rules.Tools.StylerPieceId != 0)
+                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Height, gameObject.GetCancellationTokenOnDestroy()).Forget();
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -611,15 +613,28 @@ namespace GameLogic
         /// </summary>
         internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
 
-        /// <summary>信息栏整条换成的一句：道具瞄准的提示，或引导的短句。</summary>
-        private string InfoNote => m_viewLogic.InfoNote;
+        // 道具整段表现期间信息栏的一句，没有时为空。
+        private string m_toolNote;
+
+        /// <summary>信息栏整条换成的一句：道具生效的说明、瞄准的提示，或引导的短句。</summary>
+        private string InfoNote => m_toolNote ?? m_viewLogic.InfoNote;
+
+        /// <summary>道具整段表现期间换掉信息栏，给空时恢复。</summary>
+        internal void ShowToolNote(string note)
+        {
+            m_toolNote = note;
+            if (!IsDestroyed && m_viewData != null)
+                ShowInfoBar(m_viewData);
+        }
+
+        internal MergeRules Rules => m_viewLogic.Session.Rules;
 
         // 正式的整段表现接在这里：道具（#579）；应援（#588）、升级派对（#595）待接。
         IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit) ?? MergeToolStage.Of(this, commit);
 
         private MergeToolShow m_toolShow;
 
-        /// <summary>道具棋子的整段表现，第一次用到时创建，盖在棋盘格上、飞行层下。</summary>
+        /// <summary>道具棋子的整段表现，盖在棋盘格上、飞行层下。</summary>
         internal MergeToolShow ToolShow
         {
             get
@@ -627,7 +642,7 @@ namespace GameLogic
                 if (m_toolShow == null)
                 {
                     m_toolShow = CreateWidgetByPath<MergeToolShow>(m_rectBoard, nameof(MergeToolShow));
-                    m_toolShow.Initialize(m_icons, m_viewLogic.Session.Rules.Width);
+                    m_toolShow.Initialize(m_icons, Rules.Width);
                 }
                 return m_toolShow;
             }

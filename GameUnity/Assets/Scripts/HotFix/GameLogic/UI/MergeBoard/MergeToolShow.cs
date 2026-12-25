@@ -57,7 +57,7 @@ namespace GameLogic
         private Vector2 m_stageHome;
 
         /// <summary>在播。</summary>
-        internal bool Playing => gameObject.activeSelf;
+        internal bool Playing => gameObject.activeSelf && !m_warming;
 
         /// <summary>这一帧的取证数据：矢量层与风柱的顶点数、活着的粒子数。</summary>
         internal (int Vertices, int Particles) Load
@@ -78,6 +78,7 @@ namespace GameLogic
             m_top = m_rectToolTop.GetComponent<MergeToolPaint>();
             m_sparks = m_rectToolSparks.GetComponent<MergeToolSparks>();
             m_stageHome = m_rectToolStage.anchoredPosition;
+            m_stageScale = m_rectToolStage.localScale;
             m_imgToolPiece.gameObject.SetActive(false);
             gameObject.SetActive(false);
         }
@@ -107,14 +108,17 @@ namespace GameLogic
             token.ThrowIfCancellationRequested();
             m_show = show;
             m_nextStep = 0;
+            // 节点在开棋盘时就建好，播放时盖过之后加进来的节点。
+            transform.SetAsLastSibling();
             gameObject.SetActive(true);
             var done = new UniTaskCompletionSource();
-            var clock = DOVirtual.Float(0, seconds, seconds, time => evaluate(time)).SetEase(Ease.Linear)
+            DOVirtual.Float(0, seconds, seconds, time => evaluate(time)).SetEase(Ease.Linear)
                 .SetTarget(this).SetLink(gameObject).OnKill(() => done.TrySetResult());
             try
             {
                 evaluate(0);
-                using (token.Register(() => clock.Kill()))
+                // 取消时先结束等待，由 Stop 杀补间：在补间自己的 OnKill 里再杀一次，DOTween 会报越界。
+                using (token.Register(() => done.TrySetResult()))
                     await done.Task;
                 token.ThrowIfCancellationRequested();
             }
@@ -133,7 +137,9 @@ namespace GameLogic
             m_sound = null;
             m_sparks.Clear();
             m_steps.Clear();
+            m_warming = false;
             m_rectToolStage.anchoredPosition = m_stageHome;
+            m_rectToolStage.localScale = m_stageScale;
             foreach (var eye in m_eyes)
                 eye.Hide();
             m_textToolCombo.gameObject.SetActive(false);
@@ -145,6 +151,7 @@ namespace GameLogic
         {
             DOTween.Kill(this);
             m_sound?.Stop();
+            ReleaseClips();
         }
 
         private void BeginFrame()
