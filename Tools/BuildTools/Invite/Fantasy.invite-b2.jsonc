@@ -1,6 +1,7 @@
 {
   // B2 演练服务端部署拓扑（#299）：与 B1（Fantasy.invite.jsonc）同机并行，结构相同，只换端口。
-  // 对外 KCP：Authentication 21101、Gate 21151；内网端口与 B1 的 121xx/122xx 错开；库名同 B1，靠独立的 MongoDB 实例（映射 mongoPort）隔离。
+  // 对外 KCP：Authentication 21101、Gate 21151；内网端口与 B1 的 121xx/122xx 错开；与 B1 靠独立的 MongoDB 实例（映射 mongoPort）隔离。
+  // 游戏库名跟着安装包走：存档格式不兼容时换新库名，旧库原样留着，装回旧包就连回旧库。新库名以 dgame_invite_ 开头，并加进 invite-remote.sh 的 SAVE_DATABASES。
   // Scene id 与 TbServerConfig 的区服对应，与 B1 相同，部署后不要改。部署时复制成版本目录里的 Fantasy.invite.jsonc。
   "$schema": "../../../GameServer/Server/Main/Fantasy.schema.json",
 
@@ -11,7 +12,7 @@
 
   "worlds": [
     { "id": 1, "name": "AuthWorld", "databases": [ { "name": "dgame_invite_auth", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] },
-    { "id": 2, "name": "GameWorld", "databases": [ { "name": "dgame_invite_game", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] },
+    { "id": 2, "name": "GameWorld", "databases": [ { "name": "dgame_invite_game_r19", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] },
     { "id": 3, "name": "LogWorld", "databases": [ { "name": "dgame_invite_log", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] }
   ],
 
