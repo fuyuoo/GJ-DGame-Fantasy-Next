@@ -12,8 +12,7 @@ Shader "DGame/StarPhoto"
 		_StandsArea("看台遮罩范围", Vector) = (0,0,1,1)
 		[NoScaleOffset] _LampMask("第 6 天应援棒：R 灯罩，G 描边", 2D) = "black" {}
 		_LampArea("应援棒遮罩范围", Vector) = (0,0,1,1)
-		// 策划版沿唇线还有 7 像素（浓度 .13）和 3 像素（.26）两道描边，覆盖范围已烤进 G、B，着色还没用。
-		[NoScaleOffset] _LipMask("第 4 天大片的嘴唇：R 轮廓，G 宽描边，B 细描边", 2D) = "black" {}
+		[NoScaleOffset] _LipMask("第 4 天大片的嘴唇：R 轮廓，G 7 像素描边，B 3 像素描边", 2D) = "black" {}
 		[NoScaleOffset] _MirrorLipMask("第 4 天试妆镜的嘴唇：同上", 2D) = "black" {}
 		[NoScaleOffset] _JewelMask("第 1 天选色的水晶星：R 轮廓，G 描边", 2D) = "black" {}
 	}
@@ -58,11 +57,11 @@ Shader "DGame/StarPhoto"
 	float2 At(float2 uv) { return floor(float2(uv.x, 1 - uv.y) * _Size.xy) + .5; }
 
 	// 范围外为 0。
-	float2 Mask(sampler2D mask, float4 area, float2 at)
+	float3 Mask(sampler2D mask, float4 area, float2 at)
 	{
 		float2 uv = (at - area.xy) / area.zw;
 		float inside = step(0, uv.x) * step(uv.x, 1) * step(0, uv.y) * step(uv.y, 1);
-		return tex2D(mask, float2(uv.x, 1 - uv.y)).rg * inside;
+		return tex2D(mask, float2(uv.x, 1 - uv.y)).rgb * inside;
 	}
 
 	float Luma(float3 c) { return dot(c, float3(.3, .59, .11)); }
@@ -113,7 +112,7 @@ Shader "DGame/StarPhoto"
 				float t = length(at - float2(647, 929)) / 302;
 				if (t < 1)
 				{
-					float2 mask = Mask(_CrystalMask, _CrystalArea, at);
+					float2 mask = Mask(_CrystalMask, _CrystalArea, at).rg;
 					c = lerp(c, Stone(c), mask.r);
 					c = Screen(c, _Light.rgb * (.7 * mask.g));
 					float4 core = float4(1, 1, 252.0 / 255, 1), light = float4(_Light.rgb, 1), middle = float4(_Tone.rgb, 170.0 / 255), fade = float4(_Tone.rgb, 0);
@@ -150,21 +149,23 @@ Shader "DGame/StarPhoto"
 				return below + (2 * shade - 1) * (glow - below);
 			}
 
-			float3 Paint(float3 bare, float3 tone, float3 ink, float4 layer)
+			// 先沿唇线描宽窄两道，再填色。mask 是轮廓、宽描边、窄描边各盖住多少。
+			float3 Paint(float3 bare, float3 mask, float3 tone, float3 ink, float4 layer)
 			{
-				float3 c = lerp(bare, Recolor(ink, Luma(bare)), .58);
+				float3 edge = lerp(bare, Recolor(ink, Luma(bare)), .13 * mask.g);
+				edge = lerp(edge, Recolor(ink, Luma(edge)), .26 * mask.b);
+				float3 c = lerp(edge, Recolor(ink, Luma(edge)), .58);
 				c = lerp(c, layer.y > .5 ? Screen(c, tone) : c * tone, layer.x);
 				float3 soft = float3(Soft(c.r, tone.r), Soft(c.g, tone.g), Soft(c.b, tone.b));
-				return layer.z > .5 ? lerp(c, soft, .25) : bare;
+				return layer.z > .5 ? lerp(edge, lerp(c, soft, .25), mask.r) : bare;
 			}
 
 			float4 Frag(Varyings i) : SV_Target
 			{
 				float2 at = At(i.uv);
-				float cover = _Mirror > .5 ? Mask(_MirrorLipMask, _LipArea, at).r : Mask(_LipMask, _LipArea, at).r;
+				float3 mask = _Mirror > .5 ? Mask(_MirrorLipMask, _LipArea, at) : Mask(_LipMask, _LipArea, at);
 				float3 c = Plate(i.uv);
-				float3 lips = lerp(Paint(c, _FromTone.rgb, _FromLight.rgb, _FromLayer), Paint(c, _Tone.rgb, _Light.rgb, _Layer), _Blend);
-				return Print(i.uv, lerp(c, lips, cover));
+				return Print(i.uv, lerp(Paint(c, mask, _FromTone.rgb, _FromLight.rgb, _FromLayer), Paint(c, mask, _Tone.rgb, _Light.rgb, _Layer), _Blend));
 			}
 			ENDCG
 		}
@@ -190,7 +191,7 @@ Shader "DGame/StarPhoto"
 					dyed = Screen(lerp(dyed, dyed * _Tone.rgb, .59), .09 * _Tone.rgb);
 					c = Snap(lerp(c, dyed, stands));
 				}
-				float2 lamp = Mask(_LampMask, _LampArea, at);
+				float2 lamp = Mask(_LampMask, _LampArea, at).rg;
 				c = Snap(lerp(c, _Tone.rgb, LAMP_ALPHA * lamp.r));
 				c = Snap(lerp(c, _Light.rgb, LAMP_ALPHA * lamp.g));
 				// 灯心向外由白到高光色再到主色，滤色叠加。

@@ -72,7 +72,7 @@ public static class StarPhotoMasks
         AssetDatabase.SaveAssetIfDirty(material);
     }
 
-    // 策划版沿唇线描 7 像素和 3 像素两道，先烤好，着色还没用。
+    // 策划版沿唇线描 7 像素和 3 像素两道。
     private static void SaveLips(Material material, string name, Vector2[] outline, RectInt area)
     {
         var away = Array.ConvertAll(Distances(outline, area), Mathf.Abs);
