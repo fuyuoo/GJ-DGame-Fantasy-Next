@@ -163,8 +163,27 @@ namespace GameLogic
         public bool Contains(Vector2 screenPoint, Camera camera) =>
             RectTransformUtility.RectangleContainsScreenPoint(m_scroll.viewport, screenPoint, camera);
 
-        /// <summary>玩家按住了订单栏：滑向引导目标的就地停下，让给手指。订单刚备齐时回到最前的那种滑动不受影响。</summary>
-        public void StopSlide() => m_slide?.Kill();
+        /// <summary>
+        /// 整盘锁定（整段表现播放中）时手指滑不动订单栏，解锁后恢复。只停手指和惯性，程序的滑动照常，滚动部件也照常通知新进入视口的卡。
+        /// </summary>
+        public void Lock(bool locked)
+        {
+            if (m_scroll.horizontal != locked)
+                return;
+            m_scroll.horizontal = !locked;
+            // 停用再启用一次，丢掉正在进行的拖动：否则解锁后手指再动，会按锁定前的起点跳过去。
+            m_scroll.enabled = false;
+            m_scroll.enabled = true;
+        }
+
+        /// <summary>
+        /// 玩家按住了订单栏：滑向引导目标的就地停下，让给手指。整盘锁定时手指滑不动，不停。订单刚备齐时回到最前的那种滑动不受影响。
+        /// </summary>
+        public void StopSlide()
+        {
+            if (m_scroll.horizontal)
+                m_slide?.Kill();
+        }
 
         /// <summary>
         /// 滑到引导目标：订单滑到第一张订单平时的位置，临时奖励仓和进度卡滑回最前（策划版 scrollOrders）。已经在位时不动。

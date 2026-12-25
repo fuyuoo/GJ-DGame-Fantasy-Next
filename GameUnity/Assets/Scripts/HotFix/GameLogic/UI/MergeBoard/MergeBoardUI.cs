@@ -516,6 +516,7 @@ namespace GameLogic
             m_textGold.text = data.Gold.ToString();
             m_textDiamond.text = data.Diamond.ToString();
             RenderOrderBackdrop(data);
+            m_orderBar.Lock(!m_viewLogic.CanOpenPanels);
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
             ShowAssist(data);
