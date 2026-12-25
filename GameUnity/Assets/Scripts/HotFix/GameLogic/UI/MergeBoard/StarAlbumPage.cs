@@ -40,6 +40,8 @@ namespace GameLogic
         // 还没有成片的照片。素材缺失的只试一次。
         private readonly Dictionary<int, SchedulePhoto> m_unprinted = new();
         private bool m_grid;
+        // 停在这个滚动位置时，该释放和该合成的都做完了；刚铺好网格时没有。
+        private float m_settledAt = float.NaN;
 
         private float Scrolled => m_scrollAlbum.content.anchoredPosition.y;
 
@@ -69,6 +71,7 @@ namespace GameLogic
         internal void ShowGrid(bool fromTop)
         {
             ShowPage(true);
+            m_settledAt = float.NaN;
             var state = m_host.Session.State;
             int capacity = TbGameConfig.AlbumCapacity;
             int before = m_slots.Count;
@@ -106,6 +109,7 @@ namespace GameLogic
             m_sky.Tick(clock);
             if (!m_grid) return;
             float scroll = Scrolled;
+            if (scroll == m_settledAt) return;
             foreach (int gone in m_host.Prints.Trim(day => day == m_host.Kept || m_rows.Keeps(day, scroll)))
             {
                 if (gone > m_slots.Count) continue;
@@ -113,7 +117,11 @@ namespace GameLogic
                 m_unprinted[gone] = m_host.Session.State.Photos.First(photo => photo.Day == gone);
             }
             int next = m_unprinted.Keys.Where(day => m_rows.Near(day, scroll, 0)).DefaultIfEmpty().Min();
-            if (!m_unprinted.Remove(next, out var record)) return;
+            if (!m_unprinted.Remove(next, out var record))
+            {
+                m_settledAt = scroll;
+                return;
+            }
             m_slots[next - 1].ShowPrint(m_host.Compose(record, Row(record)));
         }
 
