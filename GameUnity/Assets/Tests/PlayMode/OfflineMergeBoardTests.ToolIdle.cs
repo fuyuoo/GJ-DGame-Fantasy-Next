@@ -6,6 +6,7 @@ using System.Linq;
 using DGame;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -194,6 +195,56 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Settling(), Is.True, "吸引在播");
         AssertIdlePose(BUTTERFLY, "吸引时");
         ((IMergeBoardView)IntroBoard()).StopAttract(true);
+    }
+
+    /// <summary>
+    /// 应援礼盒按固定次序发的道具各领一次：落地前目标格没有待机画面，落地当帧就有、在原位、在动；
+    /// 期间有订单标记的格子显示的就是逻辑上的棋子，播完后标记就是订单保留的格子。每种道具播完整一段。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator AssistGiftToolsIdleOnceTheyLand()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => IdleGiftSteps(session));
+        }
+    }
+
+    private static IEnumerator IdleGiftSteps(IMergeBoardSession session)
+    {
+        var tools = session.Rules.Assist.FixedTools;
+        Assert.That(tools, Is.Not.Empty, "礼盒有固定发的道具");
+        while (session.State.AssistBoxes < tools.Count)
+        {
+            Time.timeScale = 1;
+            LeaveEmpty(session, 3);
+            yield return ReadyGift(session);
+            ClaimGift(session);
+            var board = GiftBoard();
+            var show = board.AssistGift;
+            var gifts = show.Plan.Gifts;
+            int index = Enumerable.Range(0, gifts.Count).Single(i => gifts[i].Tool), cell = gifts[index].Cell, piece = gifts[index].Piece;
+            Assert.That(cell, Is.GreaterThanOrEqualTo(0), $"{piece} 落到棋盘");
+            Time.timeScale = 3;
+            while (!board.Idle)
+            {
+                Assert.That(IdleShown(cell), Is.EqualTo(index < show.Landed), $"{piece}，{show.Age:0.000} 秒：落地后才有待机画面");
+                foreach (var (marked, _) in ShownBadges())
+                    Assert.That(IconName(marked), Is.EqualTo(TbMergePieceConfig.DataMap[session.State.Cells[marked]].Icon),
+                        $"{piece}，{show.Age:0.000} 秒：格 {marked} 有标记，显示的就是逻辑上的棋子");
+                yield return null;
+            }
+
+            AssertIdlePose(cell, "礼盒发完后");
+            var before = IdleShape(cell, "m_rectIdleIcon");
+            yield return WaitFor(() => !IdleShape(cell, "m_rectIdleIcon").SequenceEqual(before), $"{piece} 在动", 2);
+            Assert.That(ShownBadges().Select(badge => badge.Item1),
+                Is.EqualTo(MergeOrders.Reserve(session.Rules, session.State).Cells.OrderBy(item => item)), $"{piece}：播完后就是订单保留的格子");
+            yield return Capture($"assist-gift-idle-{piece}");
+        }
     }
 
     /// <summary>
