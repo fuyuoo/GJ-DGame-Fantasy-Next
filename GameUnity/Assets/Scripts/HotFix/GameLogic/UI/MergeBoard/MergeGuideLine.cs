@@ -64,6 +64,8 @@ namespace GameLogic
         public bool KeepsInView;
         /// <summary>教玩家点开看看的订单 ID：显示着这句时整张订单卡都能点开详情，点开就算看过。别的句子为空。</summary>
         public int? OrderToOpen = null;
+        /// <summary>正在教的道具棋子，不是道具教学时为 0。信息栏在 <see cref="Note"/> 旁边显示“跳过”，两种手指提示都让开。</summary>
+        public int Tool;
 
         /// <summary>同一句，加上手指；身份不变。</summary>
         public MergeGuideLine WithHand(MergeGuideTarget hand)

@@ -174,6 +174,56 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 三档屏幕上的蝴蝶发夹（spec #615，票 #621）：只在临时奖励仓 → 取到棋盘上说明 → 示范，材料紧挨着发夹也分开画两个框 → 点它用掉。
+    /// 停留时间每档约 3 秒；次序、计时和记录由 GameClientTests 的 ToolGuide 用例覆盖。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ToolGuideShowsOnTheBoard() => Run(GuideToolScreens());
+
+    // 唯一的订单要 504，材料 502 在第 1 格；取出的发夹落在第一个空格，也就是第 0 格。
+    private const int GUIDE_TOOL = 0, GUIDE_TOOL_MATERIAL = 1, GUIDE_TOOL_MATERIAL_ID = 502, GUIDE_TOOL_NEED_ID = 504;
+
+    private static IEnumerator GuideToolScreens()
+    {
+        yield return LoadLogin();
+        yield return OnEveryScreen("tool-guide", target => OnPointerBoard(session => GuideToolScreen(session, target), (production, tables) =>
+        {
+            ArrangeCells(production, tables, index => index == GUIDE_TOOL_MATERIAL
+                ? (GUIDE_TOOL_MATERIAL_ID, CellState.Normal) : (0, CellState.Empty));
+            tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(GUIDE_TOOL_NEED_ID, 1) }, Array.Empty<RewardEntry>()) };
+            tables.Days = new[] { new MergeDay(1, production.Days[0].Rewards, new[] { 1 }) };
+        }));
+    }
+
+    private static IEnumerator GuideToolScreen(IMergeBoardSession session, RenderTexture target)
+    {
+        int butterfly = session.Rules.Tools.Butterfly.PieceId;
+        // 先打开引导：关着时得到的道具直接算教完。
+        GuideOn();
+        yield return null;
+        Submit(session, MergeCommand.GmStoreReward(butterfly), "临时奖励仓放一只发夹");
+        yield return CheckSaid(target, "1-depot", G.R(51000908), 1, Find("m_btnDepot"));
+        Assert.That(Exists("m_imgGuideHand"), Is.False, "仓里那句没有手指");
+        AssertNote(NoteOf(51000921), "只在仓里");
+
+        Submit(session, MergeCommand.ClaimReward(butterfly), "取出发夹");
+        Assert.That(session.State.Cells[GUIDE_TOOL], Is.EqualTo(butterfly), "发夹落在第一个空格");
+        yield return CheckSaid(target, "2-notice", G.R(51000903), 1, Find($"MergeCell{GUIDE_TOOL}"));
+        Assert.That(Exists("m_imgGuideHand"), Is.True, "已有材料，说明时手指指着发夹");
+        AssertNote(NoteOf(51000923), "说明");
+
+        yield return CheckSaid(target, "3-demo", G.R(51000910), 2, Find($"MergeCell{GUIDE_TOOL}"), Find($"MergeCell{GUIDE_TOOL_MATERIAL}"));
+        Assert.That(Exists("m_imgGuideHand"), Is.True, "手指指着发夹");
+        AssertNote(NoteOf(51000926, GUIDE_TOOL_MATERIAL_ID, GUIDE_TOOL_NEED_ID), "示范");
+
+        yield return Tap(GUIDE_TOOL);
+        Assert.That(session.State.Cells[GUIDE_TOOL_MATERIAL], Is.EqualTo(GUIDE_TOOL_NEED_ID), "点发夹升级亮格里的单品");
+        // 订单备齐了，接着教交付。
+        yield return WaitSays(SAY_DELIVER, "用过之后不再教发夹");
+        Assert.That(MergeGuideRecords.Offline(BoardGuideSaveData.Get).Has(MergeGuideFact.TaughtButterfly), Is.True, "记下教完");
+    }
+
+    /// <summary>
     /// 目标在屏外时订单栏自己滑过去，到位后才高亮。玩家按住订单栏滑走后不抢，高亮收起；松手停够了才滑回来。
     /// 看过订单后，下一句的目标是临时奖励仓，再滑回最前。按住的一段要等过停手时间，约 8 秒。
     /// </summary>

@@ -8,7 +8,7 @@ using static ControlledRules;
 /// 对应关系：开局三步 61→62→63，手提衣箱 64（手动发射器，产出 5），帽子 5（合成 6）和 1（合成 2）；
 /// 第 2 天见 <see cref="SecondDayGuide"/>，化妆品见 <see cref="Parameters"/>。
 /// </summary>
-internal static class BoardGuideCases
+internal static partial class BoardGuideCases
 {
     public static (string Name, Action Run)[] All() =>
     [
@@ -55,7 +55,11 @@ internal static class BoardGuideCases
         (nameof(BoardGuideEmitterHandComesBeforeTheDepot), BoardGuideEmitterHandComesBeforeTheDepot),
         (nameof(BoardGuideHandCountStaysWithTheDayAndAccount), BoardGuideHandCountStaysWithTheDayAndAccount),
         (nameof(BoardGuideHandsTakeTurnsWithAttracts), BoardGuideHandsTakeTurnsWithAttracts),
-        (nameof(BoardGuideInfoBarFollowsTheLine), BoardGuideInfoBarFollowsTheLine)
+        (nameof(BoardGuideInfoBarFollowsTheLine), BoardGuideInfoBarFollowsTheLine),
+        (nameof(ToolGuideIntroducesEachToolOnce), ToolGuideIntroducesEachToolOnce),
+        (nameof(ToolGuideWaitsForARealTarget), ToolGuideWaitsForARealTarget),
+        (nameof(ToolGuideEndsWhenUsedSkippedOrSeen), ToolGuideEndsWhenUsedSkippedOrSeen),
+        (nameof(ToolGuideKeepsItsPlaceInTheOrder), ToolGuideKeepsItsPlaceInTheOrder)
     ];
 
     private const int Low = PrerequisiteLow, Middle = PrerequisiteLow + 1, High = PrerequisiteLow + 2;

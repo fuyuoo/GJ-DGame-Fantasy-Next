@@ -23,6 +23,9 @@ namespace GameLogic
         private MergeGuideLine m_line;
         // 说话的那句的 Key；没有对话时为空，同一句再来按新的一句重新开始（策划版 drawFocus）。
         private string m_spokenKey;
+        // 说话的那句在教的道具，没有为 0；接着教同一件时画面不重新渐显，说明与示范之间不闪回普通棋盘（策划版 drawFocus）。
+        private int m_spokenTool;
+        private bool m_steady;
         private float m_age;
         private float m_handAge;
         private bool m_folded;
@@ -34,7 +37,7 @@ namespace GameLogic
         /// <summary>这一帧画出了手指。</summary>
         internal bool HandShown => m_imgGuideHand.gameObject.activeSelf;
 
-        /// <summary>这一帧画出的高亮框，相邻两格已合成一个；没有高亮时为空。</summary>
+        /// <summary>这一帧画出的高亮框，有箭头的相邻两格已合成一个；没有高亮时为空。</summary>
         internal IReadOnlyList<MergeGuideBox> Boxes => m_boxes;
 
         /// <summary>动效参数，棋盘页滑订单栏时现读。</summary>
@@ -81,6 +84,7 @@ namespace GameLogic
             if (string.IsNullOrEmpty(line?.Text))
             {
                 m_spokenKey = null;
+                m_spokenTool = 0;
                 return;
             }
 
@@ -90,6 +94,8 @@ namespace GameLogic
             if (line.Key == m_spokenKey)
                 return;
             m_spokenKey = line.Key;
+            m_steady = line.Tool != 0 && line.Tool == m_spokenTool;
+            m_spokenTool = line.Tool;
             m_age = 0f;
             m_folded = false;
             m_actor.Speak(line.Cheer);
@@ -125,9 +131,10 @@ namespace GameLogic
             }
 
             m_age += deltaSeconds;
-            m_canvasGroupGuide.alpha = Mathf.SmoothStep(0f, 1f, m_age / m_settings.FadeSeconds);
+            m_canvasGroupGuide.alpha = m_steady ? 1f : Mathf.SmoothStep(0f, 1f, m_age / m_settings.FadeSeconds);
             MergeGuideBox from = m_boxes[0], to = m_boxes[^1];
-            if (m_boxes.Count == 2 && MergeBoardGuideLayout.Joined(from, to))
+            // 没有箭头的两个目标（发夹和它的材料）紧挨着也各画各的框。
+            if (m_boxes.Count == 2 && m_line.Arrow && MergeBoardGuideLayout.Joined(from, to))
             {
                 m_boxes.Clear();
                 m_boxes.Add(MergeBoardGuideLayout.Union(from, to));

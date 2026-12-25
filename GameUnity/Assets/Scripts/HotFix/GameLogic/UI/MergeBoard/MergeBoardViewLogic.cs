@@ -265,7 +265,7 @@ namespace GameLogic
 
         /// <summary>
         /// 引导显示时底部信息栏换成的短句（策划版 board.js bottom），没有时为空、信息栏照旧。
-        /// 会话状态、选中的棋子和撤销提示优先，新包袋那一句例外（<see cref="MergeGuideLine.NoteFirst"/>）。
+        /// 会话状态、选中的棋子和撤销提示优先，新包袋那一句和道具教学只让给会话状态（<see cref="MergeGuideLine.NoteFirst"/>）。
         /// </summary>
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
             (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
@@ -275,6 +275,16 @@ namespace GameLogic
 
         /// <summary>信息栏整条换成的一句：拿着道具瞄准时是它的提示，否则是引导的短句（<see cref="GuideNote"/>）；没有时为空。</summary>
         public string InfoNote => ToolAim?.Message ?? GuideNote;
+
+        /// <summary>信息栏正显示道具教学的说明，旁边要有“跳过”按钮；点了调 <see cref="SkipToolGuide"/>。</summary>
+        public bool CanSkipToolGuide => GuideLine is { Tool: not 0 } && GuideNote != null && ToolAim?.Message == null;
+
+        /// <summary>点“跳过”：正在教的这种道具不再教，别的照旧；按钮没显示时无效。</summary>
+        public void SkipToolGuide()
+        {
+            if (CanSkipToolGuide)
+                m_guide.SkipTool();
+        }
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
@@ -396,7 +406,7 @@ namespace GameLogic
             m_status = StatusText();
             if (!string.IsNullOrEmpty(m_status))
                 data.Description = m_status;
-            m_guide?.Judge(now, rules, data);
+            m_guide?.Judge(now, state, rules, data);
             m_view.Render(data);
             m_idleSubmitDue = true;
             if (CanInteract)
@@ -988,13 +998,16 @@ namespace GameLogic
                 return true;
             }
 
-            // 点道具时提示怎么用；再点一次选中的磁铁是取消（策划版 input.js 的 onTap）。
+            // 点道具时提示怎么用，正在教这种道具时不提示；再点一次选中的磁铁是取消（策划版 input.js 的 onTap）。
             var tools = m_session.Rules.Tools;
             int shown = m_shown.States[cell] == CellState.Normal ? m_shown.Pieces[cell] : 0;
             bool magnet = shown != 0 && shown == tools.MagnetPieceId;
             bool cancels = magnet && m_shown.Selected == cell;
+            bool taught = shown != 0 && GuideLine?.Tool == shown;
             m_shown.Selected = cancels || m_shown.States[cell] == CellState.Empty ? -1 : cell;
             Refresh();
+            if (taught)
+                return true;
             if (magnet && !cancels)
                 m_view.ShowTip(m_texts.Text(TEXT_MAGNET_SELECTED));
             else if (shown != 0 && shown == tools.StylerPieceId)

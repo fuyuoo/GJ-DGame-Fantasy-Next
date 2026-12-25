@@ -49,7 +49,8 @@ namespace GameLogic
                 MakeupPouchId = config.MakeupPouchId, FirstOrderTipSeconds = config.FirstOrderTipSeconds,
                 NewBagTipSeconds = config.NewBagTipSeconds, BoardFullIdleSeconds = config.BoardFullIdleSeconds,
                 HandLastDay = config.HandLastDay, EmitterHandWaitSeconds = config.EmitterHandWaitSeconds,
-                DepotHandIdleSeconds = config.DepotHandIdleSeconds
+                DepotHandIdleSeconds = config.DepotHandIdleSeconds, ToolNoticeSeconds = config.ToolNoticeSeconds,
+                ToolDemoSeconds = config.ToolDemoSeconds
             }, records, new MergeBoardTexts()) { Enabled = m_guideSave.GuideOn };
         }
 

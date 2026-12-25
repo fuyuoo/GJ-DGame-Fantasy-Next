@@ -34,12 +34,16 @@ namespace GameLogic
         public IReadOnlyList<float> EmitterHandWaitSeconds;
         /// <summary>停手多少秒后手指指向临时奖励仓。</summary>
         public float DepotHandIdleSeconds;
+        /// <summary>道具说明累计显示多少秒后进入示范。</summary>
+        public float ToolNoticeSeconds;
+        /// <summary>道具示范累计显示多少秒后算教完。</summary>
+        public float ToolDemoSeconds;
     }
 
     /// <summary>
     /// 棋盘引导（spec #570「内容」）：按棋盘状态判断现在该说哪一句，不按固定步骤推进，玩家自己先做了某步就直接到下一句。
     /// 两种手指提示由 <see cref="MergeGuideHand"/> 判断，加在当前这句上，没有话说时单独成一句；问棋盘的事在 <see cref="MergeGuideQuery"/>，
-    /// 做过的事的记录与撤回在 <see cref="MergeGuideHistory"/>。
+    /// 做过的事的记录与撤回在 <see cref="MergeGuideHistory"/>，三种道具棋子的教学在 <see cref="MergeToolGuide"/>。
     /// 这里只判断“该说什么”和开局限制；现在能不能显示（表现、弹窗、入场）由界面逻辑判断，怎么摆、有没有被收起归画面部件。
     /// 目标在订单栏里时只输出目标，什么时候把它滑进视野见 <see cref="MergeGuideRail"/>。
     /// 新增一条内容：写一个返回 <see cref="MergeGuideLine"/> 或空的方法，按优先级接进 <see cref="Choose"/>。
@@ -112,8 +116,9 @@ namespace GameLogic
         private readonly IMergeBoardTexts m_texts;
         private readonly MergeGuideHistory m_history;
         private readonly MergeGuideHand m_hand;
+        private readonly MergeToolGuide m_tools;
         // 上一次判断的输入，时限到了按它重新判断；没有棋盘状态时为空。
-        private IMergeQuery m_now;
+        private IMergeQuery m_now, m_state;
         private MergeRules m_rules;
         private MergeBoardViewData m_data;
         // 按上面的输入问棋盘。
@@ -147,12 +152,13 @@ namespace GameLogic
             m_texts = texts;
             m_history = new MergeGuideHistory(records);
             m_hand = new MergeGuideHand(parameters, records);
+            m_tools = new MergeToolGuide(parameters, records, texts);
         }
 
         /// <summary>这个账号的本机记录。</summary>
         public MergeGuideRecords Records { get; }
 
-        /// <summary>GM 开关：关着时什么都不说、也不限制，做过的事照样记下。切换立即生效。</summary>
+        /// <summary>GM 开关：关着时什么都不说、也不限制，做过的事照样记下，手上有的和已经开始教的道具算教完。切换立即生效。</summary>
         public bool Enabled
         {
             get => m_enabled;
@@ -161,6 +167,8 @@ namespace GameLogic
                 if (m_enabled == value)
                     return;
                 m_enabled = value;
+                if (!value)
+                    m_tools.MarkStarted();
                 Rejudge();
             }
         }
@@ -188,15 +196,19 @@ namespace GameLogic
 
         /// <summary>棋盘状态、订单栏或选中变了，重新判断。</summary>
         /// <param name="now">结算到当前逻辑时间的状态。</param>
+        /// <param name="state">会话当前的逻辑状态，随指令整个换掉；没换就是棋盘没变，不重新找道具示范的目标。</param>
         /// <param name="data">按这个状态填好的显示参数。</param>
-        public void Judge(IMergeQuery now, MergeRules rules, MergeBoardViewData data)
+        public void Judge(IMergeQuery now, IMergeQuery state, MergeRules rules, MergeBoardViewData data)
         {
             m_now = now;
+            m_state = state;
             m_rules = rules;
             m_data = data;
             m_query = new MergeGuideQuery(now, rules, data.Selected);
             Opening = m_upgrade = null;
             m_fullSaid = false;
+            if (!m_enabled)
+                m_tools.MarkHeld(m_query);
             m_said = m_enabled ? Choose() : null;
             m_hand.Judge(m_query, data, HandsOpen, m_said);
             Point();
@@ -243,25 +255,16 @@ namespace GameLogic
         {
             m_history.Clear();
             m_hand.RestartEmitterWait();
-            if (!m_enabled && m_now != null)
-                MarkHeldTools();
             Rejudge();
         }
 
-        // 棋盘上和临时奖励仓里的道具都算教完。
-        private void MarkHeldTools()
+        /// <summary>玩家点了信息栏的“跳过”：正在教的这种道具算教完，别的照旧。现在没在教道具时无效。</summary>
+        public void SkipTool()
         {
-            var tools = m_rules.Tools;
-            foreach (var (piece, taught) in new[]
-                     {
-                         (tools.StylerPieceId, MergeGuideFact.TaughtStyler),
-                         (tools.Butterfly.PieceId, MergeGuideFact.TaughtButterfly),
-                         (tools.MagnetPieceId, MergeGuideFact.TaughtMagnet)
-                     })
-            {
-                if (m_query.HasUsable(piece) || m_now.RewardDepot.Contains(piece))
-                    Records.Mark(taught);
-            }
+            if (m_said is not { Tool: not 0 })
+                return;
+            m_tools.Skip();
+            Rejudge();
         }
 
         /// <summary>
@@ -276,6 +279,13 @@ namespace GameLogic
             m_rest = 0;
             m_delivering |= commit.Command.Kind == MergeCommandType.DeliverOrder;
             var after = commit.After;
+            // 组合里的每一件都算用过。
+            foreach (var item in commit.Events)
+            {
+                if (item.Kind is MergeEventKind.ToolUsed or MergeEventKind.SecondToolUsed &&
+                    MergeToolGuide.TaughtBy(m_rules.Tools, item.Piece) is { } taught)
+                    m_history.Mark(taught);
+            }
             switch (commit.Command.Kind)
             {
                 case MergeCommandType.DeliverOrder:
@@ -369,6 +379,10 @@ namespace GameLogic
             due |= m_newBag.Advance(deltaSeconds, settled);
             due |= m_fullHeld && !clear;
             m_fullHeld &= clear;
+            // 道具教学只算真的显示着的时间；目标在订单栏里时，栏停稳、入口完整露出才有高亮。
+            if (settled && clear && !touching && m_said is { Tool: not 0 } &&
+                (m_said.Focus[0].Kind != MergeGuideTargetKind.Depot || !railSliding && depotVisible))
+                due |= m_tools.Advance(deltaSeconds);
             if (due)
                 Rejudge();
             m_fullHeld = clear && m_fullSaid;
@@ -403,7 +417,7 @@ namespace GameLogic
         private void Rejudge()
         {
             if (m_now != null)
-                Judge(m_now, m_rules, m_data);
+                Judge(m_now, m_state, m_rules, m_data);
         }
 
         /// <summary>开局教学期间，这条玩家指令要被挡下：改动棋盘格、背包和订单的都挡，教学的一对除外；商城、体力和日程不受限。</summary>
@@ -426,7 +440,7 @@ namespace GameLogic
                 return first;
             if (m_data.Orders.Count == 0)
                 return null;
-            return SayNewBag() ?? SayMakeup() ?? SayDeliver() ??
+            return SayNewBag() ?? m_tools.Say(m_query, m_state, m_data.Selected) ?? SayMakeup() ?? SayDeliver() ??
                 (m_data.Orders.Exists(order => order.Deliverable)
                     ? null
                     : SayBoardFull() ?? SayFirstOrder() ?? SayHats() ?? SaySuitcase() ??
