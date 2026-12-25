@@ -91,6 +91,11 @@ namespace GameLogic
         [SerializeField] private float m_toolSparkSeconds = 0.65f;
         [SerializeField] private float m_toolGlintDelay = 0.06f;
         [SerializeField] private float m_toolGlintSeconds = 0.49f;
+        [Header("从临时奖励仓取出：其余与上面三组共用；音量是绝对值，按音效表折算")]
+        [SerializeField] private float m_takeFlightSeconds = 0.36f;
+        [SerializeField] private float m_takeToolLandGrow = 0.19f;
+        [SerializeField] private float m_takeLaunchVolume = 0.26f;
+        [SerializeField] private float m_takeToolLandVolume = 0.66f;
         [Header("应援解锁演出：都从点“看看吧”算起，全长在棋盘引导配置表")]
         [SerializeField] private float m_unlockFirstStar = 1.16f;
         [SerializeField] private float m_unlockStarInterval = 0.19f;
@@ -115,6 +120,14 @@ namespace GameLogic
             StarSound = m_unlockStarSound, GiftSound = m_unlockGiftSound
         };
 
+        internal MergeDepotTakeTimes TakeTimes => new()
+        {
+            Flight = m_takeFlightSeconds, Settle = m_settleSeconds, ToolSettle = m_toolSettleSeconds
+        };
+
+        public float TakeToolLandGrow => m_takeToolLandGrow;
+        public float TakeLaunchVolume => m_takeLaunchVolume;
+        public float TakeToolLandVolume => m_takeToolLandVolume;
         public float GiftVeil => m_giftVeil;
         public float GiftEnterSeconds => m_giftEnterSeconds;
         public float GiftWidth => m_giftWidth;

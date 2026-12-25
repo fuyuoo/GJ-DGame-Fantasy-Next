@@ -282,7 +282,7 @@ namespace GameLogic
         /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。教道具时拿着道具，换成跟着落点的一句。应援教学在教时只说它的。
         /// </summary>
         public MergeGuideLine GuideLine => TeachesAssist ? m_assistGuide.Line
-            : !GuideClear || !m_queue.Idle ? null
+            : !GuideClear || !GuideSettled ? null
             : ToolAim != null && m_guide?.Line is { Tool: not 0 } ? m_guide.Follow(ToolAim)
             : m_guide?.Line;
 
@@ -331,11 +331,11 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 信息栏整条换成的短句，没有时为空：从临时奖励仓取出的棋子飞向棋盘时是它的名称，先后同发奖说明（策划版 bottom 的 bonus）；
-        /// 拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），再次是升级派对的 <paramref name="stageNote"/>，
+        /// 信息栏整条换成的短句，没有时为空：从临时奖励仓取出的棋子起飞，到落地效果全部播完，是最近取出那件的名称，
+        /// 先后同发奖说明（策划版 bottom 的 bonus）；拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），再次是升级派对的 <paramref name="stageNote"/>，
         /// 然后是 <see cref="GuideNote"/>，最后是常驻提示。可以每帧调用。
         /// </summary>
-        public string InfoNote(string stageNote) => m_queue.ClaimedPiece is not 0 and var claimed ? m_texts.PieceName(claimed)
+        public string InfoNote(string stageNote) => DepotTakes.Piece is not 0 and var taken ? m_texts.PieceName(taken)
             : ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote ?? BoardTip : null);
 
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 bottom）；不用换时为空。</summary>
@@ -343,6 +343,11 @@ namespace GameLogic
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && HostClear && m_foreground && !m_detail.IsOpen;
+
+        /// <summary>
+        /// 引导看来表现已播完：表现队列空了，从临时奖励仓取出的棋子连落地效果也播完（策划版 locked 含 bonus）。只让提示让开，不影响操作。
+        /// </summary>
+        private bool GuideSettled => m_queue.Idle && !DepotTakes.Active;
 
         // 上一帧宿主没有挡住引导的东西；还没有过一帧时按挡住算。
         private bool HostClear => m_introIdle && !m_overlayOpen;
@@ -557,11 +562,12 @@ namespace GameLogic
                 SubmitIdleCommands();
             }
             OpenDueAssistPopup();
-            m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
+            m_guide?.Tick(deltaSeconds, settled: GuideSettled, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
                 m_railSliding, m_depotVisible);
 
-            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示对白（教合手提衣箱的除外）或发射器手指。
-            if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle &&
+            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有正从临时奖励仓取出的棋子，
+            // 没有显示对白（教合手提衣箱的除外）或发射器手指。
+            if (CanInteract && !DepotTakes.Active && !m_dragging && !m_pressing && m_foreground && introIdle &&
                 (m_guide is { AttractsWhileTalking: true } ||
                  GuideLine is null or { Text: null, Hand: { Kind: MergeGuideTargetKind.Depot } }))
             {
@@ -995,7 +1001,7 @@ namespace GameLogic
                 return;
             if (!TeachesAssist)
             {
-                if (!GuideClear || !m_queue.Idle || m_dragging || m_pressing || m_data.Orders.Count == 0 ||
+                if (!GuideClear || !GuideSettled || m_dragging || m_pressing || m_data.Orders.Count == 0 ||
                     !m_assistGuide.Due(m_session.Rules, m_session.State))
                     return;
                 if (!m_guide.Enabled)
@@ -1584,6 +1590,19 @@ namespace GameLogic
                 Submit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]));
         }
 
+        /// <summary>正从临时奖励仓取出的各件；界面每帧推进，照着画。</summary>
+        public MergeDepotTakes DepotTakes { get; } = new();
+
+        /// <summary>
+        /// 界面播放“从临时奖励仓取出”（<paramref name="item"/>）时调用：这件现在起飞。落地时调用一次 <paramref name="landed"/>，
+        /// 参数为它是不是道具，界面在其中报告这条表现播完；跳到终态的不调用。
+        /// </summary>
+        public void TakeFromDepot(MergeEvent item, MergeDepotTakeTimes times, Action<bool> landed)
+        {
+            bool tool = m_session.Rules.Pieces[item.Piece].Kind == PieceKind.Tool;
+            DepotTakes.Launch(item.Target, item.Piece, tool, times, () => landed(tool));
+        }
+
         /// <summary>
         /// 玩家指令的唯一提交入口：可操作（有状态、可提交、无模态）且涉及的格子都不在播放时，
         /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。返回指令是否被接受。
@@ -1820,6 +1839,7 @@ namespace GameLogic
             // 被推迟的可交付反馈不补播：下一次重算只登记。
             m_ordersRegistered &= !m_queue.DelaysDeliverable && m_queue.PendingGifts() == 0;
             m_queue.Skip();
+            DepotTakes.Cut();
             m_detail.SkipToLatest();
             m_shown.Modal = false;
             m_barOrders = null;
@@ -1888,6 +1908,7 @@ namespace GameLogic
             PendingBubble = null;
             m_attract.Stop(true);
             m_queue.Dispose();
+            DepotTakes.Cut();
         }
 
         private void DescribeSelection(MergeBoardViewData data, IMergeQuery now)

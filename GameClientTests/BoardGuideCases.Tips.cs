@@ -367,56 +367,6 @@ internal static partial class BoardGuideCases
         }
     }
 
-    /// <summary>
-    /// 从临时奖励仓取出的棋子飞向棋盘期间，信息栏写它的名称：连取两件写后取的，落地后换回；先于会话状态、派对和拿着道具的提示。
-    /// 引导没有启用时也一样；跳到终态后不再写。
-    /// </summary>
-    private static void DepotClaimNamesThePiece()
-    {
-        foreach (bool guided in new[] { true, false })
-        {
-            var board = guided ? TipBoard(Wants(StageProductTop), [(3, Magnet), (4, Other)])
-                : new Board(Build(5, EmptyCells));
-            string? before = board.Logic.InfoNote(null);
-            StoreReward(board, SingleLevel, Styler);
-
-            board.Logic.ClaimReward();
-            Check.Equal($"name{Styler}", board.Logic.InfoNote(null), "道具在飞");
-            Check.Equal($"name{Styler}", board.Logic.InfoNote("派对"), "先于派对");
-            board.Session.Notice = "恢复了";
-            board.Logic.Refresh();
-            Check.Equal($"name{Styler}", board.Logic.InfoNote(null), "先于会话状态");
-            board.Session.Notice = "";
-            board.Logic.Refresh();
-            if (guided)
-            {
-                board.Logic.LiftTool(3);
-                board.Logic.AimTool(4, 0);
-                Check.True(board.Logic.ToolAim?.Message != null, "拿着道具有提示");
-                Check.Equal($"name{Styler}", board.Logic.InfoNote(null), "先于拿着道具的提示");
-                board.Logic.ReleaseTool();
-            }
-
-            board.Logic.ClaimReward();
-            Check.Equal($"name{SingleLevel}", board.Logic.InfoNote(null), "普通棋子也写，写后取的");
-            var flights = board.View.Pending.ToArray();
-            Check.Equal(2, flights.Length, "两件同时在飞");
-            flights[1].Complete();
-            Check.Equal($"name{Styler}", board.Logic.InfoNote(null), "后取的先落地，前一件还在飞");
-            flights[0].Complete();
-            Check.True(board.Logic.InfoNote(null) != $"name{Styler}", "都落地了");
-            if (!guided)
-                Check.Equal(before, board.Logic.InfoNote(null), "信息栏照旧");
-
-            StoreReward(board, SingleLevel);
-            board.Logic.ClaimReward();
-            Check.Equal($"name{SingleLevel}", board.Logic.InfoNote(null), "再取一件");
-            board.Logic.SkipToLatest();
-            board.Logic.Refresh();
-            Check.True(board.Logic.InfoNote(null) != $"name{SingleLevel}", "跳到终态");
-        }
-    }
-
     /// <summary>数读了多少次状态的代理。</summary>
     public class CountingQuery : DispatchProxy
     {

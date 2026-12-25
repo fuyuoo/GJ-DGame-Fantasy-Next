@@ -214,23 +214,6 @@ namespace GameLogic
             return count;
         }
 
-        /// <summary>从临时奖励仓取出、还没落到棋盘的棋子，没有为 0；连取几件时是最后取的一件。</summary>
-        public int ClaimedPiece
-        {
-            get
-            {
-                for (int i = m_tasks.Count - 1; i >= 0; i--)
-                {
-                    var task = m_tasks[i];
-                    int index = task.Command.Kind == MergeCommandType.ClaimReward
-                        ? Array.FindIndex(task.Events, item => item.Kind == MergeEventKind.RewardClaimed) : -1;
-                    if (index >= 0 && !task.Landed[index])
-                        return task.Events[index].Piece;
-                }
-                return 0;
-            }
-        }
-
         /// <summary>还没落地的某种资源收益。</summary>
         public int PendingGain(RewardType type) => m_pendingGains[(int)type];
 

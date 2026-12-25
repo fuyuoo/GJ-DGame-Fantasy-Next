@@ -1,72 +1,106 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GameLogic
 {
-    // 从临时奖励仓取出的道具落到棋盘：与发奖同一套落地光圈、金色闪光和提示音（策划版 startGiftSequence 的 fromDepot）。
-    // 不锁盘，可以几件重叠；发奖正在播时由它一起画。
+    // 从临时奖励仓取出的各件：飞行、落地光圈和道具闪光与发奖同一套画法（策划版 startGiftSequence 的 fromDepot）。
+    // 时刻在 MergeDepotTakes，这里照着画。不锁盘；发奖或解锁演出正在画时由它们一起画，不动它们的节点。
     public partial class MergeAssistGiftShow
     {
-        private readonly List<(MergeBoardCell Cell, float Age)> m_flashes = new();
+        // 各件的飞行图标，次序同 MergeDepotTakes.Gifts。
+        private readonly List<Image> m_takeIcons = new();
+        private MergeDepotTakes m_takes;
+        private Func<int, MergeBoardCell> m_takeCell;
+        private Func<int, Vector3> m_takeFrom;
+        private Func<int, Sprite> m_takeIcon;
+        // 画面上有取出的件，播完要收。
+        private bool m_takesShown;
 
-        /// <summary>有闪光正在播，测试读它。</summary>
-        internal bool Flashing => m_flashes.Count > 0;
-
-        /// <summary>一件道具刚落到 <paramref name="cell"/>，先 <see cref="Align"/>。</summary>
-        internal void FlashTool(MergeBoardCell cell)
+        /// <summary>创建后给出取出的各件。</summary>
+        /// <param name="from">飞向某格的那一件从哪里起飞（世界坐标）。</param>
+        internal void ShowsTakes(MergeDepotTakes takes, Func<int, MergeBoardCell> cell, Func<int, Vector3> from, Func<int, Sprite> icon)
         {
-            m_flashes.Add((cell, 0));
-            PlaySound(SOUND_TOOL_LAND);
+            m_takes = takes;
+            m_takeCell = cell;
+            m_takeFrom = from;
+            m_takeIcon = icon;
         }
 
-        /// <summary>每帧推进闪光；没有闪光时什么也不做。</summary>
-        internal void TickFlashes(float deltaSeconds)
+        /// <summary>一件起飞的声音。</summary>
+        internal void TakeLaunched() => PlaySound(SOUND_LAUNCH, m_settings.TakeLaunchVolume);
+
+        /// <summary>一件落到 <paramref name="cell"/>、棋子已经显示：放大一下，道具另有提示音。</summary>
+        internal void TakeLanded(int cell, bool tool)
         {
-            if (m_flashes.Count == 0)
-                return;
-            for (int i = m_flashes.Count - 1; i >= 0; i--)
+            float grow = tool ? m_settings.TakeToolLandGrow : m_settings.LandGrow;
+            m_takeCell(cell).PlayTaken(age => LandScale(grow, age), m_settings.LandSeconds);
+            if (tool)
+                PlaySound(SOUND_TOOL_LAND, m_settings.TakeToolLandVolume);
+        }
+
+        /// <summary>每帧画一次，先 <see cref="Align"/>；没有取出的件时收起。</summary>
+        internal void DrawTakesFrame()
+        {
+            if (!m_takes.Active)
             {
-                var (cell, age) = m_flashes[i];
-                if (age + deltaSeconds < m_settings.ToolSettleSeconds)
-                    m_flashes[i] = (cell, age + deltaSeconds);
-                else
-                    m_flashes.RemoveAt(i);
+                HideTakes();
+                return;
             }
+            m_takesShown = true;
             if (m_scene != null || Unlocking)
                 return;
-            if (m_flashes.Count == 0)
-            {
-                gameObject.SetActive(false);
-                return;
-            }
             if (!gameObject.activeSelf)
             {
                 gameObject.SetActive(true);
                 rectTransform.SetAsLastSibling();
                 Blank();
             }
-            m_spark.Begin();
-            DrawFlashes();
-            m_spark.End();
+            BeginLayers();
+            DrawTakes();
+            EndLayers();
         }
 
-        /// <summary>当场收掉闪光（跳到终态）。</summary>
-        internal void ClearFlashes()
+        /// <summary>当场收掉画面和声音（跳到终态）。</summary>
+        internal void CutTakes()
         {
-            if (IsDestroyed || m_flashes.Count == 0)
+            if (IsDestroyed || !m_takes.Active && !m_takesShown)
                 return;
-            m_flashes.Clear();
+            m_takesShown = true;
+            HideTakes();
+            StopSounds();
+        }
+
+        private void HideTakes()
+        {
+            if (!m_takesShown)
+                return;
+            m_takesShown = false;
+            foreach (var icon in m_takeIcons)
+                icon.gameObject.SetActive(false);
             if (m_scene == null && !Unlocking)
                 gameObject.SetActive(false);
         }
 
-        private void DrawFlashes()
+        // 画到各层里，由正在画的那一段调用。
+        private void DrawTakes()
         {
-            foreach (var (cell, age) in m_flashes)
+            for (int i = 0; i < m_takes.Gifts.Count; i++)
             {
-                var at = ToStage(cell.RestPosition);
-                DrawLandRing(m_spark, at.x, at.y, age);
-                DrawToolFlash(at.x, at.y, age);
+                var take = m_takes.Gifts[i];
+                if (i == m_takeIcons.Count)
+                    m_takeIcons.Add(UnityEngine.Object.Instantiate(m_imgGiftFly, m_tfGiftIcons, false));
+                var icon = m_takeIcons[i];
+                var to = ToStage(m_takeCell(take.Cell).RestPosition);
+                if (m_takes.Landed(i))
+                {
+                    icon.gameObject.SetActive(false);
+                    DrawLandEffects(take, to, m_takes.Age - take.Land);
+                    continue;
+                }
+                icon.sprite = m_takeIcon(take.Piece);
+                DrawFlight(icon, take, ToStage(m_takeFrom(take.Cell)), to, m_takes.Age);
             }
         }
 
