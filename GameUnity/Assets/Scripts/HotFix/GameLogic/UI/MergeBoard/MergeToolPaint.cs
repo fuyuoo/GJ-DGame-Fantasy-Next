@@ -41,6 +41,8 @@ namespace GameLogic
         private const float TAU = Mathf.PI * 2;
         // 弧线每段的最大长度（像素）。
         private const float ARC_STEP = 26f;
+        // 压扁的弧线带弧度小的地方更平，每段可以长些。
+        private const float BAND_STEP = 40f;
 
         private static readonly Vector2 s_solid = CellCenter(MergeToolSprite.Solid);
         private static readonly Color32 s_areaLine = new(93, 255, 244, 255);
@@ -185,6 +187,31 @@ namespace GameLogic
             {
                 float angle = from + sweep * i / steps;
                 LineTo(x + Mathf.Cos(angle) * radius, y + Mathf.Sin(angle) * radius, width, color, alpha);
+            }
+        }
+
+        /// <summary>
+        /// 压扁的弧线带，磁力龙卷的一圈：先按 <paramref name="squash"/> 压扁（线宽一起压），再顺时针转 <paramref name="tilt"/>。
+        /// </summary>
+        internal void Band(float x, float y, float radius, float width, float squash, float tilt, Color32 color, float alpha,
+            float from = 0, float sweep = TAU)
+        {
+            if (radius <= 0 || alpha <= 0)
+                return;
+            int steps = Mathf.Clamp(Mathf.CeilToInt(radius * sweep / BAND_STEP), 6, 40);
+            float cos = Mathf.Cos(tilt), sin = Mathf.Sin(tilt), inner = radius - width / 2, outer = radius + width / 2;
+            var tint = Fade(color, alpha);
+            var uv = CellCenter(MergeToolSprite.Line);
+            const float half = 0.5f / COLUMNS;
+            int first = m_vertices.Count;
+            for (int i = 0; i <= steps; i++)
+            {
+                float angle = from + sweep * i / steps, along = Mathf.Cos(angle), down = Mathf.Sin(angle) * squash;
+                float px = along * cos - down * sin, py = along * sin + down * cos;
+                Add(x + px * inner, y + py * inner, uv.x, uv.y + half, tint);
+                Add(x + px * outer, y + py * outer, uv.x, uv.y - half, tint);
+                if (i > 0)
+                    Quad(first + i * 2 - 2, first + i * 2, first + i * 2 + 1, first + i * 2 - 1);
             }
         }
 

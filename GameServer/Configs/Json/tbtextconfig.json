@@ -6129,5 +6129,53 @@
       "旋风造型  ·  {0} 件卷入",
       "Whirlwind Styling  ·  {0} swept up"
     ]
+  },
+  {
+    "ID": 51000813,
+    "ArgNum": 0,
+    "Content": [
+      "双磁铁",
+      "Twin Magnets"
+    ]
+  },
+  {
+    "ID": 51000814,
+    "ArgNum": 0,
+    "Content": [
+      "磁力龙卷",
+      "Magnet Storm"
+    ]
+  },
+  {
+    "ID": 51000815,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · {1} 连击",
+      "{0} · {1} Combo"
+    ]
+  },
+  {
+    "ID": 51000816,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 卷入 {1} 件",
+      "{0} · {1} swept up"
+    ]
+  },
+  {
+    "ID": 51000817,
+    "ArgNum": 2,
+    "Content": [
+      "{0} · 补单产物 {1} 件",
+      "{0} · {1} request items"
+    ]
+  },
+  {
+    "ID": 51000818,
+    "ArgNum": 1,
+    "Content": [
+      "补单 ×{0}",
+      "Request Items ×{0}"
+    ]
   }
 ]

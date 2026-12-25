@@ -1,9 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using GameLogic;
 
 /// <summary>
-/// 道具样片的固定局面（#583）：策划版在第 3 天、同一块棋盘上触发双风和双磁铁得到的事件，两边录像用同一份。
-/// 不经规则，只喂给表现；GameClientTests 链接它核对排期。棋子用工程编号。
+/// 道具样片的固定局面（#583）：策划版在第 3 天、同一块棋盘上触发五种效果得到的事件，两边录像用同一份。
+/// 样片用它核对规则的结果，GameClientTests 链接它核对排期。棋子用工程编号。
 /// </summary>
 internal static class MergeToolSampleData
 {
@@ -37,7 +39,7 @@ internal static class MergeToolSampleData
     // 订单保留的三格不被卷走。
     private static readonly int[] s_reserved = { 14, 36, 49 };
 
-    /// <summary>每轮的「源 目标 棋子 结果」。</summary>
+    /// <summary>双磁铁每轮的「源 目标 棋子 结果」。</summary>
     private static readonly string[] s_rounds =
     {
         "29 24 301 302,18 38 303 304,47 30 504 505,13 25 903 904,7 23 1002 1003,17 39 1001 1002,57 45 903 904,5 33 902 903," +
@@ -71,7 +73,45 @@ internal static class MergeToolSampleData
         return MergeToolWindPlan.Create(Columns, Rows, SingleTarget, false, 1, 1, Speed, taken, arrivals);
     }
 
-    public static MergeToolMagnetPlan TwinMagnet() => MergeToolMagnetPlan.Create(Target, true, s_rounds.Select(round =>
+    public static MergeToolMagnetPlan TwinMagnet() => MergeToolMagnetPlan.Create(Target, true, Pairs(s_rounds));
+
+    /// <summary>单磁铁的局面同 <see cref="SingleWind"/>：磁铁从 <see cref="Source"/> 拖到 <see cref="SingleTarget"/> 的 301 上。</summary>
+    public static MergeToolMagnetPlan SingleMagnet() => MergeToolMagnetPlan.Create(SingleTarget, false,
+        Pairs(new[] { "55 24 301 302,0 9 301 302,44 29 301 302,40 12 301 302", "12 24 302 303,29 9 302 303", "9 24 303 304" }));
+
+    /// <summary>磁力龙卷：磁铁从 <see cref="Source"/> 拖到 <see cref="Target"/> 的造型机上，先吸合双磁铁的第一轮，再满盘卷一次。</summary>
+    public static MergeToolMagnetPlan Storm()
+    {
+        var rounds = Pairs(s_rounds.Take(1));
+        var board = Apply(MergeToolMagnetPlan.Create(Target, true, rounds));
+        var taken = new[] { 1, 8, 9, 10, 11, 12, 15, 19, 20, 22, 23, 24, 25, 26, 28, 30, 33, 38, 39, 44, 45, 46, 48, 50, 51, 56, 58, 60, 62 }
+            .Select(cell => new MergeToolPiece(cell, board[cell])).ToArray();
+        // 扣掉 1、10、50 三件，换成订单缺的一件 306；其余飞回原格。
+        var arrivals = new[] { new MergeToolPiece(1, 306) }.Concat(taken.Where(piece => piece.Cell is not (1 or 10 or 50)));
+        return MergeToolMagnetPlan.Create(Target, true, rounds, new MergeToolSweep(taken, arrivals, 1), Speed);
+    }
+
+    /// <summary>照磁铁的排期把样片棋盘推到最后；道具的格子为空，单磁铁的 <see cref="Target"/> 格放 <see cref="SinglePiece"/>。</summary>
+    public static int[] Apply(MergeToolMagnetPlan plan)
+    {
+        var board = Board.Select(piece => System.Math.Max(0, piece)).ToArray();
+        if (!plan.Dual)
+            board[Target] = SinglePiece;
+        foreach (var move in plan.Moves)
+        {
+            board[move.Pair.Source] = 0;
+            board[move.Pair.Target] = move.Pair.Result;
+        }
+        if (plan.Storm == null)
+            return board;
+        foreach (var piece in plan.Storm.Taken)
+            board[piece.Cell] = 0;
+        foreach (var piece in plan.Storm.Arrivals)
+            board[piece.Cell] = piece.Piece;
+        return board;
+    }
+
+    private static MergeToolPair[][] Pairs(System.Collections.Generic.IEnumerable<string> rounds) => rounds.Select(round =>
         round.Split(',').Select(pair => pair.Split(' ').Select(int.Parse).ToArray())
-            .Select(pair => new MergeToolPair(pair[0], pair[1], pair[2], pair[3])).ToArray()).ToArray());
+            .Select(pair => new MergeToolPair(pair[0], pair[1], pair[2], pair[3])).ToArray()).ToArray();
 }

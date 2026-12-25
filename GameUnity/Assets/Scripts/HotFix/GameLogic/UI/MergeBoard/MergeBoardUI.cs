@@ -144,7 +144,8 @@ namespace GameLogic
                 (RectTransform)m_btnDay.transform, () => m_viewData);
             InitializeDiary();
             if (Rules.Tools.StylerPieceId != 0)
-                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Height, gameObject.GetCancellationTokenOnDestroy()).Forget();
+                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, Rules.Height,
+                    gameObject.GetCancellationTokenOnDestroy()).Forget();
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
