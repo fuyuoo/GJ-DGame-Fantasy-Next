@@ -16,29 +16,29 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private Button m_btnSlot;
-		private RectTransform m_rectSheet;
-		private Image m_imgLock;
-		private Text m_textDay;
-		private RawImage m_rimgThumb;
-		private Text m_textTitle;
-		private Text m_textNumber;
-		private RectTransform m_rectStamp;
-		private Text m_textStamp;
-		private Image m_imgSticker;
+		private RectTransform m_rectSlotSheet;
+		private Image m_imgSlotLock;
+		private Text m_textSlotDay;
+		private RawImage m_rimgSlotThumb;
+		private Text m_textSlotTitle;
+		private Text m_textSlotNumber;
+		private RectTransform m_rectSlotStamp;
+		private Text m_textSlotStamp;
+		private Image m_imgSlotSticker;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_btnSlot = m_bindComponent.GetComponent<Button>(0);
-			m_rectSheet = m_bindComponent.GetComponent<RectTransform>(1);
-			m_imgLock = m_bindComponent.GetComponent<Image>(2);
-			m_textDay = m_bindComponent.GetComponent<Text>(3);
-			m_rimgThumb = m_bindComponent.GetComponent<RawImage>(4);
-			m_textTitle = m_bindComponent.GetComponent<Text>(5);
-			m_textNumber = m_bindComponent.GetComponent<Text>(6);
-			m_rectStamp = m_bindComponent.GetComponent<RectTransform>(7);
-			m_textStamp = m_bindComponent.GetComponent<Text>(8);
-			m_imgSticker = m_bindComponent.GetComponent<Image>(9);
+			m_rectSlotSheet = m_bindComponent.GetComponent<RectTransform>(1);
+			m_imgSlotLock = m_bindComponent.GetComponent<Image>(2);
+			m_textSlotDay = m_bindComponent.GetComponent<Text>(3);
+			m_rimgSlotThumb = m_bindComponent.GetComponent<RawImage>(4);
+			m_textSlotTitle = m_bindComponent.GetComponent<Text>(5);
+			m_textSlotNumber = m_bindComponent.GetComponent<Text>(6);
+			m_rectSlotStamp = m_bindComponent.GetComponent<RectTransform>(7);
+			m_textSlotStamp = m_bindComponent.GetComponent<Text>(8);
+			m_imgSlotSticker = m_bindComponent.GetComponent<Image>(9);
 			m_btnSlot.onClick.AddListener(OnClickSlotBtn);
 		}
 

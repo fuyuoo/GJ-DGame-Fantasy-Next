@@ -27,11 +27,11 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>相册网格开着，而且这些日子的照片都合成出来了。</summary>
     internal static bool AlbumShows(params int[] days) =>
-        Exists("m_goStarGrid") && days.All(day => AlbumNode(day, "m_rimgThumb").activeInHierarchy);
+        Exists("m_goStarGrid") && days.All(day => AlbumNode(day, "m_rimgSlotThumb").activeInHierarchy);
 
     /// <summary>第 <paramref name="day"/> 天缩略图用的成片。</summary>
     internal static byte[] AlbumImage(int day) =>
-        ((Texture2D)AlbumNode(day, "m_rimgThumb").GetComponent<RawImage>().texture).EncodeToPNG();
+        ((Texture2D)AlbumNode(day, "m_rimgSlotThumb").GetComponent<RawImage>().texture).EncodeToPNG();
 
     /// <summary>点第 <paramref name="day"/> 天那一格的中心，格子要在视口里。空位也能点，点了没有反应。</summary>
     internal static IEnumerator PressAlbum(int day)
@@ -96,8 +96,8 @@ public sealed partial class OfflineMergeBoardTests
             {
                 if (!seen.Add(day) || day <= ALBUM_PHOTOS)
                     continue;
-                Assert.That(AlbumNode(day, "m_imgLock").activeInHierarchy, Is.True, $"第 {day} 天是空位");
-                Assert.That(AlbumNode(day, "m_textDay").GetComponent<Text>().text, Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, day)), "空位写第几天");
+                Assert.That(AlbumNode(day, "m_imgSlotLock").activeInHierarchy, Is.True, $"第 {day} 天是空位");
+                Assert.That(AlbumNode(day, "m_textSlotDay").GetComponent<Text>().text, Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, day)), "空位写第几天");
                 yield return PressAlbum(day);
                 Assert.That(Exists("m_goStarGrid") && !Exists("m_imgPrint"), Is.True, $"点第 {day} 天的空位没有反应");
                 Assert.That(PlayingClip(SOUND_PAGE), Is.False, "点空位没有声音");
@@ -184,12 +184,12 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarAlt");
         yield return WaitFor(() => AlbumShows(1, 2, 3), "三张照片");
         Assert.That(Shown("m_textAlbumCount"), Does.EndWith($"3 / {capacity}"), "待领取的照片计入已收录，总数取配置");
-        Assert.That(AlbumNode(3, "m_textNumber").GetComponent<Text>().text, Is.EqualTo("NO.003"), "待领取的照片照常写编号");
+        Assert.That(AlbumNode(3, "m_textSlotNumber").GetComponent<Text>().text, Is.EqualTo("NO.003"), "待领取的照片照常写编号");
         Assert.That(Exists($"AlbumSlot{capacity}") && !Exists($"AlbumSlot{capacity + 1}"), Is.True, $"正好 {capacity} 格");
         SwipeAlbum(10000);
         yield return null;
         yield return PressAlbum(capacity);
-        Assert.That(AlbumNode(capacity, "m_textDay").activeInHierarchy, Is.True, "滑到底，最后一格是空位");
+        Assert.That(AlbumNode(capacity, "m_textSlotDay").activeInHierarchy, Is.True, "滑到底，最后一格是空位");
     }
 
     /// <summary>网格和大图都用当前经营日的底色，看别的天的照片不变；全部完成后用最后一天的。</summary>
@@ -342,8 +342,8 @@ public sealed partial class OfflineMergeBoardTests
                 continue;
             for (int day = 1; day <= ALBUM_PHOTOS; day++)
             {
-                Assert.That(AlbumNode(day, "m_textNumber").GetComponent<Text>().text, Is.EqualTo($"NO.{day:000}"), "相框一开始就写编号");
-                Assert.That(AlbumNode(day, "m_imgLock").activeInHierarchy, Is.False, "空相框不上锁");
+                Assert.That(AlbumNode(day, "m_textSlotNumber").GetComponent<Text>().text, Is.EqualTo($"NO.{day:000}"), "相框一开始就写编号");
+                Assert.That(AlbumNode(day, "m_imgSlotLock").activeInHierarchy, Is.False, "空相框不上锁");
                 if (!AlbumShows(day))
                     blank++;
             }
@@ -487,13 +487,13 @@ public sealed partial class OfflineMergeBoardTests
             var row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[day].Id];
             var card = AlbumNode(day, "m_btnSlot").transform;
             AssertTilt(card, day == today ? -.054f : .044f, at);
-            AssertPaper(AlbumNode(day, "m_rectSheet"), at);
-            AssertStamp(AlbumNode(day, "m_textStamp"), card, 375f / 900, day, row, at, s_albumStamp);
-            Assert.That(AlbumNode(day, "m_textTitle").GetComponent<Text>().text, Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
-            var number = AlbumNode(day, "m_textNumber").GetComponent<Text>();
+            AssertPaper(AlbumNode(day, "m_rectSlotSheet"), at);
+            AssertStamp(AlbumNode(day, "m_textSlotStamp"), card, 375f / 900, day, row, at, s_albumStamp);
+            Assert.That(AlbumNode(day, "m_textSlotTitle").GetComponent<Text>().text, Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
+            var number = AlbumNode(day, "m_textSlotNumber").GetComponent<Text>();
             Assert.That(number.text, Is.EqualTo($"NO.{day:000}"), $"{at}：编号");
             Assert.That(Hex(number.color), Is.EqualTo(0x255860), $"{at}：编号颜色");
-            Assert.That(AlbumNode(day, "m_imgSticker").activeInHierarchy, Is.EqualTo(day == today), $"{at}：只有当天带贴纸");
+            Assert.That(AlbumNode(day, "m_imgSlotSticker").activeInHierarchy, Is.EqualTo(day == today), $"{at}：只有当天带贴纸");
         }
     }
 

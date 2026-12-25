@@ -167,7 +167,7 @@ GameObject:
   - component: {fileID: 1955315663180751975}
   - component: {fileID: 211218620260225577}
   m_Layer: 5
-  m_Name: m_textTitle
+  m_Name: m_textSlotTitle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -246,7 +246,7 @@ GameObject:
   - component: {fileID: 7637011441463150974}
   - component: {fileID: 434707677090009830}
   m_Layer: 5
-  m_Name: m_textDay
+  m_Name: m_textSlotDay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -416,7 +416,7 @@ GameObject:
   - component: {fileID: 3358144584971163524}
   - component: {fileID: 3619831688783158249}
   m_Layer: 5
-  m_Name: m_textStamp
+  m_Name: m_textSlotStamp
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -530,7 +530,7 @@ GameObject:
   - component: {fileID: 6607060652232482786}
   - component: {fileID: 6493094205395899172}
   m_Layer: 5
-  m_Name: m_textNumber
+  m_Name: m_textSlotNumber
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -609,7 +609,7 @@ GameObject:
   - component: {fileID: 351698300016151330}
   - component: {fileID: 3908412921462626654}
   m_Layer: 5
-  m_Name: m_imgLock
+  m_Name: m_imgSlotLock
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -759,7 +759,7 @@ GameObject:
   - component: {fileID: 8903819454031391640}
   - component: {fileID: 4715918638043358638}
   m_Layer: 5
-  m_Name: m_rimgThumb
+  m_Name: m_rimgSlotThumb
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1408,7 +1408,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1217812608326020802}
   m_Layer: 5
-  m_Name: m_rectSheet
+  m_Name: m_rectSlotSheet
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1546,7 +1546,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3061672213614449904}
   m_Layer: 5
-  m_Name: m_rectStamp
+  m_Name: m_rectSlotStamp
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1584,7 +1584,7 @@ GameObject:
   - component: {fileID: 1489543870374103505}
   - component: {fileID: 6240052715170105703}
   m_Layer: 5
-  m_Name: m_imgSticker
+  m_Name: m_imgSlotSticker
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
