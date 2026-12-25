@@ -104,7 +104,7 @@ namespace GameLogic
 
         /// <summary>
         /// 每帧读一次画面任意处有没有按着（鼠标左键或触屏），在界面逻辑推进之前调用：停手要算上订单栏和按钮，
-        /// 按住订单栏时自动滑动让给手指。按在对话上只是收起它，不算操作（策划版 input.js:185）。
+        /// 按住订单栏时自动滑动让给手指。按在对话上只是收起它，不算操作（策划版 canvas.onpointerdown）。
         /// </summary>
         private void WatchPointer()
         {
