@@ -438,7 +438,7 @@ namespace GameLogic
         {
             MergeCommandType.Drag => command.A != pair.From || command.B != pair.To,
             MergeCommandType.TapEmitter or MergeCommandType.SkipCharge or MergeCommandType.CollectResource
-                or MergeCommandType.ReleaseBubble or MergeCommandType.PopBubble or MergeCommandType.Sell
+                or MergeCommandType.UseButterfly or MergeCommandType.ReleaseBubble or MergeCommandType.PopBubble or MergeCommandType.Sell
                 or MergeCommandType.Delete or MergeCommandType.Undo or MergeCommandType.StoreToBag
                 or MergeCommandType.TakeFromBag or MergeCommandType.ClaimReward or MergeCommandType.DeliverOrder => true,
             _ => false
