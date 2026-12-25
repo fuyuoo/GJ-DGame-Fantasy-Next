@@ -273,6 +273,82 @@ MonoBehaviour:
     Dust: 40
     Sway: 15
     SwaySpeed: 3
+    FirstLine:
+      From: 0.32
+      To: 0.7
+    SecondLine:
+      From: 1.77
+      To: 2.2
+    LineRise: 30
+    Recolor:
+      From: 0.01
+      To: 0.23
+    RecolorDelay: 0.45
+    ChooseAway:
+      From: 0.01
+      To: 0.33
+    Push:
+      From: 0.06
+      To: 1.43
+    BurstOut:
+      From: 0.01
+      To: 1.22
+    PushZoom: 0.52
+    PushDrop: 370
+    Blink:
+      From: 0.11
+      To: 0.35
+    BlinkDelay: 0.28
+    StageUp:
+      From: 1.32
+      To: 2.75
+    Glare:
+      From: 1.49
+      To: 2.47
+    Title:
+      From: 1.59
+      To: 2.24
+    TitleAway:
+      From: 2.95
+      To: 3.43
+    LeftIn:
+      From: 2.06
+      To: 2.52
+    LeadIn:
+      From: 1.55
+      To: 1.97
+    RightIn:
+      From: 2.23
+      To: 2.69
+    LeftSlide: 165
+    RightSlide: 174
+    EntranceRise: 60
+    EntranceGrow:
+      From: 1.65
+      To: 3.46
+    EntranceSwell: 0.043
+    SoloSpark:
+      From: 0
+      To: 1.18
+    SoloSparkMove: 69
+    BackstageMove: {x: 0, y: 0, z: 58}
+    SoloMove: {x: 87, y: 0, z: 118}
+    DuetMove: {x: -97, y: 45, z: 65}
+    LiveIn:
+      From: 0
+      To: 1.5
+    Settle:
+      From: 0
+      To: 0.61
+    LiveMove: {x: 0, y: 97, z: 218}
+    SettleMove: {x: 0, y: 41, z: 49}
+    Viewfinder:
+      From: -0.03
+      To: 0.23
+    ViewfinderShrink: 0.085
+    FarFansAt: 1.22
+    BurstAt: 1.51
+    FansAt: 0.82
   m_picnic:
     Talk:
       From: 0
@@ -290,6 +366,19 @@ MonoBehaviour:
       From: 0.46
       To: 0.68
     Shrink: 0.087
+    ChimeAt: 0.58
+    Pan:
+      From: -0.02
+      To: 1.78
+    PanMove: {x: 44, y: -141, z: 186}
+    TitleRise: 85
+    ChatPush:
+      From: 0
+      To: 4.1
+    ChatMove: {x: 16, y: 16, z: 34}
+    RaiseMove: {x: 410, y: 165}
+    ClinkMove: {x: 127, y: 140}
+    RecoilMove: {x: 15, y: 10}
   m_autograph:
     Yesterday:
       From: 0.01

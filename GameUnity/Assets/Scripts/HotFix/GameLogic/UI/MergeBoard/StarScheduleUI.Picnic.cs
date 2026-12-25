@@ -8,9 +8,6 @@ namespace GameLogic
     // 第 2 天：衣帽间（转场）→ 片名 → 对白 → 碰杯。坐标取自策划版 index.html 里第 2 天的演出脚本，时刻在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        // 转场第 0.58 秒响起片名的声音，比片名出现早一点。
-        private const float TITLE_CHIME = .58f;
-
         bool IsPicnic => m_row.Template == MergeScheduleTemplate.Toast;
         StarShowSettings.Bubble m_subtitle;
         StarShowSettings.Bubble[] m_lines;
@@ -77,7 +74,8 @@ namespace GameLogic
         {
             var frame = new StarLights.PicnicFrame { Stage = m_stage.Value };
             m_audience.Bubbles.Clear();
-            if (m_stage == Stage.Closet) Cue(TITLE_CHIME, Shot(Stage.Cafe).Sound);
+            // 片名的声音在转场里就响，比片名出现早一点。
+            if (m_stage == Stage.Closet) Cue(m_show.Cafe.ChimeAt, Shot(Stage.Cafe).Sound);
             else if (m_stage is Stage.Cafe or Stage.Chat) DrawTalk(t, ref frame);
             else DrawToast(t, q, ref frame);
             m_rig.gameObject.SetActive(m_rig.Floats != null);
@@ -87,18 +85,20 @@ namespace GameLogic
 
         void DrawTalk(float t, ref StarLights.PicnicFrame frame)
         {
+            var motion = m_show.Cafe;
             bool chat = m_stage == Stage.Chat;
-            float run = t + (chat ? Shot(Stage.Cafe).Duration * .001f : 0), z = Mathf.SmoothStep(0, 1, (run + .02f) / 1.8f);
-            float talk = frame.Talk = chat ? m_show.Cafe.Talk.Smooth(t) : 0;
-            FrameImage(m_imgScene, 540 + 44 * z, 1246 - 141 * z, 1110 + 186 * z);
+            float run = t + (chat ? Shot(Stage.Cafe).Duration * .001f : 0), z = motion.Pan.Smooth(run);
+            float talk = frame.Talk = chat ? motion.Talk.Smooth(t) : 0;
+            var pan = z * motion.PanMove;
+            FrameImage(m_imgScene, 540 + pan.x, 1246 + pan.y, 1110 + pan.z);
             // 片名随镜头上移，被淡入的对白画面盖住。
-            float title = m_subtitle.Appear.Smooth(run) * (1 - m_subtitle.Vanish.Smooth(run)) * (1 - talk), up = 85 * z;
+            float title = m_subtitle.Appear.Smooth(run) * (1 - m_subtitle.Vanish.Smooth(run)) * (1 - talk), up = motion.TitleRise * z;
             m_title.Fade = title;
             m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * (1200 - TitlePlace().Y + up);
             ShowBubble(m_textSceneCaption, m_subtitle, -up, title);
             if (!chat) return;
-            float push = Mathf.Clamp01(t / 4.1f);
-            FrameImage(m_imgCast, 500 + 16 * push, 1265 + 16 * push, 1264 + 34 * push);
+            var push = motion.ChatPush.Linear(t) * motion.ChatMove;
+            FrameImage(m_imgCast, 500 + push.x, 1265 + push.y, 1264 + push.z);
             m_imgCast.color = new Color(1, 1, 1, talk);
             Speak(m_textSceneLine, m_lines[0], t, talk);
             Speak(m_textSceneNote, m_lines[1], t, talk);
@@ -119,8 +119,9 @@ namespace GameLogic
             frame.Flash = motion.Flash.Smooth(since);
             m_actionSpark.ButtonSparks(m_clock);
 
-            float spread = (1 - contact) * 127 + (1 - up) * 410 + 15 * recoil;
-            float baseline = 1269 - up * 165 - contact * 140 + 10 * recoil;
+            // x 是离相碰处还有多远，y 是杯沿的高度。
+            float spread = (1 - contact) * motion.ClinkMove.x + (1 - up) * motion.RaiseMove.x + recoil * motion.RecoilMove.x;
+            float baseline = 1269 - up * motion.RaiseMove.y - contact * motion.ClinkMove.y + recoil * motion.RecoilMove.y;
             void Glass(RawImage image, int side)
             {
                 // V2 原画左右各 768×1024，以各自杯沿为旋转参照。

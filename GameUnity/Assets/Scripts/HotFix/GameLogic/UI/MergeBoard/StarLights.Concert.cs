@@ -4,7 +4,7 @@ using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
-    // 第 1 天首演：后台、选色、点亮、登台到取景。坐标、时刻和颜色取自策划版 index.html 里的首演脚本，单位是 1080 × 2400 设计坐标。
+    // 第 1 天首演：后台、选色、点亮、登台到取景。坐标和颜色取自策划版 index.html 里的首演脚本，单位是 1080 × 2400 设计坐标；时刻和移动多少在 StarShowSettings。
     public sealed partial class StarLights
     {
         /// <summary>首演一帧画面里由日程窗口决定的部分。</summary>
@@ -69,7 +69,7 @@ namespace GameLogic
                     Arena(v, show);
                     foreach (int i in s_entrance)
                     {
-                        var (foot, size, shown) = Member(i, show);
+                        var (foot, size, shown) = Member(m_concert.Style, i, show);
                         if (shown <= 0) continue;
                         Aura(v, foot.x, foot.y - 20 * size, 280 * size, Rgb(0xc495fd, .45f * shown), 24);
                         Aura(v, foot.x, foot.y, 262 * size, Rgb(0x24144c, .9f * shown), 24, .16f);
@@ -91,14 +91,15 @@ namespace GameLogic
         void ConcertFront(VertexHelper v)
         {
             float show = m_concert.Show, age = m_concert.Age;
+            var style = m_concert.Style;
             switch (m_concert.Stage)
             {
                 case Stage.Backstage: Backstage(v); break;
                 case Stage.Choose: Swatches(v); break;
                 case Stage.Ignite:
                     Swatches(v);
-                    float burst = 1 - Mathf.Pow(1 - Mathf.Clamp01((age - .01f) / 1.21f), 3);
-                    for (int i = 0; i < m_concert.Style.Burst; i++)
+                    float burst = style.BurstOut.Out(age);
+                    for (int i = 0; i < style.Burst; i++)
                     {
                         float angle = Scatter(i) * 2 * Mathf.PI, reach = burst * (200 + 800 * Scatter(i + 45));
                         Spark(v, 540 + reach * Mathf.Cos(angle), 558 + reach * Mathf.Sin(angle) + 448 * burst, .22f + Scatter(i + 56), 1 - .7f * burst, m_time + i);
@@ -109,12 +110,12 @@ namespace GameLogic
                     float headline = m_concert.Panel;
                     Spark(v, 264.5f, 215.4f, 1.18f, headline, m_time);
                     Spark(v, 815.5f, 239.7f, .84f, headline, -m_time);
-                    Aura(v, 550, 420, 465, Rgb(0xe6feff, .9f * Mathf.Sin(Mathf.PI * Mathf.Clamp01((show - 1.49f) / .98f))), 32);
+                    Aura(v, 550, 420, 465, Rgb(0xe6feff, .9f * Mathf.Sin(Mathf.PI * style.Glare.Linear(show))), 32);
                     LightSticks(v, 1);
                     break;
                 case Stage.Solo:
                     Shade(v, 1780, 2400, Rgb(0x241738, 0), Rgb(0x130b36, .686f));
-                    Spark(v, 303 + 69 * Ease(0, 1.18f, age), 1151, 1.14f, .95f, m_time);
+                    Spark(v, 303 + style.SoloSparkMove * style.SoloSpark.Smooth(age), 1151, 1.14f, .95f, m_time);
                     Floating(v);
                     LightSticks(v, .66f);
                     break;
@@ -169,20 +170,21 @@ namespace GameLogic
         void Wings(VertexHelper v)
         {
             bool lit = m_concert.Stage == Stage.Ignite;
-            for (int i = 0; i < m_concert.Style.Lamps; i++)
+            var style = m_concert.Style;
+            for (int i = 0; i < style.Lamps; i++)
             {
                 float across = Scatter(19 + i), x = 40 + 1000 * across, bow = across - .5f;
                 float y = 758 + 161 * (i % 3) - 291 * bow * bow + 69 * Scatter(i + 176);
                 if (y > 958 && x > 759 && x < 916 || y > 1007 && x > 210 && x < 689) continue;
-                float far = Mathf.Abs(2 * across - 1), spread = Ease(.01f, .23f, m_concert.Spread - .45f * far);
-                float hit = lit ? Ease(.11f, .35f, m_concert.Age - .28f * far) : 0;
+                float far = Mathf.Abs(2 * across - 1), spread = style.Recolor.Smooth(m_concert.Spread - style.RecolorDelay * far);
+                float hit = lit ? style.Blink.Smooth(m_concert.Age - style.BlinkDelay * far) : 0;
                 float shine = (.37f + .29f * Mathf.Sin(3 * m_time + i)) * (.22f + .78f * spread) + .48f * hit;
                 Aura(v, x, y, 8 + 6 * Scatter(i + 8) + 10 * hit, Alpha(Tone, shine), 6);
                 float half = 1.35f + hit;
                 var core = Alpha(i % 7 == 0 ? Color.white : Light, 1.31f * shine);
                 Band(v, x + half, y, x + half, y + 4 + 5 * Scatter(i) + 6 * hit, half, half, core, core);
             }
-            float beat = .5f + .5f * Mathf.Cos(4 * m_time), push = lit ? Ease(.06f, 1.43f, m_concert.Age) : 0;
+            float beat = .5f + .5f * Mathf.Cos(4 * m_time), push = lit ? style.Push.Smooth(m_concert.Age) : 0;
             Gleam(v, 539.4f, 548.4f, 357, .5f + .22f * beat + .28f * push);
             Aura(v, 540, 609, 323, Alpha(Tone, .19f + .24f * beat), 32);
             Spark(v, 545, 412, 1.21f, .84f, m_time);
@@ -267,19 +269,22 @@ namespace GameLogic
         static readonly int[] s_entrance = { 0, 2, 1 };
 
         /// <summary>登台时第 <paramref name="i"/> 人（从左到右）脚底的位置、相对原大的倍数和淡入进度，<paramref name="show"/> 从点亮算起。</summary>
-        internal static (Vector2 Foot, float Size, float Shown) Member(int i, float show)
+        internal static (Vector2 Foot, float Size, float Shown) Member(StarShowSettings.Concert style, int i, float show)
         {
-            float shown = i switch { 0 => Ease(2.06f, 2.52f, show), 1 => Ease(1.55f, 1.97f, show), _ => Ease(2.23f, 2.69f, show) };
-            float size = .929f + .043f * Ease(1.65f, 3.46f, show);
-            var foot = i switch { 0 => new Vector2(-355 - 165 * (1 - shown), -32), 1 => new Vector2(0, 92), _ => new Vector2(328 + 174 * (1 - shown), -34) };
-            foot.y += 60 * (1 - shown);
+            float shown = (i switch { 0 => style.LeftIn, 1 => style.LeadIn, _ => style.RightIn }).Smooth(show), away = 1 - shown;
+            float size = .929f + style.EntranceSwell * style.EntranceGrow.Smooth(show);
+            var foot = i switch
+            {
+                0 => new Vector2(-355 - style.LeftSlide * away, -32), 1 => new Vector2(0, 92), _ => new Vector2(328 + style.RightSlide * away, -34)
+            };
+            foot.y += style.EntranceRise * away;
             return (new Vector2(540, 1370) + size * foot, size, shown);
         }
 
         // 舞台：从暗场亮起来，光束、频谱条和星尘都跟着节拍。
         void Arena(VertexHelper v, float show)
         {
-            float beat = Mathf.Pow(.5f + .5f * Mathf.Cos(4 * Mathf.PI * show), 5), lit = Ease(1.32f, 2.75f, show);
+            float beat = Mathf.Pow(.5f + .5f * Mathf.Cos(4 * Mathf.PI * show), 5), lit = m_concert.Style.StageUp.Smooth(show);
             var dark = Rgb(0x0b072a, .76f - .6f * lit + .07f * (1 - beat));
             Shade(v, 0, 2400, dark, dark);
             Aura(v, 543, 980, 860, Alpha(Tone, .64f * lit), 32);
@@ -301,7 +306,8 @@ namespace GameLogic
             Shade(v, 1772, 2400, Rgb(0x1b0e39), Rgb(0x1b0e39));
             LightSticks(v, .58f);
             Floating(v);
-            float alpha = m_concert.Panel, scale = m_concert.Shut < 0 ? 1 : 1 - .085f * Ease(-.03f, .23f, m_concert.Shut);
+            var style = m_concert.Style;
+            float alpha = m_concert.Panel, scale = m_concert.Shut < 0 ? 1 : 1 - style.ViewfinderShrink * style.Viewfinder.Smooth(m_concert.Shut);
             var white = Rgb(0xffffff, alpha);
             var center = new Vector2(540, 1058);
             for (int side = -1; side <= 1; side += 2)

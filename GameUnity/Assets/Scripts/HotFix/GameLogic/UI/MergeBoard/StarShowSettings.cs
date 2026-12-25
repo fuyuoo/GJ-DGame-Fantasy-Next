@@ -118,7 +118,7 @@ namespace GameLogic
             public Color WhiteTone;
         }
 
-        /// <summary>第 1 天首演的舞台。</summary>
+        /// <summary>第 1 天首演的舞台。人物的移动依次是向右、向下多少设计像素、宽度增加多少。</summary>
         [Serializable]
         public sealed class Concert
         {
@@ -126,6 +126,39 @@ namespace GameLogic
             public int Lamps, Burst, Bars, Dust;
             [Tooltip("合唱时主唱左右轻摇的幅度（设计像素）和快慢（弧度每秒）")]
             public float Sway, SwaySpeed;
+            [Tooltip("后台两句台词淡入，从后台镜头开始算起；淡入时上移多少")]
+            public Span FirstLine, SecondLine;
+            public float LineRise;
+            [Tooltip("一盏看台灯换成新颜色，从点下颜色算起；最边上的灯晚多久")]
+            public Span Recolor;
+            public float RecolorDelay;
+            [Tooltip("选色界面淡出、镜头推向星星、星光散开，从点亮算起；推近时放大的比例和画面下移多少")]
+            public Span ChooseAway, Push, BurstOut;
+            public float PushZoom, PushDrop;
+            [Tooltip("一盏看台灯点亮时闪一下，从点亮算起；最边上的灯晚多久")]
+            public Span Blink;
+            public float BlinkDelay;
+            [Tooltip("舞台亮起来、强光一闪、片名淡入、片名淡出，从点亮算起")]
+            public Span StageUp, Glare, Title, TitleAway;
+            [Tooltip("左、中、右三人入场，从点亮算起；两侧从外面滑进多少，三人上移多少")]
+            public Span LeftIn, LeadIn, RightIn;
+            public float LeftSlide, RightSlide, EntranceRise;
+            [Tooltip("三人入场时缓缓变大，从点亮算起；变大的比例")]
+            public Span EntranceGrow;
+            public float EntranceSwell;
+            [Tooltip("独唱时闪星右移，从独唱镜头开始算起；移动多少")]
+            public Span SoloSpark;
+            public float SoloSparkMove;
+            [Tooltip("后台、独唱、对唱整个镜头里人物的移动")]
+            public Vector3 BackstageMove, SoloMove, DuetMove;
+            [Tooltip("合唱和取景时人物移到位，从各自镜头开始算起，和移动多少")]
+            public Span LiveIn, Settle;
+            public Vector3 LiveMove, SettleMove;
+            [Tooltip("取景框收缩，从按下快门算起；收缩的比例")]
+            public Span Viewfinder;
+            public float ViewfinderShrink;
+            [Tooltip("远处的欢呼、登台的迸发、合唱的欢呼，分别从点亮、登台、对唱镜头开始算起")]
+            public float FarFansAt, BurstAt, FansAt;
         }
 
         /// <summary>一个奶白圆角框，第 2～4 天的对白、片名和说明用。时刻从镜头开始算起。</summary>
@@ -156,6 +189,17 @@ namespace GameLogic
             public Span Leave, Flash, Recoil;
             [Tooltip("取景框淡出时收缩的比例")]
             public float Shrink;
+            [Tooltip("片名的声音，从转场开始算起")]
+            public float ChimeAt;
+            [Tooltip("咖啡馆的镜头推移，从片名镜头开始算起；画面向右、向下、加宽多少，片名上移多少")]
+            public Span Pan;
+            public Vector3 PanMove;
+            public float TitleRise;
+            [Tooltip("对白时人物推近，从对白开始算起；向右、向下、加宽多少")]
+            public Span ChatPush;
+            public Vector3 ChatMove;
+            [Tooltip("两杯各自向中间、向上移动多少：举起、相碰；弹开时向外、向下多少")]
+            public Vector2 RaiseMove, ClinkMove, RecoilMove;
         }
 
         /// <summary>第 3 天的对白、签名和合影。</summary>
