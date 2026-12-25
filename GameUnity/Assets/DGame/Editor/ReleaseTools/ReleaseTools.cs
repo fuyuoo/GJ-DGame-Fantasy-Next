@@ -639,6 +639,44 @@ namespace DGame
                    && Directory.EnumerateFiles(targetPath, PATCH_STORE_MARKER, SearchOption.AllDirectories).Any();
         }
 
+        /// <summary>
+        /// 从打好的资源包里取出唯一一份 TextAsset 的内容（配置表、热更 DLL）。包头前有偏移字节，从 UnityFS 标记处开始加载。
+        /// </summary>
+        /// <param name="bundleFile">资源包路径。</param>
+        /// <param name="assetName">资源名，即去掉 .bytes 的文件名；包里的不是它就报错。</param>
+        public static byte[] ReadBundledBytes(string bundleFile, string assetName)
+        {
+            byte[] data = File.ReadAllBytes(bundleFile);
+            int start = System.Text.Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 128))
+                .IndexOf("UnityFS", StringComparison.Ordinal);
+            if (start < 0)
+            {
+                throw new InvalidOperationException($"不是资源包：{Path.GetFileName(bundleFile)}");
+            }
+
+            AssetBundle bundle = AssetBundle.LoadFromMemory(data.Skip(start).ToArray());
+            if (bundle == null)
+            {
+                throw new InvalidOperationException($"资源包加载失败：{Path.GetFileName(bundleFile)}");
+            }
+
+            try
+            {
+                TextAsset[] assets = bundle.LoadAllAssets<TextAsset>();
+                if (assets.Length != 1 || assets[0].name != assetName)
+                {
+                    throw new InvalidOperationException(
+                        $"资源包里应只有 {assetName}，实际 {string.Join("、", assets.Select(asset => asset.name))}");
+                }
+
+                return assets[0].bytes;
+            }
+            finally
+            {
+                bundle.Unload(true);
+            }
+        }
+
         private static bool BuildPlayerWithConfig(BuildTarget buildTarget, string locationPathName,
             bool developmentBuild)
         {

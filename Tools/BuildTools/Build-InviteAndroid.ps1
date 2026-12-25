@@ -20,7 +20,8 @@
 要求工作区干净；功能参数表按字段名与底包比较，底包已有字段的类型和值须全部相同，只允许多出新字段（只输出字段名）；底包为环境文件的 base，快照取 <frozenRoot>/<base 版本>/。
 11 份 AOT 元数据从快照写回 HybridCLR 裁剪目录（不跑 Generate/All，BuildPlayer 之后裁剪目录的字节已与底包不同），
 BuildAssetBundles 关闭内置与外部目录复制，输出到环境的 buildRoot；切回平台、还原后核对 16 份 DLL rawfile、
-AOT 与底包相同，并从资源包读出功能参数表再比一遍，新增字段名和来源写进 <stageRoot>/<别名>/<发布号>/build-origin.txt（版本目录之外）。
+AOT 与底包相同，并从资源包读出功能参数表再比一遍，新增字段名和来源写进 <stageRoot>/<别名>/<发布号>/build-origin.txt（版本目录之外）；
+从资源包取出的热更 DLL 和各自摘要放在 <构建输出>.hot-dlls/，补丁预览用它核对底包方法。
 退出码：0 成功；1 失败。
 
 .EXAMPLE
@@ -206,33 +207,18 @@ $configSha = Get-PatchFileSha256 $injected
 
 function Find-Config($Source, [string] $Asset) { $Source.Configs | Where-Object { $_.asset -eq $Asset } | Select-Object -First 1 }
 
-# 让 Editor 从资源包里读出功能参数表，写到仓库外暂存目录。包头前有偏移字节，从 UnityFS 标记处开始加载。
-function Export-BundledConfig([string] $BundleFile, [string] $OutFile) {
-    $reader = Join-Path $stage 'read-config.cs'
+# 让 Editor 从资源包里取出一份 TextAsset（功能参数表、热更 DLL），写到仓库外。$Name 是去掉 .bytes 的文件名。
+function Export-BundledBytes([string] $BundleFile, [string] $OutFile, [string] $Name) {
+    $reader = Join-Path $stage 'read-bundle.cs'
     Set-Content -LiteralPath $reader -Encoding utf8 -Value @"
-using System;
-using System.IO;
-using UnityEngine;
-var data = File.ReadAllBytes($(ConvertTo-CsString $BundleFile));
-int start = System.Text.Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 128)).IndexOf("UnityFS", StringComparison.Ordinal);
-if (start < 0) throw new InvalidOperationException("不是资源包");
-var body = new byte[data.Length - start];
-Array.Copy(data, start, body, 0, body.Length);
-var ab = AssetBundle.LoadFromMemory(body);
-if (ab == null) throw new InvalidOperationException("资源包加载失败");
-try
-{
-    var assets = ab.LoadAllAssets<TextAsset>();
-    if (assets.Length != 1) throw new InvalidOperationException("资源包里应只有功能参数表一份，实际 " + assets.Length);
-    File.WriteAllBytes($(ConvertTo-CsString $OutFile), assets[0].bytes);
-}
-finally { ab.Unload(true); }
+System.IO.File.WriteAllBytes($(ConvertTo-CsString $OutFile), DGame.ReleaseTools.ReadBundledBytes($(ConvertTo-CsString $BundleFile), $(ConvertTo-CsString $Name)));
 "exported"
 "@
     Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
     Invoke-Unity @('script', 'eval', '--file', $reader, '--timeout', '120') 180 | Out-Null
-    if (-not (Test-Path -LiteralPath $OutFile -PathType Leaf)) { throw "没有从资源包读出功能参数表：$(Split-Path $BundleFile -Leaf)" }
+    if (-not (Test-Path -LiteralPath $OutFile -PathType Leaf)) { throw "没有从资源包读出 ${Name}：$(Split-Path $BundleFile -Leaf)" }
 }
+$configName = [IO.Path]::GetFileNameWithoutExtension($relative)
 
 # 补丁的功能参数表须带底包的全部字段与值，只允许多出新字段（表与读它的热更代码在同一个补丁里，退回底包时一起退）。
 if ($bundle) {
@@ -244,7 +230,7 @@ if ($bundle) {
     $baseTable = Join-Path $stage 'base-tbfuncparamconfig.bytes'
     git -C $InviteRoot show "$($bundle.Frozen.commit):$configCode" > $baseCode
     if ($LASTEXITCODE -ne 0) { throw "取不到底包提交 $($bundle.Frozen.commit) 的 FuncParamConfig.cs" }
-    Export-BundledConfig (Join-Path $patch.Base (Find-Config $base $relative).file) $baseTable
+    Export-BundledBytes (Join-Path $patch.Base (Find-Config $base $relative).file) $baseTable $configName
     if ((Get-PatchFileSha256 $baseTable) -ne $bundle.Frozen.config.sha256) { throw "底包 $($bundle.BaseVersion) 资源包里的功能参数表与快照记录的摘要不符" }
     $compared = Compare-PatchConfig $baseCode $baseTable (Join-Path $InviteRoot $configCode) $injected
     if ($compared.Problems) { throw "注入后的功能参数表与底包 $($bundle.BaseVersion) 不兼容（补丁只能新增字段，映射、拓扑与已有配置值都要与底包一致）：$($compared.Problems -join '；')" }
@@ -491,11 +477,16 @@ else {
     $builtTable = Join-Path $stage 'built-tbfuncparamconfig.bytes'
     try {
         Wait-EditorIdle
-        Export-BundledConfig (Join-Path $bundle.Output $builtConfig.file) $builtTable
+        Export-BundledBytes (Join-Path $bundle.Output $builtConfig.file) $builtTable $configName
         if ((Get-PatchFileSha256 $builtTable) -ne $configSha) { $problems.Add('资源包里的功能参数表不是本次注入的那一份') }
         else { $configLine = "功能参数表：$(Format-PatchConfig $compared)" }
     } catch { $problems.Add("没能核对资源包里的功能参数表：$($_.Exception.Message)") }  # 构建输出已经留下，来源记录要写明未通过。
 }
+# 预览要核对热更代码用到的方法，那时不连 Editor，这里先把 DLL 取出来。
+try {
+    Wait-EditorIdle
+    Save-PatchHotDlls $bundle.Output $built.Hot { param($Bundle, $File, $Name) Export-BundledBytes $Bundle $File $Name }
+} catch { $problems.Add("没能从资源包取出热更 DLL：$($_.Exception.Message)") }
 $otherConfigs = @($built.Configs | Where-Object { $_.asset -ne $relative } | Where-Object { $b = Find-Config $base $_.asset; -not $b -or $b.sha256 -ne $_.sha256 })
 
 Write-PatchOrigin $bundle.Origin $PackageVersion "$(git -C $InviteRoot rev-parse HEAD)" $bundle.Output $InviteRoot $problems ([ordered]@{

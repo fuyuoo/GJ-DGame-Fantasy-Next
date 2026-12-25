@@ -283,7 +283,8 @@ function Read-PatchSource([string] $Source, [string] $Release, $Settings) {
 }
 
 # 受控模拟构建物（测试与发布演练用）：结构与 YooAsset 输出一致（版本三件套、资源清单与报告、BundleName_HashName 文件），
-# 内容是可辨认的短文本，不是可加载的资源；给了 $HotDll 时热更 DLL 是这份真的 DLL 后面接上短文本。
+# 内容是可辨认的短文本，不是可加载的资源；DLL 的文件头与真实构建相同（偏移字节加 UnityFS），直接当 DLL 读不出来。
+# 给了 $HotDll 时，构建记录里“从资源包取出的热更 DLL”都是这一份。
 # AOT bytes 只由 $AotSeed 决定，同一底包的补丁共享；其余内容由 $Seed 决定。
 function New-PatchSample($Settings, [string] $BuildRoot, [string] $Release, [string] $Seed = 'a', [string] $AotSeed = 'aot', [string[]] $ExtraDll = @(), [int] $Target = $PatchAndroidTarget,
     [string] $HotDll = '') {
@@ -291,9 +292,8 @@ function New-PatchSample($Settings, [string] $BuildRoot, [string] $Release, [str
     $dir = Join-Path $BuildRoot "$PatchPlatform/$package/$Release"
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $assets = [Collections.Generic.List[object]]::new(); $bundles = [Collections.Generic.List[object]]::new()
-    function Add([string] $AssetPath, [string] $BundleName, [string] $Content, [string] $Dll = '') {
+    function Add([string] $AssetPath, [string] $BundleName, [string] $Content) {
         $bytes = Get-PatchUtf8 $Content
-        if ($Dll) { $bytes = [byte[]] ([IO.File]::ReadAllBytes($Dll) + $bytes) }
         $md5 = [Convert]::ToHexString([Security.Cryptography.MD5]::HashData($bytes)).ToLowerInvariant()
         $ext = [IO.Path]::GetExtension($BundleName)
         [IO.File]::WriteAllBytes((Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($BundleName) + '_' + $md5 + $ext)), $bytes)
@@ -302,7 +302,7 @@ function New-PatchSample($Settings, [string] $BuildRoot, [string] $Release, [str
     }
     foreach ($entry in @($Settings.HotUpdate) + @($Settings.AotMeta) + $ExtraDll) {
         $aot = $Settings.AotMeta -contains $entry
-        Add "$($Settings.BytesFolder)/$entry$($Settings.BytesExtension)" ("defaultpackage_assets_bundleassets_dll_" + $entry.ToLowerInvariant().Replace('.', '_') + '_bytes.rawfile') "$(if ($aot) { $AotSeed } else { $Seed })|$entry" $(if ($aot) { '' } else { $HotDll })
+        Add "$($Settings.BytesFolder)/$entry$($Settings.BytesExtension)" ("defaultpackage_assets_bundleassets_dll_" + $entry.ToLowerInvariant().Replace('.', '_') + '_bytes.rawfile') "$("`0" * 32)UnityFS`0$(if ($aot) { $AotSeed } else { $Seed })|$entry"
     }
     foreach ($table in 'tbgameconfig', 'tbtextconfig') { Add "Assets/BundleAssets/Configs/Binary/$table.bytes" "defaultpackage_assets_bundleassets_configs_binary_$table.bundle" "$Seed|$table" }
     Add 'Assets/BundleAssets/UI/MergeBoardUI.prefab' 'defaultpackage_assets_bundleassets_ui_mergeboardui.bundle' "$Seed|ui"
@@ -314,6 +314,7 @@ function New-PatchSample($Settings, [string] $BuildRoot, [string] $Release, [str
         Set-Content -LiteralPath (Join-Path $dir "${package}_$Release.json")
     [ordered]@{ Summary = [ordered]@{ YooVersion = '2.3.18'; BuildTarget = $Target; BuildPackageName = $package; BuildPackageVersion = $Release; EncryptionServicesClassName = 'DGame.FileOffsetEncryption' } } |
         ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $dir "${package}_$Release.report")
+    if ($HotDll) { Save-PatchHotDlls $dir (Read-PatchSource $dir $Release $Settings).Hot { param($Bundle, $File) Copy-Item -LiteralPath $HotDll -Destination $File } | Out-Null }
     $dir
 }
 
@@ -456,6 +457,39 @@ function Get-PatchStripped($Env, $Settings, [string] $Directory = '') {
     $Directory
 }
 
+# 从补丁资源包取出的热更 DLL 放在版本目录旁边，不上传。版本目录里的 .rawfile 是加了偏移的 Unity 资源包，只有 Editor 读得出里面的 DLL。
+function Get-PatchHotDir([string] $Source) { "$Source.hot-dlls" }
+
+# 打补丁时逐个取出热更 DLL（$Extract 收资源包路径、输出路径和 DLL 名），记下每份来自哪个资源包、资源包和 DLL 各自的摘要。
+function Save-PatchHotDlls([string] $Source, $Hot, [scriptblock] $Extract) {
+    $dir = Get-PatchHotDir $Source
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $rows = @(foreach ($dll in $Hot) {
+        $package = Join-Path $Source $dll.file; $file = Join-Path $dir $dll.name
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        & $Extract $package $file $dll.name | Out-Null
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "没有从资源包取出 $($dll.name)" }
+        [ordered]@{ name = $dll.name; bundle = $dll.file; bundleSha256 = Get-PatchFileSha256 $package; sha256 = Get-PatchFileSha256 $file }
+    })
+    ConvertTo-Json -InputObject $rows | Set-Content -LiteralPath (Join-Path $dir 'hot-dlls.json') -Encoding utf8NoBOM
+    "热更 DLL 取出 $($rows.Count) 份：$dir"
+}
+
+# 候选清单里每份热更 DLL 对应的取出文件。资源包的名字和摘要要与清单相同，取出的文件要与取出时相同，才算是这个补丁里的 DLL；不符就抛出原因。
+function Get-PatchHotDlls([string] $Source, $Hot) {
+    $dir = Get-PatchHotDir $Source
+    $file = Join-Path $dir 'hot-dlls.json'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "没有从资源包取出的热更 DLL：$dir；用 Build-InviteAndroid.ps1 -AssetBundlesOnly 重新构建" }
+    $rows = @(Get-Content -LiteralPath $file -Raw | ConvertFrom-Json)
+    foreach ($dll in $Hot) {
+        $row = @($rows | Where-Object { $_.name -ceq $dll.name })
+        if ($row.Count -ne 1 -or $row[0].bundle -cne $dll.file -or $row[0].bundleSha256 -cne $dll.sha256) { throw "取出的 $($dll.name) 不是这个补丁资源包里的" }
+        $path = Join-Path $dir $dll.name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-PatchFileSha256 $path) -cne $row[0].sha256) { throw "取出的 $($dll.name) 与取出时不同" }
+        $path
+    }
+}
+
 # 候选里的热更 DLL 用到的引擎和框架方法，底包里都要有（AotCheck.cs）。Problems 为空才算通过，没能核对也算问题。
 function Test-PatchAot($Plan, [string] $Stripped = '') {
     $result = [pscustomobject]@{ Line = '没能核对'; Problems = @() }
@@ -466,7 +500,7 @@ function Test-PatchAot($Plan, [string] $Stripped = '') {
         if (-not ('DGame.PatchTools.AotCheck' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'AotCheck.cs') -IgnoreWarnings -WarningAction SilentlyContinue 3>$null }
         # pdb 是本工程打这个候选时编译留下的；换过工程或又编译过就对不上，只报方法名。
         $check = [DGame.PatchTools.AotCheck]::Run($directory, [string[]] @($hot | ForEach-Object { $_.name }),
-            [string[]] @($hot | ForEach-Object { Join-Path $Plan.Source $_.file }), (Join-Path $PatchRepo 'GameUnity/Library/HybridCLR/HotUpdateDlls/Android'))
+            [string[]] @(Get-PatchHotDlls $Plan.Source $hot), (Join-Path $PatchRepo 'GameUnity/Library/HybridCLR/HotUpdateDlls/Android'))
         if ($check.Checked -eq 0) { throw '热更 DLL 里没有读到对引擎的调用' }
         $result.Line = "核对 $($check.Checked) 处引用，缺 $($check.Results.Count) 个（$directory）"
         $result.Problems = @(foreach ($missing in $check.Results) {

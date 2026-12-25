@@ -2,12 +2,14 @@ using System;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using UnityEditor;
+using YooAsset;
 using YooAsset.Editor;
 
 namespace DGame.Tests
 {
     /// <summary>
-    /// 补丁发布（#295）在 Editor 侧的两条约束：DLL 只按加载清单收集；构建复制不得清空补丁发布目录。
+    /// 补丁发布（#295）在 Editor 侧的约束：DLL 只按加载清单收集；构建复制不得清空补丁发布目录；打进资源包的 DLL 能原样取出来核对。
     /// </summary>
     public class PatchReleaseTests
     {
@@ -47,6 +49,32 @@ namespace DGame.Tests
             finally
             {
                 Directory.Delete(root, true);
+            }
+        }
+
+        /// <summary>补丁里的热更 DLL 是压缩、加了偏移的资源包：取出来要与打进去的逐字节相同，取错了要报错。</summary>
+        [Test]
+        public void HotUpdateDllIsReadBackFromEncryptedBundle()
+        {
+            const string asset = "Assets/BundleAssets/DLL/GameBattle.dll.bytes";
+            string dir = Path.Combine(Path.GetTempPath(), "dgame-patch-dll-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var build = new AssetBundleBuild { assetBundleName = "dll.bundle", assetNames = new[] { asset } };
+                BuildPipeline.BuildAssetBundles(dir, new[] { build }, BuildAssetBundleOptions.ChunkBasedCompression, EditorUserBuildSettings.activeBuildTarget);
+                string packed = Path.Combine(dir, "dll.rawfile");
+                byte[] data = new FileOffsetEncryption().Encrypt(new EncryptFileInfo { FileLoadPath = Path.Combine(dir, "dll.bundle") }).EncryptedData;
+                File.WriteAllBytes(packed, data);
+
+                Assert.That(data[0] == 'M' && data[1] == 'Z', Is.False, "直接当 DLL 读不出来");
+                Assert.That(ReleaseTools.ReadBundledBytes(packed, "GameBattle.dll"), Is.EqualTo(File.ReadAllBytes(asset)));
+                Assert.That(() => ReleaseTools.ReadBundledBytes(packed, "GameLogic.dll"), Throws.InvalidOperationException.With.Message.Contains("实际 GameBattle.dll"));
+                Assert.That(() => ReleaseTools.ReadBundledBytes(asset, "GameBattle.dll"), Throws.InvalidOperationException.With.Message.Contains("不是资源包"));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
             }
         }
     }

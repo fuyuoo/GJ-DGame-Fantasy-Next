@@ -280,10 +280,31 @@ try {
     Check '指定的目录不全时拦下' (Has (Test-PatchAot (Plan 'r1')).Problems '没能核对底包方法：裁剪后的程序集不全*mscorlib.dll*')
     $env:DGAME_PATCH_STRIPPED = ''
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = $play })
+    # 版本目录里的热更文件是加了偏移的资源包，不是 DLL；核对只认打补丁时从里面取出、摘要对得上的那几份。
+    $hotDir = Get-PatchHotDir (Join-Path $build 'Android/DefaultPackage/r1')
+    $first = @((Plan 'r1').Payload.dlls.hotUpdate)[0]
+    $packed = [IO.File]::ReadAllBytes((Join-Path $build "Android/DefaultPackage/r1/$($first.file)"))
+    Check '样本的热更文件与真实构建同样是偏移字节加 UnityFS' ([Text.Encoding]::ASCII.GetString($packed, 32, 7) -eq 'UnityFS' -and -not ($packed[0..31] | Where-Object { $_ }))
     $hotDll = ''
+    New-Sample $build 'aot-none' 'aot-none' | Out-Null
+    $hotDll = Join-Path $work 'not-a-dll.txt'
+    Set-Content -LiteralPath $hotDll -Value 'text' -NoNewline
     New-Sample $build 'aot-text' 'aot-text' | Out-Null
     $hotDll = $good
+    Check '没有取出热更 DLL 时拦下' (Has (Test-PatchAot (Plan 'aot-none')).Problems '没能核对底包方法：没有从资源包取出的热更 DLL*重新构建')
     Check '热更 DLL 读不出来时拦下' (Has (Test-PatchAot (Plan 'aot-text')).Problems '没能核对底包方法：*')
+    $record = Join-Path $hotDir 'hot-dlls.json'; $kept = Get-Content -LiteralPath $record -Raw
+    $dll = Join-Path $hotDir $first.name
+    Copy-Item -LiteralPath (Join-Path $aotDir 'bad/Hot.dll') -Destination $dll
+    Check '取出的 DLL 被换过时拦下' (Has (Test-PatchAot (Plan 'r1')).Problems "没能核对底包方法：取出的 $($first.name) 与取出时不同")
+    Remove-Item -LiteralPath $dll
+    Check '少一份取出的 DLL 时拦下' (Has (Test-PatchAot (Plan 'r1')).Problems "没能核对底包方法：取出的 $($first.name) 与取出时不同")
+    Copy-Item -LiteralPath $good -Destination $dll
+    Copy-Item -LiteralPath (Join-Path (Get-PatchHotDir (Join-Path $build 'Android/DefaultPackage/aot-bad')) 'hot-dlls.json') -Destination $record
+    Check '记录是别的补丁的时拦下' (Has (Test-PatchAot (Plan 'r1')).Problems "没能核对底包方法：取出的 $($first.name) 不是这个补丁资源包里的")
+    Set-Content -LiteralPath $record -Value $kept -NoNewline -Encoding utf8NoBOM
+    Check '记录和 DLL 都对得上时放行' ((Test-PatchAot (Plan 'r1')).Problems.Count -eq 0)
+    Expect-Throw '有一份取不出来就报错' { Save-PatchHotDlls (Join-Path $build 'Android/DefaultPackage/aot-none') (Plan 'aot-none').Payload.dlls.hotUpdate { } } '没有从资源包取出 *'
     Expect-Throw '出底包时没有裁剪目录就报错' { Save-PatchStripped (Join-Path $work 'absent') (Join-Path $work 'x') } '没有裁剪后的程序集*'
 
     '== 功能参数表按字段名与底包比较：只允许新增字段（#530）'
