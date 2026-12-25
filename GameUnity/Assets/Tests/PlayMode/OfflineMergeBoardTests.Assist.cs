@@ -181,11 +181,7 @@ public sealed partial class OfflineMergeBoardTests
             ScreenPointer.Press(ScreenCenter(deliver), deliver).Release();
         }
         var board = (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
-        yield return WaitFor(() =>
-        {
-            Assert.That(board.Idle || !Exists(nameof(MergeAssistPopupUI)), Is.True, "表现播完才弹");
-            return Exists(nameof(MergeAssistPopupUI));
-        }, "攒满后自动弹出", 30);
+        yield return WaitFor(() => Exists(nameof(MergeAssistPopupUI)), "攒满后自动弹出", 30);
         var panel = Find("m_canvasGroupAssistPanel");
         Assert.That(panel.transform.localScale.x, Is.LessThan(1f), "从略小弹出");
         yield return CaptureSettled($"{name}-first", target: target);

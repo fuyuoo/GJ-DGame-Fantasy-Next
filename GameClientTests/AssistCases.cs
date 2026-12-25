@@ -19,6 +19,7 @@ internal static class AssistCases
         (nameof(AssistPopupExplainsEveryState), AssistPopupExplainsEveryState),
         (nameof(AssistPopupPreviewsTheRewards), AssistPopupPreviewsTheRewards),
         (nameof(AssistPopupShownFullIsNotOpenedAgain), AssistPopupShownFullIsNotOpenedAgain),
+        (nameof(AssistPopupDoesNotWaitForProducts), AssistPopupDoesNotWaitForProducts),
         (nameof(AssistPopupOpensOnceWhenFull), AssistPopupOpensOnceWhenFull),
         (nameof(AssistGiftsAreScheduledFromTheConfig), AssistGiftsAreScheduledFromTheConfig),
         (nameof(AssistGiftsCountWhenTheyLand), AssistGiftsCountWhenTheyLand)
@@ -346,8 +347,40 @@ internal static class AssistCases
         Check.Equal(1, Popups(shown: false), "只取内容");
     }
 
+    /// <summary>攒满后玩家一直点发射器：产物还在飞也弹；卖棋子的金币还没落地时等它落地。</summary>
+    private static void AssistPopupDoesNotWaitForProducts()
+    {
+        Board Filled(int piece)
+        {
+            var board = Open(OpenAssist(), 1, 4);
+            AddStars(board, 1);
+            Put(board, piece);
+            board.Logic.DeliverOrder(0);
+            board.View.CompleteAll();
+            return board;
+        }
+
+        var board = Filled(Emitter);
+        board.Logic.Tap(1);
+        board.Logic.Tap(1);
+        Check.True(Playing(board, MergeEventKind.PieceSpawned).Any(), "产物在飞");
+        board.Tick();
+        Check.Equal(1, board.View.AssistPopups, "产物在飞也弹");
+
+        board = Filled(Sellable);
+        board.Logic.Tap(1);
+        board.Logic.Sell();
+        Playing(board, MergeEventKind.PieceDisposed).Single().Complete();
+        Check.True(Playing(board, MergeEventKind.ResourceChanged).Any(), "金币在飞");
+        board.Tick();
+        Check.Equal(0, board.View.AssistPopups, "收益还没落地");
+        board.View.CompleteAll();
+        board.Tick();
+        Check.Equal(1, board.View.AssistPopups, "收益落地后弹");
+    }
+
     /// <summary>
-    /// 交付攒满后，表现全部播完、上面没有弹窗、手指离开棋盘时弹一次，之后不再自动弹；GM 加满不弹。
+    /// 交付攒满后，交付的表现播完、上面没有弹窗、手指离开棋盘时弹一次，之后不再自动弹；GM 加满不弹。
     /// “必须有缺件”那天之前最后一单攒满照样弹，从那天起不弹；当日到上限不弹；委托全备齐、暂不能领时照策划版弹一次说明原因。
     /// 等待期间已经领掉、快照恢复后都不弹。
     /// </summary>

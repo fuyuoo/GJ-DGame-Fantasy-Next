@@ -217,6 +217,9 @@ namespace GameLogic
         /// <summary>还没落地的某种资源收益。</summary>
         public int PendingGain(RewardType type) => m_pendingGains[(int)type];
 
+        /// <summary>有资源收益还没落地。</summary>
+        public bool HasPendingGain => Array.Exists(m_pendingGains, gain => gain != 0);
+
         public bool IsLocked(int cell)
         {
             foreach (var task in m_tasks)

@@ -176,7 +176,7 @@ namespace GameLogic
         private bool m_ordersRegistered;
         // 应援礼盒入口最近一次的显示。
         private MergeAssistView m_assist;
-        // 交付刚把星攒满，等表现播完、没有别的弹窗时自动弹一次应援弹窗。
+        // 交付刚把星攒满，等交付和收益播完、没有别的弹窗时自动弹一次应援弹窗。
         private bool m_assistPopupDue;
         // 交付时加了星、完成动画还没播完的订单 ID：卡上的星标留着，等它飞出。
         private readonly HashSet<int> m_starOrders = new();
@@ -852,10 +852,11 @@ namespace GameLogic
         /// <summary>应援弹窗正显示着此刻的内容：打开时和开着期间每次换内容时由界面告知。已经显示满星就不再另外自动弹。</summary>
         public void AssistPopupShown() => m_assistPopupDue &= m_assist.Stars < m_assist.Target;
 
-        // 攒满后等全部表现播完、上面没有弹窗、玩家没有按着棋盘时弹一次（策划版 base.js:357）；等待期间已经领掉就不弹。
+        // 攒满后等交付（含星星）和资源收益播完、整盘没有锁住、上面没有弹窗、玩家没有按着棋盘时弹一次（策划版 base.js:357）；
+        // 发射器产物、合成等其余表现还在播也照弹。等待期间已经领掉就不弹。
         private void OpenDueAssistPopup()
         {
-            if (!m_assistPopupDue || !m_queue.Idle || !AssistAwake || !CanBrowse || m_dragging || m_pressing)
+            if (!m_assistPopupDue || m_queue.PlaysOrder || m_queue.HasPendingGain || !AssistAwake || !CanBrowse || m_dragging || m_pressing)
                 return;
 
             m_assistPopupDue = false;
