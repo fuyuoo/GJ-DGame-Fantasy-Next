@@ -170,15 +170,16 @@ namespace GameLogic
         }
 
         const int CORNER = 8;
+        static readonly Vector2[] s_corners = Divide(4 * CORNER);
 
         // 圆角矩形外沿上第 i 个点相对中心的位置，四个角各 CORNER 段。
         static Vector2 Rim(int i, float width, float height, float radius)
         {
             int corner = i / (CORNER + 1) % 4;
-            float a = (corner + i % (CORNER + 1) / (float)CORNER) * Mathf.PI * .5f;
+            var way = s_corners[corner * CORNER + i % (CORNER + 1)];
             float x = corner is 0 or 3 ? width * .5f - radius : radius - width * .5f;
             float y = corner is 0 or 1 ? height * .5f - radius : radius - height * .5f;
-            return new Vector2(x + radius * Mathf.Cos(a), y + radius * Mathf.Sin(a));
+            return new Vector2(x + radius * way.x, y + radius * way.y);
         }
 
         static void Round(VertexHelper v, float x, float y, float width, float height, float radius, Color top, Color bottom) =>

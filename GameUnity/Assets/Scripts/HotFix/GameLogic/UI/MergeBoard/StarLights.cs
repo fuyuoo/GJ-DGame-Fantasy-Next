@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -48,13 +49,34 @@ namespace GameLogic
         static void Glow(VertexHelper v, float x, float y, float r, Color c, bool solid = false, int sides = 10)
         {
             int n = v.currentVertCount;
+            var circle = Circle(sides);
+            var rim = solid ? c : Alpha(c, 0);
             Vertex(v, x, y, c);
             for (int i = 0; i <= sides; i++)
             {
-                float a = i * (2 * Mathf.PI / sides);
-                Vertex(v, x + r * Mathf.Cos(a), y + r * Mathf.Sin(a), solid ? c : Alpha(c, 0));
+                Vertex(v, x + r * circle[i].x, y + r * circle[i].y, rim);
                 if (i > 0) v.AddTriangle(n, n + i, n + i + 1);
             }
+        }
+
+        static readonly Dictionary<int, Vector2[]> s_circles = new();
+
+        /// <summary>单位圆的 <paramref name="sides"/> 等分点，首尾重合。算过的留着，画面每帧重画时不重复求三角函数。</summary>
+        static Vector2[] Circle(int sides)
+        {
+            if (!s_circles.TryGetValue(sides, out var circle)) s_circles[sides] = circle = Divide(sides);
+            return circle;
+        }
+
+        static Vector2[] Divide(int sides)
+        {
+            var points = new Vector2[sides + 1];
+            for (int i = 0; i <= sides; i++)
+            {
+                float a = i * (2 * Mathf.PI / sides);
+                points[i] = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            }
+            return points;
         }
 
         // 只延展整屏遮光层，气泡、取景框、色板等仍使用原设计坐标。

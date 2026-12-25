@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using Stage = GameProto.MergeShotStage;
@@ -99,10 +100,11 @@ namespace GameLogic
                 case Stage.Ignite:
                     Swatches(v);
                     float burst = style.BurstOut.Out(age);
-                    for (int i = 0; i < style.Burst; i++)
+                    if (s_burst.Length != style.Burst) s_burst = Scattered(style.Burst);
+                    for (int i = 0; i < s_burst.Length; i++)
                     {
-                        float angle = Scatter(i) * 2 * Mathf.PI, reach = burst * (200 + 800 * Scatter(i + 45));
-                        Spark(v, 540 + reach * Mathf.Cos(angle), 558 + reach * Mathf.Sin(angle) + 448 * burst, .22f + Scatter(i + 56), 1 - .7f * burst, m_time + i);
+                        var star = s_burst[i];
+                        Spark(v, 540 + burst * star.x, 558 + burst * star.y + 448 * burst, star.z, 1 - .7f * burst, m_time + i);
                     }
                     Aura(v, 540, 605, 1133 * burst, Alpha(Tone, .64f * burst), 32);
                     break;
@@ -166,23 +168,83 @@ namespace GameLogic
             Aura(v, 275, 628, 378, Rgb(0xffc789, .23f), 32);
         }
 
+        // 星光散开到头时离中心多远（x 和 y），z 是大小。
+        static Vector3[] s_burst = { };
+
+        static Vector3[] Scattered(int count)
+        {
+            var stars = new Vector3[count];
+            for (int i = 0; i < count; i++)
+            {
+                float angle = Scatter(i) * 2 * Mathf.PI, reach = 200 + 800 * Scatter(i + 45);
+                stars[i] = new Vector3(reach * Mathf.Cos(angle), reach * Mathf.Sin(angle), .22f + Scatter(i + 56));
+            }
+            return stars;
+        }
+
+        /// <summary>一盏看台灯每帧不变的部分。</summary>
+        struct Lamp
+        {
+            public float X, Y;
+            /// <summary>离画面中线多远，0～1。</summary>
+            public float Far;
+            /// <summary>辉光的半径和灯芯的高度，闪的时候再大一些。</summary>
+            public float Radius, Tall;
+            /// <summary>闪烁的先后。</summary>
+            public int Phase;
+        }
+
+        // 看台灯的位置和大小先算好，每帧只算明暗。盏数在 StarShowSettings 里改了才重算。
+        static Lamp[] s_lamps;
+        static int s_lampCount = -1;
+
+        static Lamp[] Lamps(int count)
+        {
+            if (s_lampCount == count) return s_lamps;
+            var lamps = new List<Lamp>(count);
+            for (int i = 0; i < count; i++)
+            {
+                float across = Scatter(19 + i), x = 40 + 1000 * across, bow = across - .5f;
+                float y = 758 + 161 * (i % 3) - 291 * bow * bow + 69 * Scatter(i + 176);
+                // 让开人物。
+                if (y > 958 && x > 759 && x < 916 || y > 1007 && x > 210 && x < 689) continue;
+                lamps.Add(new Lamp { X = x, Y = y, Far = Mathf.Abs(2 * across - 1), Radius = 8 + 6 * Scatter(i + 8), Tall = 4 + 5 * Scatter(i), Phase = i });
+            }
+            s_lampCount = count;
+            return s_lamps = lamps.ToArray();
+        }
+
         // 看台灯和星星周围的光。选色后灯光从中间向两边铺开，点亮时再从中间向两边闪一次。
         void Wings(VertexHelper v)
         {
             bool lit = m_concert.Stage == Stage.Ignite;
             var style = m_concert.Style;
-            for (int i = 0; i < style.Lamps; i++)
+            Color tone = Tone, light = Light, white = Color.white, knee = tone, rim = Alpha(tone, 0);
+            var circle = Circle(6);
+            foreach (var lamp in Lamps(style.Lamps))
             {
-                float across = Scatter(19 + i), x = 40 + 1000 * across, bow = across - .5f;
-                float y = 758 + 161 * (i % 3) - 291 * bow * bow + 69 * Scatter(i + 176);
-                if (y > 958 && x > 759 && x < 916 || y > 1007 && x > 210 && x < 689) continue;
-                float far = Mathf.Abs(2 * across - 1), spread = style.Recolor.Smooth(m_concert.Spread - style.RecolorDelay * far);
-                float hit = lit ? style.Blink.Smooth(m_concert.Age - style.BlinkDelay * far) : 0;
-                float shine = (.37f + .29f * Mathf.Sin(3 * m_time + i)) * (.22f + .78f * spread) + .48f * hit;
-                Aura(v, x, y, 8 + 6 * Scatter(i + 8) + 10 * hit, Alpha(Tone, shine), 6);
+                float x = lamp.X, y = lamp.Y, spread = style.Recolor.Smooth(m_concert.Spread - style.RecolorDelay * lamp.Far);
+                float hit = lit ? style.Blink.Smooth(m_concert.Age - style.BlinkDelay * lamp.Far) : 0;
+                float shine = (.37f + .29f * Mathf.Sin(3 * m_time + lamp.Phase)) * (.22f + .78f * spread) + .48f * hit;
+                // 和 Aura 一样的辉光，六边形。
+                float r = lamp.Radius + 10 * hit;
+                tone.a = Mathf.Clamp01(shine);
+                knee.a = .48f * tone.a;
+                int n = v.currentVertCount;
+                Vertex(v, x, y, tone);
+                for (int side = 0; side < 6; side++)
+                {
+                    float dx = r * circle[side].x, dy = r * circle[side].y;
+                    Vertex(v, x + .28f * dx, y + .28f * dy, knee);
+                    Vertex(v, x + dx, y + dy, rim);
+                    int near = n + 1 + 2 * side, next = n + 1 + 2 * ((side + 1) % 6);
+                    v.AddTriangle(n, near, next);
+                    v.AddTriangle(near, near + 1, next);
+                    v.AddTriangle(next, near + 1, next + 1);
+                }
                 float half = 1.35f + hit;
-                var core = Alpha(i % 7 == 0 ? Color.white : Light, 1.31f * shine);
-                Band(v, x + half, y, x + half, y + 4 + 5 * Scatter(i) + 6 * hit, half, half, core, core);
+                var core = Alpha(lamp.Phase % 7 == 0 ? white : light, 1.31f * shine);
+                Band(v, x + half, y, x + half, y + lamp.Tall + 6 * hit, half, half, core, core);
             }
             float beat = .5f + .5f * Mathf.Cos(4 * m_time), push = lit ? style.Push.Smooth(m_concert.Age) : 0;
             Gleam(v, 539.4f, 548.4f, 357, .5f + .22f * beat + .28f * push);
@@ -196,11 +258,12 @@ namespace GameLogic
         {
             const int sides = 32;
             Color light = Alpha(Light, alpha), tone = Alpha(Tone, .667f * alpha), rim = Alpha(tone, 0);
+            var circle = Circle(sides);
             int first = v.currentVertCount;
             Vertex(v, x, y, Rgb(0xfffffc, alpha));
             for (int i = 0; i <= sides; i++)
             {
-                float angle = i * 2 * Mathf.PI / sides, dx = radius * Mathf.Cos(angle), dy = radius * Mathf.Sin(angle);
+                float dx = radius * circle[i].x, dy = radius * circle[i].y;
                 Vertex(v, x + .22f * dx, y + .22f * dy, light);
                 Vertex(v, x + .48f * dx, y + .48f * dy, tone);
                 Vertex(v, x + dx, y + dy, rim);
@@ -247,11 +310,12 @@ namespace GameLogic
         {
             const int sides = 24;
             float cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
+            var circle = Circle(sides);
             int first = v.currentVertCount;
             Vertex(v, x, y, color);
             for (int i = 0; i <= sides; i++)
             {
-                float a = i * 2 * Mathf.PI / sides, dx = wide * Mathf.Cos(a), dy = tall * Mathf.Sin(a);
+                float dx = wide * circle[i].x, dy = tall * circle[i].y;
                 Vertex(v, x + dx * cos - dy * sin, y + dx * sin + dy * cos, color);
                 if (i > 0) v.AddTriangle(first, first + i, first + i + 1);
             }

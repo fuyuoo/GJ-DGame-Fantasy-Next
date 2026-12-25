@@ -60,7 +60,8 @@ namespace GameLogic
         {
             Glow(v, x, y, 28 * size, Rgb(0xfff1ae, .6f * alpha));
             var core = Rgb(0xfffbe6, alpha);
-            Vector2 arm = 24 * size * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), waist = waistWidth * size * new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle));
+            float cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
+            Vector2 arm = 24 * size * new Vector2(cos, sin), waist = waistWidth * size * new Vector2(-sin, cos);
             for (int i = 0; i < 4; i++)
             {
                 int n = v.currentVertCount;

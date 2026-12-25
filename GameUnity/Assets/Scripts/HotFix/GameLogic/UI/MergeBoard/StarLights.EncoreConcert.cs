@@ -135,10 +135,11 @@ namespace GameLogic
         {
             int n = v.currentVertCount;
             Color knee = Alpha(c, .48f * c.a), rim = Alpha(c, 0);
+            var circle = Circle(sides);
             Vertex(v, x, y, c);
             for (int i = 0; i <= sides; i++)
             {
-                float a = i * (2 * Mathf.PI / sides), dx = r * Mathf.Cos(a), dy = flat * r * Mathf.Sin(a);
+                float dx = r * circle[i].x, dy = flat * r * circle[i].y;
                 Vertex(v, x + .28f * dx, y + .28f * dy, knee);
                 Vertex(v, x + dx, y + dy, rim);
                 if (i == 0) continue;
