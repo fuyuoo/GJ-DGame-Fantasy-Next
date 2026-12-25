@@ -177,7 +177,7 @@ namespace GameLogic
 
             MergeSounds.PlayUI(SOUND_SHOP_OPEN);
             m_shopData.View = m_viewData;
-            // 顶栏和商城同以 1080 为设计宽。头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
+            // 顶栏和商城同以 1080 为设计宽。商城打开时 GM 按钮和应援礼盒隐藏，头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
             var topBar = (RectTransform)m_canvasTopBar.transform;
             m_shopData.TopBarHeight = -topBar.offsetMax.y - ((RectTransform)m_btnDay.transform).offsetMin.y;
             GameModule.UIModule.ShowWindow<MergeShopUI>(m_shopData);
