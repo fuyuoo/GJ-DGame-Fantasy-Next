@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 namespace DGame.SharedGameplay
 {
     /// <summary>道具生效的效果种类，<see cref="MergeEvent.ToolEffect"/> 的取值。</summary>
@@ -45,6 +49,282 @@ namespace DGame.SharedGameplay
             SweepMaxLevel = sweepMaxLevel;
             ValueNumerator = valueNumerator;
             ValueDenominator = valueDenominator;
+        }
+    }
+
+    /// <summary>造型机的作用范围，含四边，出棋盘的部分已裁掉。</summary>
+    public readonly struct MergeToolArea
+    {
+        public int Left { get; }
+        public int Top { get; }
+        public int Right { get; }
+        public int Bottom { get; }
+
+        internal MergeToolArea(int width, int height, int center, int columns, int rows)
+        {
+            int x = center % width;
+            int y = center / width;
+            Left = x - Math.Min(columns, x);
+            Top = y - Math.Min(rows, y);
+            Right = x + Math.Min(columns, width - 1 - x);
+            Bottom = y + Math.Min(rows, height - 1 - y);
+        }
+    }
+
+    /// <summary>造型机结算的结果。没有效果时也给出范围和卷入的格子。</summary>
+    public sealed class MergeWindPlan
+    {
+        public MergeToolArea Area { get; }
+        /// <summary>卷入的格子，下标升序。</summary>
+        public IReadOnlyList<int> SweptCells { get; }
+        /// <summary>其中被扣掉棋子的格子，下标升序；其余棋子留在原格。</summary>
+        public IReadOnlyList<int> SpentCells { get; }
+        /// <summary>产出的棋子 ID，按产出先后。</summary>
+        public IReadOnlyList<int> Products { get; }
+        /// <summary>产出的总价值，1 级棋子为 1，每高一级翻倍。</summary>
+        public long ProductValue { get; }
+        /// <summary>产物里至少有一件不能与被扣的同 ID 棋子逐件抵消。</summary>
+        public bool Effective { get; }
+
+        internal MergeWindPlan(MergeToolArea area, IReadOnlyList<int> sweptCells, IReadOnlyList<int> spentCells,
+            IReadOnlyList<int> products, long productValue, bool effective)
+        {
+            Area = area;
+            SweptCells = sweptCells;
+            SpentCells = spentCells;
+            Products = products;
+            ProductValue = productValue;
+            Effective = effective;
+        }
+    }
+
+    /// <summary>道具用下去会发生什么。预览查询和指令执行用同一份结果。</summary>
+    public sealed class MergeToolPlan
+    {
+        public MergeToolEffect Effect { get; }
+        /// <summary>同一状态提交对应指令的拒绝原因；<see cref="MergeRejection.None"/> 为有效。</summary>
+        public MergeRejection Rejection { get; }
+        public bool Effective => Rejection == MergeRejection.None;
+        /// <summary>造型机结算的结果；格子不对（越界、格上不是要用的道具）时为 null。</summary>
+        public MergeWindPlan Wind { get; }
+
+        internal MergeToolPlan(MergeToolEffect effect, MergeRejection rejection, MergeWindPlan wind)
+        {
+            Effect = effect;
+            Rejection = rejection;
+            Wind = wind;
+        }
+    }
+
+    /// <summary>道具棋子的规则：只读的预览查询，以及用同一份结果执行的指令。只有普通格上的道具能用，只有普通格上的普通产品受影响。</summary>
+    public static class MergeTools
+    {
+        /// <summary>
+        /// 预览造型机，参数同 <see cref="MergeCommand.UseStyler"/>；只读，拖动时可以反复调用。
+        /// </summary>
+        public static MergeToolPlan PlanStyler(MergeRules rules, IMergeQuery state, int source, int target,
+            int other = MergeCommand.NoOtherStyler)
+        {
+            bool twin = other != MergeCommand.NoOtherStyler;
+            var effect = twin ? MergeToolEffect.TwinWind : MergeToolEffect.Wind;
+            uint count = (uint)state.Cells.Count;
+            if ((uint)source >= count || (uint)target >= count || twin && (uint)other >= count)
+                return new MergeToolPlan(effect, MergeRejection.CellOutOfBounds, null);
+            int styler = rules.Tools.StylerPieceId;
+            if (!Holds(state, source, styler) || twin && (other == source || !Holds(state, other, styler)))
+                return new MergeToolPlan(effect, MergeRejection.ToolNoEffect, null);
+
+            var wind = PlanWind(rules, state, state.Cells, state.States, target, twin);
+            return new MergeToolPlan(effect, wind.Effective ? MergeRejection.None : MergeRejection.ToolNoEffect, wind);
+        }
+
+        /// <summary>执行造型机指令：先清空道具的格子，再按 <see cref="PlanStyler"/> 的结果结算。</summary>
+        internal static MergeRejection UseStyler(MergeRules rules, MergeState state, int source, int target, int other,
+            List<MergeEvent> events)
+        {
+            var plan = PlanStyler(rules, state, source, target, other);
+            if (!plan.Effective)
+                return plan.Rejection;
+
+            int styler = rules.Tools.StylerPieceId;
+            state.Put(source, 0, CellState.Empty);
+            events.Add(new MergeEvent(MergeEventKind.ToolUsed, source, target, styler, (int)plan.Effect));
+            if (other != MergeCommand.NoOtherStyler)
+            {
+                state.Put(other, 0, CellState.Empty);
+                events.Add(new MergeEvent(MergeEventKind.SecondToolUsed, other, target, styler, 0));
+            }
+            ApplyWind(state, plan.Wind, events);
+            return MergeRejection.None;
+        }
+
+        private static bool Holds(IMergeQuery state, int cell, int pieceId) =>
+            state.Cells[cell] == pieceId && state.States[cell] == CellState.Normal;
+
+        /// <summary>
+        /// 造型机结算：在 <paramref name="cells"/>、<paramref name="states"/> 表示的棋盘上（可以是推演中的虚拟棋盘）算出
+        /// 卷入、产物和扣件。订单保留按整盘计算，取格先后见 <see cref="MergeOrders.Reserve(MergeRules, IMergeQuery,
+        /// IReadOnlyList{int}, IReadOnlyList{CellState}, IReadOnlyList{int})"/>。
+        /// </summary>
+        internal static MergeWindPlan PlanWind(MergeRules rules, IMergeQuery state, IReadOnlyList<int> cells,
+            IReadOnlyList<CellState> states, int center, bool twin, IReadOnlyList<int> cellOrder = null)
+        {
+            var tools = rules.Tools;
+            var area = new MergeToolArea(state.Width, state.Height, center, twin ? tools.TwinWindColumns : tools.WindRadius,
+                twin ? tools.TwinWindRows : tools.WindRadius);
+            var reservation = MergeOrders.Reserve(rules, state, cells, states, cellOrder);
+
+            var swept = new List<int>();
+            var values = new List<int>();
+            int total = 0;
+            for (int y = area.Top; y <= area.Bottom; y++)
+            {
+                for (int x = area.Left; x <= area.Right; x++)
+                {
+                    int cell = y * state.Width + x;
+                    if (states[cell] != CellState.Normal)
+                        continue;
+                    var piece = rules.Pieces[cells[cell]];
+                    if (piece.Kind != PieceKind.Product || piece.Level > tools.SweepMaxLevel || reservation.Cells.Contains(cell))
+                        continue;
+                    int value = checked((int)Value(piece.Level));
+                    swept.Add(cell);
+                    values.Add(value);
+                    total = checked(total + value);
+                }
+            }
+
+            long budget = Budget(tools, total);
+            var products = Produce(rules, reservation.Missing, budget, out long cost);
+            var spent = Spend(tools, swept, values, total, cost);
+            return new MergeWindPlan(area, swept, spent, products, cost, IsChange(products, spent, cells));
+        }
+
+        /// <summary>
+        /// 落实造型机结算：清空被扣的格子，第 n 件产物放第 n 个被扣的格子，不够时放行优先第一个空格，再没有进临时奖励仓。
+        /// 道具的格子须已清空。<paramref name="state"/> 的棋盘须与算 <paramref name="plan"/> 时的棋盘相同（道具的格子除外）。
+        /// </summary>
+        internal static void ApplyWind(MergeState state, MergeWindPlan plan, List<MergeEvent> events)
+        {
+            int spent = 0;
+            foreach (int cell in plan.SweptCells)
+            {
+                bool away = spent < plan.SpentCells.Count && plan.SpentCells[spent] == cell;
+                events.Add(new MergeEvent(MergeEventKind.PieceSwept, cell, cell, state.Pieces[cell], away ? 1 : 0));
+                if (!away)
+                    continue;
+                state.Put(cell, 0, CellState.Empty);
+                spent++;
+            }
+            for (int i = 0; i < plan.Products.Count; i++)
+            {
+                int target = i < plan.SpentCells.Count ? plan.SpentCells[i] : MergeCellAccess.FirstEmpty(state);
+                if (target >= 0)
+                    state.Put(target, plan.Products[i], CellState.Normal);
+                else
+                    state.RewardDepot.Add(plan.Products[i]);
+                events.Add(new MergeEvent(MergeEventKind.ToolProduced, -1, target, plan.Products[i], i));
+            }
+        }
+
+        /// <summary>棋子的价值：2^(等级 − 1)。</summary>
+        private static long Value(int level) => 1L << (level - 1);
+
+        /// <summary>价值乘系数，向上取整。</summary>
+        private static long Budget(MergeToolSettings tools, long value) =>
+            checked(value * tools.ValueNumerator + tools.ValueDenominator - 1) / tools.ValueDenominator;
+
+        /// <summary>按缺件先后给整件；放不下的排到后面，各自从低一级起逐级往低找，放得下就给一件。</summary>
+        private static List<int> Produce(MergeRules rules, IReadOnlyList<MergeMissingPiece> missing, long budget, out long cost)
+        {
+            var products = new List<int>();
+            var tooBig = new List<int>();
+            long used = 0;
+            bool Make(int pieceId)
+            {
+                long value = Value(rules.Pieces[pieceId].Level);
+                if (used + value > budget)
+                    return false;
+                used += value;
+                products.Add(pieceId);
+                return true;
+            }
+
+            foreach (var item in missing)
+            {
+                if (!Make(item.PieceId))
+                    tooBig.Add(item.PieceId);
+            }
+            foreach (int pieceId in tooBig)
+            {
+                int lower = rules.LowerLevelOf(pieceId);
+                while (lower != 0 && !Make(lower))
+                    lower = rules.LowerLevelOf(lower);
+            }
+            cost = used;
+            return products;
+        }
+
+        /// <summary>
+        /// 选要扣的格子：价值乘系数不小于 <paramref name="cost"/> 的组合里总价值最小的；同值取件数最少的，再相同取动态规划先得的。
+        /// 逐件、总价值从大到小更新，只有件数更少才替换，先后与策划版相同。
+        /// </summary>
+        private static IReadOnlyList<int> Spend(MergeToolSettings tools, List<int> swept, List<int> values, int total, long cost)
+        {
+            if (cost == 0)
+                return Array.Empty<int>();
+
+            // 乘系数向上取整后够 cost 的最小总价值。答案比它多出的部分小于最大的一件，否则去掉一件仍然够；更大的总价值不用算。
+            int least = checked((int)((cost - 1) * tools.ValueDenominator / tools.ValueNumerator)) + 1;
+            int largest = 0;
+            foreach (int value in values)
+                largest = Math.Max(largest, value);
+            int limit = (int)Math.Min(total, (long)least + largest - 1);
+
+            // pieces[v]：凑出总价值 v 用的件数，0 为凑不出（v = 0 除外）。taken 每件一行，记这一件更新了哪些总价值，用来倒推组合。
+            var pieces = new int[limit + 1];
+            int words = limit / 64 + 1;
+            var taken = new ulong[words * swept.Count];
+            int reached = 0;
+            for (int i = 0; i < swept.Count; i++)
+            {
+                for (int from = Math.Min(reached, limit - values[i]); from >= 0; from--)
+                {
+                    int to = from + values[i];
+                    if (from != 0 && pieces[from] == 0 || pieces[to] != 0 && pieces[to] <= pieces[from] + 1)
+                        continue;
+                    pieces[to] = pieces[from] + 1;
+                    taken[i * words + to / 64] |= 1UL << (to % 64);
+                }
+                reached = Math.Min(limit, reached + values[i]);
+            }
+
+            int left = least;
+            while (pieces[left] == 0)
+                left++;
+            var spent = new int[pieces[left]];
+            for (int i = swept.Count - 1, next = spent.Length - 1; next >= 0; i--)
+            {
+                if ((taken[i * words + left / 64] & 1UL << (left % 64)) == 0)
+                    continue;
+                spent[next--] = swept[i];
+                left -= values[i];
+            }
+            return spent;
+        }
+
+        /// <summary>产物与被扣的棋子逐件抵消后还有剩的产物。</summary>
+        private static bool IsChange(List<int> products, IReadOnlyList<int> spent, IReadOnlyList<int> cells)
+        {
+            var originals = new List<int>(spent.Count);
+            foreach (int cell in spent)
+                originals.Add(cells[cell]);
+            foreach (int product in products)
+            {
+                if (!originals.Remove(product))
+                    return true;
+            }
+            return false;
         }
     }
 }

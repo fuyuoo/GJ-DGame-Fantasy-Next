@@ -10,7 +10,7 @@ internal static class PlannerParityCases
     public static FixedCase[] Run()
     {
         var order = PlannerParity.Load("order.json");
-        return [Stream(order), Orders(order), CellChanges(order)];
+        return [Stream(order), Orders(order), CellChanges(order), Tools(PlannerParity.Load("tool.json"))];
     }
 
     /// <summary>同一种子和序号下，工具换进策划版的随机流与共享核心的数列一致；含负种子和超过 32 位的序号。</summary>
@@ -66,6 +66,42 @@ internal static class PlannerParityCases
             if (wanted != got)
                 report($"交付扣除 策划版 {wanted} 工程 {got}");
         });
+
+    /// <summary>
+    /// 道具用在随机棋盘上：单风、双风各 20 个成功的局面，另有几个拒绝的。局面名列出它覆盖到的情况，含义见 <c>tool-scenes.mjs</c>。
+    /// 除局面本身，还比对卷入、扣掉、飞回和产物落点的先后，以及预览与执行是否一致。
+    /// </summary>
+    private static FixedCase Tools(PlannerParity data) => Case("tool-planner-parity", data.Scenes.Select(scene =>
+        (scene.Name, string.Join("；", data.Differences(scene, ToolCommand, (planned, events, report) =>
+        {
+            string wanted = string.Join("; ", planned.SelectMany(PlannedWind));
+            string got = string.Join("; ", events.Select(RuleCases.EventText));
+            if (wanted != got)
+                report($"事件 策划版 {wanted} 工程 {got}");
+        }, (game, command) => MergeTools.PlanStyler(game.Rules, game.State, command.A, command.B, command.C))))));
+
+    private static MergeCommand ToolCommand(JsonElement operation) => operation.GetProperty("type").GetString() switch
+    {
+        "wind" => MergeCommand.UseStyler(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32(),
+            operation.TryGetProperty("other", out var other) ? other.GetInt32() : MergeCommand.NoOtherStyler),
+        var type => throw new JsonException($"对照数据里有未知的道具操作 {type}")
+    };
+
+    /// <summary>策划版的一条旋风事件，写成工程依次发出的事件（写法同 <see cref="RuleCases.EventText"/>）。</summary>
+    private static IEnumerable<string> PlannedWind(JsonElement wind)
+    {
+        int Number(JsonElement item, string name) => item.GetProperty(name).GetInt32();
+        bool twin = wind.GetProperty("dual").GetBoolean();
+        yield return $"Tool {(twin ? "TwinWind" : "Wind")} 1601 {Number(wind, "i")}>{Number(wind, "j")}";
+        if (twin)
+            yield return $"Tool2 1601 {Number(wind, "other")}>{Number(wind, "j")}";
+        var back = wind.GetProperty("back").EnumerateArray().Select(item => Number(item, "i")).ToHashSet();
+        foreach (var item in wind.GetProperty("list").EnumerateArray())
+            yield return $"Sweep {Number(item, "from")} from {Number(item, "i")}{(back.Contains(Number(item, "i")) ? " back" : "")}";
+        int index = 0;
+        foreach (var item in wind.GetProperty("goods").EnumerateArray())
+            yield return $"Produce {index++} {Number(item, "id")}>{(Number(item, "i") < 0 ? "depot" : Number(item, "i"))}";
+    }
 
     /// <summary>每个局面一行：没有差异为“一致”。</summary>
     private static FixedCase Case(string name, IEnumerable<(string Name, string Difference)> results)

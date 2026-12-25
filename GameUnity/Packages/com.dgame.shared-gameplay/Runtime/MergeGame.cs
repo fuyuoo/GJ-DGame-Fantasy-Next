@@ -418,8 +418,9 @@ namespace DGame.SharedGameplay
                 MergeCommandType.SettleShop => SettleShop(working, events, ref random),
                 MergeCommandType.BuyShelfPiece => BuyShelfPiece(working, command.A, command.B, events),
                 MergeCommandType.RefreshShelf => RefreshShelf(working, command.A, events, ref random),
-                // 规则在 #581（造型机）、#582（磁铁）接入，之前一律拒绝。
-                MergeCommandType.UseStyler or MergeCommandType.UseMagnet => MergeRejection.ToolNoEffect,
+                MergeCommandType.UseStyler => MergeTools.UseStyler(Rules, working, command.A, command.B, command.C, events),
+                // 规则在 #582 接入，之前一律拒绝。
+                MergeCommandType.UseMagnet => MergeRejection.ToolNoEffect,
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)

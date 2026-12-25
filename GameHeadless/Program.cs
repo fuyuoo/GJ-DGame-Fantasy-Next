@@ -50,7 +50,7 @@ try
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
             .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
-            .. ToolCases.Run(), .. PlannerParityCases.Run()],
+            .. ToolCases.Run(), .. ToolWindCases.Run(), .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -201,20 +201,30 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     if (!freeBuy.Accepted || !paidBuy.Accepted)
         throw new InvalidOperationException($"买体力结果不符：免费 {freeBuy.Rejection}，付费 {paidBuy.Rejection}");
 
-    // 道具指令：源格不是道具，两条都被拒绝；核对指令能编码、回放，各端结果相同。
+    // 道具指令的拒绝：源格不是道具；核对指令能编码、回放，各端结果相同。
     foreach (var command in new[] { MergeCommand.UseStyler(empty, empty), MergeCommand.UseMagnet(empty, empty) })
     {
         if (Add(command).Accepted)
             throw new InvalidOperationException($"格 {empty} 没有道具，{command.Kind} 却被接受");
     }
 
-    // 处置与背包：领到的资源棋子落在第一个空格，收掉后在这一格用 GM 指令摆出可出售、可删除的棋子，
+    // 造型机的成功路径：收掉这一格领到的资源棋子，用 GM 指令换成造型机，用在第一个有效、且产物正好填满被扣格子的落点。
+    // 这样用完后这一格仍是行优先第一个空格，后面的步骤照常复用。
+    Add(MergeCommand.CollectResource(empty));
+    Add(MergeCommand.GmPutPiece(empty, rules.Tools.StylerPieceId, 0));
+    int landing = Enumerable.Range(0, game.State.Cells.Count).Where(cell =>
+        MergeTools.PlanStyler(rules, game.State, empty, cell) is { Effective: true } plan &&
+        plan.Wind.Products.Count == plan.Wind.SpentCells.Count).DefaultIfEmpty(-1).First();
+    if (!Add(MergeCommand.UseStyler(empty, landing)).Accepted)
+        throw new InvalidOperationException($"格 {empty} 的造型机在棋盘上没有合适的落点");
+
+    // 处置与背包：在腾出的那一格用 GM 指令摆出可出售、可删除的棋子，
     // 走一遍出售 → 撤销 → 入包 → 出包 → 扩容，以及删除 → 撤销；删除用在出售棋子上被拒绝。
     // 结束时背包里留一个棋子、撤销记录是最后一次删除，供重启后恢复的比对。
     int First(PieceDisposal disposal) => rules.Pieces.Values.Where(piece => piece.Disposal == disposal).Min(piece => piece.Id);
     foreach (var command in new[]
              {
-                 MergeCommand.CollectResource(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
+                 MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
                  MergeCommand.Sell(empty), MergeCommand.Undo(), MergeCommand.StoreToBag(empty),
                  MergeCommand.TakeFromBag(0), MergeCommand.ExpandBag(), MergeCommand.Delete(empty),
                  MergeCommand.Sell(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),

@@ -32,17 +32,44 @@ internal static class ToolCases
             "None [1N 0E 90N 91N 1H 90N] Swap 2<>0 1/90");
     }
 
-    /// <summary>两种道具指令在规则接入前一律拒绝 ToolNoEffect，存档和摘要不变：单风、双风、单磁铁、磁铁叠造型机、造型机叠磁铁。</summary>
+    /// <summary>磁铁指令在规则接入（#582）前一律拒绝 ToolNoEffect，存档和摘要不变：单磁铁、磁铁叠造型机、造型机叠磁铁。</summary>
     private static FixedCase CommandsRejected()
     {
         var script = new Script(Rules());
-        script.Rejects(MergeCommand.UseStyler(0, 1), MergeCommand.UseStyler(0, 2, 5), MergeCommand.UseMagnet(3, 2),
-            MergeCommand.UseMagnet(3, 0), MergeCommand.UseMagnet(0, 3));
+        script.Rejects(MergeCommand.UseMagnet(3, 2), MergeCommand.UseMagnet(3, 0), MergeCommand.UseMagnet(0, 3));
         const string rejected = $"ToolNoEffect [{Board}] unchanged";
-        return script.Case("tool-commands-rejected", rejected, rejected, rejected, rejected, rejected);
+        return script.Case("tool-commands-rejected", rejected, rejected, rejected);
     }
 
-    private sealed class Script(MergeRules rules) : CaseScript(rules)
+    /// <summary>
+    /// 执行前的预览和执行结果不同的项，空为一致：拒绝原因、效果种类，以及卷入、被扣、产出的棋子和总价值。
+    /// 总价值按事件里的产物另算，<paramref name="rules"/> 只用来查等级。
+    /// </summary>
+    public static string PlanDifference(MergeRules rules, MergeToolPlan plan, MergeOutcome outcome)
+    {
+        var differences = new List<string>();
+        void Check(string item, object planned, object done)
+        {
+            if (!planned.Equals(done))
+                differences.Add($"{item} 预览 {planned} 执行 {done}");
+        }
+        string List(IEnumerable<int> items) => $"[{string.Join(",", items)}]";
+
+        Check("结果", plan.Rejection, outcome.Rejection);
+        if (outcome.Accepted)
+        {
+            var swept = outcome.Events.Where(item => item.Kind == MergeEventKind.PieceSwept).ToArray();
+            var products = outcome.Events.Where(item => item.Kind == MergeEventKind.ToolProduced).Select(item => item.Piece).ToArray();
+            Check("效果", plan.Effect, outcome.Events[0].ToolEffect);
+            Check("卷入", List(plan.Wind.SweptCells), List(swept.Select(item => item.Source)));
+            Check("被扣", List(plan.Wind.SpentCells), List(swept.Where(item => item.SweptAway).Select(item => item.Source)));
+            Check("产物", List(plan.Wind.Products), List(products));
+            Check("总价值", plan.Wind.ProductValue, products.Sum(piece => 1L << (rules.Pieces[piece].Level - 1)));
+        }
+        return string.Join("；", differences);
+    }
+
+    public class Script(MergeRules rules) : CaseScript(rules)
     {
         /// <summary>逐条提交预期被拒的指令，并核对存档和摘要都没变。</summary>
         public void Rejects(params MergeCommand[] commands)

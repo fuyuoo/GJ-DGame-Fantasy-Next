@@ -117,7 +117,7 @@ function snapshot(game, width, extra) {
   };
 }
 
-function runScene(planner, scene, extra) {
+function runScene(planner, scene, { extra, quiet } = {}) {
   const { config } = planner;
   const plan = { ...planner.plan, ...scene.plan };
   const days = scene.days ?? config.days;
@@ -136,7 +136,7 @@ function runScene(planner, scene, extra) {
   const { type, ...args } = scene.operation;
   // 除道具外，操作参数是格子下标、订单号和数量，与道具编号不会相同。
   const result = game.submit(type, args, scene.time);
-  console.error(`${result.ok ? '通过' : '拒绝'} ${scene.name}${result.ok ? '' : `：${result.reason}`}`);
+  if (!quiet) console.error(`${result.ok ? '通过' : '拒绝'} ${scene.name}${result.ok ? '' : `：${result.reason}`}`);
   return {
     name: scene.name, seed: scene.seed, sequence: scene.sequence, time: scene.time,
     plan: { orderLimit: plan.orderLimit, orderGoldPerLevelOne: plan.orderGoldPerLevelOne, ...scene.plan },
@@ -170,7 +170,11 @@ async function main(args) {
   const planner = loadPlanner(directory);
   const module = await import(pathToFileURL(resolve(scenesFile)));
   // 局面模块可以改这份配置（只在内存里），改后的内容一并导出。
-  const scenes = module.default({ config: planner.config, plan: planner.plan, stream: projectStream });
+  // attempt 先试跑一个局面并返回导出的样子，供模块挑出满足条件的随机棋盘。
+  const scenes = module.default({
+    config: planner.config, plan: planner.plan, stream: projectStream,
+    attempt: scene => runScene(planner, scene, { quiet: true })
+  });
   if (new Set(scenes.map(scene => scene.name)).size !== scenes.length) fail('局面名重复');
   const { config } = planner;
   const { settings } = config;
@@ -187,7 +191,7 @@ async function main(args) {
       const next = projectStream(seed, sequence);
       return { seed, sequence, bound, values: Array.from({ length: count }, () => next(bound)) };
     }),
-    scenes: scenes.map(scene => runScene(planner, scene, module.extra))
+    scenes: scenes.map(scene => runScene(planner, scene, { extra: module.extra }))
   };
   writeFileSync(out, format(data) + '\n');
   console.error(`已写入 ${out}：${scenes.length} 个局面`);
