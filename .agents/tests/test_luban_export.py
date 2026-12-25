@@ -511,6 +511,30 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         self.assertIn("workflow.py editor-wait", text)  # 导表后的刷新会重载域，先等 Editor 稳定
         self.assertIn("verify --profile code", text)
 
+    def test_approve_prints_the_whole_apply_command(self):
+        import workflow
+        project = self.project()
+        plan = project.parent / "preview.json"
+        output = io.StringIO()
+        with (mock.patch.object(workflow, "approve", lambda *args: {"approval": r"D:\runs\a b\approval.json"}),
+              contextlib.redirect_stdout(output)):
+            code = workflow.main(["--project", str(project), "approve", "--plan", str(plan),
+                                  "--by", "feature-build #1", "--reason", "unit test"])
+        self.assertEqual(code, 0, output.getvalue())
+        # 正斜杠加引号：Git Bash 与 PowerShell 里都能原样执行。
+        self.assertEqual(output.getvalue().splitlines()[-1],
+                         f'下一步：python .agents/scripts/workflow.py luban apply --plan "{plan.resolve().as_posix()}"'
+                         ' --approval "D:/runs/a b/approval.json"')
+
+    def test_empty_approval_path_is_named(self):
+        import workflow
+        for empty in ("", " "):
+            error = io.StringIO()
+            with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as raised:
+                workflow.main(["luban", "apply", "--plan", "preview.json", "--approval", empty])
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn("审批路径为空", error.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

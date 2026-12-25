@@ -21,17 +21,9 @@ namespace GameLogic
         /// <summary>发射器角标（Widget <see cref="MergeCellEmitterBadge"/> 的模板）。</summary>
         internal GameObject EmitterBadge => m_itemEmitterBadge;
 
-        /// <summary>落地光环一次播完的秒数。来源 BoardItemEffectPresentation：一次性粒子播放 延迟 + 时长 + 寿命 后收起。</summary>
+        /// <summary>落地光环一次播完的秒数。</summary>
         internal float LandingRingSeconds { get; private set; }
 
-        protected override void OnCreate()
-        {
-            foreach (var particle in m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                var main = particle.main;
-                LandingRingSeconds = Mathf.Max(LandingRingSeconds,
-                    main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
-            }
-        }
+        protected override void OnCreate() => LandingRingSeconds = MergeCellEffect.OnceSeconds(m_goLandingRing);
     }
 }

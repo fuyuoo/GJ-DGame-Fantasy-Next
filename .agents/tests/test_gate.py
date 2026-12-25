@@ -552,7 +552,7 @@ class UnitTestReuseTests(GateTestCase):
 
     def test_unrelated_changes_cite_the_run_that_really_ran(self):
         commit = self.git("rev-parse", "HEAD")
-        for name in ("GameUnity/Assets/Board.cs", "docs/a.md"):  # 第二次的引用仍指向真跑的那次
+        for name in ("GameUnity/Assets/Board.cs", "docs/a.md", "GLOSSARY.md"):  # 后几次的引用仍指向真跑的那次
             self.commit(name)
             result = self.gate()
             self.assertNotIn("unittest", result.calls)

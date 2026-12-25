@@ -76,7 +76,7 @@
   本票注意：差异、依赖证据指针；先读 docs/agents/matt-workflow.md#实现子代理须知
   ```
 
-- **等用户的事**：开工时把本 spec 要用户本人做的事（真机、授权登录、看图）一次列清交给上级，每件写明最晚何时需要、等不到时怎么办；到时按写好的办法继续，不停整条线。
+- **等用户的事**：开工时把本 spec 要用户本人做的事（真机、授权登录、看图）一次列清交给上级，每件写明最晚何时需要、等不到时怎么办；到时按写好的办法继续，不停整条线。清单点名列出要改的规则文件（`AGENTS.md` 等），请用户在本会话直接答复。
 - **双轴评审**：每个 spec 只做一次，排在整局验收票之前，按 `code-review` 原文并覆盖四点：评审子代理不受 400 词上限，完整发现写进 spec 评论或 `.agents/runs/` 报告；标准来源固定为[编码与评审约定](coding-standards.md)、[共享玩法红线](shared-gameplay.md)、根 AGENTS「设计与实现原则」「通用编码准则」和改动目录的 AGENTS；Spec 来源用本次 spec issue；本分支改到的文件里的小问题在评审修复阶段直接修，纯风格项和判断题进[改进队列](#改进队列)。评审修复逐项提交，验证并入整局验收。
 - **整局验收票**：在集成分支 HEAD 跑 `verify --profile pre-merge` 加本 spec 各票验收列出的用例（PlayMode 合成一次 `-TestFilter`），不跑合并门槛和不带过滤的全量；按 spec 验收逐条列证据，结论只用“已验证 / blocked / 未验证”。没人玩过的“试玩”类、未授权的构建记“未验证”；“全新会话”类记为用户操作，代理不启动 `claude -p` 等嵌套会话。
 
@@ -84,7 +84,7 @@
 
 1. **位置**：委派给出的 checkout 绝对路径和集成分支，不建分支或 worktree，不 `cd` 到别的 checkout。
 2. **领域**：按 AGENTS.md「技能路由」读领域技能。Unity 操作按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md)，只连本线 Editor（`projectPath` 核对），新 worktree 先跑 `workflow.py worktree-env --apply`；导表按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply；协议按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 一次导出两端；取图与截图对比按 dgame-dev [asset-import](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤)。生成产物不手改。
-3. **测试**：写测试前读[编码与评审约定](coding-standards.md#测试约束)。只跑本票受影响的用例，命令见 [验证选择](../../.agents/README.md#验证选择) 和[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；不跑不带过滤的全量。
+3. **测试**：写测试前读[编码与评审约定](coding-standards.md#测试约束)。只跑本票受影响的用例，命令见 [验证选择](../../.agents/README.md#验证选择) 和[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；不跑不带过滤的全量。票内 `verify` 只用 `--profile commit`，导表后“下一步”提示的 `--profile code` 也不在票内跑，编译以本线 Editor 为准。
 4. **改文件与提交**：仓库文件只用 Edit / Write 改，Bash 只往 `.agents/runs/` 写；等后台命令用 `workflow.py wait`，不写 `sleep` 循环；其余见 [代理的 Shell 与文件约定](../../.agents/README.md#代理的-shell-与文件约定)。只暂存本票文件，中文提交信息带会话要求的署名，不用 `--no-verify`，做完一个能单独通过提交检查的部分就提交。
 5. **收尾**：在票下贴证据评论（命令、结果、耗时、偏差、blocked 原因），勾选有证据的验收项。spec 前提被最小实测推翻时停下回报，不照旧实现；本票造成的退化修好再交，修不了就停下回报。本分支改到的模块里的小问题直接修；其余值得处理的问题写进「另行处理」，脚本、CLI、文档的不便写成 `工具摩擦：` 行（附复发次数与代价）。issue 由编排者关闭。
 
