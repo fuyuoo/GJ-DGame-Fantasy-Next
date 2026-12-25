@@ -29,6 +29,12 @@ def gigabytes(text):
     return non_negative(text, float)
 
 
+def approval_path(text):
+    if not text.strip():  # Path("") 是当前目录，读它只会报权限错误
+        raise argparse.ArgumentTypeError("审批路径为空；用 approve 输出的“下一步”整行")
+    return Path(text)
+
+
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("--project", type=Path, help="Unity project root; defaults to GameUnity.")
@@ -57,7 +63,7 @@ def parser():
     preview.add_argument("--mode", choices=("lazyload", "standard"), default="lazyload")
     apply = sub.add_parser("apply", help="Apply an approved production export plan.")
     apply.add_argument("--plan", type=Path, required=True)
-    apply.add_argument("--approval", type=Path, required=True)
+    apply.add_argument("--approval", type=approval_path, required=True)
     fixture = commands.add_parser("clean-fixture-db",
                                   help="Preview MergeAuthority fixture MongoDB data directories under .agents/runs.")
     fixture.add_argument("--apply", action="store_true",
@@ -127,7 +133,11 @@ def dispatch(run, args):
     elif args.command == "verify":
         checks.verify(run, args.profile)
     elif args.command == "approve":
-        run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
+        entry = run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
+        if entry["status"] == "passed":
+            # 正斜杠加引号：Git Bash 与 PowerShell 里都能原样执行。
+            run.data["next"] = (f'python .agents/scripts/workflow.py luban apply --plan "{args.plan.resolve().as_posix()}"'
+                                f' --approval "{Path(entry["result"]["approval"]).as_posix()}"')
     elif args.command == "clean-fixture-db":
         run.step("fixture-db-clean" if args.apply else "fixture-db-preview",
                  lambda: fixture_db.clean(run, args.apply, args.run, args.keep_latest))
@@ -145,7 +155,7 @@ def dispatch(run, args):
                     plan = entry["result"]["plan"]
                     run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by \"<入口> #<issue号>\" --reason <授权来源>"
                                         "（入口取 feature-build 或 对话，repo-maintain 中经用户确认的导表写 对话），"
-                                        f"再 python .agents/scripts/workflow.py luban apply --plan {plan} --approval <approve 输出的 approval.json>")
+                                        "再执行它输出的“下一步”（luban apply 整行）")
             else:
                 plan = read_json(args.plan)
                 export = run.step("luban-export", lambda: luban.apply(run, plan, args.approval))
