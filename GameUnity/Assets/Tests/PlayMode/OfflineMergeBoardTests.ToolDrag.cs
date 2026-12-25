@@ -216,7 +216,7 @@ public sealed partial class OfflineMergeBoardTests
         static Vector2 ButterflyOrderCard() => ScreenCenter(Find(Find("MergeOrder1"), "m_rectCard"));
     }
 
-    private const int BUTTERFLY_PIECE = 1602;
+    private const int BUTTERFLY_PIECE = MergeToolSampleData.Butterfly;
     private const int BUTTERFLY = 22, BUTTERFLY_OTHER = 26, BUTTERFLY_MAGNET = 43, BUTTERFLY_STYLER = 47;
     // 第二张订单（指着的那张）要 504，唯一的材料 502；903 和两张订单都不同链。
     private const int BUTTERFLY_ORDER = 2, BUTTERFLY_ORDER_PIECE = 504, BUTTERFLY_MATERIAL = 32, BUTTERFLY_UNSUITABLE = 39;
@@ -239,10 +239,42 @@ public sealed partial class OfflineMergeBoardTests
             };
             return (piece, piece == 0 ? CellState.Empty : CellState.Normal);
         });
+        tables.Tools = MergeToolSampleData.Tools;
         tables.Orders = new[] { Order(1, 304), Order(BUTTERFLY_ORDER, BUTTERFLY_ORDER_PIECE) };
         tables.Days = new[] { new MergeDay(1, production.Days[0].Rewards, new[] { 1, BUTTERFLY_ORDER }) };
 
         static MergeOrder Order(int id, int piece) => new MergeOrder(id, new[] { new PieceCount(piece, 1) }, Array.Empty<RewardEntry>());
+    }
+
+    /// <summary>蝴蝶发夹的四种效果各用一次：松手即提交并锁住整盘，还没显示结果；播完解锁，棋盘与逻辑一致。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlayReachesTheButterflyResult() => Run(ButterflyPlaySteps());
+
+    private static IEnumerator ButterflyPlaySteps()
+    {
+        foreach (var (target, effect) in new[]
+        {
+            (BUTTERFLY_MATERIAL, MergeToolEffect.Butterfly), (BUTTERFLY_OTHER, MergeToolEffect.TwinButterfly),
+            (BUTTERFLY_STYLER, MergeToolEffect.ButterflyWind), (BUTTERFLY_MAGNET, MergeToolEffect.ButterflyMagnet)
+        })
+            yield return OnPointerBoard(session => Use(session, target, effect), ArrangeButterflyBoard);
+
+        static IEnumerator Use(IMergeBoardSession session, int target, MergeToolEffect effect)
+        {
+            var board = IntroBoard();
+            var plan = MergeTools.PlanButterfly(session.Rules, session.State, BUTTERFLY, target);
+            Assert.That(plan.Effect, Is.EqualTo(effect));
+            var pointer = ScreenPointer.Press(CellCenter(BUTTERFLY), Find($"MergeCell{BUTTERFLY}"));
+            pointer.MoveTo(CellCenter(target));
+            pointer.Release();
+
+            Assert.That(session.State.Cells[BUTTERFLY], Is.Not.EqualTo(BUTTERFLY_PIECE), $"{effect}：松手用掉");
+            foreach (var fill in plan.Fills)
+                Assert.That(session.State.Cells[fill.Target], Is.EqualTo(fill.PieceId), $"{effect}：补上的棋子");
+            Assert.That(board.Idle || BoardShows(session.State), Is.False, $"{effect}：整盘锁定，还没显示最终结果");
+            yield return WaitFor(() => board.Idle, $"{effect}：播完解锁", 10);
+            AssertBoard(session.State);
+        }
     }
 
     // 中断表现和手势的两种途径，都走真实入口。
