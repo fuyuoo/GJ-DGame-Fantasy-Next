@@ -22,23 +22,19 @@ namespace GameLogic
         }
 
         StarLights m_stamp;
-        // 主按钮文字在演出和结算里的颜色和描边，进相册时换掉，出来还原。
-        (Color Fill, Color Edge, Vector2 Spread)? m_actionStyle;
 
         CardPose Pose => Framed ? PoseAt(float.MaxValue) : new CardPose(1086, 937, .019f);
 
         // 相册的标题、收录数和返回按钮在相册页面里，窗口只留大图相纸、主按钮和保存提示。
+        // 演出和结算用 Prefab 上的样子，由 StyleCard 还原。
         void StyleAlbum()
         {
+            if (m_view == StarView.Show) return;
             var edge = m_textStarAction.GetComponent<Outline>();
-            m_actionStyle ??= (m_textStarAction.color, edge.effectColor, edge.effectDistance);
-            bool show = m_view == StarView.Show;
-            (m_textStarAction.color, edge.effectColor, edge.effectDistance) =
-                show ? m_actionStyle.Value : (Color.white, StarLights.Rgb(0x5c3e9f), new Vector2(2.2f, -2.2f));
+            (m_textStarAction.color, edge.effectColor, edge.effectDistance) = (Color.white, StarLights.Rgb(0x5c3e9f), new Vector2(2.2f, -2.2f));
             // 策划版的相册是网页文字，比演出画布上的字低一成字号；StarBaseline 按画布校正，这里放低补回来。
-            m_textStarAction.rectTransform.anchoredPosition = Vector2.down * (show ? 0 : 6.5f);
-            m_textStamp.rectTransform.anchoredPosition = Vector2.down * (show ? 0 : 5);
-            if (show) return;
+            m_textStarAction.rectTransform.anchoredPosition = Vector2.down * 6.5f;
+            m_textStamp.rectTransform.anchoredPosition = Vector2.down * 5;
             m_textPhotoTitle.rectTransform.anchoredPosition += Vector2.down * 5;
             m_textPhotoNumber.rectTransform.anchoredPosition += Vector2.down * 5;
             if (m_album == null)

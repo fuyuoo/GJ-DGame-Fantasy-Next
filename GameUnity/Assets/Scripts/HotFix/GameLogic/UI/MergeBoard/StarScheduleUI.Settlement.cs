@@ -14,7 +14,7 @@ namespace GameLogic
         // 从这一刻起标题和奖励淡入。
         private const float REWARD_AT = 1.02f;
 
-        // 还原相纸、奖励和次按钮原样的步骤，开窗时按 Prefab 记下。
+        // 还原相纸、奖励和两个按钮原样的步骤，开窗时按 Prefab 记下。
         readonly List<Action> m_cardRest = new();
         StarLights m_sheet, m_glint;
         // 刚拍完进的结算才有相纸升起、闪光声和领奖声；重进和从相册回来直接停好，不再响。
@@ -41,7 +41,7 @@ namespace GameLogic
             m_sheet.raycastTarget = m_glint.raycastTarget = m_stamp.raycastTarget = false;
             m_stamp.Stamp(1, StarLights.StampFace.Album);
             InitializePrints();
-            foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStarAlt,
+            foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStamp, m_textStarAction, m_textStarAlt,
                          m_imgPrize0, m_imgPrize1, m_imgPrize2, m_textPrize0, m_textPrize1, m_textPrize2 })
             {
                 var rect = node.rectTransform;
@@ -50,13 +50,14 @@ namespace GameLogic
                 var label = node as Text;
                 int font = label ? label.resizeTextMaxSize : 0;
                 bool outlined = node.TryGetComponent<Outline>(out var outline) && outline.enabled;
+                var (edge, spread) = outline ? (outline.effectColor, outline.effectDistance) : default;
                 m_cardRest.Add(() =>
                 {
                     rect.anchoredPosition = position;
                     rect.sizeDelta = size;
                     node.color = color;
                     if (label) label.fontSize = label.resizeTextMaxSize = font;
-                    if (outline) outline.enabled = outlined;
+                    if (outline) (outline.enabled, outline.effectColor, outline.effectDistance) = (outlined, edge, spread);
                 });
             }
             // 次按钮由 PlaceAlt 挪动，相册页面用 Prefab 的位置。

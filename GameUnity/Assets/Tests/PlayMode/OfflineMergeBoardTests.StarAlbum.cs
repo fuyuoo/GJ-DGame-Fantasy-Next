@@ -507,6 +507,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertTilt(card, .019f, at);
         AssertPaper(Find("m_rectSheet"), at);
         AssertStamp(Find("m_textStamp"), card, 1, day, row, at, s_albumStamp);
+        AssertLabelSeats(true, at);
         Assert.That(Shown("m_textPhotoTitle"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo($"NO.{day:000}"), $"{at}：编号");
         Assert.That(Hex(Find("m_textPhotoNumber").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");

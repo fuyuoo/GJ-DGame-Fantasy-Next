@@ -111,6 +111,7 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 missing.ExceptWith(TitleColors().Select(Hex));
                 places.RemoveAll(place => TitleAt(place.Y, place.Size));
+                AssertLabelSeats(false, $"第 {day} 天");
                 if (Exists("m_btnStarSkip"))
                     foreach (var text in new[] { "m_textSceneTitle", "m_textSceneCaption" })
                         Assert.That(FrameBox(text).Overlaps(FrameBox("m_rectSkipPlate")), Is.False, $"第 {day} 天 {text}“{Shown(text)}”不压跳过按钮");
@@ -146,6 +147,14 @@ public sealed partial class OfflineMergeBoardTests
     };
     private static readonly (float Y, int Size)[] ResultTitlePlaces =
         { (235, 106), (246, 90), (236, 88), (238, 84), (229, 82), (229, 82) };
+
+    /// <summary>主按钮和印章的文字离各自底板中心多高：演出和结算用 Prefab 上的 3 和 0，相册里都放低（#625 评审 R1）。</summary>
+    private static void AssertLabelSeats(bool album, string at)
+    {
+        foreach (var (name, show, low) in new[] { ("m_textStarAction", 3, -6.5f), ("m_textStamp", 0, -5) })
+            if (Exists(name))
+                Assert.That(((RectTransform)Find(name).transform).anchoredPosition.y, Is.EqualTo(album ? low : show).Within(1e-3f), $"{at}：{name} 的高度");
+    }
 
     private static bool TitleAt(float y, int size)
     {
@@ -536,6 +545,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
             if (day <= 4)
                 AssertSettlement(session);
+            AssertLabelSeats(false, $"第 {day} 天{at}");
             Assert.That((Find("m_rimgPhotograph").GetComponent<RawImage>().color.a, RendererAlpha("m_textSceneTitle"), Exists("m_btnStarAlt"), Exists("m_rectSweep")),
                 Is.EqualTo((1f, 1f, true, false)), $"第 {day} 天{at}：直接停好");
             for (float until = Time.realtimeSinceStartup + 1.9f; Time.realtimeSinceStartup < until;)
