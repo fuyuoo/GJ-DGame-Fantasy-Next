@@ -1,4 +1,3 @@
-using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
@@ -15,8 +14,6 @@ namespace GameLogic
     {
         // 来源 ItemViewMono.SetStatus：半遮罩棋子压暗。
         private static readonly Color s_halfMaskTint = new(0.666f, 0.666f, 0.666f, 1f);
-        // 订单底板没有默认图：第一次加载完成前不画，免得空图显示成白块。
-        private static readonly Action<Image> s_drawLoaded = image => image.enabled = true;
         private const float HINT_PUNCH = 0.2f;
         private const float HINT_PUNCH_SECONDS = 1f;
         private const int HINT_PUNCH_VIBRATO = 6;
@@ -114,7 +111,6 @@ namespace GameLogic
             m_maskUnlockAnim = m_goMaskUnlockAnim.GetComponent<SpriteAnim>();
             m_canvasGroup = m_rectItem.GetComponent<CanvasGroup>();
             m_itemParent = m_rectItem.parent;
-            m_imgOrderBadge.enabled = false;
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
         }
 
@@ -146,15 +142,13 @@ namespace GameLogic
         }
 
         // 棋子图标由棋盘格从图标缓存同步取图（落地当帧就有图），加载失败时不显示。
-        // 订单底板和奖励图标按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
+        // 奖励图标按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
 
         /// <summary>这一格的订单标记：<see cref="MergeOrderBadge.Ready"/> 垫底板，<see cref="MergeOrderBadge.Tick"/> 在棋子右下角画绿勾。</summary>
         internal void ShowOrderBadge(MergeOrderBadge badge)
         {
-            string plate = badge == MergeOrderBadge.Ready ? MergeOrderBar.ORDER_READY : null;
-            m_imgOrderBadge.gameObject.SetActive(plate != null);
-            m_imgOrderBadge.SetSprite(plate, callback: s_drawLoaded, cancellationToken: m_destroyToken);
-            // TODO #636 的 Unity 部分：Prefab 加好绿勾节点并重新生成绑定后，在这里按 badge == MergeOrderBadge.Tick 显隐它。
+            m_imgOrderBadge.gameObject.SetActive(badge == MergeOrderBadge.Ready);
+            m_goOrderTick.SetActive(badge == MergeOrderBadge.Tick);
         }
 
         /// <param name="view">这一格的显示内容。</param>

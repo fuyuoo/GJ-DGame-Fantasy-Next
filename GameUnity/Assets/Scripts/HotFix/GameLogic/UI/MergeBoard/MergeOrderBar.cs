@@ -17,7 +17,7 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeOrderBar
     {
-        // 棋盘格与详情页共用的订单状态底板。
+        // 合成链详情页的订单状态底板。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
         // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 373（托盘宽 341、间距 32）。

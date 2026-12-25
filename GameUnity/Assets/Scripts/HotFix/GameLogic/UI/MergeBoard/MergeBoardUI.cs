@@ -102,7 +102,7 @@ namespace GameLogic
             };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig(),
                 CreateGuideWatch(session));
-            // 链卡同步取订单底图。先缓存两种共用底图，避免同帧棋盘格的异步 SetSprite 尚未完成时重复注册。
+            // 链卡同步取订单底图，先缓存两种。
             m_icons.Get(MergeOrderBar.ORDER_PARTIAL);
             m_icons.Get(MergeOrderBar.ORDER_READY);
             m_detailPage = new MergePieceDetailPage

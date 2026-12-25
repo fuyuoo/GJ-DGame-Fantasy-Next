@@ -23,8 +23,11 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator BoardScreensKeepDropsUncoveredAndTheBagReachable() => Run(OnBoardScreens(BoardScreenSteps));
 
-    /// <summary>在 <see cref="s_boardScreens"/> 每一档屏幕上打开 BoardSnap 的受控棋盘，各跑一次 <paramref name="steps"/>。</summary>
-    private static IEnumerator OnBoardScreens(Func<IMergeBoardSession, RenderTexture, IEnumerator> steps)
+    /// <summary>
+    /// 在 <see cref="s_boardScreens"/> 每一档屏幕上打开受控棋盘（<paramref name="arrange"/> 不传时是 BoardSnap 的），各跑一次 <paramref name="steps"/>。
+    /// </summary>
+    private static IEnumerator OnBoardScreens(Func<IMergeBoardSession, RenderTexture, IEnumerator> steps,
+        Action<MergeRules, MergeRuleSources> arrange = null)
     {
         yield return LoadLogin();
         foreach (var size in s_boardScreens)
@@ -36,7 +39,7 @@ public sealed partial class OfflineMergeBoardTests
                 foreach (var camera in cameras)
                     camera.targetTexture = target;
                 yield return null;
-                yield return OnPointerBoard(session => steps(session, target), ArrangeSnapBoard);
+                yield return OnPointerBoard(session => steps(session, target), arrange ?? ArrangeSnapBoard);
             }
             finally
             {
