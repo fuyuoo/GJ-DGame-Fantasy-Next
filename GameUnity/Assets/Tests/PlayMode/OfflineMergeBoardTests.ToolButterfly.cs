@@ -356,6 +356,83 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 蝶加磁铁的四件材料：每合一次，合进的格子就显示该步的结果、合掉的格子空着，下一步之前不变；第二轮合完和蝴蝶升级后整盘都对得上，
+    /// 播完与逻辑状态一致。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ToolPlayMergesFourThenLiftsOne()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return OnToolSampleBoard("butterfly-four", production => ButterflySampleRules(production, true), (session, _) => Merge(session));
+        }
+
+        static IEnumerator Merge(IMergeBoardSession session)
+        {
+            // 照策划版：三次合成在 2.69、2.83、3.47 秒命中，第二轮 2.98 秒起飞；蝴蝶在 4.04 秒升级（spec #607 时长表）。
+            var hits = new[] { 2.69f, 2.83f, 3.47f, 4.04f };
+            const float second = 2.98f, slack = 2f / TOOL_SAMPLE_FPS;
+            var board = IntroBoard();
+            var steps = MergeToolSampleData.ButterflyMagnetEvents.Where(item => item.Kind is MergeEventKind.ToolMerged or MergeEventKind.ButterflyFilled).ToArray();
+            // 每一步之后的整盘棋子，道具用掉后为空。
+            var after = new List<int[]>();
+            var cells = session.State.Cells.ToArray();
+            cells[MergeToolSampleData.Source] = cells[MergeToolSampleData.Target] = 0;
+            foreach (var step in steps)
+            {
+                cells = cells.ToArray();
+                cells[step.Source] = 0;
+                cells[step.Target] = step.Piece;
+                after.Add(cells);
+            }
+            var seen = new HashSet<int>();
+            // 每帧固定推进六十分之一秒，量到的时刻不受机器快慢影响。
+            Time.captureFramerate = TOOL_SAMPLE_FPS;
+            try
+            {
+                UseSampleButterfly(session, MergeToolSampleData.ButterflyMagnetEvents);
+                for (float start = Time.time; !board.Idle;)
+                {
+                    float age = Time.time - start;
+                    Assert.That(age, Is.LessThan(8), "在期限内播完");
+                    string when = $"第 {age:0.00} 秒";
+                    if (Within(hits[0], hits[1]))
+                    {
+                        seen.Add(0);
+                        Assert.That(DrawnAt(steps[0].Target), Is.EqualTo(PieceIcon(steps[0].Piece)), $"{when}：第一对合成的结果");
+                        Assert.That(DrawnAt(steps[0].Source) ?? IconName(steps[0].Source), Is.Null, $"{when}：第一对合掉的格子空着");
+                    }
+                    if (Within(hits[1], second))
+                        Whole(1, when);
+                    if (Within(hits[2], hits[3]))
+                        Whole(2, when);
+                    if (Within(hits[3], hits[3] + 0.9f))
+                        Whole(3, when);
+                    yield return null;
+
+                    bool Within(float from, float to) => age > from + slack && age < to - slack;
+                }
+            }
+            finally
+            {
+                Time.captureFramerate = 0;
+            }
+            Assert.That(seen, Is.EquivalentTo(new[] { 0, 1, 2, 3 }), "每一步都看到了");
+            Assert.That(session.State.Cells, Is.EqualTo(after[^1]), "最后一步就是逻辑状态");
+            AssertBoard(session.State);
+
+            void Whole(int step, string when)
+            {
+                seen.Add(step);
+                AssertSeen(after[step], $"{when}：第 {step + 1} 步之后");
+            }
+        }
+    }
+
     /// <summary>双蝶、蝶加磁铁播到一半关页：表现节点、补间和声音一起释放，不报错；重开后照常。</summary>
     [UnityTest]
     public IEnumerator ToolPlayButterflyReleasesWhenClosed()

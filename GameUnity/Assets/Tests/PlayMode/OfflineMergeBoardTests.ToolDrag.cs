@@ -419,6 +419,51 @@ public sealed partial class OfflineMergeBoardTests
         static float PieceAlpha(int cell) => CellNode(cell, "m_rectItem").GetComponent<CanvasGroup>().alpha;
     }
 
+    /// <summary>
+    /// 拿着蝴蝶发夹指着订单卡、指着另一只发夹时，切后台、恢复快照：发夹当场回到原格，高亮和提示收起；迟到的移动和松手什么也不发生，
+    /// 之后照常能拿起来用。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ToolDragReturnsTheButterflyWhenInterrupted() => Run(OnPointerBoard(ButterflyDragInterruptSteps, ArrangeButterflyBoard));
+
+    private static IEnumerator ButterflyDragInterruptSteps(IMergeBoardSession session)
+    {
+        var before = session.State;
+        foreach (var (what, interrupt) in Interruptions(session))
+        {
+            foreach (bool order in new[] { true, false })
+            {
+                string where = $"{what}（指着{(order ? "订单卡" : "另一只发夹")}）";
+                var pointer = ScreenPointer.Press(CellCenter(BUTTERFLY), Find($"MergeCell{BUTTERFLY}"));
+                Vector2 at = order ? ScreenCenter(Find(Find("MergeOrder1"), "m_rectCard")) : CellCenter(BUTTERFLY_OTHER);
+                pointer.MoveTo(at);
+                // 信息栏每帧刷新。
+                yield return null;
+                Assert.That(TileShown(BUTTERFLY_MATERIAL) && Exists("m_textGuideNote"), Is.True, $"{where}：之前在瞄准");
+
+                interrupt();
+                AssertReturned($"{where}当场");
+                pointer.MoveTo(at);
+                pointer.Release();
+                yield return null;
+                AssertReturned($"{where}后迟到的松手");
+                AssertBoard(session.State);
+            }
+        }
+        yield return Drag(BUTTERFLY, BUTTERFLY_MATERIAL);
+        Assert.That(session.State.Cells[BUTTERFLY_MATERIAL], Is.EqualTo(BUTTERFLY_ORDER_PIECE), "之后照常能用");
+        yield return WaitForIdle();
+
+        void AssertReturned(string what)
+        {
+            Assert.That(Settling(), Is.False, $"{what}：发夹回到格子");
+            Assert.That(Enumerable.Range(0, before.Cells.Count).Any(TileShown), Is.False, $"{what}：高亮收起");
+            Assert.That(Exists("m_textGuideNote"), Is.False, $"{what}：提示收起");
+            Assert.That(session.State, Is.SameAs(before), $"{what}：没有提交");
+            Assert.That(IntroBoard().Idle, Is.True, $"{what}：没有表现在播");
+        }
+    }
+
     /// <summary>磁铁拖到空格没有同款：不提交，退回原格。</summary>
     [UnityTest]
     public IEnumerator ToolDragReturnsTheMagnetWithoutAMatch() => Run(OnPointerBoard(MagnetWithoutAMatchSteps, ArrangeToolBoard));
