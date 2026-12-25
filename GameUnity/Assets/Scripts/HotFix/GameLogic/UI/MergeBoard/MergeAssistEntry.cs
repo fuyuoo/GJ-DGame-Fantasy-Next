@@ -194,7 +194,8 @@ namespace GameLogic
             ShowGlint(m_noticeGlints[0], 13f + 3f * shine, 1f);
             ShowGlint(m_noticeGlints[1], 10f - 3f * shine, 1f);
             // 缎带上的闪光只在弹出后亮一次。
-            float glint = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(0.22f, 0.88f, age));
+            float ribbon = m_settings.RibbonGlintDelay;
+            float glint = Mathf.Sin(Mathf.PI * Step(ribbon, ribbon + m_settings.RibbonGlintSeconds, age));
             ShowGlint(m_noticeGlints[2], 14f * glint, glint);
         }
 

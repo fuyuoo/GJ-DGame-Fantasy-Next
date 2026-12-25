@@ -54,7 +54,8 @@ namespace GameLogic
         {
             var times = m_plan.Times;
             var night = s_night;
-            night.a = (1 - Smooth(0.64f, 1.18f, t)) * m_settings.GiftVeil;
+            float unveil = Mathf.Max(0, times.Open - m_settings.VeilLead);
+            night.a = (1 - Smooth(unveil, unveil + m_settings.VeilSeconds, t)) * m_settings.GiftVeil;
             if (night.a > 0)
             {
                 // 舞台随棋盘缩放，遮罩按整页铺满。
@@ -64,14 +65,14 @@ namespace GameLogic
             }
 
             float enter = Spring(Step(0, m_settings.GiftEnterSeconds, t));
-            float open = Smooth(times.Open, times.Open + 0.22f, t);
+            float open = Smooth(times.Open, times.Open + m_settings.LidSeconds, t);
             float back = Smooth(times.Dock - times.Return, times.Dock, t);
             float pulse = 0;
             // 按下标取：Gifts 是接口，foreach 每帧会分配一个枚举器。
             for (int i = 0; i < m_plan.Gifts.Count; i++)
-                pulse = Mathf.Max(pulse, 1 - Mathf.Clamp01(Mathf.Abs(m_plan.Gifts[i].Launch - t) / 0.105f));
+                pulse = Mathf.Max(pulse, 1 - Mathf.Clamp01(Mathf.Abs(m_plan.Gifts[i].Launch - t) / m_settings.PulseSeconds));
             var last = m_plan.Gifts[^1];
-            float close = Smooth(last.Launch + 0.1f, last.Land, t);
+            float close = Smooth(last.Launch + m_settings.CloseDelay, last.Land, t);
             float swing = Mathf.Sin(Mathf.PI * back);
             float x = Mathf.Lerp(CENTER_X, home.x, back) - 62 * swing, y = Mathf.Lerp(CENTER_Y, home.y, back) - 108 * swing;
             GiftCenter = new Vector2(x, y);
@@ -92,10 +93,11 @@ namespace GameLogic
             m_over.Twinkle(-width * 0.29f, -width * 0.19f, 0.94f, 1 - open, t);
             m_over.Glow(0, 0, width * 0.88f, s_cream, Mathf.Sin(Mathf.PI * open) + 0.85f * pulse);
             m_over.Home();
-            Flare(m_over, x, y, Step(times.Open, times.Open + 0.59f, t), 17, 334);
+            Flare(m_over, x, y, Step(times.Open, times.Open + m_settings.OpenSparkSeconds, t), 17, 334);
 
-            float leave = times.Dock - times.Return;
-            float label = Smooth(0.14f, 0.32f, t) * (1 - Smooth(leave, leave + 0.3f, t));
+            float caption = m_settings.CaptionDelay, leave = times.Dock - times.Return;
+            float label = Smooth(caption, caption + m_settings.CaptionFadeInSeconds, t) *
+                (1 - Smooth(leave, leave + m_settings.CaptionFadeOutSeconds, t));
             var ink = m_textGiftCaption.color;
             ink.a = label;
             m_textGiftCaption.color = ink;
@@ -119,25 +121,31 @@ namespace GameLogic
                 m_under.Triangle(Vector2.zero, new Vector2(-48, -460), new Vector2(48, -460), s_ray, s_rayEnd, s_rayEnd);
             }
             m_under.Home();
-            m_under.Ring(x, y, 260 + 640 * OutCubic(Step(0.04f, 0.56f, t)), 1 - Smooth(0.11f, 0.56f, t));
-            Flare(m_under, x, y, Step(0.06f, 1.04f, t), 24, 510);
+            // 光圈、星点和彩纸随礼盒弹出，从领取算起，与打开的时刻无关；归位时还没播完就跟着淡掉。
+            float ring = m_settings.EnterRingDelay, ringEnd = ring + m_settings.EnterRingSeconds, spark = m_settings.EnterSparkDelay;
+            m_under.Ring(x, y, 260 + 640 * OutCubic(Step(ring, ringEnd, t)),
+                strength * (1 - Smooth(ring + m_settings.EnterRingFadeDelay, ringEnd, t)));
+            Flare(m_under, x, y, Step(spark, spark + m_settings.EnterSparkSeconds, t), 24, 510, strength);
             for (int i = 0; i < 16; i++)
             {
-                float q = Step(0.1f + 0.21f * Noise(i), 1.32f + 0.65f * Noise(i + 7), t);
+                float q = Step(m_settings.ConfettiDelay + m_settings.ConfettiDelaySpread * Noise(i),
+                    m_settings.ConfettiEnd + m_settings.ConfettiEndSpread * Noise(i + 7), t);
                 if (q is 0 or 1)
                     continue;
                 float angle = i * 2.4f, r = (220 + 250 * Noise(i + 2)) * OutQuad(q);
                 m_under.Place(x + Mathf.Cos(angle) * r, y + Mathf.Sin(angle) * r - 90 * Mathf.Sin(Mathf.PI * q) + 201 * q * q,
-                    Mathf.Sqrt(Mathf.Sin(Mathf.PI * q)), 1 - Smooth(0.68f, 1, q), angle + q * 6);
+                    Mathf.Sqrt(Mathf.Sin(Mathf.PI * q)), strength * (1 - Smooth(0.68f, 1, q)), angle + q * 6);
                 if (i % 3 == 0)
                     m_under.Star(0, 0, 42);
                 else
                     m_under.Chip(16, 36, 4, i % 2 != 0 ? s_pink : s_ice);
             }
             m_under.Home();
+            float first = Mathf.Max(0, m_plan.Times.Open - m_settings.OrderStarLead);
             for (int i = 0; i < ORDER_STARS; i++)
             {
-                float q = Step(0.6f + 0.12f * i, 1.02f + 0.12f * i, t);
+                float start = first + m_settings.OrderStarInterval * i;
+                float q = Step(start, start + m_settings.OrderStarSeconds, t);
                 if (q is 0 or 1 || !m_scene.OrderStar(i, out var star))
                     continue;
                 var to = ToStage(star);
@@ -176,19 +184,20 @@ namespace GameLogic
             float grow = gift.Tool ? m_settings.ToolLandGrow : m_settings.LandGrow;
             item.localScale = Vector3.one * (1 + grow * Mathf.Sin(Mathf.PI * Step(0, m_settings.LandSeconds, age)));
             var at = TargetOf(gift);
-            if (age < 0.3f)
-                m_trail.Ring(at.x, at.y, 124 + 62 * OutCubic(Step(0, 0.3f, age)), 1 - Smooth(0.05f, 0.3f, age));
+            float ring = m_settings.LandRingSeconds;
+            if (age < ring)
+                m_trail.Ring(at.x, at.y, 124 + 62 * OutCubic(Step(0, ring, age)), 1 - Smooth(ring / 6, ring, age));
             if (gift.Tool && age < m_plan.Times.ToolSettle)
                 DrawToolFlash(at.x, at.y, age);
         }
 
         private void DrawToolFlash(float x, float y, float age)
         {
-            float flash = 1 - Smooth(0.035f, 0.26f, age), ring = OutQuad(Step(0, 0.46f, age));
+            float flash = 1 - Smooth(0.035f, m_settings.ToolFlashSeconds, age), ring = OutQuad(Step(0, m_settings.ToolRingSeconds, age));
             m_spark.Glow(x, y, 202, s_flash, flash);
             m_spark.Glow(x, y, 119, s_flashCore, flash);
             m_spark.Ring(x, y, 126 + 162 * ring, 1 - ring * ring);
-            float fade = 1 - Smooth(0.05f, 0.52f, age), radius = 55 + 82 * ring;
+            float fade = 1 - Smooth(0.05f, m_settings.ToolRaySeconds, age), radius = 55 + 82 * ring;
             if (fade > 0)
             {
                 m_spark.Place(x, y, 1, fade);
@@ -201,8 +210,8 @@ namespace GameLogic
                 }
                 m_spark.Home();
             }
-            Flare(m_spark, x, y, Step(0, 0.65f, age), 13, 164);
-            float glint = Step(0.06f, 0.55f, age);
+            Flare(m_spark, x, y, Step(0, m_settings.ToolSparkSeconds, age), 13, 164);
+            float glint = Step(m_settings.ToolGlintDelay, m_settings.ToolGlintDelay + m_settings.ToolGlintSeconds, age);
             m_spark.Twinkle(x - 55 + 113 * glint, y + 34 - 94 * glint, 1.5f * Mathf.Sin(Mathf.PI * glint), 0.98f, glint * Mathf.PI * 0.55f);
         }
 
@@ -233,14 +242,15 @@ namespace GameLogic
             paint.Streak(x, y, toX, toY, 10, s_trailMiddle, s_trailHead, alpha);
         }
 
-        private static void Flare(MergeAssistPaint paint, float x, float y, float t, int count, float distance)
+        private static void Flare(MergeAssistPaint paint, float x, float y, float t, int count, float distance,
+            float alpha = 1)
         {
             if (t is <= 0 or >= 1)
                 return;
             for (int i = 0; i < count; i++)
             {
                 var spark = SparkAt(i, t, distance);
-                paint.Twinkle(x + spark.Position.x, y + spark.Position.y, spark.Scale, spark.Alpha, spark.Angle);
+                paint.Twinkle(x + spark.Position.x, y + spark.Position.y, spark.Scale, alpha * spark.Alpha, spark.Angle);
             }
         }
 

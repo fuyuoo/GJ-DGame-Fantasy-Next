@@ -23,6 +23,8 @@ namespace GameLogic
         [SerializeField] private float m_noticePopFrom = 0.8f;
         [SerializeField] private float m_noticeFadeInSeconds = 0.16f;
         [SerializeField] private float m_noticeFadeOutSeconds = 0.38f;
+        [SerializeField] private float m_ribbonGlintDelay = 0.22f;
+        [SerializeField] private float m_ribbonGlintSeconds = 0.66f;
         [Header("订单的星星飞到礼盒")]
         [SerializeField] private float m_starSeconds = 0.61f;
         [SerializeField] private float m_starRise = 112f;
@@ -45,6 +47,30 @@ namespace GameLogic
         [SerializeField] private float m_giftWidth = 386f;
         [SerializeField] private float m_giftReturnSeconds = 0.48f;
         [SerializeField] private float m_railSeconds = 0.24f;
+        [Header("遮罩退场、向各订单飞星：在打开前多久开始（不早于领取）")]
+        [SerializeField] private float m_veilLead = 0.71f;
+        [SerializeField] private float m_veilSeconds = 0.54f;
+        [SerializeField] private float m_orderStarLead = 0.75f;
+        [SerializeField] private float m_orderStarSeconds = 0.42f;
+        [SerializeField] private float m_orderStarInterval = 0.12f;
+        [Header("礼盒弹出时的光圈、星点和彩纸：从领取算起，归位时一起淡掉")]
+        [SerializeField] private float m_enterRingDelay = 0.04f;
+        [SerializeField] private float m_enterRingSeconds = 0.52f;
+        [SerializeField] private float m_enterRingFadeDelay = 0.07f;
+        [SerializeField] private float m_enterSparkDelay = 0.06f;
+        [SerializeField] private float m_enterSparkSeconds = 0.98f;
+        [SerializeField] private float m_confettiDelay = 0.1f;
+        [SerializeField] private float m_confettiDelaySpread = 0.21f;
+        [SerializeField] private float m_confettiEnd = 1.32f;
+        [SerializeField] private float m_confettiEndSpread = 0.65f;
+        [Header("开盖、每件起飞时的脉冲、合盖和字幕")]
+        [SerializeField] private float m_lidSeconds = 0.22f;
+        [SerializeField] private float m_openSparkSeconds = 0.59f;
+        [SerializeField] private float m_pulseSeconds = 0.105f;
+        [SerializeField] private float m_closeDelay = 0.1f;
+        [SerializeField] private float m_captionDelay = 0.14f;
+        [SerializeField] private float m_captionFadeInSeconds = 0.18f;
+        [SerializeField] private float m_captionFadeOutSeconds = 0.3f;
         [Header("一件奖励的飞行")]
         [SerializeField] private float m_flightSeconds = 0.58f;
         [SerializeField] private float m_flightFarSeconds = 0.09f;
@@ -57,12 +83,50 @@ namespace GameLogic
         [SerializeField] private float m_toolLandGrow = 0.2f;
         [SerializeField] private float m_settleSeconds = 0.29f;
         [SerializeField] private float m_toolSettleSeconds = 0.68f;
+        [SerializeField] private float m_landRingSeconds = 0.3f;
+        [Header("道具落地的闪光")]
+        [SerializeField] private float m_toolFlashSeconds = 0.26f;
+        [SerializeField] private float m_toolRingSeconds = 0.46f;
+        [SerializeField] private float m_toolRaySeconds = 0.52f;
+        [SerializeField] private float m_toolSparkSeconds = 0.65f;
+        [SerializeField] private float m_toolGlintDelay = 0.06f;
+        [SerializeField] private float m_toolGlintSeconds = 0.49f;
 
         public float GiftVeil => m_giftVeil;
         public float GiftEnterSeconds => m_giftEnterSeconds;
         public float GiftWidth => m_giftWidth;
         public float GiftReturnSeconds => m_giftReturnSeconds;
         public float RailSeconds => m_railSeconds;
+        public float VeilLead => m_veilLead;
+        public float VeilSeconds => m_veilSeconds;
+        public float OrderStarLead => m_orderStarLead;
+        public float OrderStarSeconds => m_orderStarSeconds;
+        public float OrderStarInterval => m_orderStarInterval;
+        public float EnterRingDelay => m_enterRingDelay;
+        public float EnterRingSeconds => m_enterRingSeconds;
+        public float EnterRingFadeDelay => m_enterRingFadeDelay;
+        public float EnterSparkDelay => m_enterSparkDelay;
+        public float EnterSparkSeconds => m_enterSparkSeconds;
+        public float ConfettiDelay => m_confettiDelay;
+        public float ConfettiDelaySpread => m_confettiDelaySpread;
+        public float ConfettiEnd => m_confettiEnd;
+        public float ConfettiEndSpread => m_confettiEndSpread;
+        public float LidSeconds => m_lidSeconds;
+        public float OpenSparkSeconds => m_openSparkSeconds;
+        public float PulseSeconds => m_pulseSeconds;
+        public float CloseDelay => m_closeDelay;
+        public float CaptionDelay => m_captionDelay;
+        public float CaptionFadeInSeconds => m_captionFadeInSeconds;
+        public float CaptionFadeOutSeconds => m_captionFadeOutSeconds;
+        public float LandRingSeconds => m_landRingSeconds;
+        public float ToolFlashSeconds => m_toolFlashSeconds;
+        public float ToolRingSeconds => m_toolRingSeconds;
+        public float ToolRaySeconds => m_toolRaySeconds;
+        public float ToolSparkSeconds => m_toolSparkSeconds;
+        public float ToolGlintDelay => m_toolGlintDelay;
+        public float ToolGlintSeconds => m_toolGlintSeconds;
+        public float RibbonGlintDelay => m_ribbonGlintDelay;
+        public float RibbonGlintSeconds => m_ribbonGlintSeconds;
         public float FlightSeconds => m_flightSeconds;
         public float FlightFarSeconds => m_flightFarSeconds;
         public float FlightRise => m_flightRise;

@@ -25,6 +25,8 @@ MonoBehaviour:
   m_noticePopFrom: 0.8
   m_noticeFadeInSeconds: 0.16
   m_noticeFadeOutSeconds: 0.38
+  m_ribbonGlintDelay: 0.22
+  m_ribbonGlintSeconds: 0.66
   m_starSeconds: 0.61
   m_starRise: 112
   m_starSize: 56
@@ -43,6 +45,27 @@ MonoBehaviour:
   m_giftWidth: 386
   m_giftReturnSeconds: 0.48
   m_railSeconds: 0.24
+  m_veilLead: 0.71
+  m_veilSeconds: 0.54
+  m_orderStarLead: 0.75
+  m_orderStarSeconds: 0.42
+  m_orderStarInterval: 0.12
+  m_enterRingDelay: 0.04
+  m_enterRingSeconds: 0.52
+  m_enterRingFadeDelay: 0.07
+  m_enterSparkDelay: 0.06
+  m_enterSparkSeconds: 0.98
+  m_confettiDelay: 0.1
+  m_confettiDelaySpread: 0.21
+  m_confettiEnd: 1.32
+  m_confettiEndSpread: 0.65
+  m_lidSeconds: 0.22
+  m_openSparkSeconds: 0.59
+  m_pulseSeconds: 0.105
+  m_closeDelay: 0.1
+  m_captionDelay: 0.14
+  m_captionFadeInSeconds: 0.18
+  m_captionFadeOutSeconds: 0.3
   m_flightSeconds: 0.58
   m_flightFarSeconds: 0.09
   m_flightRise: 175
@@ -53,3 +76,10 @@ MonoBehaviour:
   m_toolLandGrow: 0.2
   m_settleSeconds: 0.29
   m_toolSettleSeconds: 0.68
+  m_landRingSeconds: 0.3
+  m_toolFlashSeconds: 0.26
+  m_toolRingSeconds: 0.46
+  m_toolRaySeconds: 0.52
+  m_toolSparkSeconds: 0.65
+  m_toolGlintDelay: 0.06
+  m_toolGlintSeconds: 0.49
