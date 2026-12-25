@@ -90,7 +90,7 @@ namespace GameLogic
             await landed.Task;
         }
 
-        // 记下取出那一刻仓的位置，之后订单栏滑动、重新排位都不影响起飞点。指令提交时调用，此时订单栏还没有重新显示。
+        // 从临时奖励仓取出：记下这一刻仓的位置，再让订单栏回到最前。之后订单栏滑动、重新排位都不影响起飞点。指令提交时调用，此时订单栏还没有重新显示。
         private void MarkTakeOrigin(MergeCommitted commit)
         {
             if (commit.Command.Kind != MergeCommandType.ClaimReward)
@@ -100,6 +100,8 @@ namespace GameLogic
                 if (item.Kind == MergeEventKind.RewardClaimed)
                     m_takeOrigins[item.Target] = m_orderBar.Depot.position;
             }
+            // 起飞点记下之后，订单栏回到最前，接着取时仓就在眼前（策划版 claimDepot）。
+            m_orderBar.ReturnToFront();
         }
 
         private void ShowTakes()

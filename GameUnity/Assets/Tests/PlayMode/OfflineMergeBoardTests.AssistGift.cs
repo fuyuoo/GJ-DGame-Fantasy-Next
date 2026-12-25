@@ -200,9 +200,13 @@ public sealed partial class OfflineMergeBoardTests
             yield return Store();
             using var log = new FeedbackLog();
             int Sounds(int id) => log.AllSounds.Count(sound => sound.SoundId == id);
+            // 订单栏滑开一点再取：从滑开时仓的位置起飞，订单栏立即回到最前。
+            var content = (RectTransform)Find("m_rectOrderContent").transform;
+            content.anchoredPosition = new Vector2(-40f, content.anchoredPosition.y);
             var depot = ScreenCenter(Find(Find("MergeRewardDepot"), "m_imgDepotTop"));
             float start = Time.time;
             var takes = new List<(int Cell, int Piece, float Launch)> { (Take(), tool, start) };
+            Assert.That(content.anchoredPosition.x, Is.Zero, "取出后订单栏回到最前");
             bool first = true, grown = false;
             while (true)
             {

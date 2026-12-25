@@ -212,6 +212,14 @@ namespace GameLogic
             m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
         }
 
+        /// <summary>立即回到最前，停下正在进行的滑动和惯性（策划版 scrollOrders(0)）。</summary>
+        public void ReturnToFront()
+        {
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            m_content.anchoredPosition = new Vector2(0f, m_content.anchoredPosition.y);
+        }
+
         /// <summary>只有订单 <paramref name="orderId"/> 整张卡都能点开详情，为空时都只有需求图标能点。</summary>
         public void OpenWholeCard(int? orderId)
         {
