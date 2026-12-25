@@ -265,7 +265,7 @@ namespace GameLogic
             label.supportRichText = true;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.verticalOverflow = VerticalWrapMode.Overflow;
-            label.lineSpacing = 1.5f;
+            label.lineSpacing = 1.38f;
             StarFont.Size(label, size);
             label.color = color;
             label.text = text;

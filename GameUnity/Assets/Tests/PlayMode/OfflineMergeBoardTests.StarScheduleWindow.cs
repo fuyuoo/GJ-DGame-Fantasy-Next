@@ -171,6 +171,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 六天演出和结算的文字，画出来的宽度与策划版一致，误差 3% 内：策划版的微软雅黑一个汉字宽度等于字号，工程字体窄 15%（#629）。
+    /// 上下位置误差 3 像素内：策划版的字比摆放的中心高一成字号（#631，量自策划版画面）。
     /// 演出途中的每一行都没有因为放不下而缩小；中文、英文都没有超出屏幕。
     /// </summary>
     [UnityTest]
@@ -223,7 +224,15 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(width, Is.EqualTo(expected).Within(.03f * expected), $"第 {day} 天 {name}“{label.text}”的宽度");
         }
         // 只有汉字的行：一个字宽一个字号。
-        void Han(string name, int font) => Check(name, Shown(name).Length * font);
+        void Han(string name, int font)
+        {
+            Check(name, Shown(name).Length * font);
+            // 第 5、6 天的标题带向下的投影，量不出字的中心。
+            if (day >= 5 && name == "m_textSceneTitle")
+                return;
+            float up = Find(name).GetComponent<CanvasRenderer>().GetMesh().bounds.center.y;
+            Assert.That(up, Is.EqualTo(.1f * font).Within(3), $"第 {day} 天 {name}“{Shown(name)}”画出来比节点中心高多少");
+        }
         Han("m_textSceneTitle", size.Title);
         Han("m_textSceneLine", size.Prize);
         Han("m_textPhotoTitle", size.Photo);

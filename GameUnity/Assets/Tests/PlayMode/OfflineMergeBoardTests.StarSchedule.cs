@@ -358,7 +358,7 @@ public sealed partial class OfflineMergeBoardTests
                 continue;
             float x = 540 + (i - (rewards.Count - 1) / 2f) * (polaroid ? 320 : 295);
             AssertDesignPoint("m_imgPrize" + i, polaroid ? new Vector2(x - 48, 1621) : new Vector2(x - 71, 1655), at);
-            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, 1655), at);
+            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, 1662), at);
             if (!polaroid)
                 continue;
             AssertDesignPoint("m_textPrizeName" + i, new Vector2(x, 1734), at);

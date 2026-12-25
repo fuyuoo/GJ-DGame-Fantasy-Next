@@ -57,25 +57,25 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Alpha("m_textSceneLine"), Is.Zero, "片名没淡完时没有对白");
             // 淡入先快后慢，到一半是 0.206 处。
             yield return HalfShown(() => Alpha("m_textSceneLine"), start, .476f, "第一句淡入");
-            Assert.That(DesignY("m_textSceneLine"), Is.GreaterThan(455), "第一句从下方升上来");
+            Assert.That(DesignY("m_textSceneLine"), Is.GreaterThan(460), "第一句从下方升上来");
             Assert.That(Alpha("m_textSceneCaption"), Is.Zero, "片名已经淡完");
         }
         yield return film.Shoot("chat", start, .6f, .9f);
         if (full)
         {
             yield return WaitFor(() => Alpha("m_textSceneLine") == 1, "第一句停好");
-            AssertDesignPoint("m_textSceneLine", new Vector2(439, 447), "第一句对白");
+            AssertDesignPoint("m_textSceneLine", new Vector2(439, 452), "第一句对白");
             yield return HalfShown(() => Alpha("m_textSceneNote"), start, 2.046f, "第二句淡入");
         }
         yield return film.Shoot("chat", start, 2.1f, 3);
         if (full)
         {
             yield return WaitFor(() => Alpha("m_textSceneNote") == 1, "第二句停好");
-            AssertDesignPoint("m_textSceneNote", new Vector2(688, 657), "第二句对白");
+            AssertDesignPoint("m_textSceneNote", new Vector2(688, 662), "第二句对白");
             yield return film.Shoot("chat", start, 3.7f);
             yield return HalfShown(() => 1 - Alpha("m_textSceneLine"), start, 3.75f, "第一句淡出");
             yield return HalfShown(() => 1 - Alpha("m_textSceneNote"), start, 3.8f, "第二句淡出");
-            Assert.That(DesignY("m_textSceneNote"), Is.GreaterThan(670), "淡出时原路退回");
+            Assert.That(DesignY("m_textSceneNote"), Is.GreaterThan(675), "淡出时原路退回");
         }
         else
             yield return film.Shoot("chat", start, 3.7f);

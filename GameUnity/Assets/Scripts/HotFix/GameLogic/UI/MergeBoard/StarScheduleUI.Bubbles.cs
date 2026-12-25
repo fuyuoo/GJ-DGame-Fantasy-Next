@@ -59,8 +59,8 @@ namespace GameLogic
             var ink = BubbleInk;
             ink.a = alpha;
             label.color = ink;
-            // 工程字体在行里偏低，上移后与策划版的字同高。
-            label.rectTransform.anchoredPosition = new Vector2(at.x - 540, 1200 - at.y + 4 * scale);
+            // 策划版框里的字比框的中心低 1。
+            label.rectTransform.anchoredPosition = new Vector2(at.x - 540, 1200 - at.y - scale);
             label.rectTransform.localScale = Vector3.one * scale;
         }
     }
