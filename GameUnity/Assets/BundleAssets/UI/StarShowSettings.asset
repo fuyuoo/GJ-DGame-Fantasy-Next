@@ -52,6 +52,199 @@ MonoBehaviour:
     BarRise: 160
   m_buttonAspect: 0.299
   m_pulseSpeed: 4
+  m_settlements:
+  - Template: 1
+    Rise:
+      From: -0.07
+      To: 1.04
+    Develop:
+      From: 0.14
+      To: 0.8
+    Settle:
+      From: 1
+      To: 1.72
+    Stamp:
+      From: 0.93
+      To: 1.22
+    Sweep:
+      From: 0.58
+      To: 2.24
+    StartY: 2680
+    RiseY: 1140
+    Lift: 210
+    Width: 934
+    Shrink: 122
+    Tilt: 0.31
+    RiseTurn: -0.36
+    SettleTurn: 0.09
+    StampSwell: 0.28
+    SweepTones:
+    - {r: 1, g: 0.98039216, b: 0.6666667, a: 0}
+    - {r: 0.61960787, g: 0.9372549, b: 0.9882353, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9843137, a: 0.6}
+    - {r: 0.9843137, g: 0.91764706, b: 0.74509805, a: 0.26666668}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
+    Confetti: 108
+    ConfettiAt: 0.11
+    StickerAt: 1.1
+    GlitterAt: 0.19
+    RewardAt: 1.66
+    Stay: 1.11
+    Bar:
+      From: 0
+      To: 1.14
+    Fly:
+      From: 0.11
+      To: 0.99
+    White:
+      From: 0.93
+      To: 1.15
+    WhiteTone: {r: 1, g: 1, b: 0.98039216, a: 1}
+  - Template: 2
+    Rise:
+      From: -0.04
+      To: 0.91
+    Develop:
+      From: 0.13
+      To: 0.77
+    Settle:
+      From: 0.93
+      To: 1.54
+    Stamp:
+      From: 0.88
+      To: 1.12
+    Sweep:
+      From: 0.52
+      To: 2.21
+    StartY: 2644
+    RiseY: 1152
+    Lift: 214
+    Width: 933
+    Shrink: 113
+    Tilt: 0.39
+    RiseTurn: -0.43
+    SettleTurn: 0.095
+    StampSwell: 0.28
+    SweepTones:
+    - {r: 0.64705884, g: 0.98039216, b: 1, a: 0}
+    - {r: 0.5176471, g: 0.9647059, b: 1, a: 0.20784314}
+    - {r: 1, g: 0.98039216, b: 1, a: 0.5647059}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0.25882354}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
+    Confetti: 0
+    ConfettiAt: 0
+    StickerAt: 0.97
+    GlitterAt: 0.33
+    RewardAt: 1.56
+    Stay: 0
+    Bar:
+      From: 0
+      To: 1
+    Fly:
+      From: 0
+      To: 1
+    White:
+      From: 0
+      To: 1
+    WhiteTone: {r: 1, g: 1, b: 0.98039216, a: 1}
+  - Template: 3
+    Rise:
+      From: -0.03
+      To: 0.94
+    Develop:
+      From: 0.18
+      To: 0.82
+    Settle:
+      From: 0.96
+      To: 1.71
+    Stamp:
+      From: 0.91
+      To: 1.2
+    Sweep:
+      From: 0.75
+      To: 2.36
+    StartY: 2644
+    RiseY: 1160
+    Lift: 203
+    Width: 950
+    Shrink: 119
+    Tilt: 0.41
+    RiseTurn: -0.45
+    SettleTurn: 0.098
+    StampSwell: 0.28
+    SweepTones:
+    - {r: 1, g: 0.9882353, b: 0.5921569, a: 0}
+    - {r: 1, g: 0.8901961, b: 0.6745098, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9882353, a: 0.6}
+    - {r: 0.99607843, g: 0.7411765, b: 0.93333334, a: 0.26666668}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
+    Confetti: 0
+    ConfettiAt: 0
+    StickerAt: 1.04
+    GlitterAt: 0.19
+    RewardAt: 1.54
+    Stay: 0.955
+    Bar:
+      From: 0
+      To: 0.98
+    Fly:
+      From: 0
+      To: 0.76
+    White:
+      From: 0.76
+      To: 0.99
+    WhiteTone: {r: 1, g: 0.9647059, b: 0.92941177, a: 1}
+  - Template: 4
+    Rise:
+      From: -0.01
+      To: 1.02
+    Develop:
+      From: 0.22
+      To: 0.79
+    Settle:
+      From: 1.05
+      To: 1.73
+    Stamp:
+      From: 0.87
+      To: 1.25
+    Sweep:
+      From: 0.59
+      To: 2.26
+    StartY: 2670
+    RiseY: 1145
+    Lift: 213
+    Width: 935
+    Shrink: 125
+    Tilt: 0.4
+    RiseTurn: -0.44
+    SettleTurn: 0.09
+    StampSwell: 0.22
+    SweepTones:
+    - {r: 1, g: 0.98039216, b: 0.6666667, a: 0}
+    - {r: 0.61960787, g: 0.9372549, b: 0.9882353, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9843137, a: 0.6}
+    - {r: 0.9843137, g: 0.91764706, b: 0.74509805, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9372549, a: 0}
+    Confetti: 0
+    ConfettiAt: 0
+    StickerAt: 1.14
+    GlitterAt: 0.32
+    RewardAt: 1.68
+    Stay: 1.11
+    Bar:
+      From: 0
+      To: 1.13
+    Fly:
+      From: 0.11
+      To: 0.99
+    White:
+      From: 0.95
+      To: 1.18
+    WhiteTone: {r: 1, g: 1, b: 0.98039216, a: 1}
+  m_flyArc: {x: 84, y: 156}
+  m_flySwell: 0.44
+  m_flySize: 136
+  m_landSize: 145
   m_album:
     Template: 0
     Stage: 11

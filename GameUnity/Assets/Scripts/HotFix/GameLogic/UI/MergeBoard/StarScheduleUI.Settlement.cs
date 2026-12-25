@@ -8,7 +8,7 @@ using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
-    // 第 5、6 天的结算。坐标、时刻和颜色取自策划版 performance.js 的 result；前四天的结算和所有相册页面见 StarScheduleUI.Cards.cs。
+    // 第 5、6 天的结算。坐标、时刻和颜色取自策划版 performance.js 的 result；前四天的结算见 StarScheduleUI.Prints.cs，相册页面见 StarScheduleUI.Cards.cs。
     public partial class StarScheduleUI
     {
         // 从这一刻起标题和奖励淡入。
@@ -17,8 +17,10 @@ namespace GameLogic
         // 还原相纸、奖励和次按钮原样的步骤，开窗时按 Prefab 记下。
         readonly List<Action> m_cardRest = new();
         StarLights m_sheet, m_glint;
-        // 刚拍完进的结算才有闪光声、领奖声，第 5、6 天才有相纸升起；重进和从相册回来直接停好，不再响。
+        // 刚拍完进的结算才有相纸升起、闪光声和领奖声；重进和从相册回来直接停好，不再响。
         bool m_snapped;
+        // 相纸还在动，不能领取也不能进相册。
+        bool m_develop;
 
         bool Polaroid => OwnsFrame && Settling;
 
@@ -38,6 +40,7 @@ namespace GameLogic
             m_stamp = m_rectStamp.gameObject.AddComponent<StarLights>();
             m_sheet.raycastTarget = m_glint.raycastTarget = m_stamp.raycastTarget = false;
             m_stamp.Stamp(1);
+            InitializePrints();
             foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStarAlt,
                          m_imgPrize0, m_imgPrize1, m_imgPrize2, m_textPrize0, m_textPrize1, m_textPrize2 })
             {
@@ -71,12 +74,14 @@ namespace GameLogic
         {
             foreach (var rest in m_cardRest) rest();
             foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(1);
+            ResetPrint();
             bool polaroid = Polaroid;
             m_rectGlint.gameObject.SetActive(polaroid);
             m_stamp.gameObject.SetActive(!polaroid);
             if (!polaroid)
             {
-                m_sheet.Paper(m_stage == Stage.Fan ? YESTERDAY_SCALE : Pose.Scale, InAlbum && m_row.Day == Session.State.Day);
+                m_sheet.Paper(m_stage == Stage.Fan ? YESTERDAY_SCALE : Pose.Scale, InAlbum && m_row.Day == Session.State.Day,
+                    Framed ? StarLights.Rgb(ResultLook.Plate) : default);
                 if (!InAlbum) InkCard();
                 return;
             }
@@ -115,6 +120,16 @@ namespace GameLogic
                 : MergeIcons.Resource(reward.Type).NameTextId);
         }
 
+        void SetRewardVisible(bool visible)
+        {
+            m_textSceneTitle.gameObject.SetActive(visible);
+            m_textSceneCaption.gameObject.SetActive(visible);
+            m_textSceneLine.gameObject.SetActive(visible);
+            m_btnStarAction.gameObject.SetActive(visible);
+            m_btnStarAlt.gameObject.SetActive(visible);
+            ShowPrizes(visible);
+        }
+
         // 相纸从屏幕下方升起，照片显影，再缩小让出奖励；标题和奖励淡入，最后出现按钮。
         void DrawPolaroid()
         {
@@ -142,7 +157,11 @@ namespace GameLogic
             m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth * 44 / m_textStarAlt.fontSize;
             m_sheet.Polaroid(m_clock, 1, false);
             m_glint.Polaroid(m_clock, ready, true);
-            if (m_snapped) Cue(1.55f, SOUND_REWARD);
+            if (m_snapped)
+            {
+                Cue(.45f, SOUND_GLITTER);
+                Cue(1.55f, SOUND_REWARD);
+            }
 
             void ShowButtons(bool open)
             {

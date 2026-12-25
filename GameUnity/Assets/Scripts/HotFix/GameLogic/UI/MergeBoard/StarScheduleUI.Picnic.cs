@@ -49,31 +49,6 @@ namespace GameLogic
 
         private partial void OnClickGlassesBtn() => Clink();
 
-        bool m_develop;
-        void DevelopPicnic(float seconds)
-        {
-            var rect = m_imgPrint.rectTransform;
-            float reveal = Mathf.SmoothStep(0, 1, seconds / .46f);
-            float settle = Mathf.SmoothStep(0, 1, (seconds - .64f) / .46f);
-            var pose = Pose;
-            rect.anchoredPosition = Vector2.up * Mathf.Lerp(-950, pose.Up + (settle - 1) * 230, reveal);
-            rect.localScale = Vector3.one * (pose.Scale * Mathf.Lerp(.73f, 1.14f - .14f * settle, reveal));
-            rect.localRotation = Quaternion.Euler(0, 0, Mathf.Lerp(18, pose.Tilt + (settle - 1) * 5, reveal));
-            if (seconds < 1.1f) return;
-            m_develop = false;
-            SetRewardVisible(true);
-        }
-
-        void SetRewardVisible(bool visible)
-        {
-            m_textSceneTitle.gameObject.SetActive(visible);
-            m_textSceneCaption.gameObject.SetActive(visible);
-            m_textSceneLine.gameObject.SetActive(visible);
-            m_btnStarAction.gameObject.SetActive(visible);
-            m_btnStarAlt.gameObject.SetActive(visible);
-            ShowPrizes(visible);
-        }
-
         // 两个入口只开启同一段镜头。进入 Clink 立即关掉两处输入，杯响后才触发一次快门。
         void Clink()
         {

@@ -5,7 +5,7 @@ using UnityEngine;
 namespace GameLogic
 {
     /// <summary>
-    /// 第 1～4 天演出的动效参数：棋盘进演出的转场、镜头首尾的淡入淡出、花瓣和闪星、主按钮的宽度和呼吸。初值照策划版。
+    /// 第 1～4 天演出的动效参数：棋盘进演出的转场、镜头首尾的淡入淡出、花瓣和闪星、主按钮的宽度和呼吸、结算和领取后的停留。初值照策划版。
     /// 画面每帧现读，Play 中在 Inspector 改值立即生效。
     /// </summary>
     [CreateAssetMenu(menuName = "DGame/Tween/StarShow", fileName = nameof(StarShowSettings))]
@@ -63,6 +63,47 @@ namespace GameLogic
             public float BoardDrop, BarRise;
         }
 
+        /// <summary>一段从 <see cref="From"/> 秒到 <see cref="To"/> 秒的动作。</summary>
+        [Serializable]
+        public struct Span
+        {
+            public float From, To;
+
+            /// <summary>第 <paramref name="t"/> 秒时走完的比例，匀速。</summary>
+            public float Linear(float t) => Mathf.Clamp01((t - From) / (To - From));
+            /// <summary>第 <paramref name="t"/> 秒时走完的比例，两头慢。</summary>
+            public float Smooth(float t) => Mathf.SmoothStep(0, 1, Linear(t));
+        }
+
+        /// <summary>一天的结算。时刻从结算画面出现算起，位置是 1080 × 2400 设计坐标，倾斜是逆时针的弧度。</summary>
+        [Serializable]
+        public sealed class Settlement
+        {
+            public MergeScheduleTemplate Template;
+            [Tooltip("相纸升起、照片显影、缩小让位（标题、奖励和按钮同时淡入）、印章弹出、扫光")]
+            public Span Rise, Develop, Settle, Stamp, Sweep;
+            [Tooltip("相纸中心的高度：升起前、升到位，缩小时再上移多少")]
+            public float StartY, RiseY, Lift;
+            [Tooltip("相纸宽度，和缩小时减掉多少")]
+            public float Width, Shrink;
+            [Tooltip("相纸倾斜：升起前、升起时转过多少、缩小时再转多少")]
+            public float Tilt, RiseTurn, SettleTurn;
+            [Tooltip("印章弹出时多放大的比例")]
+            public float StampSwell;
+            [Tooltip("扫光从左到右的五个颜色")]
+            public Color[] SweepTones;
+            [Tooltip("彩带的片数和开始飘落的时刻")]
+            public int Confetti;
+            public float ConfettiAt;
+            [Tooltip("贴上入册贴纸、闪光声和领奖声的时刻")]
+            public float StickerAt, GlitterAt, RewardAt;
+            [Tooltip("点领取后停留多久才提交领取，0 为立即")]
+            public float Stay;
+            [Tooltip("停留时顶栏淡入、奖励棋子飞进临时奖励仓、画面淡白，时刻从点领取算起")]
+            public Span Bar, Fly, White;
+            public Color WhiteTone;
+        }
+
         [Header("转场")]
         [Tooltip("第 1 天没有准备镜头，在第一个镜头前加的时长")]
         [SerializeField] private float m_openSeconds;
@@ -74,6 +115,12 @@ namespace GameLogic
         [Header("主按钮")]
         [SerializeField] private float m_buttonAspect;
         [SerializeField] private float m_pulseSpeed;
+        [Header("结算")]
+        [SerializeField] private Settlement[] m_settlements;
+        [Tooltip("奖励棋子飞行时向右、向上绕出的距离")]
+        [SerializeField] private Vector2 m_flyArc;
+        [Tooltip("奖励棋子飞到一半时放大的比例，起飞和落进奖励仓时的大小")]
+        [SerializeField] private float m_flySwell, m_flySize, m_landSize;
         [Header("各镜头")]
         [SerializeField] private Shot m_album;
         [SerializeField] private Shot[] m_shots;
@@ -87,6 +134,13 @@ namespace GameLogic
             Array.Find(m_shots, shot => shot.Template == template && shot.Stage == stage);
 
         public Crossing CrossingOf(MergeScheduleTemplate template) => Array.Find(m_crossings, crossing => crossing.Template == template);
+
+        public Settlement SettlementOf(MergeScheduleTemplate template) => Array.Find(m_settlements, settlement => settlement.Template == template);
+
+        public Vector2 FlyArc => m_flyArc;
+        public float FlySwell => m_flySwell;
+        public float FlySize => m_flySize;
+        public float LandSize => m_landSize;
 
         /// <summary>转场第 <paramref name="t"/> 秒时棋盘截图的不透明度。</summary>
         public float Still(float t) => 1 - Mathf.SmoothStep(0, 1, t / m_stillSeconds);

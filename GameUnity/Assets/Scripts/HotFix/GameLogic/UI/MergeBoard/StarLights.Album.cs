@@ -11,13 +11,15 @@ namespace GameLogic
         // 印章画成 226×88 的几倍。
         float m_stampSize = 1;
         bool m_halo;
+        Color m_plate;
 
-        /// <summary><paramref name="halo"/> 为当天照片外圈的暖光。</summary>
-        internal void Paper(float scale, bool halo)
+        /// <summary><paramref name="halo"/> 为当天照片外圈的暖光；<paramref name="plate"/> 为照片显影前露出的底色，照片一直盖着时不用画。</summary>
+        internal void Paper(float scale, bool halo, Color plate = default)
         {
             m_look = Look.Paper;
             m_scale = scale;
             m_halo = halo;
+            m_plate = plate;
             SetVerticesDirty();
         }
 
@@ -42,6 +44,7 @@ namespace GameLogic
             Soft(v, 1200 + 22 / m_scale, 32 / m_scale, Rgb(0x102220, .56f));
             Round(v, 540, 1200, 900, 1042, 22, Color.white, Rgb(0xfff0dc), Rgb(0xfffdfa));
             Border(v, 900, 1042, 22, 4, .5f / m_scale, Rgb(0xfffbed));
+            if (m_plate.a > 0) Round(v, 540, 1129, 840, 840, 8, m_plate, m_plate);
         }
 
         void EmptyFrame(VertexHelper v)

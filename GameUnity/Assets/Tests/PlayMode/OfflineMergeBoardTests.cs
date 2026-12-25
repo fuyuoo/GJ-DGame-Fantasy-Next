@@ -2384,6 +2384,7 @@ public sealed partial class OfflineMergeBoardTests
                     yield return WaitFor(() => session.PendingCount == 0 && Exists("m_btnStarAction") &&
                         Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "等待快门确认", 60);
                     yield return PressSchedule("m_btnStarAction");
+                    yield return WaitFor(() => committed.Count > 0, "停留结束后提交领取");
                     break;
                 case MergeCommandType.ClaimDayReward:
                     yield return WaitFor(ProgressClaimable, "订单动画结束后进度卡变为可领取", 30);

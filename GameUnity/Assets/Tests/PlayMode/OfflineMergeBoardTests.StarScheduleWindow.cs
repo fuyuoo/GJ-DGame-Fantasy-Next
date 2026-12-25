@@ -306,6 +306,7 @@ public sealed partial class OfflineMergeBoardTests
         float near = .5f * ((RectTransform)icons[0].transform).rect.width * icons[0].transform.lossyScale.x;
         var flights = new List<Flight>();
         TapStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "停留结束后领取");
         yield return TrackFlights(session, flights);
         for (int i = 0; i < rewards.Count; i++)
         {
@@ -342,12 +343,12 @@ public sealed partial class OfflineMergeBoardTests
         Submit(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule)), "拍照");
     }
 
-    // 结算自己的音效：前四天的闪光声，第 5、6 天的闪光声和领奖声；都随结算时间自动响，不是玩家点出来的。
+    // 结算自己的音效：闪光声和领奖声，都随结算时间自动响，不是玩家点出来的。
     private const int SOUND_CLAIMED = 1100061;
-    private static int[] SettlementSounds(int day) => day < 5 ? new[] { 1100283 } : new[] { 1100283, 1100284 };
+    private static readonly int[] s_settlementSounds = { 1100283, 1100284 };
 
     /// <summary>
-    /// 六天都从快门走到结算：闪光声（第 5、6 天还有领奖声）各响过；等它们播完再点领取，窗口关掉以后棋盘的领取音效仍在播（#562 评审 M1）。
+    /// 六天都从快门走到结算：闪光声和领奖声各响过；等它们播完再点领取，窗口关掉以后棋盘的领取音效仍在播（#562 评审 M1）。
     /// </summary>
     [UnityTest]
     public IEnumerator StarScheduleClaimSoundOutlivesTheWindow() => Run(ClaimSoundSteps());
@@ -370,7 +371,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return SkipForwardedPresentation();
             }
             var schedule = session.Rules.Schedules[day];
-            var own = SettlementSounds(day);
+            var own = s_settlementSounds;
             var heard = new HashSet<int>();
             void Listen() => heard.UnionWith(own.Where(PlayingClip));
             yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule))), Listen);
@@ -423,13 +424,13 @@ public sealed partial class OfflineMergeBoardTests
             {
                 FastForwardTo(session, today, ForwardStop.AllOrders);
                 TakePhoto(session);
-            }, _ => QuietSettlement(today));
+            }, session => QuietSettlement(session, today));
         }
     }
 
-    private static IEnumerator QuietSettlement(int day)
+    private static IEnumerator QuietSettlement(IMergeBoardSession session, int day)
     {
-        var own = SettlementSounds(day);
+        var own = s_settlementSounds;
         yield return Quiet("重进待领取的结算");
         yield return PressStar("m_btnStarAlt");
         yield return WaitFor(() => Exists("m_goStarGrid"), "从结算进相册");
@@ -441,6 +442,12 @@ public sealed partial class OfflineMergeBoardTests
         {
             void Listen() => Assert.That(own.Where(PlayingClip), Is.Empty, $"第 {day} 天{at}：又响了结算的音效");
             yield return WaitFor(() => Exists("m_rimgPhotograph"), at);
+            // 直接是完成的样子，不重播升起、显影和淡入。相纸的网格下一帧才有。
+            yield return null;
+            if (day <= 4)
+                AssertSettlement(session);
+            Assert.That((Find("m_rimgPhotograph").GetComponent<RawImage>().color.a, RendererAlpha("m_textSceneTitle"), Exists("m_btnStarAlt"), Exists("m_rectSweep")),
+                Is.EqualTo((1f, 1f, true, false)), $"第 {day} 天{at}：直接停好");
             for (float until = Time.realtimeSinceStartup + 1.9f; Time.realtimeSinceStartup < until;)
             {
                 yield return null;

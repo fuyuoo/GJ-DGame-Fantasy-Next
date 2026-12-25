@@ -64,7 +64,7 @@ namespace GameLogic
         StarView m_view;
         MergeShotConfig m_current;
         // m_syncing：结算的主按钮正写着“正在同步…”。
-        bool m_shimmer, m_syncing;
+        bool m_syncing;
         float m_seconds, m_clock;
         bool m_closed, m_submitting;
         int m_day;
@@ -273,7 +273,7 @@ namespace GameLogic
             m_btnStarExit.gameObject.SetActive(view != StarView.Show);
             // 第 1 天的配乐等转场演完再起，见 EndCrossing。
             if (m_lead == 0) Music(stage == Stage.Camera ? Shot(Stage.Result).Music : shot.Music);
-            m_shimmer = m_syncing = false;
+            m_syncing = false;
             if (OwnsFrame) StopOverlays();
             if (!sounded) Sound(grid ? 1100062 : album ? SOUND_POP : stage switch
             {
@@ -296,7 +296,7 @@ namespace GameLogic
                 IsPicnic ? Shot(Stage.Cafe) :
                 IsFanMeeting && stage == Stage.Sign || stage == Stage.Training ? shot :
                 backstage ? shot : wings ? Shot(Stage.Choose) : Shot(Stage.Stage);
-            m_imgScene.sprite = m_assets.Get(bg.Image);
+            m_imgScene.sprite = m_assets.Get(Framed ? m_row.BlurBackdrop : bg.Image);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
             m_imgStarCover.color = wings || backstage ? new Color(.07f, .045f, .16f) : new Color(.3f, .22f, .4f);
             m_imgCast.color = stage == Stage.Intro ? Color.clear : Color.white;
@@ -304,7 +304,7 @@ namespace GameLogic
             m_rimgLeft.gameObject.SetActive(stage == Stage.Intro || glasses);
             m_rimgRight.gameObject.SetActive(stage == Stage.Intro || glasses);
             m_btnGlasses.gameObject.SetActive(stage == Stage.Toast);
-            m_imgScene.color = print ? new Color(.37f, .28f, .48f) : Color.white;
+            m_imgScene.color = print && !Framed ? new Color(.37f, .28f, .48f) : Color.white;
             m_imgScene.rectTransform.localScale = Vector3.one;
             m_imgCast.gameObject.SetActive(!IsCampaign && (IsSigning ? stage == Stage.Fan : IsPicnic ? stage == Stage.Chat :
                 IsFanMeeting ? stage == Stage.Welcome : IsEncore ? stage is Stage.SideStage or Stage.LightUp : !wings && !print));
@@ -375,10 +375,11 @@ namespace GameLogic
             if (IsPicnic && !print) PreparePicnic(shot, glasses);
             if (stage == Stage.Chat) m_chatLead = bg.Duration * .001f;
             StyleTitles();
-            if (IsPicnic && (glasses || print)) DefocusCafe(print);
+            if (IsPicnic && (glasses || print && !Framed)) DefocusCafe(print);
             if (m_stage == null) return;
             FitScene();
             StyleShot();
+            if (Framed) PreparePrint();
             Draw();
         }
 
@@ -490,8 +491,8 @@ namespace GameLogic
                 case Stage.Duet: FrameImage(m_imgCast, 583 - 97 * q, 1222 + 45 * q, 1245 + 65 * q); break;
                 case Stage.Live: Cast(540, 1300 + 97 * q, 1014 + 218 * q); break;
                 case Stage.Camera: Cast(540, 1086 + 41 * q, m_viewSize.x + 49 * q); break;
-                case Stage.Result when m_view != StarView.Grid && !Polaroid: // 第 5、6 天的结算见 DrawPolaroid。
-                    if (m_develop) { DevelopPicnic(t); break; }
+                case Stage.Result when Framed: DrawPrint(m_snapped ? t : float.MaxValue); break;
+                case Stage.Result when InAlbum: // 第 5、6 天的结算见 DrawPolaroid。
                     var pose = Pose;
                     m_imgPrint.rectTransform.anchoredPosition = Vector2.up * pose.Up;
                     m_imgPrint.rectTransform.localScale = Vector3.one * (pose.Scale * (.76f + .24f * q));
@@ -502,7 +503,7 @@ namespace GameLogic
             m_imgStarFlash.color = stage is Stage.Welcome or Stage.Training ? new Color(1, .96f, .875f, 1 - Mathf.SmoothStep(0, 1, t / .36f))
                 : stage is Stage.LightUp or Stage.Chorus ? new Color(1, 1, 1, m_encoreFlash)
                 : Polaroid ? new Color(1, 1, 1, m_snapped ? 1 - StarLights.Ease(.04f, .43f, t) : 0)
-                : Veil();
+                : Staying ? Whiten() : Veil();
             if (m_crossing) DrawCrossing();
             PulseAction();
             m_cuedTo = t;
@@ -535,18 +536,12 @@ namespace GameLogic
             m_seconds += Time.unscaledDeltaTime;
             m_clock += Time.unscaledDeltaTime;
             if (DrawLeaving()) return;
+            if (Staying && EndStay()) return;
             if (m_lead > 0 && m_seconds >= 0) EndCrossing();
             if (Settling)
             {
-                m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && m_seconds > .6f;
-                if (!OwnsFrame && !m_develop && m_photo != null && m_seconds > .45f && !m_imgDiaryCollected.gameObject.activeSelf)
-                    ShowDiaryPhotoStamp(true);
-                if (m_snapped && !m_shimmer && m_seconds > .45f)
-                {
-                    m_shimmer = true;
-                    if (OwnsFrame) Overlay(SOUND_GLITTER);
-                    else Sound(SOUND_GLITTER);
-                }
+                TintAction();
+                m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && !Staying && m_seconds > .6f;
                 if (Pending != m_syncing)
                 {
                     m_syncing = Pending;
@@ -720,21 +715,26 @@ namespace GameLogic
                 case Stage.Choose: StartShow(); break;
                 case Stage.Camera: Snap(); break;
                 case Stage.Result:
-                    if (m_submitting || Pending || m_seconds <= .6f) return;
-                    m_submitting = true;
-                    // 领取音效由棋盘在 ClaimSchedule 里起播，可能接着用本窗口刚用过的声道：先交还，关窗时才不会把它停掉。
-                    Sound(0);
-                    StopOverlays();
+                    if (m_submitting || Pending || Staying || m_develop || m_seconds <= .6f) return;
                     m_data.Origins(Prizes.Select(prize => prize.Icon.transform.position).ToArray());
-                    if (m_data.Board.ClaimSchedule()) Close();
-                    else m_submitting = false;
+                    Stay();
                     break;
             }
         }
 
+        void Claim()
+        {
+            m_submitting = true;
+            // 领取音效由棋盘在 ClaimSchedule 里起播，可能接着用本窗口刚用过的声道：先交还，关窗时才不会把它停掉。
+            Sound(0);
+            StopOverlays();
+            if (m_data.Board.ClaimSchedule()) Close();
+            else m_submitting = false;
+        }
+
         private partial void OnClickStarAltBtn()
         {
-            if (Leaving) return;
+            if (Leaving || Staying || Settling && m_develop) return;
             if (m_stage is Stage.Bottle or Stage.Campaign) Enter(Stage.Fitting);
             else if (IsEncore && m_stage == Stage.Selfie)
             {
@@ -773,17 +773,16 @@ namespace GameLogic
 
         void Result(SchedulePhoto photo, bool snap)
         {
-            m_snapped = snap;
+            m_snapped = m_develop = snap;
+            float before = Time.realtimeSinceStartup;
             Print(photo, false, snap);
+            // 合成照片要占掉一帧里的一大段，不从相纸升起的时间里扣。
+            if (snap && Framed) m_seconds -= Time.realtimeSinceStartup - before;
             if (!snap && !OwnsFrame && m_photo != null)
                 ShowDiaryPhotoStamp(false);
-            if (snap && m_row.Template != MergeScheduleTemplate.Concert)
-            {
-                m_develop = true;
-                SetRewardVisible(false);
-                if (!OwnsFrame) DevelopPicnic(0);
-            }
-            if (snap && OwnsFrame) Sound(Shot(Stage.Result).Sound);
+            if (!snap || !OwnsFrame) return;
+            SetRewardVisible(false);
+            Sound(Shot(Stage.Result).Sound);
         }
 
         void Print(SchedulePhoto photo, bool album, bool forward = false)

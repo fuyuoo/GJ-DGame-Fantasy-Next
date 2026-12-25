@@ -14,7 +14,7 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Drift }
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Drift, Sweep, Comets }
 
         private Look m_look;
         private Color m_tone, m_light;
@@ -207,6 +207,11 @@ namespace GameLogic
         protected override void OnPopulateMesh(VertexHelper v)
         {
             v.Clear();
+            if (Settling.HasValue)
+            {
+                PrintBackdrop(v, Settling.Value);
+                return;
+            }
             switch (m_look)
             {
                 case Look.Daylight: Cafe(v); return;
@@ -218,6 +223,8 @@ namespace GameLogic
                 case Look.EmptySlot: EmptyFrame(v); return;
                 case Look.Stamp: StampPlate(v); return;
                 case Look.Drift: Floating(v); return;
+                case Look.Sweep: Shine(v); return;
+                case Look.Comets: CometTrail(v); return;
             }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)

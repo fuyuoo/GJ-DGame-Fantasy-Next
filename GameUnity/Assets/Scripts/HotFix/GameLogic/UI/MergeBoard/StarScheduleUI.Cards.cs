@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 namespace GameLogic
 {
-    // 第 1～4 天结算、相册网格和相册大图共用的相纸。相册取自策划版 game.css 的 .album-*，结算取自 index.html 里各天脚本的 result。
+    // 第 1～4 天结算、相册网格和相册大图共用的相纸。相册取自策划版 game.css 的 .album-*，结算的停放位置由 StarShowSettings 的动作参数得出。
     public partial class StarScheduleUI
     {
         // 网格卡片与 900×1042 相纸的比。
@@ -38,13 +38,7 @@ namespace GameLogic
         AlbumSlot[] m_slots;
         StarLights m_stamp;
 
-        CardPose Pose => InAlbum ? new CardPose(1086, 937, .019f) : m_row.Template switch
-        {
-            MergeScheduleTemplate.Concert => new CardPose(930, 812, .04f),
-            MergeScheduleTemplate.Toast => new CardPose(938, 820, .055f),
-            MergeScheduleTemplate.Signing => new CardPose(957, 831, .058f),
-            _ => new CardPose(932, 810, .05f)
-        };
+        CardPose Pose => Framed ? PoseAt(float.MaxValue) : new CardPose(1086, 937, .019f);
 
         void InitializeSlots()
         {
