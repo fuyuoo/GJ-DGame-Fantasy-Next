@@ -98,6 +98,22 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>磁铁吸合的一对：<see cref="Source"/> 的棋子合进 <see cref="Target"/>，得到 <see cref="Result"/>。</summary>
+    public readonly struct MergeToolPair
+    {
+        public int Source { get; }
+        public int Target { get; }
+        /// <summary>合成结果的棋子 ID。</summary>
+        public int Result { get; }
+
+        internal MergeToolPair(int source, int target, int result)
+        {
+            Source = source;
+            Target = target;
+            Result = result;
+        }
+    }
+
     /// <summary>道具用下去会发生什么。预览查询和指令执行用同一份结果。</summary>
     public sealed class MergeToolPlan
     {
@@ -105,14 +121,24 @@ namespace DGame.SharedGameplay
         /// <summary>同一状态提交对应指令的拒绝原因；<see cref="MergeRejection.None"/> 为有效。</summary>
         public MergeRejection Rejection { get; }
         public bool Effective => Rejection == MergeRejection.None;
-        /// <summary>造型机结算的结果；格子不对（越界、格上不是要用的道具）时为 null。</summary>
+        /// <summary>
+        /// 磁铁逐轮吸合的各对，同一轮同时合成，按合成目标离落点由近到远排列；没有可配对的或不是磁铁时为空。
+        /// 第一轮各对的格子就是当前棋盘上被吸合的棋子。
+        /// </summary>
+        public IReadOnlyList<IReadOnlyList<MergeToolPair>> Rounds { get; }
+        /// <summary>
+        /// 造型机结算的结果，磁力龙卷的是吸合之后的结算；单磁铁、双磁铁，以及格子不对（越界、格上不是要用的道具）时为 null。
+        /// 磁力龙卷只要有吸合就有效，此时这里的 <see cref="MergeWindPlan.Effective"/> 可能为 false，结算照样执行。
+        /// </summary>
         public MergeWindPlan Wind { get; }
 
-        internal MergeToolPlan(MergeToolEffect effect, MergeRejection rejection, MergeWindPlan wind)
+        internal MergeToolPlan(MergeToolEffect effect, MergeRejection rejection, MergeWindPlan wind,
+            IReadOnlyList<IReadOnlyList<MergeToolPair>> rounds = null)
         {
             Effect = effect;
             Rejection = rejection;
             Wind = wind;
+            Rounds = rounds ?? Array.Empty<IReadOnlyList<MergeToolPair>>();
         }
     }
 
@@ -156,6 +182,171 @@ namespace DGame.SharedGameplay
             }
             ApplyWind(state, plan.Wind, events);
             return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 预览磁铁，参数同 <see cref="MergeCommand.UseMagnet"/>；只读，拖动时可以反复调用。
+        /// </summary>
+        public static MergeToolPlan PlanMagnet(MergeRules rules, IMergeQuery state, int source, int target)
+        {
+            uint count = (uint)state.Cells.Count;
+            if ((uint)source >= count || (uint)target >= count)
+                return new MergeToolPlan(MergeToolEffect.Magnet, MergeRejection.CellOutOfBounds, null);
+            int styler = rules.Tools.StylerPieceId;
+            int magnet = rules.Tools.MagnetPieceId;
+            bool onMagnet = Holds(state, target, magnet);
+            bool storm = Holds(state, source, styler) && onMagnet || Holds(state, source, magnet) && Holds(state, target, styler);
+            var effect = storm ? MergeToolEffect.MagnetStorm : onMagnet ? MergeToolEffect.TwinMagnet : MergeToolEffect.Magnet;
+            if (source == target || state.States[target] != CellState.Normal || !storm && !Holds(state, source, magnet))
+                return new MergeToolPlan(effect, MergeRejection.ToolNoEffect, null);
+
+            var cells = state.Cells.ToArray();
+            var states = state.States.ToArray();
+            cells[source] = 0;
+            states[source] = CellState.Empty;
+            if (effect != MergeToolEffect.Magnet)
+            {
+                cells[target] = 0;
+                states[target] = CellState.Empty;
+            }
+            var rounds = PlanRounds(rules, state, cells, states, target, effect, out var cellOrder);
+            var wind = storm ? PlanWind(rules, state, cells, states, cells.Length / 2, twin: true, cellOrder) : null;
+            bool effective = rounds.Count > 0 || wind != null && wind.Effective;
+            return new MergeToolPlan(effect, effective ? MergeRejection.None : MergeRejection.ToolNoEffect, wind, rounds);
+        }
+
+        /// <summary>执行磁铁指令：先清空道具的格子，再按 <see cref="PlanMagnet"/> 的结果逐轮合成，磁力龙卷接着结算。</summary>
+        internal static MergeRejection UseMagnet(MergeRules rules, MergeState state, int source, int target, List<MergeEvent> events)
+        {
+            var plan = PlanMagnet(rules, state, source, target);
+            if (!plan.Effective)
+                return plan.Rejection;
+
+            events.Add(new MergeEvent(MergeEventKind.ToolUsed, source, target, state.Pieces[source], (int)plan.Effect));
+            state.Put(source, 0, CellState.Empty);
+            if (plan.Effect != MergeToolEffect.Magnet)
+            {
+                events.Add(new MergeEvent(MergeEventKind.SecondToolUsed, target, target, state.Pieces[target], 0));
+                state.Put(target, 0, CellState.Empty);
+            }
+            for (int round = 0; round < plan.Rounds.Count; round++)
+            {
+                foreach (var pair in plan.Rounds[round])
+                {
+                    state.Put(pair.Source, 0, CellState.Empty);
+                    state.Put(pair.Target, pair.Result, CellState.Normal);
+                    events.Add(new MergeEvent(MergeEventKind.ToolMerged, pair.Source, pair.Target, pair.Result, round + 1));
+                }
+            }
+            if (plan.Wind != null)
+                ApplyWind(state, plan.Wind, events);
+            return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 逐轮配对，直接在虚拟棋盘 <paramref name="cells"/>、<paramref name="states"/> 上推演，结束时它们是吸合后的棋盘。
+        /// 每轮先重新算订单保留，再把同款两两配对；磁力龙卷只合一轮，其余合到没有可配对的为止。
+        /// </summary>
+        /// <param name="cellOrder">
+        /// 之后算订单保留时取格子的先后：最后一轮保留的格子在前，免得新合出的同款把它们挤出订单。
+        /// </param>
+        private static List<IReadOnlyList<MergeToolPair>> PlanRounds(MergeRules rules, IMergeQuery state, int[] cells,
+            CellState[] states, int target, MergeToolEffect effect, out List<int> cellOrder)
+        {
+            bool single = effect == MergeToolEffect.Magnet;
+            var rounds = new List<IReadOnlyList<MergeToolPair>>();
+            cellOrder = null;
+            // 单磁铁这一轮能吸的格子：第一轮是目标的同款，之后是上一轮的产物。
+            var batch = single ? Enumerable.Range(0, cells.Length).Where(cell => cells[cell] == cells[target]).ToList() : null;
+            do
+            {
+                var reserved = MergeOrders.Reserve(rules, state, cells, states, cellOrder).Cells;
+                if (single && rounds.Count == 0 && reserved.Contains(target))
+                    break;
+                cellOrder = ReservedFirst(reserved, state.Width, state.Height);
+
+                // 按棋子分组，组的先后是格子下标首次出现的先后。
+                var groups = new List<List<int>>();
+                for (int cell = 0; cell < cells.Length; cell++)
+                {
+                    if (states[cell] != CellState.Normal || batch != null && !batch.Contains(cell) || reserved.Contains(cell))
+                        continue;
+                    var piece = rules.Pieces[cells[cell]];
+                    if (piece.Kind != PieceKind.Product || piece.MergeResultId == 0)
+                        continue;
+                    var group = groups.Find(same => cells[same[0]] == piece.Id);
+                    if (group == null)
+                        groups.Add(group = new List<int>());
+                    group.Add(cell);
+                }
+
+                var pairs = new List<MergeToolPair>();
+                foreach (var group in groups)
+                {
+                    int result = rules.Pieces[cells[group[0]]].MergeResultId;
+                    SortByDistance(group, target, state.Width);
+                    while (group.Count > 1)
+                    {
+                        int into = group[0];
+                        group.RemoveAt(0);
+                        // 单磁铁配离落点最远的一件；其余配离合成目标最近的一件，剩下的保持这次排好的先后。
+                        if (!single)
+                            SortByDistance(group, into, state.Width);
+                        int from = single ? group.Count - 1 : 0;
+                        pairs.Add(new MergeToolPair(group[from], into, result));
+                        cells[group[from]] = 0;
+                        states[group[from]] = CellState.Empty;
+                        cells[into] = result;
+                        group.RemoveAt(from);
+                    }
+                }
+                if (pairs.Count == 0)
+                    break;
+                rounds.Add(pairs.OrderBy(pair => Distance(pair.Target, target, state.Width)).ToList());
+                if (single)
+                    batch = pairs.ConvertAll(pair => pair.Target);
+            }
+            while (effect != MergeToolEffect.MagnetStorm);
+            return rounds;
+        }
+
+        /// <summary>全部格子：先是保留的，再按 X、再按 Y。</summary>
+        private static List<int> ReservedFirst(IReadOnlyList<int> reserved, int width, int height)
+        {
+            var order = new List<int>(width * height);
+            order.AddRange(reserved);
+            for (int x = 0; x < width; x++)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    int cell = y * width + x;
+                    if (!reserved.Contains(cell))
+                        order.Add(cell);
+                }
+            }
+            return order;
+        }
+
+        /// <summary>按到 <paramref name="center"/> 的距离升序排列，距离相同的保持原来的先后（<see cref="List{T}.Sort()"/> 不保证）。</summary>
+        private static void SortByDistance(List<int> cells, int center, int width)
+        {
+            for (int i = 1; i < cells.Count; i++)
+            {
+                int cell = cells[i];
+                int distance = Distance(cell, center, width);
+                int at = i;
+                for (; at > 0 && Distance(cells[at - 1], center, width) > distance; at--)
+                    cells[at] = cells[at - 1];
+                cells[at] = cell;
+            }
+        }
+
+        /// <summary>两格的距离：列差、行差的平方和。</summary>
+        private static int Distance(int a, int b, int width)
+        {
+            int columns = a % width - b % width;
+            int rows = a / width - b / width;
+            return columns * columns + rows * rows;
         }
 
         private static bool Holds(IMergeQuery state, int cell, int pieceId) =>

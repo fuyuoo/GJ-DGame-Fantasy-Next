@@ -159,7 +159,8 @@ internal static class ToolWindCases
             "Produce 1 21>0; Produce 2 21>2; Produce 3 21>3; Produce 4 21>5");
     }
 
-    private sealed class Script(MergeRules rules) : ToolCases.Script(rules)
+    /// <summary><see cref="ToolMagnetCases"/> 共用。</summary>
+    public sealed class Script(MergeRules rules) : ToolCases.Script(rules)
     {
         /// <summary>记一行预览的范围和卷入件数。</summary>
         public void Range(int source, int target, int other = MergeCommand.NoOtherStyler)
@@ -172,7 +173,7 @@ internal static class ToolWindCases
         /// <summary>先预览再执行，比对两者。</summary>
         public void Use(MergeCommand command)
         {
-            var plan = MergeTools.PlanStyler(Game.Rules, Game.State, command.A, command.B, command.C);
+            var plan = ToolCases.Plan(Game, command);
             var outcome = Game.Submit(command, 1, OpeningTime + 1);
             Note($"{outcome.Rejection} {State(Game.State, true)} {string.Join("; ", outcome.Events.Select(RuleCases.EventText))}" +
                 ToolCases.PlanDifference(Game.Rules, plan, outcome));
@@ -183,13 +184,14 @@ internal static class ToolWindCases
     }
 
     /// <param name="needs">每件一张订单，都在场。</param>
-    private static MergeRules Rules(int width, string cells, int[] needs, MergeToolSettings? tools = null)
+    /// <param name="drops">每种能合成的产品合成后的掉落。</param>
+    public static MergeRules Rules(int width, string cells, int[] needs, MergeToolSettings? tools = null, PieceDrop[]? drops = null)
     {
         var initial = InitialCells(width, cells);
         MergePiece Piece(int id, PieceKind kind, int level, int chain, int next = 0) => new(id: id, kind: kind,
             resourceType: kind == PieceKind.Resource ? RewardType.Gold : null, level: level, chainId: chain, mergeResultId: next,
             resourceValue: kind == PieceKind.Resource ? 1 : 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
-            shopDiamondPrice: 0, afterMergeDrops: [],
+            shopDiamondPrice: 0, afterMergeDrops: next == 0 ? [] : drops ?? [],
             emitter: kind == PieceKind.Emitter ? new MergeEmitterRule(EmitMode.Manual, [new PieceCount(11, 1)], 1, 1, 10, 1, 0) : null);
         var products = new[] { 1, 2 }.SelectMany(chain => Enumerable.Range(1, 6).Select(level =>
             Piece(chain * 10 + level, PieceKind.Product, level, chain, level == 6 ? 0 : chain * 10 + level + 1)));

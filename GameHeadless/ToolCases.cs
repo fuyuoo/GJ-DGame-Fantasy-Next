@@ -10,7 +10,7 @@ internal static class ToolCases
     private const int Styler = 90, Magnet = 91;
     private const string Board = "90N 0E 1N 91N 1H 90N";
 
-    public static FixedCase[] Run() => [NotDraggable(), CommandsRejected()];
+    public static FixedCase[] Run() => [NotDraggable()];
 
     /// <summary>
     /// 道具棋子能拖起，但不能移动、交换或合成：拖到空格、产品、同款道具、另一种道具、半遮罩格都拒绝 ToolNotMovable，存档和摘要不变；
@@ -32,17 +32,16 @@ internal static class ToolCases
             "None [1N 0E 90N 91N 1H 90N] Swap 2<>0 1/90");
     }
 
-    /// <summary>磁铁指令在规则接入（#582）前一律拒绝 ToolNoEffect，存档和摘要不变：单磁铁、磁铁叠造型机、造型机叠磁铁。</summary>
-    private static FixedCase CommandsRejected()
+    /// <summary>道具指令对应的预览。</summary>
+    public static MergeToolPlan Plan(MergeGame game, MergeCommand command) => command.Kind switch
     {
-        var script = new Script(Rules());
-        script.Rejects(MergeCommand.UseMagnet(3, 2), MergeCommand.UseMagnet(3, 0), MergeCommand.UseMagnet(0, 3));
-        const string rejected = $"ToolNoEffect [{Board}] unchanged";
-        return script.Case("tool-commands-rejected", rejected, rejected, rejected);
-    }
+        MergeCommandType.UseStyler => MergeTools.PlanStyler(game.Rules, game.State, command.A, command.B, command.C),
+        MergeCommandType.UseMagnet => MergeTools.PlanMagnet(game.Rules, game.State, command.A, command.B),
+        _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "不是道具指令")
+    };
 
     /// <summary>
-    /// 执行前的预览和执行结果不同的项，空为一致：拒绝原因、效果种类，以及卷入、被扣、产出的棋子和总价值。
+    /// 执行前的预览和执行结果不同的项，空为一致：拒绝原因、效果种类、逐轮的配对，以及卷入、被扣、产出的棋子和总价值。
     /// 总价值按事件里的产物另算，<paramref name="rules"/> 只用来查等级。
     /// </summary>
     public static string PlanDifference(MergeRules rules, MergeToolPlan plan, MergeOutcome outcome)
@@ -61,10 +60,14 @@ internal static class ToolCases
             var swept = outcome.Events.Where(item => item.Kind == MergeEventKind.PieceSwept).ToArray();
             var products = outcome.Events.Where(item => item.Kind == MergeEventKind.ToolProduced).Select(item => item.Piece).ToArray();
             Check("效果", plan.Effect, outcome.Events[0].ToolEffect);
-            Check("卷入", List(plan.Wind.SweptCells), List(swept.Select(item => item.Source)));
-            Check("被扣", List(plan.Wind.SpentCells), List(swept.Where(item => item.SweptAway).Select(item => item.Source)));
-            Check("产物", List(plan.Wind.Products), List(products));
-            Check("总价值", plan.Wind.ProductValue, products.Sum(piece => 1L << (rules.Pieces[piece].Level - 1)));
+            Check("配对", string.Join(" ", plan.Rounds.SelectMany((pairs, round) =>
+                    pairs.Select(pair => $"r{round + 1} {pair.Source}>{pair.Target}={pair.Result}"))),
+                string.Join(" ", outcome.Events.Where(item => item.Kind == MergeEventKind.ToolMerged)
+                    .Select(item => $"r{item.MergeRound} {item.Source}>{item.Target}={item.Piece}")));
+            Check("卷入", List(plan.Wind?.SweptCells ?? []), List(swept.Select(item => item.Source)));
+            Check("被扣", List(plan.Wind?.SpentCells ?? []), List(swept.Where(item => item.SweptAway).Select(item => item.Source)));
+            Check("产物", List(plan.Wind?.Products ?? []), List(products));
+            Check("总价值", plan.Wind?.ProductValue ?? 0, products.Sum(piece => 1L << (rules.Pieces[piece].Level - 1)));
         }
         return string.Join("；", differences);
     }

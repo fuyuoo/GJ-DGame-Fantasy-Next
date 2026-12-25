@@ -50,7 +50,8 @@ try
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
             .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
-            .. ToolCases.Run(), .. ToolWindCases.Run(), .. PlannerParityCases.Run()],
+            .. ToolCases.Run(), .. ToolWindCases.Run(), .. ToolMagnetCases.Run(),
+            .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -217,6 +218,19 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         plan.Wind.Products.Count == plan.Wind.SpentCells.Count).DefaultIfEmpty(-1).First();
     if (!Add(MergeCommand.UseStyler(empty, landing)).Accepted)
         throw new InvalidOperationException($"格 {empty} 的造型机在棋盘上没有合适的落点");
+
+    // 单磁铁的成功路径：同一格换成磁铁，在后面的空格上用 GM 指令给棋盘上一件没留给订单的产品配一件同款，再吸到原来那件上。
+    // 用完后两格都空出来，这一格同样仍是第一个空格。
+    Add(MergeCommand.GmPutPiece(empty, rules.Tools.MagnetPieceId, 0));
+    var reserved = MergeOrders.Reserve(rules, game.State).Cells;
+    int attracted = Enumerable.Range(0, game.State.Cells.Count).FirstOrDefault(cell => game.State.States[cell] == CellState.Normal &&
+        rules.Pieces[game.State.Cells[cell]] is { Kind: PieceKind.Product, MergeResultId: not 0 } && !reserved.Contains(cell), -1);
+    if (attracted < 0)
+        throw new InvalidOperationException("棋盘上没有能给磁铁作目标的产品");
+    var paired = Add(MergeCommand.GmPutPiece(game.State.States.ToList().IndexOf(CellState.Empty), game.State.Cells[attracted], 0));
+    var pulled = Add(MergeCommand.UseMagnet(empty, attracted));
+    if (!paired.Accepted || !pulled.Accepted)
+        throw new InvalidOperationException($"格 {empty} 的磁铁用在格 {attracted} 结果不符：放置 {paired.Rejection}，使用 {pulled.Rejection}");
 
     // 处置与背包：在腾出的那一格用 GM 指令摆出可出售、可删除的棋子，
     // 走一遍出售 → 撤销 → 入包 → 出包 → 扩容，以及删除 → 撤销；删除用在出售棋子上被拒绝。

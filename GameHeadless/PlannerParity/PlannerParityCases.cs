@@ -68,33 +68,66 @@ internal static class PlannerParityCases
         });
 
     /// <summary>
-    /// 道具用在随机棋盘上：单风、双风各 20 个成功的局面，另有几个拒绝的。局面名列出它覆盖到的情况，含义见 <c>tool-scenes.mjs</c>。
-    /// 除局面本身，还比对卷入、扣掉、飞回和产物落点的先后，以及预览与执行是否一致。
+    /// 道具用在随机棋盘上：五种效果各 20 个成功的局面，另有几个拒绝的。局面名列出它覆盖到的情况，含义见 <c>tool-scenes.mjs</c>。
+    /// 除局面本身，还比对逐轮配对和卷入、扣掉、飞回、产物落点的先后，以及预览与执行是否一致。
     /// </summary>
     private static FixedCase Tools(PlannerParity data) => Case("tool-planner-parity", data.Scenes.Select(scene =>
         (scene.Name, string.Join("；", data.Differences(scene, ToolCommand, (planned, events, report) =>
         {
-            string wanted = string.Join("; ", planned.SelectMany(PlannedWind));
+            string wanted = string.Join("; ", planned.SelectMany(item =>
+                item.GetProperty("type").GetString() == "magnet" ? PlannedMagnet(item) : PlannedWind(item)));
             string got = string.Join("; ", events.Select(RuleCases.EventText));
             if (wanted != got)
                 report($"事件 策划版 {wanted} 工程 {got}");
-        }, (game, command) => MergeTools.PlanStyler(game.Rules, game.State, command.A, command.B, command.C))))));
+        }, ToolCases.Plan)))));
 
     private static MergeCommand ToolCommand(JsonElement operation) => operation.GetProperty("type").GetString() switch
     {
         "wind" => MergeCommand.UseStyler(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32(),
             operation.TryGetProperty("other", out var other) ? other.GetInt32() : MergeCommand.NoOtherStyler),
+        "magnet" => MergeCommand.UseMagnet(operation.GetProperty("i").GetInt32(), operation.GetProperty("j").GetInt32()),
         var type => throw new JsonException($"对照数据里有未知的道具操作 {type}")
     };
+
+    private static int Number(JsonElement item, string name) => item.GetProperty(name).GetInt32();
+
+    /// <summary>策划版的一条磁铁事件，写成工程依次发出的事件。</summary>
+    private static IEnumerable<string> PlannedMagnet(JsonElement magnet)
+    {
+        int target = Number(magnet, "j");
+        var tools = magnet.GetProperty("tools");
+        string variant = magnet.GetProperty("variant").GetString()!;
+        string effect = variant switch { "single" => "Magnet", "double" => "TwinMagnet", _ => "MagnetStorm" };
+        yield return $"Tool {effect} {tools[0]} {Number(magnet, "i")}>{target}";
+        if (variant != "single")
+            yield return $"Tool2 {tools[1]} {target}>{target}";
+        int round = 0;
+        foreach (var pairs in magnet.GetProperty("rounds").EnumerateArray())
+        {
+            round++;
+            foreach (var pair in pairs.EnumerateArray())
+                yield return $"ToolMerge r{round} {Number(pair, "src")}>{Number(pair, "dst")} ={Number(pair, "to")}";
+        }
+        if (variant != "storm")
+            yield break;
+        foreach (string item in PlannedConversion(magnet.GetProperty("conversion")))
+            yield return item;
+    }
 
     /// <summary>策划版的一条旋风事件，写成工程依次发出的事件（写法同 <see cref="RuleCases.EventText"/>）。</summary>
     private static IEnumerable<string> PlannedWind(JsonElement wind)
     {
-        int Number(JsonElement item, string name) => item.GetProperty(name).GetInt32();
         bool twin = wind.GetProperty("dual").GetBoolean();
         yield return $"Tool {(twin ? "TwinWind" : "Wind")} 1601 {Number(wind, "i")}>{Number(wind, "j")}";
         if (twin)
             yield return $"Tool2 1601 {Number(wind, "other")}>{Number(wind, "j")}";
+        foreach (string item in PlannedConversion(wind))
+            yield return item;
+    }
+
+    /// <summary>策划版事件里造型机结算的部分：卷入和产物。</summary>
+    private static IEnumerable<string> PlannedConversion(JsonElement wind)
+    {
         var back = wind.GetProperty("back").EnumerateArray().Select(item => Number(item, "i")).ToHashSet();
         foreach (var item in wind.GetProperty("list").EnumerateArray())
             yield return $"Sweep {Number(item, "from")} from {Number(item, "i")}{(back.Contains(Number(item, "i")) ? " back" : "")}";

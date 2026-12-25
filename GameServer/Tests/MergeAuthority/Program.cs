@@ -311,9 +311,9 @@ Client.Run(async () =>
             MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
             MergeEventKind.PieceTaken, MergeEventKind.BagExpanded, MergeEventKind.PieceDelivered,
             MergeEventKind.OrderDelivered, MergeEventKind.SchedulePhotoRecorded, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced,
-            MergeEventKind.ToolUsed, MergeEventKind.ToolProduced]),
+            MergeEventKind.ToolUsed, MergeEventKind.ToolProduced, MergeEventKind.ToolMerged]),
         "预设场景含 22 种指令，包括日程拍照、发射器产出、气泡释放与戳破、资源棋子收取、临时奖励仓领取，" +
-        "买体力、使用造型机、出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
+        "买体力、使用造型机和磁铁、出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
     // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
     // 这 8 条里有交付订单和领取日奖励（换天），以及换天后被拒绝的交付和领取各一条。
     const int backlogSize = 8;
