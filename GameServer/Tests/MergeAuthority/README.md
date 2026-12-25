@@ -10,13 +10,15 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 `mongod.exe` 按“`-MongoExe` 参数 → 环境变量 `DGAME_MONGOD` → `PATH` 里的 `mongod` → `C:\Program Files\MongoDB\Server\<最高版本>\bin\mongod.exe`”查找，参数或环境变量指向不存在的文件时直接 blocked。查找与失败格式化在同目录 `MergeAuthority.Common.ps1`，两个入口点源引用。退出码：0 通过；1 构建、编译或测试失败；2 环境类问题（找不到 `mongod`、项目 CLI 缺失、Editor 未连接或不是本工程、已有测试在运行、等待超过期限），输出以 `blocked: <原因>` 开头的一行。
 
-脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启两个阶段：
+脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启、结清、结清后重启、放行七个阶段（全程约 5 分钟，其中放行约 3 分钟）。改后面阶段的用例时可加 `-From switch|settle|release`，演练之后直接跳到那一阶段；跳过的阶段没有验收，不能当作完整结果：
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
 - **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
-- **玩法执行**：MergeContract 不起 Fantasy 和数据库，直接调服务端 `MergeExecution`，核对接受、拒绝（GM、时间超前与倒退）和不认识的指令各自的回执与状态（`MergeExecutionCases.cs`）。
+- **玩法模块**：先核对服务端输出只在 `gameplay/` 带玩法模块；再由 MergeContract 直接装载（`GameplayModuleCases.cs`）：宿主程序集不引用模块，两份隔离配置各装一版且与先后无关，缺表、错表、缺程序集和坏档都明确失败、不影响已装载的版本，卸载后上下文能回收。改过的配置和模块副本留在 `contract/gameplay-module/`。
+- **玩法执行**：MergeContract 不起 Fantasy 和数据库，对装载的玩法版本核对接受、拒绝（GM、时间超前与倒退）和不认识的指令各自的回执与状态（`MergePlayCases.cs`）。
+- **玩法路由**：MergeContract 不起 Fantasy 核对换版（`GameplayRouteCases.cs`，#305）：在途批次用旧版做完才卸载，连续换版 8 次后弱引用证实旧上下文全部回收，读不出或读出别的状态的版本被存档核对拒绝，激活指针损坏即报。
 - **版本配对**：MergeContract 用一张表核对“部署绑定 × 请求 → 服务端处置 → 客户端裁决”，协议每种处置都要有对应裁决，双端协议版本相等（`MergeVersionCases.cs`）。绑定直接传入，不读环境变量；从环境变量到开局回包由重启阶段验证。
-- **认证响应**：两个阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
+- **认证响应**：各阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
 - **演练阶段（`-m Develop`）**：一个系统进程启动配置里的全部进程。
   - 开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件和状态摘要；完整状态字节在各次开局与续接快照上比较。
   - 覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复；测试丢弃首次确认作为应用层丢包模拟。
@@ -27,15 +29,33 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 手写签名（`HandwrittenSignature`，#438）：再注册一个账号，客户端确认账本（`MergeConfirmationLedger`）按同一份纯生产选步走到签名日，签名换成满额手写笔迹（`ScheduleInk.MaxBytes` 字节），逐批经 Gate→Game 确认，每批拒绝码与摘要和账本本地重放一致；重开后照片笔迹字节不变。输出 `写档字节：` 一行：签名那次写档和回执窗口全在签名后时的存档 BSON 字节数（从隔离 MongoDB 读），后者不超过 64 KB。另各打印一行签名前与满额签名后的 `单步确认回包字节`，都不超过 1024 且不带状态字节（#531）。最后连发 20 批、每批 64 条，打印 `整批耗时：` 一行（中位数、最大值，不设断言），写入次数等于批数。
   - 蝴蝶发夹（`ButterflyTool`，spec #607）：再注册一个账号，用 GM 摆局，在两张在场订单上单蝶、双蝶、蝶加磁铁、蝶加造型机各成功一次，四种拒绝原因各一次；订单、材料和格子在运行时按配置挑选，挑不出时报出当时的需求；逐条核对拒绝原因、事件和状态摘要与本地重放一致，重开后状态相同。
   - 回执与写档（`SaveCheck` 的 `Resend`、`Interrupted`、`WriteRejected`、`WriteUnsure`，#535）：四条用例各注册一个账号，结束时都核对续接快照与本地预测逐字节相同。预期由共享规则本地重放，写入次数读 MongoDB 对存档集合的写操作计数（`$collStats`）。64 条一批只写 1 次；窗口内每个序号逐个重发都得到原拒绝码、原事件和原摘要，早一个序号得到 `BranchClosed`，重发不写档；批次中途遇到缺号、不支持的指令、非法序号或已滑出窗口的序号时，前面的部分已存下，补交后每条只结算一次；临时给集合加校验规则让写档失败，整批不确认、存档逐字节不变，恢复后原序号重发成功；再用故障点（`failCommand` 加 `writeConcernError`，本脚本的 `mongod` 以 `enableTestCommands=1` 启动）模拟已写入但报错，回包同样整批不确认，原序号重发取回原结果且不再写档。
-  - 签名载荷：笔迹放错指令、截断、单条超过 `ScheduleInk.MaxBytes`、一批两条笔迹（`ScheduleInk.MaxPerBatch` 为 1），Gate 都回 `UnsupportedCommand`，不确认序号、存档不变；Game 的同一准入（`G2Game_MergeRequestHandler.Admit`）KCP 到不了，由 MergeContract 直接核对。
+  - 签名载荷：笔迹放错指令、截断、单条超过 `ScheduleInk.MaxBytes`、一批两条笔迹（`ScheduleInk.MaxPerBatch` 为 1），都由 Game（`G2Game_MergeRequestHandler.Admit` 与逐条结算）回 `UnsupportedCommand`，不确认序号、存档不变；MergeContract 另直接核对批次准入。
+  - 坏档（`SaveCheck.Damaged`，#303）：把库里的状态截断、写坏或换成别的玩法版本，开局、续接和提交都返回 `SaveUnavailable`，不写档、原档逐字节不变；换回好档后原序号照常结算。
   - 联机 PlayMode 的 `BackpackShopPurchaseIsConfirmedByTheServer` 另用开发服 GM 补齐订单，逐日领奖到货架解锁日，验证背包直购的确认和快照恢复。
   - 版本协商（`协商-` 前缀，spec #291）：开局报告发布号、宿主和客户端协议版本（`MergeVersionCheck.ProtocolVersion`，客户端同一份文件）。错版开局、续接与批次，以及协议不合，都回 `VersionMismatch` 和“更新重登”目标，不建分支、不下发快照、不确认序号，之后普通开局仍是原分支原状态；同 PlayVersion 的另一发布号（`kcp-release-b`）照常继续当前分支，断网重连时报告它仍换支续玩，积压只结算一次。演练阶段不绑定协商目标，编辑器客户端照常继续；同一回包若来自整版补丁包则读作目标未知（`协商-未绑定目标发布号与代次`）。
-- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定，另绑版本协商的 `DGAME_TARGET_RELEASE`、`DGAME_RELEASE_GENERATION`、`DGAME_MIN_HOST_VERSION` 和切换通知演练 `DGAME_MERGE_SWITCH_DRILL`（服务端 `MergeVersionPolicy`）；演练阶段不绑定，沿用开发目录约定。
+- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定，另绑版本协商的 `DGAME_TARGET_RELEASE`、`DGAME_RELEASE_GENERATION`、`DGAME_MIN_HOST_VERSION`（服务端 `MergeVersionPolicy`）；演练阶段不绑定，沿用开发目录约定。
+  - 就绪拒绝：启动前先用缺表、错表和空订单表的配置副本各起一次，都须报“部署未就绪”及原因、没有 `Startup Complete`；随后按正常配置恢复的仍是原进度。
   - 持久化：通过正式登录和握手验证重启前的状态。
   - 宿主过旧：宿主低于最低宿主或不报宿主时回“换安装包”目标并带最低宿主，不建分支、不下发快照；绑定的目标发布号与代次随开局下发，客户端发布号不同仍继续。
   - GM 拒绝：一批提交 `GmPutPiece`、`GmStoreReward` 与 `GmAddAssistStars`，断言非开发模式下业务成功、序号确认、三条都是 `GmNotAllowed`、零事件、状态摘要不变。
   - 回执窗口：连续确认超过一个回执窗口的指令，重发窗口内最早的序号得到原确认，早一个序号得到 `BranchClosed`，再握手换支取得最后确认的快照。
-  - 切换通知（`切换-` 前缀）：每次开局成功 Game 经 Gate 推一条同版演练通知，客户端用同一份 `MergeSwitchTracker` 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。结清回执声明伪造的确认点和“无旧队列”，服务器仍按存档答 `NotYet`，不伪造结清（实际结清归 B3 #301）。
+- **切换阶段（`switch`，`同进程切换-` 前缀，#305）**：沿用重启阶段的部署绑定，另绑玩法目录 `DGAME_GAMEPLAY_ROOT`（运行目录下的 `gameplay/`）、渠道 `DGAME_GAMEPLAY_CHANNEL` 和补丁环境 `DGAME_GAMEPLAY_ENVIRONMENT`（与部署环境标识故意不同）。两个新角色同时在线，验收程序（`SwitchCheck.cs`）打包签名候选、经目录交命令；目录结构与命令格式见 `GameServer/Server/GameplayCandidate/GameplayHome.cs`。
+  - 兼容切换：用故障点（`blockConnection`）把甲的一批（含交付）拖在写库上，此时激活修复。这一批的回包仍是旧版的发布号与代次；激活前就在等玩家锁的下一批、以及乙的后续提交都由新版执行。交付那批重发取回原结算、存档不变。PID、权威实例、连接和分支不变，状态与同版本地重放逐字节相同。
+  - 每批由谁执行看回包目标的发布号与代次，并与 `status` 里该版本的执行诊断和请求数对照。打印 `切换期间另一玩家的提交耗时：` 一行。
+  - 错误处置：重复激活、代次重复或过旧、不在准入目录、越界名字、篡改、别人的签名、规则不同、读不出现有存档（`GameServer/Tests/GameplayUnrestorable`）、坏命令，路由和激活指针都不变，当前版本接着确认。
+  - 撤回与回收：以新代次撤回后由原版本接手，再反复激活、撤回 4 轮，换下的上下文全部回收，候选文件保留；权威 Game 只监听配置里的内网端口。
+- **切换后重启（`switched`）**：指针或候选损坏时权威 Game 不就绪；部署代次更高时改用随程序的玩法；正常重启装回指针记录的候选，进度不变，仍可撤回。
+- **结清判定**：MergeContract 不起 Fantasy 和数据库，逐种核对结清声明（`MergeSettlementCases.cs`，#306）：对不上存档的不改任何东西，首次声明的上界不再变，正常结清、三种权威恢复和撤销各得各的结果；放行后重复询问得到同一份结清结果（#308）。
+- **结清阶段（`settle`，`规则切换结清-` 前缀，#306）**：`SettleCheck.cs` 把原规则停在候选 `fix-22`，目标 `rules-30` 只改 `EmitterStaminaCost`；前面各阶段留下的账号放进 `absent`。测试客户端不发心跳，歇过几秒的角色要先重新登录。
+  - 不能发起、有角色没有结清能力时整批暂停、装上有能力的版本后自己继续；冻结、无效声明、缺号与越界、丢回包和写档不确定；断线积压、带本机积压的冷登录；强退、换设备、摘要分歧走权威恢复；有角色没结清时另一角色照常提交（打印耗时）。
+  - 声明上界后撤销邀请：终止并保留确认点，取消批次的写入先失败一次再重来，其他角色按原规则继续。最后以更高代次再发起一批，停在没结清完的地方。
+- **结清后重启（`settled`）**：换成新规则的部署不就绪；目标候选损坏时照常启动、批次暂停；正常重启后阶段、上界和执行版本都按数据库接上，结清到 `AllSettled` 再取消。
+- **放行阶段（`release`，`规则切换放行-` 前缀，#308）**：`ReleaseCheck.cs` 先确认随程序的玩法不能发起切换，把原规则打成候选激活后，再切到隔离规则、撤回、反复切换，甲乙丙三个角色全程核对“状态逐字节不变、确认点不变、摘要按当前规则重算、从下一号接着确认”。提交点和恢复规则见 `MergeSwitchReleaseSystem`。
+  - 不能放行：没结清完、客户端清单缺失或与目标不符；复检途中撤销邀请、预检之后又提交了目标读不出的状态（扩背包超出新规则上限），都取消整批。
+  - 生效：在途写入先落盘再判断，冻结期间谁都进不来；旧客户端的迟到请求、重复回执；没登录的角色之后开局才切换，坏档和没有来历的存档明确失败；撤回后新规则下的进度还在；过期清单和旧代次无效；换下的规则都回收。
+  - 时好时坏（`ReleaseCheck.Unsteady.cs`）：放行提交失败后连读也失败、冻结中重发放行；批次已写入但推进、报错或通知失败；命令重做；生效后又激活修复，旧客户端用新代次来问；批次途中用更高代次重新部署原规则。
+  - 中断：写库、写激活指针失败时进程自己退回或补完；在提交前、刚提交、切了一个角色、指针没写、没记成已生效五处杀掉权威 Game（`AuthorityProcess.cs`，日志 `gameplay.authority-*.log`）再启动。补完之前目标内容或指针坏了都不就绪。
+  - 启动检查：指针丢了从批次补回；重新部署原规则、或部署没切换过的规则都不就绪；提高代次、换发布号部署已生效的规则可以启动，切换期间没登录的角色这时才登录也进得来；再补成候选激活后能撤回规则。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
 - **日志**：日志与报告位于 `.agents/runs/merge-authority-<guid>/`（传 `-RunDirectory` 时为该目录），始终保留。MongoDB 数据目录 `database/`（约 200 MB）在 MongoDB 退出后按结果处理：通过即删；失败、blocked 或中断时保留，并打印“保留 MongoDB 数据目录：<路径>”和历史清理命令。删除失败只打印警告，不改退出码。历史目录用 `python -X utf8 .agents/scripts/workflow.py clean-fixture-db` 预览，删除见 [.agents/README.md](../../../.agents/README.md#联机夹具数据目录)。
 
@@ -121,7 +141,20 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 | `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked\|stale-host] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局（报告映射的 `hostVersion`，打印服务端目标的发布号、代次、最低宿主与处置），`stale-host` 再以空宿主开局，须得 `UpgradeHost`、不建分支、不下发快照，随后原宿主再开局的分支与确认点不变；`merge` 再合成一次并与 Headless（或共享核心）预期比对状态摘要，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点、状态摘要和完整状态字节；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
+| `GameplayAdmit -Candidate <候选目录>` / `GameplayActivate -Candidate <候选名>` / `GameplayWithdraw -Generation <新代次>` / `GameplayStatus` | 不重启地切换同规则的玩法实现（映射须有 `patchChannel` 和 `patchEnvironment`，照客户端补丁的渠道与环境填）：上传候选到准入目录 / 激活 / 以更高代次撤回到上一版本 / 当前路由。打印服务端写的结果，被拒绝时非零退出、路由不变；60 秒没有结果时先查状态，不直接重放。激活后由指针决定重启装哪一版，重新 `Deploy` 时 `generation` 高于激活过的代次才换成新部署的玩法 |
+| `GameplaySwitch -Generation <新代次> [-Candidate <候选名>] -SettleRelease <发布号,...> [-Absent <角色,...>]` / `GameplayRelease -Generation <代次> -ClientRelease <release.json>` / `GameplayCancel -Generation <代次>` | 换规则：发起一批并先结清旧分支（不给候选名就是撤回到上一次切换之前的规则）/ 两端就绪后放行 / 放行前取消。步骤见下方「换规则的步骤」 |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
+
+#### 换规则的步骤
+
+1. **备齐两端**：先看 `GameplayStatus`，`current.candidate` 为空说明执行的是随程序的玩法，不能发起切换：把当前规则用 `Build-GameplayCandidate.ps1` 打成代次高于 `current.generation` 的候选，`GameplayAdmit`、`GameplayActivate`。再 `GameplayAdmit` 目标候选；客户端补丁 Upload、Verify，先不切入口。两套规则的候选都留在准入目录，直到没有存档停在它上面（`GameplayStatus` 的 `oldRules`）；从发起到生效不重新 `Deploy`。
+2. **发起**：`GameplaySwitch`。暂停时 `reason` 写明是哪些角色；确认没登录、不必等的，取消后放进 `-Absent` 以更高代次重发。被标记的角色之后上线时才切换，本机没补交的旧操作作废。
+3. **等结清**：`GameplayStatus` 的 `switch.batch.state` 到 `AllSettled`。
+4. **放行**：客户端入口切到目标发布，再 `GameplayRelease`。客户端没发成就 `GameplayCancel`，两端都留在原规则。
+5. **看结论**：成功为 `effective`；`cancelled`（3）是有角色的存档换不过去或途中被撤销，整批已取消，消息写明是谁，这时把客户端入口也撤回；`interrupted`（4，发起和取消也可能返回）是写到一半出错，服务自动按数据库接着做，先看 `GameplayStatus` 再决定：`switch.batch.state` 是 `Committed` 就等它补完，看到 `current` 变成目标代次才算完成；是 `AllSettled` 说明没有放行，重新执行第 4 步；没有这一批说明已经生效、取消或没有写成，以 `current` 为准。
+6. **撤回规则**：同样的步骤，`GameplaySwitch` 不给候选名、代次更高，客户端用旧规则的发布。`GameplayWithdraw` 只撤回同规则的实现。报“要先做专门迁移”时不能撤回，留在当前规则。
+
+切换过规则之后，重新 `Deploy` 的规则必须和当前生效的相同：先切换、后部署，否则服务不就绪。部署的代次高于激活过的代次时，执行的又是随程序的玩法；这时要撤回，先按第 1 步把当前规则补成候选并激活（切换时用过的那份代次已过期，要重新打包），再做第 6 步。撤回目标取自切换前激活的候选，不受部署影响；撤回生效后按指针执行旧规则，用同一份部署重启也不变。
 
 ### 内测 Android 包
 
@@ -182,6 +215,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 联机用例都经中转，`PlayOnline(场景, 档位)` 不传档位时不延迟、不丢包。断网和切网用 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。断线后立即重连，所以断网期间要做操作时先 `online.HoldOffline()`（断开并保持断网），做完再放行。`online.Network` 是客户端看到的网络类型，改了就是切网信号；`online.ClockSkew` 拨快系统时间，配合 `SimulatePause` 模拟后台时长。登录各步的回包：`online.Sending` 在每条消息发出前回调；中转的 `HoldReplies` 扣住全部下行，`LoseReplies()` 让现有连接只收得到断开通知；`online.UseHostName` 改用主机名并替换解析。强退用 `Kill(online)`：丢掉会话，只留那一刻磁盘上的文件（在隔离目录 `online.SaveRoot`），再 `online.Relogin()`；换账号用 `online.UseAccount()`，写档一直失败用 `online.SavesDown`；另一台设备登录并开局两次（可再走一步）用 `online.PlayOnAnotherDevice`，不经中转、不计入收发记录。
 
+换规则的用例（`OnlineMergeBoardTests.Switch`，#307）向真实 Game 交运维命令：`Run-Isolated.ps1` 带 `-Exercise` 时备好玩法目录、候选 `unity-1` 到 `unity-8` 和客户端清单 `unity-next`、`unity-base`，另把原规则打成候选 `unity-base`、放好激活命令，服务一启动就执行它，夹具文件第三行是这个目录。用例写成 `PlayOnline(online => Switching(online, gameplay => ...))`：`gameplay.Begin` 发起只等本用例角色的一批，`Cancel`、`Release` 取消和放行，`Repair` 在放行后再激活同规则的下一个候选，结束或失败时自动撤回原规则。`online.Receipts` 是发出的结清回执，`TamperReceipt`、`TamperRuling`、`LoseRulings` 改写或丢掉它和答复。
+
 ### 覆盖范围
 
 该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（领取表现播完前棋盘不可操作，播完后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认，没有分歧的重连不显示恢复提示；以及棋盘页表现：满级标、发射器角标粒子（手动与自动）、发射器产物落地光环、新棋子图标落地同帧、价格钻石图标（TMP 内嵌精灵）、GM 快捷区文字完整，来源特效：订单可交付特效与按钮跳动（`OrderCardGlowsWhenItBecomesDeliverable`）、礼包发光（`CompleteDayAndClaim`，随换天用例运行）、资源满级光效（`CellMarksAndEmitterEffectsFollowTheBoard`）、奖励弹窗 Timeline 入场、`touch-close` 关闭与播放中被打断（`RewardPopupEntersWithTheSourceTimeline`、`RewardPopupClosesWithTouchClose`、`InterruptingTheRewardTimelineLeavesNothingBehind`）、领取后收起、奖励飞行与遮罩翻开同时播放及飞行中被打断（`ClaimFlightsOverlapTheTouchClose`、`InterruptingClaimFlightsLeavesNothing`）、奖励弹窗按来源 1080 宽适配与日历天数来源 TMP（`RewardPopupMatchesTheSourceLayout`、`RewardPopupCalendarDayIsSourceTmp`）、奖励飞行弹出停顿再沿弧线飞、奖励棋子飞向临时奖励仓（`RewardFlightPopsHoldsThenArcs`、`PieceRewardFliesToTheDepot`）、遮罩翻开帧动画与换天多格同时翻开（`MaskUnlockPlaysTheTableclothFrames`、`DayAdvanceFlipsTheMasksTogether`），以及截图辅助 `CaptureSettled` 等补间与帧动画播完再取帧、超时报出仍在播的目标。联机场景各是一个协程，共用登录、对时与清理的联机夹具。表现兑现、锁格、计时、自动补位时机，订单卡与进度卡的落地时机、处置的兑现，各指令入口的拒绝提示与快照恢复提示的清除，恢复后重建的界面逻辑，以及确认账本由 `GameClientTests` 脱离 Unity 覆盖。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程；MongoDB 数据目录同上（「日志」一条）。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端：通过时打印“通过 N/N”，带 `-TestFilter` 时再列出全部用例耗时，不带时列最慢 5 条；未通过时先逐行打印 `FAIL <全名>: <首行消息>`（取自 `test status --detail failures`），下面缩进两格跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）”并写出完整结果 `results-<段号>.json` 的路径）和堆栈里前两条 `Assets/` 或 `Assets\` 栈帧，再以一句话的异常结束，可直接用 `-TestFilter` 重跑这些用例。分段运行中途 blocked 或异常时，前几段已取到的失败照样先打印。
@@ -190,10 +225,10 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 - 通过 Gate 登录后，`C2G_OpenMergeRequest` 发送实际加载的 `PlayVersion`。首次开局将 `PreviousBranch` 留空。恢复已有会话时，填入需关闭的旧分支。成功响应含分支及完整快照；版本不匹配时只回目标与处置（见下一条）。
 - 成功的开局响应另带 `ServerTime`（服务器当前 Unix 秒），供客户端作逻辑时间锚点。
-- 版本协商（#291）：开局与续接另报实际装载的 `ReleaseId`、`HostVersion`、`ProtocolVersion`，已下载的候选不算。两种响应的 `PlayVersion` 是实际执行或装载的版本，确认结果属于它；云端目标放在 `Target`（`CSMergeVersionTarget`：目标 `PlayVersion`、`ReleaseId`、`MinHostVersion`、`Generation` 和处置 `Action`）。`Target` 为空或 `Action` 为 `Unknown` 时暂停新开局并提示重试，不当作放行；整版补丁包还要求 `ReleaseId` 非空且 `Generation > 0`，否则同样暂停。规则切换的 `G2C_MergeSwitchNotify`（Game 以 `Game2G_MergeSwitchNotify` 发给 Gate Scene 再转发）与结清回执 `C2G_MergeSettleRequest` 共用 `CSMergeSwitchState`；回执里的确认点和待补上界只是客户端声明，结清与否只看响应的 `MergeSettleDisposition`（个人结清 `SettledAwaitBatch` 与整批放行 `TargetEffective` 分开）。Gate 的转发处理器与实际行为归 #296、B3。
+- 版本协商（#291）：开局与续接另报实际装载的 `ReleaseId`、`HostVersion`、`ProtocolVersion`，已下载的候选不算。两种响应的 `PlayVersion` 是实际执行或装载的版本，确认结果属于它；云端目标放在 `Target`（`CSMergeVersionTarget`：目标 `PlayVersion`、`ReleaseId`、`MinHostVersion`、`Generation` 和处置 `Action`）。`Target` 为空或 `Action` 为 `Unknown` 时暂停新开局并提示重试，不当作放行；整版补丁包还要求 `ReleaseId` 非空且 `Generation > 0`，否则同样暂停。规则切换的 `G2C_MergeSwitchNotify`（Game 以 `Game2G_MergeSwitchNotify` 发给 Gate Scene 再转发）与结清回执 `C2G_MergeSettleRequest` 共用 `CSMergeSwitchState`；回执里的确认点和待补上界只是客户端声明，结清与否只看响应的 `MergeSettleDisposition`（个人结清 `SettledAwaitBatch` 与整批放行 `TargetEffective` 分开）。
 - 客户端在内存里保留原始序号和指令，同时存在本机（见下面「强退后接着同步」）。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind`（共享核心 `MergeCommandType` 的整数值）和三个整数参数 `A`、`B`、`C`，参数含义与个数由共享核心按类型定义，客户端编码、Gate、Game 原样透传；签名日的拍照指令另在 `Ink` 带笔迹字节（`ScheduleInk` 格式，空为不带）；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最后一条之后的确认点与摘要。批次确认的 `CSMergeSnapshot` 只填 `ConfirmedSequence` 和 `Digest`，`State` 留空（#531），客户端按原指令本地重放后核对摘要；只有开局与续接快照的 `State` 带完整玩法状态的字节，用 `MergeGame.Restore` 读取。
 - 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
-- 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`、`AutoEmit`（无参数）、`BuyStamina`（体力商品 ID）、`SettleShop`（无参数）、`BuyShelfPiece`（货架版本、格下标）、`RefreshShelf`（货架版本）、`RecordSchedulePhoto`（经营日、选项，签名日另带 `Ink`）、`ClaimAssistBox`（无参数），以及 GM 指令 `GmPutPiece`、`GmStoreReward`、`GmAddAssistStars`（颗数）。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、是否气泡（0 或 1），`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`；一批至多 `ScheduleInk.MaxPerBatch`（1）条带笔迹的指令，客户端取批时遇到下一条就截断，Gate 与 Game 按 `ScheduleInk.FitsBatch` 同一准入，不满足时返回 `UnsupportedCommand`，不确认序号、不改存档。
+- 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`、`AutoEmit`（无参数）、`BuyStamina`（体力商品 ID）、`SettleShop`（无参数）、`BuyShelfPiece`（货架版本、格下标）、`RefreshShelf`（货架版本）、`RecordSchedulePhoto`（经营日、选项，签名日另带 `Ink`）、`ClaimAssistBox`（无参数），以及 GM 指令 `GmPutPiece`、`GmStoreReward`、`GmAddAssistStars`（颗数）。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、是否气泡（0 或 1），`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`；一批至多 `ScheduleInk.MaxPerBatch`（1）条带笔迹的指令，客户端取批时遇到下一条就截断，Game 按 `ScheduleInk.FitsBatch` 准入，不满足时返回 `UnsupportedCommand`，不确认序号、不改存档。
 - GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境的回环服务（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`，且 `TbFuncParamConfig.InviteOnly` 为 false）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`、`merge_put_orders`、`merge_assist`），所有包都注册：登录页与离线棋盘的 GM 入口由 `ClientGM.EntryEnabled` 控制，在线棋盘只在 `ClientGM.OnlineAllowed`（开发包且非内测）时接受。未知类型、带了多余参数或笔迹不合法（`MergeCommand.TryCreate` 不通过）时返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。一批只写一次存档，写档失败返回 `SaveUnavailable` 且整批不确认，客户端用原序号重发。同一分支内最近 `MaxCommandsPerBatch`（64）条已确认序号重发会返回原确认，批次内已确认的前缀也可安全重发；更早的序号返回 `BranchClosed`，客户端握手后按快照恢复。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。

@@ -1,6 +1,6 @@
 """Run-UnityOnline.ps1 预检与诊断：在临时检出里用 pwsh.exe 跑真实脚本，Unity CLI、dotnet、mongod 换成命令替身。
 
-替身是一个编译出来的小程序，按文件名扮演三种命令：unity 按规则表回答并记下每次调用，dotnet build 直接成功，
+替身是一个编译出来的小程序，按文件名扮演三种命令：unity 按规则表回答并记下每次调用，dotnet build 与备好换规则候选直接成功，
 dotnet 启服与 mongod 打印就绪后常驻，由脚本原有的收尾流程结束。测试只看脚本调用过什么、输出和退出码。
 """
 
@@ -35,9 +35,9 @@ static class Stub
         string name = Path.GetFileNameWithoutExtension(Process.GetCurrentProcess().MainModule.FileName).ToLowerInvariant();
         string dir = Environment.GetEnvironmentVariable("DGAME_STUB_DIR");
         if (name == "unity") return Unity(args, dir);
-        string kind = name == "mongod" ? "start" : (args.Length > 0 && args[0] == "build" ? "build" : "run");
+        string kind = name == "mongod" ? "start" : args.Contains("build") ? "build" : args.Contains("--prepare-unity-switch") ? "prepare" : "run";
         File.AppendAllText(Path.Combine(dir, name + ".log"), name + "\t" + kind + "\n");
-        if (kind == "build") return 0;
+        if (kind == "build" || kind == "prepare") return 0;
         if (name == "mongod")
         {
             for (int i = 0; i + 1 < args.Length; i++)

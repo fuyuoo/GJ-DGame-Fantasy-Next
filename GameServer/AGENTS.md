@@ -35,7 +35,7 @@
 
 1. `Server/Main` 只保留启动和进程入口逻辑：初始化各程序集后由 `Fantasy.Host.Run(args)` 启动框架。新增引用了框架的程序集时，要在 `Program.cs` 中补充它的初始化。
 2. Entity 数据与业务逻辑分离：Entity、Component 和共享模型放 `Server/Entity`，System、Handler、Helper 放 `Server/Hotfix`；不要把业务逻辑塞入生成文件或启动入口。
-3. Fantasy 异步代码使用 `FTask` 及其相关 API（命名空间 `Fantasy.Tasks`）；不要在服务端新增 `Task` 工作流替代 Fantasy 生命周期和调度机制。
+3. Fantasy 异步代码使用 `FTask` 及其相关 API（命名空间 `Fantasy.Tasks`）；不要在服务端新增 `Task` 工作流替代 Fantasy 生命周期和调度机制。例外：校验和装载玩法内容可以用 `Task.Run` 放到后台线程，传入的代码不得访问 Scene、实体和存档。
 4. Source Generator 生成的 `Server/Entity/Generate/**`、协议导出产物和配置导出产物不得手改；应修改协议、配置源或模板后重新生成。
 5. `Fantasy.jsonc` 的 machine、process、world、scene、端口和数据库关系必须与实际部署拓扑一致；修改前先核对 fantasy skill 的 `references/configuration.md` 以及当前源码调用点。Scene 的 `id` 和 `type` 被消息处理器和实体 Id 依赖，上线后不要改。
 6. 协议修改必须同时核对 Outer/Inner 归属、服务端 Handler、客户端输出目录和导出结果；不要只改单侧生成代码。协议文件的 `option (NetworkProtocol)`、处理器的 `[Message("X")]` 必须与 `Fantasy.jsonc` 里的 Scene `type` 完全一致。

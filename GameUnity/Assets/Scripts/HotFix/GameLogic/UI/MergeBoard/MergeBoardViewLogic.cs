@@ -2010,18 +2010,27 @@ namespace GameLogic
 
         private string StatusText() => m_session.Status switch
         {
-            EMergeSessionStatus.UpdateRequired => m_texts.Text(PatchTexts.UPDATE_RELOGIN),
+            EMergeSessionStatus.UpdateRequired => SwitchText(PatchTexts.UPDATE_RELOGIN),
+            EMergeSessionStatus.SwitchSettled => SwitchText(PatchTexts.SETTLED_AWAIT_BATCH),
             EMergeSessionStatus.HostUpgradeRequired => m_texts.Text(PatchTexts.UPGRADE_HOST),
             EMergeSessionStatus.VersionUnknown => m_texts.Text(PatchTexts.VERSION_UNKNOWN),
             EMergeSessionStatus.ReconnectRequired => m_texts.Text(PatchTexts.RECONNECT_KEPT, m_session.PendingCount),
             EMergeSessionStatus.OpenFailed => m_texts.Text(TEXT_OPEN_FAILED),
+            // 换规则期间断线不能接着玩：有积压时提示已保留，没有时只提示在重连。
+            EMergeSessionStatus.Disconnected or EMergeSessionStatus.RecoveryFailed when m_session.SwitchPaused && m_session.PendingCount > 0 =>
+                m_texts.Text(PatchTexts.RECONNECT_KEPT, m_session.PendingCount),
+            EMergeSessionStatus.Disconnected when m_session.SwitchPaused => m_texts.Text(TEXT_RECOVERY_FAILED, 0),
             EMergeSessionStatus.Disconnected => m_texts.Text(TEXT_DISCONNECTED, m_session.PendingCount),
             EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY, m_session.PendingCount),
             EMergeSessionStatus.Recovering => m_texts.Text(TEXT_RECOVERING),
             EMergeSessionStatus.RecoveryFailed => m_texts.Text(TEXT_RECOVERY_FAILED, m_session.PendingCount),
             EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => m_texts.Text(TEXT_OPENING),
+            _ when m_session.SwitchPaused => m_texts.Text(PatchTexts.SETTLE_WAITING),
             _ when m_syncDelayed => m_texts.Text(TEXT_AWAITING_RETRY, m_session.PendingCount),
             _ => m_session.Notice ?? m_notice
         };
+
+        private string SwitchText(int next) =>
+            string.Join("\n", Array.ConvertAll(PatchTexts.SwitchLines(m_session, next), text => m_texts.Text(text)));
     }
 }

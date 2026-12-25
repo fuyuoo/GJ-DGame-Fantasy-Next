@@ -1,5 +1,7 @@
 using DGame.SharedGameplay;
 using Fantasy;
+using GameplayContract;
+using GameProto;
 using Hotfix;
 using MemoryPack;
 using static MergeContractFixture;
@@ -10,8 +12,12 @@ using static MergeContractFixture;
 if (args is not [var dir])
     throw new ArgumentException("用法：MergeContract <契约目录>");
 
-MergeExecutionCases.Run();
+var play = MergePlayLoader.Load(MergePlayLoader.BundledRoot, ConfigSystem.DevelopmentConfigRoot);
+GameplayModuleCases.Run(play, Path.Combine(dir, "gameplay-module"));
+MergePlayCases.Run(play);
+GameplayRouteCases.Run(play, Path.Combine(dir, "gameplay-route"));
 MergeVersionCases.Run();
+MergeSettlementCases.Run(play);
 
 const long roleId = 9001;
 var sessionPeerId = new UInt128(0x1234, 0x5678);
@@ -42,7 +48,7 @@ Fields("Gate → Game 批次内网副本",
     ("Commands", commandInner.Commands.Select(c => (c.Sequence, c.LogicalTime, c.Kind, c.A, c.B, c.C)).SequenceEqual(Commands), true));
 Pass("Gate → Game 批次内网副本：分支与指令不串值");
 
-// 笔迹准入（#438）：Gate 已先拒，KCP 到不了 Game；这里把 Gate 转出的内网副本直接交给 Game 的批次准入。
+// 笔迹准入（#438）：Gate 原样转发，由 Game 按装载的玩法版本判定；这里把 Gate 转出的内网副本直接交给批次准入。
 foreach (var (inks, expected, check) in new (byte[]?[] Inks, MergePlayStatus Expected, string Check)[]
 {
     ([null, new byte[ScheduleInk.MaxBytes], []], MergePlayStatus.Success, "一条满额笔迹加普通指令放行"),
@@ -61,7 +67,7 @@ foreach (var (inks, expected, check) in new (byte[]?[] Inks, MergePlayStatus Exp
         operation.Ink = inks[index];
         inked.Commands.Add(operation);
     }
-    var status = G2Game_MergeRequestHandler.Admit(Trusted(MergeGate.ToInner(inked)));
+    var status = G2Game_MergeRequestHandler.Admit(play, Trusted(MergeGate.ToInner(inked)));
     Fields($"Game 批次准入：{check}", ("Status", status, expected));
 }
 Pass("Game 批次准入：一批两条笔迹或单条超过 MaxBytes 回 UnsupportedCommand，一条满额笔迹放行");

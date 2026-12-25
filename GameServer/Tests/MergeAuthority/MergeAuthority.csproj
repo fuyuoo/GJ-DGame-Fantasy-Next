@@ -10,6 +10,8 @@
   <ItemGroup>
     <PackageReference Include="Fantasy-Next.DotNet" Version="1.0.3" />
     <ProjectReference Include="../../../GameShared/GameShared.csproj" />
+    <!-- 同进程切换验收（SwitchCheck）在这里打包候选。 -->
+    <ProjectReference Include="../../Server/GameplayCandidate/GameplayCandidate.csproj" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterEnum.cs" Link="Protocol/OuterEnum.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterMessage.cs" Link="Protocol/OuterMessage.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterOpcode.cs" Link="Protocol/OuterOpcode.cs" />
@@ -24,7 +26,7 @@
     <Compile Include="../../Server/Entity/Generate/ConfigSystem.cs" Link="Config/ConfigSystem.cs" />
     <Compile Include="../../Server/Entity/Generate/Partial/ServerTable.cs" Link="Config/ServerTable.cs" />
     <Compile Include="../../Server/Entity/Luban/*.cs" Link="Config/Runtime/%(Filename)%(Extension)" />
-    <Compile Include="../../Server/Hotfix/Scene/Game/Merge/MergeRuleTables.cs" Link="Config/MergeRuleTables.cs" />
+    <Compile Include="../../Server/Gameplay/MergeRuleTables.cs" Link="Config/MergeRuleTables.cs" />
     <Compile Include="../../Server/Hotfix/Scene/Shared/Helper/DeploymentCheck.cs" Link="Config/DeploymentCheck.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Config/MergeRuleRows.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/AuthEntry.cs" Link="Config/AuthEntry.cs" />

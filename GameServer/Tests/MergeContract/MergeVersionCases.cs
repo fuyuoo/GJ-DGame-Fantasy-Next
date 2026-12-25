@@ -58,14 +58,14 @@ static class MergeVersionCases
         Pass($"绑定与请求 {rows.Length} 种组合：处置、目标字段和客户端裁决逐行一致");
     }
 
-    // 协议里的每种处置客户端读成什么；SettleOldBranch 与 Reconnect 本版服务端还不发（B3）。
+    // 协议里的每种处置客户端读成什么。
     private static void ActionsToVerdicts()
     {
         var verdicts = new Dictionary<MergeVersionAction, Verdict>
         {
             [MergeVersionAction.Unknown] = Verdict.Unknown,
             [MergeVersionAction.Continue] = Verdict.Continue,
-            [MergeVersionAction.SettleOldBranch] = Verdict.Reconnect,
+            [MergeVersionAction.SettleOldBranch] = Verdict.Settle,
             [MergeVersionAction.UpdateRelogin] = Verdict.UpdateRelogin,
             [MergeVersionAction.UpgradeHost] = Verdict.UpgradeHost,
             [MergeVersionAction.Reconnect] = Verdict.Reconnect
@@ -87,17 +87,17 @@ static class MergeVersionCases
     private static void BindingFormat()
     {
         Fields("绑定格式：全部合法", ("Problems", Bind((MergeVersionPolicy.GenerationVariable, "3"),
-            (MergeVersionPolicy.MinHostVariable, "1.2.0"), (MergeVersionPolicy.SwitchDrillVariable, "5")).Problems.Count, 0));
+            (MergeVersionPolicy.MinHostVariable, "1.2.0")).Problems.Count, 0));
         foreach (var (name, value) in new[]
         {
             (MergeVersionPolicy.GenerationVariable, "0"), (MergeVersionPolicy.GenerationVariable, ""),
-            (MergeVersionPolicy.SwitchDrillVariable, "-1"), (MergeVersionPolicy.MinHostVariable, "latest")
+            (MergeVersionPolicy.GenerationVariable, "-1"), (MergeVersionPolicy.MinHostVariable, "latest")
         })
         {
             var problems = Bind((name, value)).Problems;
             Fields($"绑定格式：{name}={value}", ("Problems", problems.Count, 1), ("报出变量名", problems[0].Contains(name), true));
         }
-        Pass("代次、演练代次和最低宿主格式不对时各报出变量名，全部合法时没有问题");
+        Pass("代次和最低宿主格式不对时各报出变量名，全部合法时没有问题");
     }
 
     private static MergeVersionPolicy.Binding Bind(params (string Name, string Value)[] variables)

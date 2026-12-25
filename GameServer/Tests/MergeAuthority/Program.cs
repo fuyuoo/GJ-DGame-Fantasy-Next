@@ -7,8 +7,8 @@ using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameLogic;
+using Gameplay;
 using GameProto;
-using Hotfix;
 using static MergeConfirmation;
 using static MergeRpc;
 
@@ -19,6 +19,11 @@ if (args is ["--invite-config", var inviteRoot])
 if (args is ["--invite", .. var invite] && invite.Length == 6)
 {
     Client.Run(async () => await InviteCheck.Run(invite));
+    return;
+}
+if (args is ["--prepare-unity-switch"])
+{
+    GameplayOperator.PrepareUnity();
     return;
 }
 // 版本协商契约的客户端两端：先编码请求交给 MergeContract，再解码它写回的响应（见 MergeContractFixture）。
@@ -32,8 +37,8 @@ if (args is ["--contract-decode", var decodeDir])
     MergeContractClient.Decode(decodeDir);
     return;
 }
-if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
-    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
+if (args.Length != 5 || args[4] is not ("exercise" or "reload" or "switch" or "switched" or "settle" or "settled" or "release"))
+    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload|switch|switched|settle|settled|release>");
 bool exercise = args[4] == "exercise";
 // 版本协商（spec #291）：同一 PlayVersion 的两个兼容发布号，A 是平常开局报告的，B 验证发布号不同照常续玩。
 const string ReleaseA = "kcp-release-a";
@@ -54,7 +59,7 @@ var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
 // 版本取自 Headless 基线：它和服务端读同一份 bin 产物。
 var version = Headless([]).Version.PlayVersion;
-var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.ResolveConfigRoot())));
+var rules = MergeRuleTables.Load(ConfigSystem.ResolveConfigRoot());
 
 Client.Run(async () =>
 {
@@ -83,6 +88,31 @@ Client.Run(async () =>
     var delivered = account.ServerInfoList.Select(server => (server.ServerID, server.Address, server.Port)).ToList();
     Require(delivered.SequenceEqual(zones), $"认证响应下发 {configRoot} 的区服与 Gate 入口（{string.Join(",", delivered)}）");
     await LoginGate(gate, account);
+
+    // 同进程切换（#305）：两个角色同时在线；重启之后用同两个账号核对。
+    if (args[4] is "switch" or "switched")
+    {
+        bool switching = args[4] == "switch";
+        var (gateA, roleA) = await NewAccount("_x", "切换甲", switching);
+        var (gateB, roleB) = await NewAccount("_y", "切换乙", switching);
+        await (switching ? SwitchCheck.Online(gateA, roleA, gateB, roleB, version, rules) : SwitchCheck.Restarted(gateA, roleA, gateB, roleB, version, rules));
+        return;
+    }
+
+    // 规则切换的结清（#306）：一批里各种处境的角色；中途重启之后接着结清。
+    if (args[4] is "settle" or "settled")
+    {
+        var check = new SettleCheck(args[4], version, rules, (suffix, register) => NewAccount(suffix, "结清" + suffix, register));
+        await (args[4] == "settle" ? check.Online() : check.Restarted());
+        return;
+    }
+
+    // 规则切换的放行、撤回和中断恢复（#308）：验收程序自己杀掉并重启权威 Game。
+    if (args[4] == "release")
+    {
+        await new ReleaseCheck(version, rules, (suffix, register) => NewAccount(suffix, "放行" + suffix, register)).Run();
+        return;
+    }
 
     if (!exercise)
     {
@@ -113,7 +143,6 @@ Client.Run(async () =>
             "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
         last = await GmRejected(gate, reloaded, saved, last);
         await ReceiptWindow(gate, reloaded, saved, last);
-        await SwitchDrill(gate, account);
         return;
     }
 
@@ -191,8 +220,7 @@ Client.Run(async () =>
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
-    // 笔迹放错指令、截断、单条超过 MaxBytes，以及一批两条笔迹（#438，每批至多一条）：Gate 回 UnsupportedCommand，存档不变。
-    // Game 的同一准入由 MergeContract 直接核对（Gate 先拒，KCP 到不了 Game）。
+    // 笔迹放错指令、截断、单条超过 MaxBytes，以及一批两条笔迹（#438，每批至多一条）：Gate 转给 Game，按玩法版本回 UnsupportedCommand，存档不变。
     foreach (var (batch, check) in new[]
     {
         (new[] { (MergeCommandType.Sell, ScheduleInk.Flower.Copy()) }, "错误位置"),
@@ -215,7 +243,7 @@ Client.Run(async () =>
         }
         using var rejected = await SubmitRaw(gate, version, branch, malformed);
         Require(rejected.Status == MergePlayStatus.UnsupportedCommand && rejected.Snapshot == null &&
-            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, $"签名载荷-{check}：Gate 回 UnsupportedCommand，不确认序号");
+            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, $"签名载荷-{check}：回 UnsupportedCommand，不确认序号");
         using var unchanged = await Open(gate, version);
         Require(unchanged.Status == MergePlayStatus.Success && unchanged.Branch == branch &&
             StateMatches(unchanged.Snapshot, replay.Initial, 0), $"签名载荷-{check}：确认序号仍为 0，存档状态与摘要同开局");
@@ -380,7 +408,8 @@ Client.Run(async () =>
         ("_r", "窗口重发", SaveCheck.Resend),
         ("_i", "批次中断", SaveCheck.Interrupted),
         ("_f", "写档失败", SaveCheck.WriteRejected),
-        ("_u", "已写入但报错", SaveCheck.WriteUnsure)
+        ("_u", "已写入但报错", SaveCheck.WriteUnsure),
+        ("_d", "坏档", SaveCheck.Damaged)
     })
     {
         var (saveGate, saveRole) = await NewAccount(suffix, scene);
@@ -388,14 +417,17 @@ Client.Run(async () =>
     }
 });
 
-// 另注册一个账号并进入 Gate，返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
-async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene)
+// 另用一个账号进入 Gate（默认先注册），返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
+async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene, bool register = true)
 {
     var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
-    using (var registered = await authentication.Call(Register(userName + suffix, password)))
+    if (register)
+    {
+        using var registered = await authentication.Call(Register(userName + suffix, password));
         Require(registered is A2C_RegisterResponse { ErrorCode: 0 }, $"{scene}-另注册新账号");
+    }
     using var loginResponse = await authentication.Call(Login(userName + suffix, password));
-    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-新账号认证");
+    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-账号认证");
     var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
     return (gate, await LoginGate(gate, (A2C_LoginResponse)loginResponse!));
 }
@@ -866,83 +898,6 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
         $"回执-截断后重启仍可恢复：握手换支，快照为最后确认的状态与序号 {confirmed}");
 }
 
-// 切换通知与结清回执（B2 隔离往返，部署绑定 DGAME_MERGE_SWITCH_DRILL）：每次开局成功 Game 经 Gate 推一条同版通知，
-// 客户端用同一份 MergeSwitchTracker 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。
-// 回执只得到 NotYet：本版服务端没有结清能力，客户端声明的确认点和“无旧队列”不被采信。
-async FTask SwitchDrill(Session gate, A2C_LoginResponse account)
-{
-    long drill = long.Parse(Environment.GetEnvironmentVariable("DGAME_MERGE_SWITCH_DRILL")!);
-    var tracker = new MergeSwitchTracker();
-    // 先等之前开局的通知都到齐再清空，之后按会话取第几条。
-    await Task.Delay(500);
-    SwitchNotifyHandler.Received.Clear();
-    using var before = await Open(gate, version);
-    var first = await NextNotify(gate, 1);
-    Require(first.Session == gate && first.Generation == drill && first.Disposition == MergeSettleDisposition.NotYet &&
-        first.Branch == before.Branch && first.Confirmed == before.Snapshot.ConfirmedSequence &&
-        first.Digest == before.Snapshot.Digest && !first.CanSettle && first.Action == MergeVersionAction.Continue &&
-        first.PlayVersion == version && tracker.Accept(first.Generation, 0),
-        "切换-首次连接：开局后经 Gate 收到一条同版通知（代次、分支、确认点与摘要取服务器记录，不支持结清，裁决 NotYet），消费一次");
-    using (var again = await Open(gate, version))
-    {
-        var repeated = await NextNotify(gate, 2);
-        Require(again.Branch == before.Branch && repeated.Generation == drill && !tracker.Accept(repeated.Generation, 0),
-            "切换-同一连接再次开局收到的同代次通知不再消费");
-    }
-
-    using (var receipt = await Settle(gate, before.Branch, before.Snapshot.ConfirmedSequence + 1000))
-        Require(receipt.Disposition == MergeSettleDisposition.NotYet && receipt.State is { } state &&
-            state.Branch == before.Branch && state.ConfirmedSequence == before.Snapshot.ConfirmedSequence &&
-            state.ConfirmedDigest == before.Snapshot.Digest && !state.CanSettle && state.Target?.Generation == drill,
-            "切换-回执：客户端声明的确认点与“无旧队列”不被采信，服务器按存档答 NotYet，没有伪造结清");
-
-    var reconnected = await Session.Connect(args[1], NetworkProtocolType.KCP);
-    await LoginGate(reconnected, account);
-    using var resumed = await Open(reconnected, version, before.Branch);
-    var third = await NextNotify(reconnected, 1);
-    Require(resumed.Status == MergePlayStatus.Success && resumed.Branch != before.Branch && third.Session == reconnected &&
-        third.Branch == resumed.Branch && tracker.Accept(third.Generation, 1),
-        "切换-重连：新连接恢复换支后收到同代次通知，再消费一次");
-    using (var receipt = await Settle(reconnected, resumed.Branch, resumed.Snapshot.ConfirmedSequence))
-        Require(receipt.Disposition == MergeSettleDisposition.NotYet && receipt.State?.Branch == resumed.Branch,
-            "切换-重连后的回执仍只得到 NotYet");
-    Require(!tracker.Accept(drill - 1, 1) && !tracker.Accept(drill, 1) && tracker.Generation == drill,
-        "切换-迟到的低代次与同连接重复通知都不消费，已消费代次不回退");
-}
-
-// 某个会话收到的第 count 条切换通知，最多等 10 秒。
-static async FTask<SwitchNotice> NextNotify(Session session, int count)
-{
-    for (int waited = 0; ; waited += 50)
-    {
-        var received = SwitchNotifyHandler.Received.Where(item => item.Session == session).ToList();
-        if (received.Count >= count)
-            return received[count - 1];
-        if (waited > 10000)
-            throw new InvalidOperationException($"10 秒内该会话没有收到第 {count} 条切换通知");
-        await Task.Delay(50);
-    }
-}
-
-static async FTask<G2C_MergeSettleResponse> Settle(Session gate, string branch, long declaredConfirmed)
-{
-    var request = C2G_MergeSettleRequest.Create();
-    var state = CSMergeSwitchState.Create();
-    state.Branch = branch;
-    state.LoadedReleaseId = ReleaseA;
-    state.ReleaseId = ReleaseA;
-    state.HasPendingQueue = false;
-    state.ConfirmedSequence = declaredConfirmed;
-    state.PendingUpperSequence = declaredConfirmed;
-    request.State = state;
-    var response = (G2C_MergeSettleResponse)await gate.Call(request);
-    if (response.ErrorCode == 0)
-        return response;
-    var code = response.ErrorCode;
-    response.Dispose();
-    throw new InvalidOperationException($"结清回执 RPC 返回 {code}");
-}
-
 static bool TargetIs(CSMergeVersionTarget? target, MergeVersionAction action, string playVersion)
     => target != null && target.Action == action && target.PlayVersion == playVersion;
 
@@ -1000,18 +955,20 @@ static void Require(bool condition, string check)
 
 /// <summary>收到的一条切换通知：消息在处理器返回后回收，先拷出要核对的字段。</summary>
 public sealed record SwitchNotice(Session Session, long Generation, MergeSettleDisposition Disposition, string Branch, long Confirmed,
-    string Digest, bool CanSettle, MergeVersionAction Action, string PlayVersion);
+    string Digest, bool CanSettle, MergeVersionAction Action, string PlayVersion, string TargetRelease, bool Pending, long Upper);
 
 [Message]
 public sealed class SwitchNotifyHandler : Message<G2C_MergeSwitchNotify>
 {
-    public static readonly List<SwitchNotice> Received = new();
+    // 处理器在各会话所属的框架线程上执行，几个角色同时收到通知时会并发写入。
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<SwitchNotice> Received = new();
 
     protected override async FTask Run(Session session, G2C_MergeSwitchNotify message)
     {
         var state = message.State;
-        Received.Add(new SwitchNotice(session, state.Target.Generation, message.Disposition, state.Branch, state.ConfirmedSequence,
-            state.ConfirmedDigest, state.CanSettle, state.Target.Action, state.PlayVersion));
+        Received.Enqueue(new SwitchNotice(session, state.Target.Generation, message.Disposition, state.Branch, state.ConfirmedSequence,
+            state.ConfirmedDigest, state.CanSettle, state.Target.Action, state.PlayVersion, state.Target.ReleaseId, state.HasPendingQueue,
+            state.PendingUpperSequence));
         await FTask.CompletedTask;
     }
 }

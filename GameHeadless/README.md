@@ -43,6 +43,45 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 
 `--replay` 使用报告里的开局存档和带序号、逻辑时间的指令重新执行，并比较版本、逐条结果、完整状态、事件和场景指标；脚本试玩同样按记录的指令重新执行，比较逐条结果、事件、摘要和每日指标。通过退出码为 `0`，首条差异退出码为 `1`，参数或报告无法读取时退出码为 `2`。
 
+## 候选快测
+
+上面的命令只测本工程编译的默认产物。服务端玩法候选用下面两条，从候选目录装载实际 DLL 和表，经服务端同一个契约（`GameplayContract`）执行；规则与协议以候选为准，任何文件都不会从本工程补：
+
+```powershell
+dotnet run --project GameHeadless --no-build -- --candidate <候选目录> --report <报告文件>
+dotnet run --project GameHeadless --no-build -- --candidate <同候选目录> --replay <同报告文件>
+```
+
+候选由 `Tools/BuildTools/Build-GameplayCandidate.ps1` 打包：不可变目录，含 `gameplay/`（模块）、`config/`（服务端 Binary）和签名清单 `candidate.json`（字段见 `CandidateManifest.cs`，与客户端补丁清单同名同义）。清单沿用补丁的签名信封和密钥，接收方用 `Tools/BuildTools/Patch/patch-signing.public.xml` 验签；候选只走运维本机目录，不经补丁源。
+
+快测先把候选（和基线）全部校验完再装载，然后执行预设场景 `merge-once`：连续执行一次、逐条存档恢复再执行一次，两次必须相同，并要求覆盖合成成功与拒绝、发射、交付与重复交付、领取与重复领取。报告记录候选身份、实际装载的 DLL 摘要与 MVID、规则与配置摘要、输入指纹和逐条结果；重放时逐项核对，只有通过才写报告。它是独立进程，只读候选目录、只写报告，不碰运行中的服务和活动版本。
+
+| 可选参数 | 作用 |
+|---|---|
+| `--baseline <当前版本的候选目录>` | 两版执行同一输入并做双向恢复：候选读回当前版本每一步存档，从中途接手执行；当前版本读回候选的每一步新进度，再继续执行一条。跨版比较存档字节（完整业务状态），不比摘要。用它写的报告重放时也要给同一基线 |
+| `--client-release <release.json>` | 与 B2 客户端签名清单核对渠道、环境、PlayVersion、Outer 协议和最低宿主 |
+| `--known-generation <n>` | 已知最高代次，更低的候选按过期拒绝 |
+| `--channel`、`--environment`、`--public-key` | 接收方的渠道、环境和验签公钥 |
+
+| 退出码 | 含义（`CandidateFailure`） |
+|---|---|
+| 0 | 通过 |
+| 1 | 结果与报告不同，或固定场景没有覆盖到要求的结果 |
+| 2 | 用法错误，或文件读写不了 |
+| 10 Content | 缺文件、多文件、长度或摘要不符、清单字段不合法 |
+| 11 Source | 验签失败、不是服务端候选、错渠道或环境 |
+| 12 Stale | 代次低于已知最高代次 |
+| 13 Host | 服务端宿主契约、二合协议或客户端宿主不符 |
+| 14 Dependency | 缺依赖、依赖版本或程序集不对 |
+| 15 Load | 装载或装配异常，含坏表 |
+| 16 Version | 实际执行的 PlayVersion、执行诊断或 DLL 与清单不符，或与客户端规则不同 |
+| 17 Restore | 候选不能恢复当前存档，或当前版本不能恢复候选的新进度 |
+| 18 Report | 报告不属于这份候选或基线，或报告里的输入被改 |
+
+打包脚本用同一组退出码，失败时不留候选目录。准入、回放和三类样本（兼容修复、规则变更、不能恢复）的用例是 `dotnet run --project GameServer/Tests/GameplayCandidateCheck`，约 50 秒，不需要数据库；同 PlayVersion、实现可辨认的模块用 `dotnet build GameServer/Server/Gameplay -p:GameplayTestVariant=true` 得到。它还把同一批输入写给 Unity 同源回放用例 `GameplayCandidateReplayTests`（EditMode，按类名运行，对照用例应有 `base`、`fix`、`rules` 三条；没有这批输入时不生成，只剩不涉及候选的 `FormalTablesReplayTheSame`）。Editor 域重载后才会重新列出用例，写好输入后先重编译再运行。
+
+## 共享核心接口
+
 规则位于 Unity 自动加载的内嵌包 `GameUnity/Packages/com.dgame.shared-gameplay`。Headless 通过 `GameShared/GameShared.csproj` 编译同一批源文件。宿主用 `MergeGame.Create`（按表开局）或 `MergeGame.Restore`（读存档）得到玩法实例，通过 `MergeGame.Submit(指令, 序号, 逻辑时间, allowGm)` 执行（`allowGm` 默认 false，GM 指令被拒绝为 `GmNotAllowed`；Headless 回放、GM 离线棋盘和开发环境的服务器传 true）并从返回的 `MergeOutcome` 取拒绝原因和事件，通过 `MergeGame.State`（`IMergeQuery`）查询，通过 `MergeGame.Project(逻辑时间)` 取结算到某一时间的只读结果。释放气泡和跳过充能的钻石价用 `MergeGame.BubbleReleasePrice`、`MergeGame.SkipChargePrice` 查询（不可释放、不可跳过时为 -1，跳过充能同样经格子准入），背包扩下一格的钻石价用 `MergeGame.BackpackExpandPrice` 查询，体力商品的当前价、是否免费和划线原价用 `MergeGame.StaminaOffer`（须传结算到当前时间的状态，即 `MergeGame.Project`），业务日序号用 `MergeGame.BusinessDay`，下一个业务日起点（阶梯回第一档的时刻）用 `MergeGame.NextBusinessDayStart`。货架是否已解锁用 `MergeGame.IsShelfUnlocked`，是否过期（需要商城结算 `MergeCommand.SettleShop()`）用 `MergeGame.IsShelfExpired`（同样传 `MergeGame.Project` 的结果），刷新点序号与下一个刷新点用 `MergeGame.ShelfRefreshPoint`、`MergeGame.NextShelfRefreshTime`，6 格内容取 `IMergeQuery.ShelfPieces`、`ShelfRemaining`、`ShelfFirstDiscounts`，每格当前价与是否打折用 `MergeGame.ShelfSlotPrice`，付费刷新当前价用 `MergeGame.ShelfRefreshPrice`，某棋子是否在售（下标最小的一格、当前价、货架版本）用 `MergeGame.TryFindShelfSale`，买和付费刷新提交 `MergeCommand.BuyShelfPiece(货架版本, 格下标)`、`MergeCommand.RefreshShelf(货架版本)`，棋子的低一级用 `MergeRules.LowerLevelOf`。当天的订单序列取 `MergeRules.Days[经营日 - 1].OrderIds`，各单是否完成和日奖励能否领取取 `IMergeQuery.OrderDone`、`DayRewardReady`，订单每个需求项已有多少棋子、够不够交付整单用 `MergeGame.OrderProgress` 查询。哪些订单在场用 `MergeOrders.Active`（当天订单序列的下标），一张单当前要什么用 `MergeOrders.Needs`（可变需求已换成定下的棋子，不直接读订单表），交付金币用 `MergeOrders.Gold`，留给在场订单的格子、背包下标和缺件用 `MergeOrders.Reserve`（可以另给一份虚拟棋盘和取格子的先后）。造型机用下去的范围、涉及的格子、产物和总价值，以及会不会被拒绝，用 `MergeTools.PlanStyler` 预览；磁铁的效果种类、逐轮配对和磁力龙卷的卷入、产物用 `MergeTools.PlanMagnet` 预览；蝴蝶用 `MergeTools.PlanButterfly` 预览（补上的各件在 `Fills`，蝶加磁铁的合成在 `Rounds`，蝶加造型机的范围和卷入在 `Wind`）；指令执行都用同一份结果。应援进度取 `IMergeQuery.AssistStars`、`AssistBoxes`、`AssistBoxesToday`，是否解锁、当前目标、交单会不会加星、今天是否到上限用 `MergeAssist.IsUnlocked`、`Target`、`EarnsStar`、`IsDayLimitReached`，能不能领和不能领的原因用 `MergeAssist.CheckClaim`（与领取指令 `MergeCommand.ClaimAssistBox()` 同一套判定）。一格的棋子现在能做什么用格子准入查询 `MergeCellAccess.CanActivate`、`CanDispose`、`CanDrag`、`CanMerge`（源格拖到目标格会合成）、`CanSubmitOrder`，指令处理器的准入走同一段判定；有没有可补位的自动发射器用 `MergeCellAccess.CanAutoEmit(规则, MergeGame.Project(当前逻辑时间))` 查询，为真 ⇔ 同一状态提交自动补位（`MergeCommand.AutoEmit()`）被接受，否则拒绝 `NothingToEmit`；某种格子状态的单个开关用 `MergeCellAccess.Allows(规则, 格子状态, CellAction)` 查询（读格子状态表）。新棋子只落空格，落点判定是核心内部实现。纯生产选步和局面查找（`FirstMerge`、`FirstManualEmitter`）在 `ProductionStepPicker.cs`，与 PlayMode 用例共用。指令执行前的时间结算入口是 `MergeGame.Settle`，随机流用 `MergeRandom.ForCommand(种子, 序号)` 派生。
 
 ## 策划版规则对照

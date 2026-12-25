@@ -387,7 +387,9 @@ public sealed partial class OfflineMergeBoardTests
         public bool CanRetry => false;
         public int PendingCount => 0;
         public bool SyncDelayed => false;
+        public bool SwitchPaused => false;
         public bool? NeedsReplay => null;
+        public bool DroppedPending => false;
         public MergeSavedProgress? SavedProgress => null;
         public string Notice => null;
         public void Retry() => throw new InvalidOperationException();

@@ -8,14 +8,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!-- 二合玩法经 GameplayContract 装载，不引用 Gameplay 与 GameShared。 -->
   <ItemGroup>
     <ProjectReference Include="..\Entity\Entity.csproj" />
-    <ProjectReference Include="..\..\..\GameShared\GameShared.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- 与客户端编译同一份行级转换（一行 Luban → 一行规则）。 -->
-    <Compile Include="..\..\..\GameUnity\Assets\Scripts\HotFix\GameLogic\Module\MergeBoard\MergeRuleRows.cs" Link="Scene\Game\Merge\MergeRuleRows.cs" />
   </ItemGroup>
 
 </Project>

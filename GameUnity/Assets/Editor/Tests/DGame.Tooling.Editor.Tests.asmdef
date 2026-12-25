@@ -1,6 +1,6 @@
 {
     "name": "DGame.Tooling.Editor.Tests",
-    "references": ["YooAsset", "YooAsset.Editor", "YooAsset.RuntimeExtension", "YooAsset.Test.Editor", "DGame.Runtime", "DGame.AOT", "DGame.Editor", "GameProto", "GameLogic", "DGame.SharedGameplay","Fantasy-Next.Unity", "HybridCLR.Editor", "Obfuz.Editor", "UniTask", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["YooAsset", "YooAsset.Editor", "YooAsset.RuntimeExtension", "YooAsset.Test.Editor", "DGame.Runtime", "DGame.AOT", "DGame.Editor", "GameProto", "GameLogic", "DGame.SharedGameplay", "Fantasy-Next.Unity", "HybridCLR.Editor", "Obfuz.Editor", "UniTask", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll", "dnlib.dll", "Newtonsoft.Json.dll"],

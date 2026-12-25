@@ -1,7 +1,7 @@
 using DGame.SharedGameplay;
 using GameLogic;
+using Gameplay;
 using GameProto;
-using Hotfix;
 using Luban;
 
 /// <summary>用例共用的开局时间与正式规则。</summary>
@@ -134,7 +134,9 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     public bool CanRetry { get; set; }
     public int PendingCount { get; set; }
     public bool SyncDelayed { get; set; }
+    public bool SwitchPaused { get; set; }
     public bool? NeedsReplay { get; set; }
+    public bool DroppedPending { get; set; }
     public MergeSavedProgress? SavedProgress { get; set; }
     public string Notice { get; set; }
 

@@ -5,6 +5,7 @@ using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameLogic;
+using Gameplay;
 using GameProto;
 using Hotfix;
 using MongoDB.Bson;
@@ -38,8 +39,8 @@ static class InviteCheck
         param.InviteOnly = true;
         File.WriteAllBytes(Path.Combine(target, "tbfuncparamconfig.bytes"),
             LubanRowWriter.One(param, FuncParamConfig.DeserializeFuncParamConfig));
-        var version = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(target))).PlayVersion;
-        var config = DeploymentCheck.CheckConfig(new DeploymentBinding(InviteEnvironment, target, version, null, false));
+        var version = MergeRuleTables.Load(target).PlayVersion;
+        var config = DeploymentCheck.CheckConfig(new DeploymentBinding(InviteEnvironment, target, version, null, false), _ => version);
         if (config.Problems.Count > 0 || !config.InviteOnly)
         {
             Console.Error.WriteLine("内测配置目录未就绪：" + string.Join("；", config.Problems));

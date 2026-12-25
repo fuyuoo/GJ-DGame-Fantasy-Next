@@ -13,7 +13,7 @@ namespace DGame.SharedGameplay
     {
         public const int Width = 400, Height = 260, MaxStrokes = 32, MaxPoints = 1024;
         public const int MaxBytes = 3 + 3 * MaxStrokes + 4 * MaxPoints;
-        /// <summary>一批指令里至多几条带笔迹：客户端取批时遇到下一条就截断，Gate 与 Game 按 <see cref="FitsBatch"/> 校验。</summary>
+        /// <summary>一批指令里至多几条带笔迹：客户端取批时遇到下一条就截断，Game 按 <see cref="FitsBatch"/> 校验。</summary>
         public const int MaxPerBatch = 1;
         public static readonly ScheduleInk Flower = new ScheduleInk(new byte[] { 1, 1 });
         readonly byte[] bytes;

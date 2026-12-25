@@ -19,7 +19,9 @@ namespace GameLogic
         /// <summary>服务器目标缺失或不完整：暂停，可重试，不猜目标。</summary>
         VersionUnknown,
         /// <summary>版本处置要求停下时仍有待确认操作：保留账本，提示重连后再协商。</summary>
-        ReconnectRequired
+        ReconnectRequired,
+        /// <summary>规则切换中本人的旧分支已关闭，等整批放行或取消。</summary>
+        SwitchSettled
     }
 
     /// <summary>登录时核对上次没同步完的操作的结果。</summary>
@@ -65,8 +67,12 @@ namespace GameLogic
         int PendingCount { get; }
         /// <summary>连接正常，但有操作等确认超过了配置的时长；随时间变化，不发事件。</summary>
         bool SyncDelayed { get; }
-        /// <summary>最近一次恢复是否丢掉了未确认的操作，需要玩家重做；恢复后不需要提示的会话为空。</summary>
+        /// <summary>服务器正在换规则：不接受新操作，已有操作照常同步；结清后一直保持到取消或更新后重新登录。</summary>
+        bool SwitchPaused { get; }
+        /// <summary>最近一次恢复或规则切换的结清是否丢掉了未确认的操作，需要玩家重做；恢复后不需要提示的会话为空。</summary>
         bool? NeedsReplay { get; }
+        /// <summary><see cref="NeedsReplay"/> 为真时，本机是否确实丢弃了操作；为假是服务器按权威恢复结清、本机没有积压，说不准有没有丢。</summary>
+        bool DroppedPending { get; }
         /// <summary>登录时核对上次没同步完的操作的结果，棋盘打开时提示；没有这样的操作时为空。</summary>
         MergeSavedProgress? SavedProgress { get; }
         /// <summary>会话自己要显示的一句提示（读档、保存、清空的结果）；没有时为空。</summary>

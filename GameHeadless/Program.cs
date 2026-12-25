@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DGame.SharedGameplay;
+using Gameplay;
 using GameProto;
-using Hotfix;
 using Luban;
 
 // 固定场景的开局逻辑时间（Unix 秒）。只是测试输入，不是玩法配置。
@@ -17,9 +17,13 @@ var json = new JsonSerializerOptions
     Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
 };
 
+// 候选快测执行候选目录里的实际产物，不走下面的默认产物回放。
+if (args.Contains("--candidate"))
+    return CandidateRun.Run(args, openingTime, json, SampleInput);
+
 if (args.Length != 0 && (args.Length != 2 || args[0] is not ("--replay" or "--from-state")))
 {
-    Console.Error.WriteLine("用法：dotnet run --project GameHeadless -- [--replay 报告.json | --from-state 存档Base64文件]");
+    Console.Error.WriteLine("用法：dotnet run --project GameHeadless -- [--replay 报告.json | --from-state 存档Base64文件 | --candidate 候选目录 ...]");
     return 2;
 }
 

@@ -955,11 +955,11 @@ public sealed partial class OnlineMergeBoardTests
             Assert.Ignore("需启动隔离的 Fantasy 和 MongoDB，再运行联机验收。");
 
         var ports = File.ReadAllLines(fixture);
-        Assert.That(ports.Length, Is.EqualTo(2));
+        Assert.That(ports.Length, Is.EqualTo(3));
         yield return LoadLogin();
         Assert.That(Exists("m_btnOpenLogin"), Is.True);
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
-        var online = new OnlineFixture(int.Parse(ports[0]), int.Parse(ports[1]), weakNet);
+        var online = new OnlineFixture(int.Parse(ports[0]), int.Parse(ports[1]), weakNet) { GameplayHome = ports[2] };
         try
         {
             yield return scenario(online);
@@ -2003,6 +2003,19 @@ public sealed partial class OnlineMergeBoardTests
         /// 数据库真的写不进时服务器同样什么都不存（#538 实测）。
         /// </summary>
         public bool SavesDown;
+        /// <summary>本机玩法目录，换规则的用例在这里交运维命令。</summary>
+        public string GameplayHome { get; set; }
+        /// <summary>最近一次进入 Gate 的角色。</summary>
+        public long Role { get; private set; }
+        /// <summary>发出的结清回执（改写前）。</summary>
+        public List<(MergeSwitchEntry Entry, string Branch, string Release, long Generation, bool Pending, long Confirmed, long Upper)> Receipts { get; } = new();
+        /// <summary>改写发出的结清回执和收到的答复。</summary>
+        public Action<C2G_MergeSettleRequest> TamperReceipt;
+        public Action<G2C_MergeSettleResponse> TamperRuling;
+        /// <summary>接下来几次结清回执的答复丢掉。</summary>
+        public int LoseRulings;
+        /// <summary>改写下一条指令批次的回包（任何结果），用过即清。</summary>
+        public Action<G2C_MergeCommandResponse> TamperReply;
         /// <summary>改写下一批发往服务器的指令，让真实服务器拒绝；<see cref="Batches"/> 记的是改写前的，用过即清。</summary>
         public Action<C2G_MergeCommandRequest> TamperCommands;
         private bool m_losing;
@@ -2267,6 +2280,33 @@ public sealed partial class OnlineMergeBoardTests
             ReplacementLoggedIn = response is G2C_LoginResponse { ErrorCode: 0 };
         }
 
+        /// <summary>规则切换中另一台设备用同一账号登录、开局并声明手里没有队列。不经过中转。</summary>
+        public async FTask SettleOnAnotherDevice(string token, int serverId, long generation, Action<MergeSettleDisposition> done)
+        {
+            await LoginFromAnotherSession(token, serverId);
+            var open = C2G_OpenMergeRequest.Create();
+            open.PlayVersion = BoardSession.Rules.PlayVersion;
+            open.ReleaseId = OnlineMergeBoardSession.LoadedReleaseId;
+            open.HostVersion = Application.version;
+            open.ProtocolVersion = MergeVersionCheck.ProtocolVersion;
+            using var opened = (G2C_OpenMergeResponse)await m_replacement.Call(open);
+            var settle = C2G_MergeSettleRequest.Create();
+            var state = settle.State = CSMergeSwitchState.Create();
+            state.Branch = opened.Branch;
+            state.PlayVersion = BoardSession.Rules.PlayVersion;
+            state.LoadedReleaseId = OnlineMergeBoardSession.LoadedReleaseId;
+            state.Target = CSMergeVersionTarget.Create();
+            state.Target.PlayVersion = opened.Target.PlayVersion;
+            state.Target.ReleaseId = opened.Target.ReleaseId;
+            state.Target.Generation = generation;
+            state.Entry = MergeSwitchEntry.ColdLogin;
+            state.ConfirmedSequence = state.PendingUpperSequence = opened.Snapshot.ConfirmedSequence;
+            state.ConfirmedDigest = opened.Snapshot.Digest;
+            using var settled = (G2C_MergeSettleResponse)await m_replacement.Call(settle);
+            m_replacement.Dispose();
+            done(settled.Disposition);
+        }
+
         /// <summary>另一台设备用同一账号登录并开局两次，服务器的分支换两代；可再走一步 <paramref name="command"/>，然后下线。不经过中转。</summary>
         public async FTask PlayOnAnotherDevice(MergeCommand? command)
         {
@@ -2383,6 +2423,17 @@ public sealed partial class OnlineMergeBoardTests
                 if (OverrideProtocol is int protocol)
                     open.ProtocolVersion = protocol;
             }
+            if (message is C2G_MergeSettleRequest { State: { } claim } settle)
+            {
+                Receipts.Add((claim.Entry, claim.Branch, claim.LoadedReleaseId, claim.Target.Generation, claim.HasPendingQueue,
+                    claim.ConfirmedSequence, claim.PendingUpperSequence));
+                TamperReceipt?.Invoke(settle);
+                if (LoseRulings > 0)
+                {
+                    LoseRulings--;
+                    DelayResponse(session, _ => { });
+                }
+            }
             if (message is C2G_MergeCommandRequest command)
             {
                 if (HoldFirstConfirmation && ++m_confirmations == 1)
@@ -2421,6 +2472,15 @@ public sealed partial class OnlineMergeBoardTests
                 revokedBatch.Status = MergePlayStatus.NotAuthenticated;
             if (Revoked && message is G2C_OpenMergeResponse revokedOpening)
                 revokedOpening.Status = MergePlayStatus.NotAuthenticated;
+            if (message is G2C_LoginResponse { ErrorCode: 0 } entered)
+                Role = (long)entered.PlayerData.RoleID;
+            if (message is G2C_MergeSettleResponse ruling)
+                TamperRuling?.Invoke(ruling);
+            if (message is G2C_MergeCommandResponse reply && TamperReply is { } change)
+            {
+                TamperReply = null;
+                change(reply);
+            }
             if (message is A2C_LoginResponse loginResponse)
             {
                 m_authenticated = loginResponse.ErrorCode == 0;

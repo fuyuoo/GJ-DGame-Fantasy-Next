@@ -2816,7 +2816,7 @@ public sealed partial class OfflineMergeBoardTests
         return top + Vector2.up * ScreenSize(Find("MergeCell0")).y * 1.5f;
     }
 
-    private static ScreenPointer PressCell(int cell, bool covered)
+    internal static ScreenPointer PressCell(int cell, bool covered)
     {
         var target = Find($"MergeCell{cell}");
         var center = CellCenter(cell);

@@ -396,7 +396,8 @@ $exercise = {
     $file = [IO.File]::Open($fixture, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     try {
         try {
-            $bytes = [Text.Encoding]::UTF8.GetBytes("$AuthPort`n$GatePort`n")
+            # 第三行是玩法目录，换规则的用例在那里交运维命令。
+            $bytes = [Text.Encoding]::UTF8.GetBytes("$AuthPort`n$GatePort`n$(Join-Path $RunDirectory 'gameplay')`n")
             $file.Write($bytes, 0, $bytes.Length)
         } finally { $file.Dispose() }
 

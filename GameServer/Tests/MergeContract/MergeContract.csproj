@@ -10,8 +10,13 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Server/Hotfix/Hotfix.csproj" />
+    <!-- 用例取指令类型、拒绝码和笔迹上限作输入与预期；被测玩法一律经 MergePlayLoader 装载，用的是模块目录里自己的那一份。 -->
+    <ProjectReference Include="../../../GameShared/GameShared.csproj" />
+    <Compile Include="../../Tools/InviteDeploy/LubanRowWriter.cs" Link="LubanRowWriter.cs" />
     <Compile Include="../MergeAuthority/MergeContractFixture.cs" Link="MergeContractFixture.cs" />
     <!-- 客户端版本裁决：与服务端处置配对核对（MergeVersionCases）。 -->
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeVersionCheck.cs" Link="MergeVersionCheck.cs" />
   </ItemGroup>
+  <!-- 与 Main 一样把玩法模块带进输出目录。 -->
+  <Import Project="../../Server/Gameplay/GameplayModule.targets" />
 </Project>
