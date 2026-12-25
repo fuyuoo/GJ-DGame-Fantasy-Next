@@ -104,15 +104,26 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 按日程窗口按钮的屏幕中心按下再抬起；按下点须命中它。刚激活的按钮在画布首帧重建前还没有可射线命中的绘制深度，先等一帧。
+    /// 日程窗口开着时再等到镜头接受点击；跳过不受这个限制，照旧马上按。
     /// </summary>
     internal static IEnumerator PressStar(string name)
     {
         yield return WaitFor(() => Exists(name), name);
         yield return null;
+        yield return WaitForStarTap(name);
         var node = Find(name);
         Assert.That(node.GetComponent<Button>().IsInteractable(), Is.True, $"{name} 可点");
         ScreenPointer.Press(ScreenCenter(node), node).Release();
         yield return null;
+    }
+
+    private static bool StarTaps() => GameModule.UIModule.GetWindow<StarScheduleUI>() is not StarScheduleUI window || window.CanTap();
+
+    // 只用来等时机。能点的时刻由 StarScheduleCampaignIgnoresEarlyTaps 验证。
+    private static IEnumerator WaitForStarTap(string name)
+    {
+        if (name != "m_btnStarSkip" && !StarTaps())
+            yield return WaitFor(StarTaps, $"{name}：镜头接受点击");
     }
 
     /// <summary>有截图目录时等动画演到可看的一帧再取图；不取图时不等真实时间。</summary>

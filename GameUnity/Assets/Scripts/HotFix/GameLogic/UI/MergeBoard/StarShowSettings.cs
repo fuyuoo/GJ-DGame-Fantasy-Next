@@ -51,6 +51,8 @@ namespace GameLogic
             public float ConfettiAt;
             [Tooltip("主按钮宽度（设计像素）和呼吸时放大的比例")]
             public float ButtonWidth, ButtonPulse;
+            [Tooltip("顺着演出进来以后，多少秒才能点；0 是立即能点")]
+            public float TapAt;
         }
 
         /// <summary>一天的转场。时刻从点下日程入口算起。</summary>
@@ -242,8 +244,6 @@ namespace GameLogic
             public Span FittingAway;
             [Tooltip("唇色从左往右抹开、闪星划过嘴唇、色球一胀和闪星一亮，从点下颜色算起")]
             public Span Wipe, Stroke, Beat;
-            [Tooltip("试香、取景画面显出来多久以后，才出现重新试色")]
-            public float BottleRetryAt, PhotoRetryAt;
             [Tooltip("喷洒后标题和按钮淡出，瓶身按下、弹回；按下的深度（设计像素）")]
             public Span BottleAway, Press, Release;
             public float PressDepth;

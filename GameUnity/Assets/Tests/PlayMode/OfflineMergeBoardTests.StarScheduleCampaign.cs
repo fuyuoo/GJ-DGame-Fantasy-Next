@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -287,6 +288,88 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.Photos.Last().Choice, Is.EqualTo(session.Rules.Schedules[4].Choices[1]), "照片记下新选的色号");
         yield return WaitForSettlement();
         Assert.That(SignedImage(), Is.EqualTo(preview), "成片就是取景时的样子");
+    }
+
+    /// <summary>
+    /// 顺着演出走进试色、试香、取景时，画面显出来以前点了没反应，到时刻才能点（策划版从镜头开始算 0.35、0.34、0.26 秒）；
+    /// 从点下去到下一个镜头能点以前不停地点，只推进一步；重新试色和中途重进，第一帧就能点。约 12 秒，受演出的真实时间限制。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleCampaignIgnoresEarlyTaps() => Run(EarlyTapSteps());
+
+    private static IEnumerator EarlyTapSteps()
+    {
+        yield return LoadLogin();
+        yield return OnStarBoard(null, session => FastForwardTo(session, 4, ForwardStop.AllOrders), EarlyTaps);
+    }
+
+    private static IEnumerator EarlyTaps(IMergeBoardSession session)
+    {
+        static void Tap(string name) => Find(name).GetComponent<Button>().onClick.Invoke();
+
+        // 换到有 shown 的镜头以后每帧都点 tap，直到 done；第一次有反应的时刻要对。
+        IEnumerator TapUntil(string shown, string tap, float expected, Func<bool> done, string what)
+        {
+            yield return WaitFor(() => Exists(shown), what);
+            float start = Time.unscaledTime;
+            Tap(tap);
+            Assert.That(done(), Is.False, $"{what}刚出现，点了没反应");
+            yield return WaitFor(() =>
+            {
+                if (!done()) Tap(tap);
+                return done();
+            }, $"{what}能点了", 2);
+            Assert.That(Time.unscaledTime - start, Is.EqualTo(expected).Within(.1f + Time.unscaledDeltaTime), $"{what}能点的时刻");
+        }
+
+        // 点下 tap 以后每帧接着点主按钮，直到 shown 的镜头出现后 seconds 秒，离能点还差一帧以上才点。
+        IEnumerator Hammer(string tap, string shown, float seconds)
+        {
+            yield return PressStar(tap);
+            var action = Find("m_btnStarAction").GetComponent<Button>();
+            float start = -1;
+            while (start < 0 || Time.unscaledTime + 2 * Time.unscaledDeltaTime - start < seconds)
+            {
+                action.onClick.Invoke();
+                yield return null;
+                if (start < 0 && Exists(shown)) start = Time.unscaledTime;
+            }
+        }
+
+        int photos = session.State.Photos.Count;
+        float Size(int i) => Find("m_textTone" + i).GetComponent<Text>().fontSize;
+        yield return WaitForIdle();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        yield return TapUntil("m_btnTone2", "m_btnTone2", .35f, () => Size(2) > Size(0), "试色");
+
+        yield return Hammer("m_btnStarAction", "m_btnPump", .34f);
+        Assert.That(Exists("m_btnPump"), Is.True, "停在试香，没有喷");
+        Tap("m_btnPump");
+        Assert.That((Exists("m_btnPump"), Exists("m_btnStarAlt")), Is.EqualTo((true, false)), "还没到时刻，喷头没反应，也没有重新试色");
+        yield return WaitFor(() => Exists("m_btnStarAlt"), "重新试色和能点的时刻一起出现", 1);
+
+        yield return Hammer("m_btnStarAction", "m_btnShutter", .26f);
+        Assert.That((Exists("m_btnShutter"), session.State.Photos.Count), Is.EqualTo((true, photos)), "停在取景，没有拍照");
+        Tap("m_btnShutter");
+        Assert.That(session.State.Photos.Count, Is.EqualTo(photos), "还没到时刻，快门没反应");
+
+        // 重新试色不用等，再走一遍量试香和取景能点的时刻。
+        yield return PressStar("m_btnStarAlt");
+        Assert.That(Exists("m_btnTone1"), Is.True, "回到试色");
+        Tap("m_btnTone1");
+        Assert.That(Size(1), Is.GreaterThan(Size(0)), "重新试色后立即能选色");
+        Tap("m_btnStarAction");
+        yield return TapUntil("m_btnPump", "m_btnPump", .34f, () => !Exists("m_btnPump"), "试香");
+        yield return WaitFor(() => Exists("m_btnShutter"), "取景");
+        yield return ReenterSchedule("取景时");
+        yield return WaitFor(() => Exists("m_btnShutter"), "重进回到取景");
+        Tap("m_btnStarAlt");
+        Assert.That(Exists("m_btnTone1"), Is.True, "重进后立即能点");
+        Tap("m_btnStarAction");
+        yield return PressStar("m_btnPump");
+        yield return TapUntil("m_btnShutter", "m_btnShutter", .26f, () => session.State.Photos.Count > photos, "取景");
+        Assert.That(session.State.Photos.Count, Is.EqualTo(photos + 1), "只拍一张");
     }
 
     /// <summary>

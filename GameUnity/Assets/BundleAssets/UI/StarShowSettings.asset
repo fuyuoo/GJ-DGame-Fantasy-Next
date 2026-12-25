@@ -573,6 +573,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   m_shots:
   - Template: 1
     Stage: 1
@@ -597,6 +598,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 1
     Stage: 3
     In:
@@ -620,6 +622,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 723
     ButtonPulse: 0.019
+    TapAt: 0
   - Template: 1
     Stage: 4
     In:
@@ -643,6 +646,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 723
     ButtonPulse: 0.019
+    TapAt: 0
   - Template: 1
     Stage: 6
     In:
@@ -666,6 +670,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 1
     Stage: 7
     In:
@@ -689,6 +694,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 1
     Stage: 8
     In:
@@ -712,6 +718,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 1
     Stage: 9
     In:
@@ -735,6 +742,7 @@ MonoBehaviour:
     ConfettiAt: -0.12
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 1
     Stage: 10
     In:
@@ -758,6 +766,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 661
     ButtonPulse: 0.016
+    TapAt: 0
   - Template: 1
     Stage: 11
     In:
@@ -781,6 +790,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 701
     ButtonPulse: 0.014
+    TapAt: 0
   - Template: 2
     Stage: 21
     In:
@@ -804,6 +814,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 2
     Stage: 22
     In:
@@ -827,6 +838,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 2
     Stage: 23
     In:
@@ -850,6 +862,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 2
     Stage: 24
     In:
@@ -873,6 +886,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 706
     ButtonPulse: 0.017
+    TapAt: 0
   - Template: 2
     Stage: 25
     In:
@@ -896,6 +910,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 706
     ButtonPulse: 0.017
+    TapAt: 0
   - Template: 2
     Stage: 26
     In:
@@ -919,6 +934,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 2
     Stage: 11
     In:
@@ -942,6 +958,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 711
     ButtonPulse: 0.012
+    TapAt: 0
   - Template: 3
     Stage: 32
     In:
@@ -965,6 +982,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 3
     Stage: 33
     In:
@@ -988,6 +1006,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 657
     ButtonPulse: 0.015
+    TapAt: 0
   - Template: 3
     Stage: 34
     In:
@@ -1011,6 +1030,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 684
     ButtonPulse: 0.013
+    TapAt: 0
   - Template: 3
     Stage: 35
     In:
@@ -1034,6 +1054,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 3
     Stage: 36
     In:
@@ -1057,6 +1078,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 653
     ButtonPulse: 0.016
+    TapAt: 0
   - Template: 3
     Stage: 11
     In:
@@ -1080,6 +1102,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 717
     ButtonPulse: 0.014
+    TapAt: 0
   - Template: 4
     Stage: 42
     In:
@@ -1103,6 +1126,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 0
     ButtonPulse: 0
+    TapAt: 0
   - Template: 4
     Stage: 43
     In:
@@ -1126,6 +1150,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 735
     ButtonPulse: 0.011
+    TapAt: 0.35
   - Template: 4
     Stage: 44
     In:
@@ -1149,6 +1174,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 670
     ButtonPulse: 0.014
+    TapAt: 0.34
   - Template: 4
     Stage: 45
     In:
@@ -1172,6 +1198,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 670
     ButtonPulse: 0.014
+    TapAt: 0
   - Template: 4
     Stage: 46
     In:
@@ -1195,6 +1222,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 745
     ButtonPulse: 0.013
+    TapAt: 0.26
   - Template: 4
     Stage: 11
     In:
@@ -1218,6 +1246,7 @@ MonoBehaviour:
     ConfettiAt: 0
     ButtonWidth: 699
     ButtonPulse: 0.013
+    TapAt: 0
   m_launch:
     Dark:
       From: 0.07
@@ -1243,8 +1272,6 @@ MonoBehaviour:
     Beat:
       From: 0
       To: 0.48
-    BottleRetryAt: 0.34
-    PhotoRetryAt: 0.26
     BottleAway:
       From: 0
       To: 0.28
