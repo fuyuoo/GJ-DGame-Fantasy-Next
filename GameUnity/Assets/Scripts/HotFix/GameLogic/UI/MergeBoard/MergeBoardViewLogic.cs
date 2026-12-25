@@ -661,7 +661,7 @@ namespace GameLogic
         /// <summary>
         /// 订单栏显示的是按 <see cref="MergeBoardShownState.Done"/> 算出的在场订单，候场的不显示、不亮订单底板；
         /// 交付的完成表现落地后才补位。需求、已有数量和能否交付按最新逻辑状态算，
-        /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
+        /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面；例外是礼盒发到棋盘的件，落地才计入。
         /// 上一次重算时不在栏里的订单标“刚进入”，打开页面和跳到终态后的第一次重算只登记不标。
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
@@ -675,6 +675,7 @@ namespace GameLogic
             // 换天的表现还没落地时，栏里是前一天的订单，逻辑状态已经是新一天：这时不再统计。
             bool current = now.Day == m_shown.Day;
             bool earnsStar = current && MergeAssist.EarnsStar(rules, now);
+            bool giftsFlying = m_queue.PendingGifts() > 0;
             if (m_queue.Idle)
                 m_starOrders.Clear();
             // 已交付的单（完成动画在播或已离栏）也留在门禁里：交付表现中途恢复到交付前时不重标。
@@ -700,8 +701,7 @@ namespace GameLogic
                 else if (current)
                 {
                     var progress = MergeGame.OrderProgress(rules, now, order.Id);
-                    owned = progress.Owned;
-                    complete = progress.Deliverable;
+                    (owned, complete) = giftsFlying ? WithoutFlyingGifts(needs, progress) : (progress.Owned, progress.Deliverable);
                     m_orderProgress[order.Id] = (owned, complete);
                 }
 
@@ -747,6 +747,23 @@ namespace GameLogic
             m_ordersRegistered = true;
 
             SortOrders(data.Orders, orderIds);
+        }
+
+        /// <summary>扣掉礼盒还没飞到棋盘的件：落一件，订单的已有数量才加一件，凑齐时标“刚变为可交付”（策划版 <c>visualReady</c>）。</summary>
+        private (IReadOnlyList<int> Owned, bool Complete) WithoutFlyingGifts(IReadOnlyList<PieceCount> needs, MergeOrderProgress progress)
+        {
+            var owned = new int[needs.Count];
+            bool complete = progress.Deliverable;
+            for (int i = 0; i < owned.Length; i++)
+            {
+                int piece = needs[i].PieceId;
+                owned[i] = progress.Owned[i] - m_queue.PendingGifts(piece);
+                int wanted = 0;
+                foreach (var need in needs)
+                    wanted += need.PieceId == piece ? need.Count : 0;
+                complete &= owned[i] >= wanted;
+            }
+            return (owned, complete);
         }
 
         /// <summary>
@@ -1428,7 +1445,8 @@ namespace GameLogic
                 m_shown.Selected = Array.Find(commit.Events, item => item.Kind == MergeEventKind.PiecesMerged) is
                     { Kind: MergeEventKind.PiecesMerged } merged ? merged.Target : commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
-                     or MergeCommandType.Delete or MergeCommandType.StoreToBag or MergeCommandType.PopBubble)
+                     or MergeCommandType.Delete or MergeCommandType.StoreToBag or MergeCommandType.PopBubble
+                     or MergeCommandType.ClaimAssistBox)
                 m_shown.Selected = -1;
 
             var stage = commit.Command.AdvancesDay ? null : m_view.StageOf(commit);
@@ -1458,7 +1476,7 @@ namespace GameLogic
             PendingBubble = null;
             m_attract.Stop(true);
             // 被推迟的可交付反馈不补播：下一次重算只登记。
-            m_ordersRegistered &= !m_queue.DelaysDeliverable;
+            m_ordersRegistered &= !m_queue.DelaysDeliverable && m_queue.PendingGifts() == 0;
             m_queue.Skip();
             m_detail.SkipToLatest();
             m_shown.Modal = false;

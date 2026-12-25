@@ -16,6 +16,7 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private GameObject m_goAssistIdle;
+		private Image m_imgAssistGift;
 		private RectTransform m_rectAssistFillArea;
 		private Image m_imgAssistFill;
 		private Text m_textAssistCount;
@@ -37,22 +38,23 @@ namespace GameLogic
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_goAssistIdle = m_bindComponent.GetComponent<RectTransform>(0).gameObject;
-			m_rectAssistFillArea = m_bindComponent.GetComponent<RectTransform>(1);
-			m_imgAssistFill = m_bindComponent.GetComponent<Image>(2);
-			m_textAssistCount = m_bindComponent.GetComponent<Text>(3);
-			m_btnAssistIdle = m_bindComponent.GetComponent<Button>(4);
-			m_goAssistReady = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_imgAssistRing = m_bindComponent.GetComponent<Image>(6);
-			m_tfAssistSparks = m_bindComponent.GetComponent<Transform>(7);
-			m_rectAssistReadyGift = m_bindComponent.GetComponent<RectTransform>(8);
-			m_tfAssistGlints = m_bindComponent.GetComponent<Transform>(9);
-			m_textAssistClaim = m_bindComponent.GetComponent<Text>(10);
-			m_btnAssistReady = m_bindComponent.GetComponent<Button>(11);
-			m_canvasGroupAssistNotice = m_bindComponent.GetComponent<CanvasGroup>(12);
-			m_textAssistNotice = m_bindComponent.GetComponent<Text>(13);
-			m_tfAssistNoticeGlints = m_bindComponent.GetComponent<Transform>(14);
-			m_btnAssistNotice = m_bindComponent.GetComponent<Button>(15);
-			m_goAssistStarFly = m_bindComponent.GetComponent<RectTransform>(16).gameObject;
+			m_imgAssistGift = m_bindComponent.GetComponent<Image>(1);
+			m_rectAssistFillArea = m_bindComponent.GetComponent<RectTransform>(2);
+			m_imgAssistFill = m_bindComponent.GetComponent<Image>(3);
+			m_textAssistCount = m_bindComponent.GetComponent<Text>(4);
+			m_btnAssistIdle = m_bindComponent.GetComponent<Button>(5);
+			m_goAssistReady = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
+			m_imgAssistRing = m_bindComponent.GetComponent<Image>(7);
+			m_tfAssistSparks = m_bindComponent.GetComponent<Transform>(8);
+			m_rectAssistReadyGift = m_bindComponent.GetComponent<RectTransform>(9);
+			m_tfAssistGlints = m_bindComponent.GetComponent<Transform>(10);
+			m_textAssistClaim = m_bindComponent.GetComponent<Text>(11);
+			m_btnAssistReady = m_bindComponent.GetComponent<Button>(12);
+			m_canvasGroupAssistNotice = m_bindComponent.GetComponent<CanvasGroup>(13);
+			m_textAssistNotice = m_bindComponent.GetComponent<Text>(14);
+			m_tfAssistNoticeGlints = m_bindComponent.GetComponent<Transform>(15);
+			m_btnAssistNotice = m_bindComponent.GetComponent<Button>(16);
+			m_goAssistStarFly = m_bindComponent.GetComponent<RectTransform>(17).gameObject;
 			m_btnAssistIdle.onClick.AddListener(OnClickAssistIdleBtn);
 			m_btnAssistReady.onClick.AddListener(OnClickAssistReadyBtn);
 			m_btnAssistNotice.onClick.AddListener(OnClickAssistNoticeBtn);

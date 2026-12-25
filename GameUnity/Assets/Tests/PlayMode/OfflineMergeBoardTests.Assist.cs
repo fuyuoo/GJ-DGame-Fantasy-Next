@@ -125,8 +125,9 @@ public sealed partial class OfflineMergeBoardTests
         ScreenPointer.Press(point, hit).Release();
         Assert.That(session.State.AssistBoxes, Is.EqualTo(1), $"{name}：点一次就领取");
         yield return null;
-        // 气泡和领取按钮都已收起，再点同一处不会再提交。
+        // 气泡和领取按钮都已收起；发奖播完后入口换成后续目标，再点不会再提交。
         Assert.That(Exists("m_btnAssistReady") || Exists("m_btnAssistNotice"), Is.False, "领取后不再待领");
+        yield return WaitForIdle();
         Assert.That(AssistCount(), Is.EqualTo($"0/{rules.Assist.LaterTarget}"), "领取后换成后续目标");
         ScreenPointer.Press(ScreenCenter(Find("m_btnAssistIdle")), Find("m_btnAssistIdle")).Release();
         Assert.That(session.State.AssistBoxes, Is.EqualTo(1), "再点不会多领");

@@ -282,12 +282,18 @@ namespace GameLogic
         /// <summary>星标飞走：收起它，给出图标的世界坐标；没有星标时返回 false。</summary>
         public bool LaunchAssistStar(out Vector3 from)
         {
-            from = m_imgOrderAssistStar.transform.position;
-            if (!m_goOrderAssistStar.activeSelf)
+            if (!TryGetAssistStar(out from))
                 return false;
             m_starLaunched = true;
             ShowAssistStar(m_assistStar);
             return true;
+        }
+
+        /// <summary>星标图标的世界坐标；没有星标时返回 false。</summary>
+        public bool TryGetAssistStar(out Vector3 position)
+        {
+            position = m_imgOrderAssistStar.transform.position;
+            return m_goOrderAssistStar.activeSelf;
         }
 
         /// <summary>跳到终态：交付被撤回时这张卡还在，星标照显示参数恢复。</summary>

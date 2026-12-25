@@ -9,6 +9,16 @@ using UnityEngine.UI;
 
 namespace GameLogic
 {
+    /// <summary>应援礼盒入口在发奖期间藏起哪些部分（策划版 supportHud 里 bonus 的两段）。</summary>
+    internal enum MergeAssistCover
+    {
+        None,
+        /// <summary>礼盒已经归位，由发奖画面画；进度条照常显示。</summary>
+        Gift,
+        /// <summary>礼盒在中央，入口整个收起。</summary>
+        All
+    }
+
     /// <summary>
     /// 棋盘右上角的应援礼盒：平时是礼盒和进度条，待领时放大发光、带感叹号和领取按钮，按周期轻晃，并露出“应援礼盒到啦”气泡。
     /// 只照 <see cref="Render"/> 传入的参数画；画面逐帧按待领了多久算，公式照策划版 <c>support-motion.js</c> 的 drawReadyGift、drawGiftNotice。
@@ -34,6 +44,7 @@ namespace GameLogic
         private Image[] m_sparks, m_glints, m_noticeGlints;
         private Vector2 m_rest, m_readyGiftRest, m_noticeRest;
         private bool m_folded;
+        private MergeAssistCover m_cover;
 
         /// <summary>待领提醒已经计时的秒数，没有待领或还没开始时为负数；测试读它。</summary>
         internal float ReadyAge => m_readyAge;
@@ -68,8 +79,7 @@ namespace GameLogic
                 m_readyAge = -1f;
             m_view = view;
             m_day = day;
-            m_goAssistIdle.SetActive(view.Shown && !view.Ready);
-            m_goAssistReady.SetActive(view.Shown && view.Ready);
+            ShowParts();
             if (!view.Ready)
                 HideNotice();
             if (!view.Shown)
@@ -83,6 +93,23 @@ namespace GameLogic
             m_imgAssistFill.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
                 m_rectAssistFillArea.rect.width * fill);
             ShowReady();
+        }
+
+        /// <summary>平时的礼盒图：发奖画面里的礼盒回到它的位置和大小。藏起来时位置照样有效。</summary>
+        internal RectTransform Gift => m_imgAssistGift.rectTransform;
+
+        /// <summary>发奖期间让出位置，礼盒由发奖画面画。</summary>
+        internal void Cover(MergeAssistCover cover)
+        {
+            m_cover = cover;
+            ShowParts();
+        }
+
+        private void ShowParts()
+        {
+            m_goAssistIdle.SetActive(m_view.Shown && !m_view.Ready && m_cover != MergeAssistCover.All);
+            m_imgAssistGift.gameObject.SetActive(m_cover == MergeAssistCover.None);
+            m_goAssistReady.SetActive(m_view.Shown && m_view.Ready && m_cover == MergeAssistCover.None);
         }
 
         /// <summary>待领提醒重新开始计时，下一次可以计时时从头露出气泡。</summary>

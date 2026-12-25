@@ -17,7 +17,9 @@ internal static class AssistCases
         (nameof(AssistNoticeWaitsForAClearBoard), AssistNoticeWaitsForAClearBoard),
         (nameof(AssistPopupExplainsEveryState), AssistPopupExplainsEveryState),
         (nameof(AssistPopupPreviewsTheRewards), AssistPopupPreviewsTheRewards),
-        (nameof(AssistPopupOpensOnceWhenFull), AssistPopupOpensOnceWhenFull)
+        (nameof(AssistPopupOpensOnceWhenFull), AssistPopupOpensOnceWhenFull),
+        (nameof(AssistGiftsAreScheduledFromTheConfig), AssistGiftsAreScheduledFromTheConfig),
+        (nameof(AssistGiftsCountWhenTheyLand), AssistGiftsCountWhenTheyLand)
     ];
 
     private const int Need = 6;
@@ -370,6 +372,97 @@ internal static class AssistCases
         board.Logic.DeliverOrder(1);
         board.Session.Restore(board.Session.Game);
         Check.Equal(0, Popups(board), "快照恢复后不弹");
+    }
+
+    /// <summary>排期：第 i 件在起飞时刻加 i 个间隔起飞，落点越低飞得越久（有上限），落到棋盘的道具闪光更久；两组时刻各算一次。</summary>
+    private static void AssistGiftsAreScheduledFromTheConfig()
+    {
+        // 首盒发道具和一件材料：棋盘只剩一格时，道具落格、材料入仓。
+        var board = new Board(Build(1, "0E", assist: OpenAssist()));
+        AddStars(board, 2);
+        Check.True(board.Logic.ClaimAssist(), "领取");
+        var events = board.Session.Committed[^1].Events;
+
+        void Expect(float launch, float interval, float flight, float far)
+        {
+            var times = new MergeAssistGiftTimes
+            {
+                Launch = launch, Interval = interval, Flight = flight, FlightFar = far, FarDistance = 1000, Settle = 0.3f, ToolSettle = 0.7f
+            };
+            MergeAssistGiftPlan Plan(float cellY) => new(times, board.Session.Rules, events, 200, cell => cell < 0 ? 700 : cellY);
+            void Near(float expected, float actual, string what) => Check.True(Math.Abs(expected - actual) < 1e-4f, $"{what}：{expected}，实际 {actual}");
+
+            var plan = Plan(5000);
+            Check.Sequence([(0, Tool, true), (-1, Produced, false)], plan.Gifts.Select(gift => (gift.Cell, gift.Piece, gift.Tool)), "发放次序");
+            Check.Sequence([1, 2], plan.Gifts.Select(gift => gift.Event), "对应的事件");
+            Check.Equal(1, plan.Stored, "入仓件数");
+            Near(launch, plan.Gifts[0].Launch, "第一件起飞");
+            Near(launch + interval, plan.Gifts[1].Launch, "第二件起飞");
+            Near(launch + flight + far, plan.Gifts[0].Land, "最远的一件多飞的时长有上限");
+            Near(launch + interval + flight + far / 2, plan.Gifts[1].Land, "落点低一半，多飞一半");
+            Near(Math.Max(plan.Gifts[0].Land + 0.7f, plan.Gifts[1].Land + 0.3f), plan.End, "结束");
+            Near(launch + flight, Plan(100).Gifts[0].Land, "落点比礼盒高时不多飞");
+        }
+        Expect(2.73f, 0.16f, 0.58f, 0.09f);
+        Expect(1f, 0.5f, 0.3f, 0.2f);
+    }
+
+    /// <summary>
+    /// 发奖期间整盘锁定。落一件，棋盘、订单的已有数量和临时奖励仓才各加一件，最后一件缺的落地时订单才刚变为可交付；
+    /// 中途跳到终态时直接是最新值，可交付不再补播。
+    /// </summary>
+    private static void AssistGiftsCountWhenTheyLand()
+    {
+        // 订单要两件 5。发射器占一格，首盒（道具和发射器那条链的一件）占两格；第二盒发道具和三件 5，剩三格，最后一件入仓。
+        Board Claimed(out StageCases.TimelineStage stage)
+        {
+            var assist = new MergeAssistSettings(unlockDay: 1, firstTarget: 1, laterTarget: 1, firstMaterialCount: 1, fixedTools: [Tool, Tool],
+                toolWeights: [new(Tool, 1)], laterCounts: [new(3, 1)], laterLevels: [new(1, 1)], dayClaimLimits: [], needMissingFromDay: 99);
+            var board = new Board(Build(6, $"{Emitter}N 0E 0E 0E 0E 0E", orders: [new MergeOrder(101, [new(Plain, 2)], [])],
+                days: [new MergeDay(1, [Gold(1)], [101])], assist: assist));
+            AddStars(board, 1);
+            board.Logic.TapAssist();
+            AddStars(board, 1);
+            board.View.Stage = stage = new StageCases.TimelineStage { LocksBoard = true };
+            board.Logic.TapAssist();
+            Check.Equal(2, board.Session.State.AssistBoxes, "领到第二盒");
+            return board;
+        }
+
+        void Shows(Board board, int pieces, int owned, int depot, bool deliverable, string what)
+        {
+            var data = board.View.Data;
+            Check.Equal(3 + pieces, data.Cells.Count(cell => cell.Piece != 0), $"{what}：棋盘件数");
+            Check.Equal((owned, deliverable), (data.Orders.Single().Owned.Single(), data.Orders.Single().Deliverable), $"{what}：订单");
+            Check.Equal(depot, data.DepotCount, $"{what}：临时奖励仓");
+        }
+
+        var board = Claimed(out var stage);
+        Shows(board, 0, 0, 0, false, "开盒");
+        board.Logic.TapAssist();
+        Check.True(!board.View.Data.CanInteract && !board.Logic.CanOpenPanels && board.View.AssistPopups == 0, "整盘锁定");
+        stage.Run.Land(1);
+        Shows(board, 1, 0, 0, false, "道具落地");
+        stage.Run.Land(2);
+        Shows(board, 2, 1, 0, false, "第一件 5 落地");
+        Check.Equal(0, board.View.BecameDeliverable.Count, "还没凑齐");
+        stage.Run.Land(3);
+        Shows(board, 3, 2, 0, true, "第二件 5 落地");
+        Check.Sequence([101], board.View.BecameDeliverable, "刚变为可交付");
+        stage.Run.Land(4);
+        Shows(board, 3, 2, 1, true, "入仓件落地");
+        stage.Run.Complete();
+        Check.True(board.Logic.Idle && board.View.Data.CanInteract, "播完解锁");
+        board.AssertShows(board.Session.State, "播完");
+        Check.Sequence([101], board.View.BecameDeliverable, "可交付只播一次");
+
+        board = Claimed(out stage);
+        stage.Run.Land(1);
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        Shows(board, 3, 2, 1, true, "跳到终态");
+        Check.Equal(0, board.View.BecameDeliverable.Count, "可交付不补播");
+        Check.True(stage.Run.Token.IsCancellationRequested && board.Logic.Idle, "整段作废");
     }
 
     private static void AddStars(Board board, int count)

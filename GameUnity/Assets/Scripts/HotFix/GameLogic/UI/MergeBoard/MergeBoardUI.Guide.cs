@@ -67,7 +67,7 @@ namespace GameLogic
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
                 m_orderBar.OpenWholeCard(m_guideLine?.OrderToOpen);
             }
-            if (m_viewLogic.GuideNote != m_guideNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)
+            if (InfoNote != m_guideNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)
                 ShowInfoBar(m_viewData);
             if (m_guide == null)
                 return;

@@ -39,7 +39,40 @@ namespace GameLogic
         [SerializeField] private float m_popupFrom = 0.9f;
         [SerializeField] private float m_popupFadeFrom = 0.4f;
         [SerializeField] private Ease m_popupEase = Ease.OutSine;
+        [Header("领取后开盒：打开、归位、起飞的时刻和间隔在应援配置表")]
+        [SerializeField] private float m_giftVeil = 0.6f;
+        [SerializeField] private float m_giftEnterSeconds = 0.34f;
+        [SerializeField] private float m_giftWidth = 386f;
+        [SerializeField] private float m_giftReturnSeconds = 0.48f;
+        [SerializeField] private float m_railSeconds = 0.24f;
+        [Header("一件奖励的飞行")]
+        [SerializeField] private float m_flightSeconds = 0.58f;
+        [SerializeField] private float m_flightFarSeconds = 0.09f;
+        [SerializeField] private float m_flightRise = 175f;
+        [SerializeField] private float m_flightDepotRise = 112f;
+        [SerializeField] private float m_flightGrow = 36f;
+        [Header("落地")]
+        [SerializeField] private float m_landSeconds = 0.26f;
+        [SerializeField] private float m_landGrow = 0.09f;
+        [SerializeField] private float m_toolLandGrow = 0.2f;
+        [SerializeField] private float m_settleSeconds = 0.29f;
+        [SerializeField] private float m_toolSettleSeconds = 0.68f;
 
+        public float GiftVeil => m_giftVeil;
+        public float GiftEnterSeconds => m_giftEnterSeconds;
+        public float GiftWidth => m_giftWidth;
+        public float GiftReturnSeconds => m_giftReturnSeconds;
+        public float RailSeconds => m_railSeconds;
+        public float FlightSeconds => m_flightSeconds;
+        public float FlightFarSeconds => m_flightFarSeconds;
+        public float FlightRise => m_flightRise;
+        public float FlightDepotRise => m_flightDepotRise;
+        public float FlightGrow => m_flightGrow;
+        public float LandSeconds => m_landSeconds;
+        public float LandGrow => m_landGrow;
+        public float ToolLandGrow => m_toolLandGrow;
+        public float SettleSeconds => m_settleSeconds;
+        public float ToolSettleSeconds => m_toolSettleSeconds;
         public float ShakeSeconds => m_shakeSeconds;
         public float ShakeRise => m_shakeRise;
         public float ShakeScale => m_shakeScale;

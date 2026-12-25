@@ -12,6 +12,8 @@ namespace GameLogic
     public sealed class MergeTextStroke : BaseMeshEffect
     {
         private const int SIDES = 16;
+        // 描边上的一点平均被几份字盖住。
+        private const float LAYERS = SIDES / 2f;
 
         [SerializeField] private Color m_color = Color.black;
         [SerializeField] private float m_lineWidth = 6f;
@@ -36,7 +38,8 @@ namespace GameLogic
                     var vertex = glyph;
                     vertex.position += offset;
                     var color = m_color;
-                    color.a *= glyph.color.a / 255f;
+                    // 描边由多份字叠成，字半透明时每一份按层数折算，叠起来才和字一样淡。
+                    color.a = 1f - Mathf.Pow(1f - m_color.a * glyph.color.a / 255f, 1f / LAYERS);
                     vertex.color = color;
                     m_mesh.Add(vertex);
                 }

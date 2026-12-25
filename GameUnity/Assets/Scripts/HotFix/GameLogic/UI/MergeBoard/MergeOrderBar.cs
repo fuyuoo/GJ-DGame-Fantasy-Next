@@ -228,6 +228,17 @@ namespace GameLogic
             return m_cards.TryGetValue(orderId, out var card) && card.Widget.LaunchAssistStar(out from);
         }
 
+        /// <summary>栏里从左数第 <paramref name="index"/> 张订单卡上应援星标的世界坐标；没有这张卡、没有星标或卡片中心在视口外时返回 false。</summary>
+        public bool AssistStarAt(int index, out Vector3 position)
+        {
+            position = default;
+            if (m_last == null || index >= m_last.Orders.Count || !m_cards.TryGetValue(m_last.Orders[index].OrderId, out var card))
+                return false;
+            var view = m_scroll.viewport;
+            float x = view.InverseTransformPoint(card.Body.position).x;
+            return x >= view.rect.xMin && x <= view.rect.xMax && card.Widget.TryGetAssistStar(out position);
+        }
+
         /// <summary>
         /// 来源 RewardDepot ShowIncoming：奖励棋子快到临时奖励仓时，仓里没有显示的棋子就让入口以空仓外观提前出现
         /// （入口可见、栈顶图标与数量隐藏，按正常布局排位）；仓里已有显示的棋子时外观不变。

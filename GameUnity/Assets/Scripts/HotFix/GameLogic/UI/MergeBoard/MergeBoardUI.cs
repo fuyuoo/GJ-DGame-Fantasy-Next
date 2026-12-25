@@ -18,7 +18,8 @@ namespace GameLogic
     /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，引导画面在 <see cref="MergeBoardGuide"/>（接线在 <c>MergeBoardUI.Guide.cs</c>），
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
     /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，
-    /// 应援礼盒的入口和弹窗在 <see cref="MergeAssistEntry"/>、<see cref="MergeAssistPopupUI"/>（接线在 <c>MergeBoardUI.Assist.cs</c>），新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
+    /// 应援礼盒的入口和弹窗在 <see cref="MergeAssistEntry"/>、<see cref="MergeAssistPopupUI"/>（接线在 <c>MergeBoardUI.Assist.cs</c>），
+    /// 发奖画面在 <see cref="MergeAssistGiftShow"/>（接线在 <c>MergeBoardUI.AssistGift.cs</c>），新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -535,7 +536,7 @@ namespace GameLogic
         /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
-            m_guideNote = m_viewLogic.GuideNote;
+            m_guideNote = InfoNote;
             m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
             bool noted = m_guideNote != null;
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
@@ -573,12 +574,12 @@ namespace GameLogic
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
 
         /// <summary>
-        /// 按指令或事件给出整段表现（<see cref="MergeAsyncStage"/>），目前没有指令用它；
-        /// 道具（#579）、应援（#588）、升级派对（#595）接在这里，测试换成受控的一段。
+        /// 测试换上的受控整段表现（<see cref="MergeAsyncStage"/>），优先于正式的；给空时按正式的来。
         /// </summary>
         internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
 
-        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit);
+        // 正式的整段表现接在这里：应援礼盒（#588）；道具（#579）、升级派对（#595）待接。
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit) ?? AssistStageOf(commit);
 
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。
@@ -838,10 +839,10 @@ namespace GameLogic
         public static void PlayUI(int soundId) => Play(soundId, DGame.AudioType.UISound);
 
         /// <summary>按给定类型播放，发起时在 <see cref="MergeFeedbackOutput.SoundRecorded"/> 记一条 <see cref="MergeSoundCause.Window"/>。</summary>
-        public static void Play(int soundId, DGame.AudioType type)
+        public static AudioSourceAgent Play(int soundId, DGame.AudioType type)
         {
             MergeFeedbackOutput.RecordWindow(soundId);
-            SoundConfigMgr.Instance.Play(soundId, type);
+            return SoundConfigMgr.Instance.Play(soundId, type);
         }
     }
 }

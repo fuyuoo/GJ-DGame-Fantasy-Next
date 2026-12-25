@@ -41,6 +41,8 @@ namespace GameLogic
         private void ShowAssist(MergeBoardViewData data)
         {
             m_assist.Render(data.Assist, data.Day);
+            if (data.Assist.Ready && m_giftReady == null)
+                PrepareGiftShow().Forget();
             if (data.Assist.Shown)
                 m_assistPopup.Changed?.Invoke(AssistPopup());
             float scale = m_rectDiaryEntry.localScale.x;

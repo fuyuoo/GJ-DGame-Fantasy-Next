@@ -198,6 +198,22 @@ namespace GameLogic
         /// <summary>还没落地的应援星数。</summary>
         public int PendingStars { get; private set; }
 
+        /// <summary>礼盒发到棋盘、还没落地的件数；<paramref name="piece"/> 不为 0 时只数这种棋子。</summary>
+        public int PendingGifts(int piece = 0)
+        {
+            int count = 0;
+            foreach (var task in m_tasks)
+            {
+                for (int i = 0; i < task.Events.Length; i++)
+                {
+                    var item = task.Events[i];
+                    if (item.Kind == MergeEventKind.AssistGiftGiven && item.Target >= 0 && !task.Landed[i] && (piece == 0 || item.Piece == piece))
+                        count++;
+                }
+            }
+            return count;
+        }
+
         /// <summary>还没落地的某种资源收益。</summary>
         public int PendingGain(RewardType type) => m_pendingGains[(int)type];
 
