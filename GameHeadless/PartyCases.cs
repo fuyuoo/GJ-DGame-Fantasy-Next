@@ -14,7 +14,7 @@ internal static class PartyCases
 
     /// <summary>
     /// 触发等级 7 和 4 各跑一遍：合出低一级的不触发；先合出高一级触发，再合出触发等级仍触发（没有可升级的也算）；
-    /// 发射器合出同一等级不再触发；存读档、换天后资源棋子合出同一等级仍不触发；发射器合出更高两级触发。
+    /// 发射器合出同一等级不再触发；存读档、换天后资源棋子合出同一等级仍不触发；发射器合出更高两级、资源棋子合出更高三级都触发。
     /// 第一次触发把没保留的 101 升到 103，订单 1 要的 401 不动。
     /// </summary>
     private static FixedCase Trigger()
@@ -24,7 +24,7 @@ internal static class PartyCases
             int product = 100 + trigger, emitter = 200 + trigger, resource = 300 + trigger;
             var script = new Script(Rules(8,
                 $"{product}N {product}N {product - 1}N {product - 1}N {emitter - 1}N {emitter - 1}N {emitter + 1}N {emitter + 1}N " +
-                $"401N 101N 0E 0E {resource - 1}N {resource - 1}N {product - 2}N {product - 2}N",
+                $"401N 101N {resource + 2}N {resource + 2}N {resource - 1}N {resource - 1}N {product - 2}N {product - 2}N",
                 Settings(partyUnlockDay: 1, partyTriggerLevel: trigger), order: 1), board: false);
             script.Do(MergeCommand.Drag(14, 15));
             script.Do(MergeCommand.Drag(0, 1));
@@ -35,6 +35,7 @@ internal static class PartyCases
             script.Setup(1006, MergeCommand.ClaimDayReward(), 1);
             script.Do(MergeCommand.Drag(12, 13));
             script.Do(MergeCommand.Drag(6, 7));
+            script.Do(MergeCommand.Drag(10, 11));
             return script;
         }
         string[] Expected(int trigger) =>
@@ -45,7 +46,8 @@ internal static class PartyCases
             $"None day1 party[{trigger + 1},{trigger}] Merge 4>5 ={200 + trigger}",
             "roundtrip same",
             $"None day2 party[{trigger + 1},{trigger}] Merge 12>13 ={300 + trigger}",
-            $"None day2 party[{trigger + 1},{trigger},{trigger + 2}] Merge 6>7 ={200 + trigger + 2}; Party {200 + trigger + 2} at 7 x0"
+            $"None day2 party[{trigger + 1},{trigger},{trigger + 2}] Merge 6>7 ={200 + trigger + 2}; Party {200 + trigger + 2} at 7 x0",
+            $"None day2 party[{trigger + 1},{trigger},{trigger + 2},{trigger + 3}] Merge 10>11 ={300 + trigger + 3}; Party {300 + trigger + 3} at 11 x0"
         ];
         return Play(7).Case("party-trigger", Play(4), [.. Expected(7), .. Expected(4)]);
     }
