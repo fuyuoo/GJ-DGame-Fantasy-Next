@@ -6039,7 +6039,7 @@
     "ArgNum": 1,
     "Content": [
       "松手发动  ·  可获得 {0} 件单品",
-      "Release to use  ·  Get {0} items"
+      "Release to use  ·  Items to get: {0}"
     ]
   },
   {
@@ -6079,7 +6079,7 @@
     "ArgNum": 1,
     "Content": [
       "磁力龙卷 · 可获得 {0} 件单品",
-      "Magnet Storm · Get {0} items"
+      "Magnet Storm · Items to get: {0}"
     ]
   },
   {
@@ -6167,7 +6167,7 @@
     "ArgNum": 2,
     "Content": [
       "{0} · 补单产物 {1} 件",
-      "{0} · {1} request items"
+      "{0} · Request items: {1}"
     ]
   },
   {

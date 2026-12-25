@@ -74,7 +74,7 @@ public partial class TbMergeToolConfig
     /// </summary>
      public static float StackHoldSeconds => Instance._data.StackHoldSeconds;
     /// <summary>
-    /// 道具表现的动画速度（倍，正数）
+    /// 道具表现的动画速度（倍，正数）：只作用于单风、双风，以及磁力龙卷起风之后；单磁铁、双磁铁和龙卷起风前的吸合不受影响
     /// </summary>
      public static float ShowSpeed => Instance._data.ShowSpeed;
     
