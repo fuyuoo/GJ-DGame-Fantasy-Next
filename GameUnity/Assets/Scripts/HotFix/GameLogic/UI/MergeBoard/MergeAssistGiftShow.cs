@@ -52,7 +52,7 @@ namespace GameLogic
 
         private readonly List<Image> m_icons = new();
         private readonly Dictionary<int, AudioClip> m_clips = new();
-        // 这次播放起的声音，中断时停掉还没播完的。
+        // 这次播放起的声音，中断或销毁时停掉还没播完的。
         private readonly List<(AudioSourceAgent Agent, AudioClip Clip)> m_playing = new();
         private MergeAssistPaint m_under, m_over, m_trail, m_spark;
         private MergeAssistTweenSettings m_settings;
@@ -60,7 +60,7 @@ namespace GameLogic
         private MergeAssistGiftPlan m_plan;
         // 备好图标、已经起飞、已经落地的件数。
         private int m_prepared, m_launched, m_landed;
-        private bool m_opened, m_docked;
+        private bool m_opened, m_docked, m_finished;
 
         /// <summary>领取后的秒数，没在播时小于 0；测试与取图读它。</summary>
         internal float Age { get; private set; } = -1;
@@ -85,8 +85,10 @@ namespace GameLogic
             m_imgGiftFly.gameObject.SetActive(false);
         }
 
+        // 关棋盘时部件先于表现的取消销毁，End 那时已不再执行，声音在这里停。
         protected override void OnDestroy()
         {
+            StopSounds();
             foreach (var clip in m_clips.Values)
                 GameModule.ResourceModule.UnloadAsset(clip);
             m_clips.Clear();
@@ -159,7 +161,7 @@ namespace GameLogic
             m_scene = scene;
             m_plan = scene.Plan;
             m_prepared = m_launched = m_landed = 0;
-            m_opened = m_docked = false;
+            m_opened = m_docked = m_finished = false;
             m_playing.Clear();
             m_textGiftCaption.text = G.R(TEXT_BEFORE);
             foreach (var icon in m_icons)
@@ -178,18 +180,27 @@ namespace GameLogic
                     PrepareIcon();
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
             }
+            m_finished = true;
             if (scene.Cheers)
                 PlaySound(SOUND_CHEER);
-            // 播完的声音自己收尾，不再由下一次中断停掉。
-            m_playing.Clear();
         }
 
-        /// <summary>收起画面，停掉中断时还在播的声音；重复调用无效。</summary>
+        /// <summary>收起画面；中断时停掉还在播的声音，正常播完的让它自己放完。重复调用无效。</summary>
         internal void End()
         {
             if (IsDestroyed || m_scene == null)
                 return;
             ResetLanded();
+            if (!m_finished)
+                StopSounds();
+            Age = -1;
+            m_scene = null;
+            gameObject.SetActive(false);
+        }
+
+        // 停掉这次播放起的、还没播完的声音。
+        private void StopSounds()
+        {
             foreach (var (agent, clip) in m_playing)
             {
                 // 声道播完后会给别的声音用，只停还在放这一段的。
@@ -197,9 +208,6 @@ namespace GameLogic
                     agent.Stop();
             }
             m_playing.Clear();
-            Age = -1;
-            m_scene = null;
-            gameObject.SetActive(false);
         }
 
         private void PlaySound(int sound)

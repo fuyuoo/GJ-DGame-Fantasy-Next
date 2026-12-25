@@ -59,7 +59,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(FlyingIcons(), Is.Empty, "没有残留的飞行图标");
     }
 
-    /// <summary>切后台、快照恢复时直接显示结果，不再重播；播到一半关掉棋盘不报错。</summary>
+    /// <summary>切后台、快照恢复时直接显示结果，不再重播；播到一半关掉棋盘，画面和声音一起停。</summary>
     [UnityTest]
     public IEnumerator AssistGiftSkipsToTheResult()
     {
@@ -109,11 +109,16 @@ public sealed partial class OfflineMergeBoardTests
             LeaveEmpty(session, 3);
             yield return ReadyGift(session);
             ClaimGift(session);
-            yield return WaitFor(() => GiftBoard().AssistGift.Age >= 1, "再开一盒");
+            float open = TbMergeAssistConfig.Instance.Data.OpenSeconds;
+            yield return WaitFor(() => GiftBoard().AssistGift.Age >= open, "再开一盒");
+            yield return null;
+            Assert.That(GiftSounds(), Is.Not.Empty, "关棋盘时开盒的声音还在播");
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            Assert.That(GiftSounds(), Is.Empty, "棋盘关掉，声音停下");
             yield return null;
             yield return null;
             Assert.That(GiftGraphics(), Is.Empty, "棋盘关掉，画面一起收走");
+            Assert.That(GiftSounds(), Is.Empty, "棋盘关掉，没有残留的声音");
         }
     }
 
