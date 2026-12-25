@@ -14,7 +14,7 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Sweep, Comets, Flare, Picnic, ButtonSparks }
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Sweep, Comets, Flare, Picnic, Signing, ButtonSparks }
 
         private Look m_look;
         private Color[] m_palette;
@@ -75,11 +75,10 @@ namespace GameLogic
 
         float m_progress;
 
-        float m_first, m_second;
-        public void Sunlight(Stage stage, float clock, float first, float second)
+        float m_first;
+        public void Sunlight(Stage stage, float clock, float first)
         {
             m_first = first;
-            m_second = second;
             m_look = Look.Daylight;
             m_stage = stage;
             m_time = clock;
@@ -94,14 +93,12 @@ namespace GameLogic
             var sun = new Color(1, .82f, .53f, .4f);
             var shade = new Color(.17f, .09f, .11f, .76f);
             Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
-            if (m_stage is Stage.Selfie or Stage.Sign or Stage.Flower or Stage.Fan
-                or Stage.Terrace or Stage.Campaign or Stage.Fitting or Stage.Bottle or Stage.Shop)
+            if (m_stage is Stage.Campaign or Stage.Fitting or Stage.Bottle or Stage.Shop)
                 Shade(v, 0, 880, shade, Alpha(shade, 0));
-            if (m_stage is Stage.Result or Stage.Selfie or Stage.Sign or Stage.Flower or Stage.Campaign
-                or Stage.Fitting or Stage.Bottle)
+            if (m_stage is Stage.Result or Stage.Campaign or Stage.Fitting or Stage.Bottle)
                 Shade(v, 1350, 2400, Alpha(shade, 0), shade);
             Floating(v);
-            if (m_stage is Stage.Fan or Stage.Reveal)
+            if (m_stage == Stage.Reveal)
             {
                 void Bubble(float x, float y, float half, int side, float opacity)
                 {
@@ -111,29 +108,18 @@ namespace GameLogic
                     Glow(v, x + half, y, 60, cream, true, 32);
                     Band(v, x + side * 196, y + 59, x + side * 196, y + 88, 22, 0, cream, cream);
                 }
-                if (m_stage == Stage.Reveal)
+                if (m_elapsed >= REVEAL_TALK)
                 {
-                    if (m_elapsed >= REVEAL_TALK)
-                    {
-                        Bubble(430, 218, 290, -1, 1);
-                        if (m_elapsed >= 2.3f) Bubble(655, 415, 295, 1, 1);
-                    }
-                    else Bubble(540, 395, 154, 1, m_first);
+                    Bubble(430, 218, 290, -1, 1);
+                    if (m_elapsed >= 2.3f) Bubble(655, 415, 295, 1, 1);
                 }
-                else
-                {
-                    Bubble(640, 251, 304, 1, m_first);
-                    Bubble(425, 436, 286, -1, m_second);
-                }
+                else Bubble(540, 395, 154, 1, m_first);
             }
-            if (m_stage is Stage.Selfie or Stage.Campaign)
+            if (m_stage == Stage.Campaign)
             {
                 Glow(v, 540, 1791, 72, Color.white, true, 48);
                 Glow(v, 540, 1791, 66, shade, true, 48);
                 Glow(v, 540, 1791, 55, Color.white, true, 48);
-            }
-            if (m_stage is Stage.Selfie or Stage.Campaign)
-            {
                 for (int dir = -1; dir <= 1; dir += 2)
                 {
                     float y = 1011 + 473 * dir;
@@ -170,6 +156,7 @@ namespace GameLogic
                 case Look.EmptySlot: EmptyFrame(v); break;
                 case Look.Stamp: StampPlate(v); break;
                 case Look.Picnic: Picnic(v); break;
+                case Look.Signing: Signing(v); break;
                 case Look.ButtonSparks: ButtonSparks(v); break;
                 case Look.Sweep: Shine(v); break;
                 case Look.Comets: CometTrail(v); break;

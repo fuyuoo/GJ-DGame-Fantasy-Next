@@ -5166,14 +5166,6 @@
     ]
   },
   {
-    "ID": 51000677,
-    "ArgNum": 0,
-    "Content": [
-      "保存签名照",
-      "Save signed photo"
-    ]
-  },
-  {
     "ID": 51000678,
     "ArgNum": 0,
     "Content": [
@@ -5347,14 +5339,6 @@
     "Content": [
       "拍摄品牌照",
       "Shoot campaign"
-    ]
-  },
-  {
-    "ID": 51000707,
-    "ArgNum": 0,
-    "Content": [
-      "保存品牌照",
-      "Save campaign photo"
     ]
   },
   {

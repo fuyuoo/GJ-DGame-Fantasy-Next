@@ -43,15 +43,19 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator StarScheduleHandwrittenSigning() => Run(ScheduleDay(3, SigningSteps, SigningClaimed));
 
-    // 整局那档：空签名拍照被拒；轻点、被切后台打断的一笔、另一指的笔画都不算落笔；单侧笔迹可取景，重签后自绘三笔，
-    // 退出再进合影不变，照片记下两笔在左袋、一笔在右袋。另两档用一键花签。
+    // 整局那档：气泡盖住跳过时照样点得到；空签名拍照被拒；轻点、被切后台打断的一笔、另一指的笔画都不算落笔；镜头推拉时落笔、
+    // 签名页重签都正常，再自绘三笔，取景没有重签，退出再进合影不变，照片记下两笔在左袋、一笔在右袋。另两档用一键花签。
     private static IEnumerator SigningSteps(ScheduleRun run)
     {
         var session = run.Session;
-        yield return TalkCoversScreen(run, MergeShotStage.Fan, true, "m_imgCast");
+        yield return TalkCoversScreen(run, MergeShotStage.Fan, false, "m_imgCast");
+        if (run.Full)
+            yield return WaitFor(() => Alpha("m_textSceneTitle") == 1, "气泡停好");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名板");
-        yield return CoversScreen(run, "sign", true);
+        if (run.Full)
+            yield return InkFollowsTheCamera();
+        yield return CoversScreen(run, "sign", false);
         Assert.That(Exists("m_btnShutter"), Is.False, "落笔前不能拍");
         if (run.Full)
         {
@@ -71,8 +75,6 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Exists("m_btnStarAlt"), Is.False, "另一指的笔画不算");
             pen.MoveTo(InkScreenPoint(850, 1560));
             pen.Release();
-            yield return PressStar("m_btnStarAction");
-            yield return WaitFor(() => Exists("m_rimgSelfie"), "单侧笔迹可取景");
             yield return PressStar("m_btnStarAlt");
             Assert.That(Exists("m_btnStarAlt"), Is.False, "重签清空笔迹");
             for (int stroke = 0; stroke < 3; stroke++)
@@ -82,6 +84,8 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_btnStarAlt"), "一键花签完成");
+            // 钢笔下一帧才收起。
+            yield return null;
         }
         Assert.That(Find("m_rectSigning").GetComponent<CanvasRenderer>().GetMesh().colors32.All(color => color.a == 255), Is.True,
             "平滑边缘只给第 5 天，签售的笔迹画法不变");
@@ -96,7 +100,8 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(SignedImage("m_rimgSelfie"), Is.EqualTo(preview), "重开后合影不变");
         }
         yield return Linger(.75f);
-        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt");
+        Assert.That(Exists("m_btnStarAlt"), Is.False, "取景没有重签");
+        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAction");
         yield return PressStar("m_btnShutter");
         var ink = session.State.Photos.Last().Ink;
         Assert.That(ink.IsFlower, Is.EqualTo(!run.Full), "整局那档自绘，另两档一键花签");

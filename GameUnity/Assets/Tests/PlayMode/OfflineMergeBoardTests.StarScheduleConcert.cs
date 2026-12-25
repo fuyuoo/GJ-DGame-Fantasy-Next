@@ -99,7 +99,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return film.Shoot("show", start, .4f, .8f, 1.2f, 1.4f, 1.7f);
         if (full)
         {
-            Assert.That(Exists("m_btnStarAction"), Is.False, "选色按钮收掉");
+            yield return WaitFor(() => !Exists("m_btnStarAction"), "选色按钮收掉", 1);
             yield return HalfShown(() => Exists("m_rimgVocal") ? Alpha("m_textSceneCaption") : 0, start, 1.915f, "片名淡入");
         }
         yield return film.Shoot("show", start, 2.1f, 2.6f);
@@ -192,15 +192,20 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 第 1 天的声音照策划版：转场 pop、选色 chime、三种选色声、换色重演 retry；点亮后 1.22 秒远处欢呼、2.97 秒迸发、5.45 秒欢呼。
     /// 点亮的配乐只放一遍，合唱结束、跳过、重进取景或结算、从相册返回后都没有配乐，关窗后棋盘的大厅曲恢复（#629）。约 30 秒。
-    /// 第 2 天见 <see cref="CafeSounds"/>（#630）。
+    /// 第 2 天见 <see cref="CafeSounds"/>（#630），第 3 天见 <see cref="SigningSounds"/>（#631）。
     /// </summary>
     [UnityTest]
-    public IEnumerator StarScheduleSoundsFollowThePlanner([Values(1, 2)] int day) => Run(ShowSoundSteps(day));
+    public IEnumerator StarScheduleSoundsFollowThePlanner([Values(1, 2, 3)] int day) => Run(ShowSoundSteps(day));
 
     private static IEnumerator ShowSoundSteps(int day)
     {
         yield return LoadLogin();
-        yield return OnStarBoard(null, session => FastForwardTo(session, day, ForwardStop.AllOrders), day == 1 ? ConcertSounds : CafeSounds);
+        yield return OnStarBoard(null, session => FastForwardTo(session, day, ForwardStop.AllOrders), session => day switch
+        {
+            1 => ConcertSounds(session),
+            2 => CafeSounds(session),
+            _ => SigningSounds(session)
+        });
     }
 
     /// <summary>逐帧记下 <paramref name="ids"/> 这些声音哪些在放、什么时候起播。</summary>

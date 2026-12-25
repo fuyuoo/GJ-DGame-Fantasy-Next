@@ -290,8 +290,9 @@ namespace GameLogic
             if (OwnsFrame) StopOverlays();
             if (!sounded) Sound(grid ? 1100062 : album ? SOUND_POP : stage switch
             {
-                // 登台、合唱和咖啡馆片名的声音不在镜头开头，见 DrawConcert、DrawPicnic。
-                Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live or Stage.Cafe => 0,
+                // 登台、合唱、咖啡馆片名和第 3 天对白、签名页的声音不在镜头开头，见 DrawConcert、DrawPicnic、DrawSigning。
+                Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live or Stage.Cafe or Stage.Fan => 0,
+                Stage.Sign when IsSigning => 0,
                 Stage.Choose => SOUND_CHIME,
                 _ => shot.Sound
             });
@@ -309,7 +310,7 @@ namespace GameLogic
                 IsPicnic ? Shot(Stage.Cafe) :
                 IsFanMeeting && stage == Stage.Sign || stage == Stage.Training ? shot :
                 wings ? Shot(Stage.Choose) : Shot(Stage.Stage);
-            m_imgScene.sprite = m_assets.Get(Framed || backstage || IsPicnic && print ? m_row.BlurBackdrop : bg.Image);
+            m_imgScene.sprite = m_assets.Get(Framed || backstage || IsPicnic && print || IsSigning && stage == Stage.Selfie ? m_row.BlurBackdrop : bg.Image);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
             m_imgStarCover.color = wings || backstage ? new Color(.07f, .045f, .16f) : new Color(.3f, .22f, .4f);
             m_imgCast.color = stage == Stage.Intro ? Color.clear : Color.white;
@@ -460,11 +461,11 @@ namespace GameLogic
             else if (IsFanMeeting) DrawFanMeeting(t);
             else if (IsEncore) DrawEncore(t);
             else if (IsPicnic && stage != Stage.Result) DrawPicnic(t, q);
+            else if (IsSigning && stage != Stage.Result) DrawSigning(t, q);
             else
             {
                 m_rig.gameObject.SetActive(false);
-                if (IsSigning) DrawSigning(t, q);
-                m_audience.Sunlight(stage, m_clock, m_textSceneTitle.color.a, m_textSceneCaption.color.a);
+                m_audience.Sunlight(stage, m_clock, 1);
             }
             if (Framed) DrawPrint(m_snapped ? t : float.MaxValue);
             else if (InAlbum) // 第 5、6 天的结算见 DrawPolaroid。
@@ -634,7 +635,11 @@ namespace GameLogic
         private partial void OnClickStarSkipBtn()
         {
             if (m_stage == Stage.Reveal) Enter(Stage.Fitting, forward: true);
-            else if (m_stage is Stage.Fan or Stage.Welcome) Enter(Stage.Sign, forward: true);
+            else if (m_stage is Stage.Fan or Stage.Welcome)
+            {
+                StopOverlays();
+                Enter(Stage.Sign, forward: true);
+            }
             else if (m_stage is Stage.Cafe or Stage.Chat) Enter(Stage.Toast, forward: true);
             else if (m_stage == Stage.Training) Enter(Stage.SideStage);
             else if (m_stage is Stage.LightUp or Stage.Chorus) Enter(Stage.Selfie);

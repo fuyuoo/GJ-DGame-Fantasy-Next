@@ -94,7 +94,7 @@ namespace DGame.Tests
             [(MergeScheduleTemplate.Signing, MergeShotStage.Sign)] = Columns.Image | Columns.Sound | Columns.Caption | Columns.Action,
             [(MergeScheduleTemplate.Signing, MergeShotStage.Pen)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action | Columns.Alt,
             [(MergeScheduleTemplate.Signing, MergeShotStage.Flower)] = Columns.Image | Columns.Sound | Columns.Caption,
-            [(MergeScheduleTemplate.Signing, MergeShotStage.Selfie)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Selfie)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action,
             [(MergeScheduleTemplate.Campaign, MergeShotStage.Shop)] = Columns.Image | Columns.Music | Columns.Sound,
             [(MergeScheduleTemplate.Campaign, MergeShotStage.Reveal)] = Columns.Image | Columns.Sound | Columns.Caption | Columns.LaterTitle | Columns.LaterCaption,
             [(MergeScheduleTemplate.Campaign, MergeShotStage.Fitting)] = Columns.Image | Columns.Sound | Columns.Title | Columns.Action,

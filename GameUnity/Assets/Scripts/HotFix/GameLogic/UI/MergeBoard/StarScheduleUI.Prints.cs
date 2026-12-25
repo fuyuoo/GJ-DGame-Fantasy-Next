@@ -33,7 +33,7 @@ namespace GameLogic
         const int LINK_SIZE = 44;
 
         StarLights m_shine, m_flare, m_cometGlow, m_cometSpark, m_actionSpark;
-        CanvasGroup m_actionFade, m_altFade;
+        CanvasGroup m_actionFade, m_altFade, m_cardFade;
         // 点下领取时镜头已经走过的秒数，没有在停留时为负。
         float m_stayAt = -1;
         // 点下领取时连着服务器，停留中掉线就不领取。
@@ -72,6 +72,7 @@ namespace GameLogic
             m_actionSpark = Layer(m_rectActionSpark);
             m_actionFade = m_btnStarAction.gameObject.AddComponent<CanvasGroup>();
             m_altFade = m_btnStarAlt.gameObject.AddComponent<CanvasGroup>();
+            m_cardFade = m_imgPrint.gameObject.AddComponent<CanvasGroup>();
         }
 
         // 换镜头时收掉停留，印章、按钮和奖励标题的描边恢复原样。
@@ -83,7 +84,7 @@ namespace GameLogic
             m_goClaim.SetActive(false);
             m_rectSweep.gameObject.SetActive(false);
             m_rectFlare.gameObject.SetActive(false);
-            m_actionFade.alpha = m_altFade.alpha = 1;
+            m_actionFade.alpha = m_altFade.alpha = m_cardFade.alpha = 1;
             m_btnStarAlt.interactable = true;
             m_textSceneLine.GetComponent<Outline>().enabled = true;
             DrawStamp(1, 1);

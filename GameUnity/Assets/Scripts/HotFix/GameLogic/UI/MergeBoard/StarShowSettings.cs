@@ -158,6 +158,30 @@ namespace GameLogic
             public float Shrink;
         }
 
+        /// <summary>第 3 天的对白、签名和合影。</summary>
+        [Serializable]
+        public sealed class Autograph
+        {
+            [Tooltip("对白时昨天的照片淡入、淡出，从对白开始算起")]
+            public Span Yesterday, YesterdayAway;
+            [Tooltip("进签名页时镜头缩回，从签名页开始算起；一开始多放大的比例")]
+            public Span Open;
+            public float OpenZoom;
+            [Tooltip("进签名页多久以后开始示范签名")]
+            public float DemoAt;
+            [Tooltip("签好以后口袋附近的闪星颗数")]
+            public int Sparkles;
+            [Tooltip("镜头推近、标题淡出、按钮淡出，从点下一起合影算起；推近时放大的比例")]
+            public Span Push, HeaderAway, ButtonsAway;
+            public float PushZoom;
+            [Tooltip("合影缩到位，从取景开始算起；一开始多放大的比例")]
+            public Span Settle;
+            public float SettleZoom;
+            [Tooltip("合影放大、取景框收缩，从按下快门算起；放大和收缩的比例")]
+            public Span Flash, Viewfinder;
+            public float FlashZoom, ViewfinderShrink;
+        }
+
         [Header("转场")]
         [Tooltip("第 1 天没有准备镜头，在第一个镜头前加的时长")]
         [SerializeField] private float m_openSeconds;
@@ -181,6 +205,8 @@ namespace GameLogic
         [SerializeField] private Concert m_concert;
         [Header("第 2 天")]
         [SerializeField] private Picnic m_picnic;
+        [Header("第 3 天")]
+        [SerializeField] private Autograph m_autograph;
         [Header("气泡")]
         [Tooltip("对白淡入时从多低的位置升上来（设计像素）、从小多少的比例放大到位")]
         [SerializeField] private float m_bubbleDrop, m_bubbleShrink;
@@ -208,6 +234,7 @@ namespace GameLogic
         public int Sparkles => m_sparkles;
         public Concert Debut => m_concert;
         public Picnic Cafe => m_picnic;
+        public Autograph Signing => m_autograph;
         public float BubbleDrop => m_bubbleDrop;
         public float BubbleShrink => m_bubbleShrink;
 

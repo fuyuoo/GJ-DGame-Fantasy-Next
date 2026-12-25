@@ -290,6 +290,41 @@ MonoBehaviour:
       From: 0.46
       To: 0.68
     Shrink: 0.087
+  m_autograph:
+    Yesterday:
+      From: 0.01
+      To: 0.26
+    YesterdayAway:
+      From: 1.49
+      To: 1.85
+    Open:
+      From: 0
+      To: 0.67
+    OpenZoom: 0.11
+    DemoAt: 0.65
+    Sparkles: 6
+    Push:
+      From: 0
+      To: 0.41
+    HeaderAway:
+      From: -0.01
+      To: 0.3
+    ButtonsAway:
+      From: 0
+      To: 0.34
+    PushZoom: 0.06
+    Settle:
+      From: -0.01
+      To: 0.6
+    SettleZoom: 0.0818
+    Flash:
+      From: -0.07
+      To: 0.15
+    Viewfinder:
+      From: -0.05
+      To: 0.15
+    FlashZoom: 0.0296
+    ViewfinderShrink: 0.07
   m_bubbleDrop: 32
   m_bubbleShrink: 0.03
   m_bubbles:
@@ -329,6 +364,66 @@ MonoBehaviour:
     Vanish:
       From: 3.65
       To: 3.95
+  - Template: 3
+    Stage: 32
+    At: {x: 640, y: 203}
+    Size: {x: 766, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 0.13
+      To: 0.57
+    Vanish:
+      From: 1.48
+      To: 1.79
+  - Template: 3
+    Stage: 32
+    At: {x: 650, y: 203}
+    Size: {x: 795, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 1.5
+      To: 1.92
+    Vanish:
+      From: 3.84
+      To: 4.25
+  - Template: 3
+    Stage: 32
+    At: {x: 381, y: 414}
+    Size: {x: 649, y: 119}
+    TextSize: 46
+    Tail: -1
+    Appear:
+      From: 2.75
+      To: 3.17
+    Vanish:
+      From: 3.84
+      To: 4.28
+  - Template: 3
+    Stage: 33
+    At: {x: 540, y: 326}
+    Size: {x: 844, y: 96}
+    TextSize: 40
+    Tail: 0
+    Appear:
+      From: 0
+      To: 0
+    Vanish:
+      From: 0
+      To: 0
+  - Template: 3
+    Stage: 34
+    At: {x: 540, y: 326}
+    Size: {x: 648, y: 96}
+    TextSize: 40
+    Tail: 0
+    Appear:
+      From: 0
+      To: 0
+    Vanish:
+      From: 0
+      To: 0
   m_album:
     Template: 0
     Stage: 11
@@ -733,8 +828,8 @@ MonoBehaviour:
       Seconds: 0.33
       Curve: 0
     Text:
-      From: 0.13
-      To: 0.57
+      From: 0
+      To: 0
     Hold: 0
     Petals: 13
     Dust: 0

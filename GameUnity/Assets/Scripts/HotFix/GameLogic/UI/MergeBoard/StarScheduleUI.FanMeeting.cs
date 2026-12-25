@@ -24,7 +24,8 @@ namespace GameLogic
         StarLights.ShowFrame m_frame;
         // m_cuedTo：阶段内这一刻之前该响的都响过了，见 Cue。
         float m_hintStart, m_presetStart, m_presetDuration, m_cuedTo;
-        bool m_paper;
+        // 手写的第单数笔，和双数笔换着用两种笔触声。
+        bool m_oddStroke;
 
         private partial void OnClickStarPresetBtn() => SignForMe();
 
@@ -225,14 +226,6 @@ namespace GameLogic
             m_presetStart = m_seconds;
             m_presetDuration = shot.Duration;
             Sound(shot.Sound);
-        }
-
-        // 每次落笔两种纸声交替；一键签名还在描时落笔，描笔到此为止。
-        void PaperSound()
-        {
-            m_presetStart = -1;
-            m_paper = !m_paper;
-            Sound(m_paper ? Shot(Stage.Pen).Sound : SOUND_PAPER_B);
         }
 
         void RewriteCard()

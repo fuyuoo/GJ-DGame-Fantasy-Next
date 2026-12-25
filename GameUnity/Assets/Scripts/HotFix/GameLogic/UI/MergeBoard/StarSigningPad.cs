@@ -37,6 +37,8 @@ namespace GameLogic
         internal Action<int> Hint;
         internal Action PenSound;
         internal bool Writing => m_pen != null;
+        /// <summary>手写时笔尖的位置（设计坐标），没有落笔为空。</summary>
+        internal Vector2? Nib => Writing && m_pen.Points.Count > 0 ? StarSigningPrint.Map(Areas[m_pen.Side], m_pen.Points[^1]) : null;
 
         protected override void Awake()
         {
@@ -182,6 +184,11 @@ namespace GameLogic
             {
                 foreach (var pocket in Areas)
                 {
+                    if (!OnPaper)
+                    {
+                        DrawStitches(mesh, pocket);
+                        continue;
+                    }
                     for (int i = 0; i < 2; i++)
                     {
                         float x = i == 0 ? pocket.xMin : pocket.xMax;
@@ -225,7 +232,7 @@ namespace GameLogic
                 }
             }
             for (int i = 0; i < Tones.Length; i++) Layer(Widths[i] * .5f, Tones[i]);
-            if (!m_preset && m_progress < 1 && tip != default) DrawPen(mesh, tip, m_progress, 1);
+            if (m_progress < 1 && tip != default) DrawPen(mesh, tip, m_progress, 1);
         }
     }
 }
