@@ -44,7 +44,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureTarget(target, $"{name}-popup");
 
         using var log = new FeedbackLog();
+        using var record = AssistRecord.Begin(target, "guide");
         yield return ClickNode("m_btnAssistMain");
+        record?.Mark("look");
         Assert.That(Exists("m_canvasGroupAssistPanel"), Is.False, $"{name}：弹窗关掉");
         Assert.That(Exists("m_btnAssistIdle"), Is.False, $"{name}：入口先藏起来");
         Assert.That(Exists("m_btnBag") || Exists("m_textGuideNote"), Is.False, $"{name}：底部收起");
@@ -70,9 +72,11 @@ public sealed partial class OfflineMergeBoardTests
         foreach (string button in new[] { "m_btnShop", "m_btnStaminaAdd", "m_btnDay", "m_btnBoardGm", "m_btnAssistIdle" })
             Assert.That(TopmostAt(Find(button)), Is.EqualTo("m_btnAssistNext"), $"{name}：{button} 被挡住");
         yield return ClickNode("m_btnAssistNext");
+        record?.Mark("order");
         yield return CheckSaid(target, "2-order", G.R(SAY_STAR), 1, OrderCards().First().gameObject);
         AssertMarks(hand: false, next: true);
         yield return ClickNode("m_btnAssistNext");
+        record?.Mark("gift");
         yield return CheckSaid(target, "3-gift", G.R(SAY_GIFT), 1, Find("m_btnAssistIdle"));
         AssertMarks(hand: true, next: false);
         Assert.That(TopmostAt(Find("m_btnAssistIdle")), Is.EqualTo("m_btnAssistGift"), $"{name}：礼盒点得到");
@@ -80,6 +84,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Says(SAY_GIFT), Is.True, $"{name}：第三句点别处没有反应");
         Assert.That(session.State, Is.SameAs(before), $"{name}：教学期间没有提交指令");
         yield return ClickNode("m_btnAssistGift");
+        record?.Mark("tap");
         yield return WaitFor(() => Exists("m_canvasGroupAssistPanel"), $"{name}：打开应援弹窗");
         Assert.That(Shown("m_textAssistTitle"), Is.EqualTo(G.R(51000820)), $"{name}：是平时的弹窗");
         Assert.That(log.AllSounds.Select(sound => sound.SoundId).Where(id => id is 1100207 or 1100057 or 1100061 or 1100209),
@@ -198,6 +203,42 @@ public sealed partial class OfflineMergeBoardTests
                 yield return CloseAssistPopup();
                 yield return WaitForIdle();
             }
+        }
+    }
+
+    /// <summary>目录 <c>Library/DGame.AssistCapture</c> 存在时，按 1080×2400 录画面和声音（音乐关掉），并记下各次操作在第几秒，供与策划版并排；平时不录。</summary>
+    private sealed class AssistRecord : System.IDisposable
+    {
+        private const string FOLDER = "Library/DGame.AssistCapture";
+        private readonly System.Collections.Generic.List<string> m_marks = new();
+        private readonly string m_folder;
+        private readonly StarCapture m_capture;
+        private readonly double m_start;
+        private readonly bool m_music = GameModule.AudioModule.MusicEnable;
+
+        /// <returns>不录时为空。</returns>
+        public static AssistRecord Begin(RenderTexture target, string name) =>
+            System.IO.Directory.Exists(FOLDER) && target.height == 2400 ? new AssistRecord(target, $"{FOLDER}/{name}") : null;
+
+        private AssistRecord(RenderTexture target, string folder)
+        {
+            m_folder = folder;
+            System.IO.Directory.CreateDirectory(folder);
+            GameModule.AudioModule.MusicEnable = false;
+            m_capture = Object.FindObjectOfType<AudioListener>().gameObject.AddComponent<StarCapture>();
+            m_capture.Begin(target, folder);
+            m_start = Time.realtimeSinceStartupAsDouble;
+        }
+
+        /// <param name="lastFrame">操作是上一帧做的（<see cref="ClickNode"/> 点完等了一帧），不是这一帧。</param>
+        public void Mark(string name, bool lastFrame = true) =>
+            m_marks.Add($"{name},{(Time.realtimeSinceStartupAsDouble - m_start - (lastFrame ? Time.unscaledDeltaTime : 0f)).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}");
+
+        public void Dispose()
+        {
+            GameModule.AudioModule.MusicEnable = m_music;
+            m_capture.Finish();
+            System.IO.File.WriteAllLines($"{m_folder}/marks.csv", m_marks);
         }
     }
 

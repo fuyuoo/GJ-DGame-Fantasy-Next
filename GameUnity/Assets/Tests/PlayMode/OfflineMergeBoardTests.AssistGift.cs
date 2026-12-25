@@ -309,9 +309,13 @@ public sealed partial class OfflineMergeBoardTests
             if (Shooting)
                 File.WriteAllText($"{SCREENSHOT_DIRECTORY}/{target.name}.json", $"{{\"day\":{session.State.Day},\"cells\":[{string.Join(",", session.State.Cells)}]," +
                     $"\"states\":[{string.Join(",", session.State.States.Select(item => (int)item))}],\"depot\":[{string.Join(",", session.State.RewardDepot)}]}}");
+            using var record = AssistRecord.Begin(target, "take");
+            if (record != null)
+                yield return new WaitForSecondsRealtime(0.5f);
             try
             {
-                Time.captureDeltaTime = 1f / 60;
+                // 录像要和声音对得上，按真实时间走。
+                Time.captureDeltaTime = record == null ? 1f / 60 : 0f;
                 float start = Time.time, flight = GiftBoard().Assist.TakeTimes.Flight;
                 var launched = new List<float>();
                 int most = 0, shot = 0;
@@ -323,6 +327,7 @@ public sealed partial class OfflineMergeBoardTests
                         var depot = Find("m_btnDepot");
                         ScreenPointer.Press(ScreenCenter(depot), depot).Release();
                         launched.Add(Time.time);
+                        record?.Mark("take", lastFrame: false);
                     }
                     for (int i = 0; i < launched.Count; i++)
                     {
