@@ -201,20 +201,22 @@ namespace GameLogic
 
         /// <summary>
         /// 这几张订单卡没有一张完整露出时，滑到最近的一张；已有一张完整露出时停在原处（策划版 focusButterflyOrders）。
-        /// 刚变为可交付的订单正让订单栏滑回最前时不打断它。
+        /// 刚变为可交付的订单正让订单栏滑回最前时不打断它。返回滑完后内容节点的位置。
         /// </summary>
-        public void Reveal(IReadOnlyList<int> orderIds, float seconds, Ease ease)
+        public float Reveal(IReadOnlyList<int> orderIds, float seconds, Ease ease)
         {
             if (m_toFront.IsActive())
-                return;
+                return 0f;
 
             // 惯性和引导的滑动停下，免得露出的卡又滑走。
             DOTween.Kill(m_content);
             m_scroll.StopMovement();
             var cards = m_cards.Where(pair => orderIds.Contains(pair.Key)).Select(pair => pair.Value.X).OrderBy(x => x);
             if (MergeOrderReveal.Target(cards, m_content.anchoredPosition.x, m_content.rect.width, m_scroll.viewport.rect.width, CARD_WIDTH,
-                    REVEAL_MARGIN) is { } to)
-                m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+                    REVEAL_MARGIN) is not { } to)
+                return m_content.anchoredPosition.x;
+            m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+            return to;
         }
 
         /// <summary>订单卡上这种需求棋子的图标中心，世界坐标；订单或需求不在栏里时为空。</summary>
@@ -232,21 +234,26 @@ namespace GameLogic
             return null;
         }
 
-        /// <summary>把这几张订单卡单独排到 <paramref name="sortingOrder"/>，盖过棋盘页的压暗层，直到 <see cref="Lower"/>。期间卡片不接点击。</summary>
-        public void Raise(IReadOnlyList<int> orderIds, int sortingOrder)
+        /// <summary>
+        /// 把这几张订单卡从 <paramref name="sortingOrder"/> 起各排一层，盖过棋盘页的压暗层，直到 <see cref="Lower"/>。期间卡片不接点击。
+        /// 越靠近视口中间的越在上面：屏幕外的卡亮起时，光不会盖在露出的卡上。返回再往上一层的次序。
+        /// </summary>
+        /// <param name="content">内容节点停下时的位置，见 <see cref="Reveal"/>。</param>
+        public int Raise(IReadOnlyList<int> orderIds, int sortingOrder, float content)
         {
             Lower();
-            foreach (int orderId in orderIds)
+            float middle = (m_scroll.viewport.rect.width - CARD_WIDTH) / 2 - content;
+            foreach (var card in m_cards.Where(pair => orderIds.Contains(pair.Key)).Select(pair => pair.Value)
+                         .OrderByDescending(card => Mathf.Abs(card.X - middle)))
             {
-                if (!m_cards.TryGetValue(orderId, out var card))
-                    continue;
                 var channels = card.Cell.GetComponentInParent<Canvas>().rootCanvas.additionalShaderChannels;
                 var canvas = card.Cell.gameObject.AddComponent<Canvas>();
                 canvas.overrideSorting = true;
-                canvas.sortingOrder = sortingOrder;
+                canvas.sortingOrder = sortingOrder++;
                 canvas.additionalShaderChannels = channels;
                 m_raised.Add(canvas);
             }
+            return sortingOrder;
         }
 
         /// <summary>提起的订单卡放回原来的层次；没有提起时不变。</summary>

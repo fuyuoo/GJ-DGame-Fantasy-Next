@@ -1,21 +1,16 @@
-using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
-using DG.Tweening;
 using DGame.SharedGameplay;
 using GameLogic;
-using GameProto;
 using NUnit.Framework;
-using Spine.Unity;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 双蝶、蝶加磁铁的样片（#610）：离线棋盘页摆成策划版 GM 试用档的局面，提交真实指令。画面和声音来自正式部件 <see cref="MergeToolShow"/>；
-/// 订单卡“星光到达就亮”在这里用演示代码画，正式的逐件放行归 #612。录制与帧耗同 <c>OfflineMergeBoardTests.ToolSample.cs</c>。
+/// 双蝶、蝶加磁铁的样片（#610）：离线棋盘页摆成策划版 GM 试用档的局面，提交真实指令。画面和声音来自正式部件 <see cref="MergeToolShow"/>，
+/// 订单卡在星光到达时逐件放行。录制与帧耗同 <c>OfflineMergeBoardTests.ToolSample.cs</c>。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -38,7 +33,7 @@ public sealed partial class OfflineMergeBoardTests
             if (commit.Command.Kind != MergeCommandType.UseButterfly)
                 return null;
             events = commit.Events;
-            return new ButterflySampleStage(board, session);
+            return new ButterflySampleStage(board);
         };
         Submit(session, MergeCommand.UseButterfly(MergeToolSampleData.Source, MergeToolSampleData.Target), "用蝴蝶发夹");
         Assert.That(events, Is.EqualTo(expected), "事件与策划版相同");
@@ -156,21 +151,12 @@ public sealed partial class OfflineMergeBoardTests
     private static GameObject[] ButterflyCards() => Enumerable.Range(0, MergeToolSampleData.ButterflyOrders.Length)
         .Select(index => Find($"MergeOrder{index}")).ToArray();
 
-    /// <summary>
-    /// 样片用的整段表现：接法与正式的相同，只有订单卡是演示——星光到达时直接改节点，结束时交还给订单栏按最终状态重画。
-    /// </summary>
+    /// <summary>样片用的整段表现：用掉的道具起手就不见了，星光到达时放行那一件；信息栏的分步说明归 #612。</summary>
     private sealed class ButterflySampleStage : MergeAsyncStage
     {
         private readonly MergeBoardUI m_board;
-        private readonly IMergeBoardSession m_session;
-        private readonly HashSet<int> m_arrived = new();
-        private readonly List<GameObject> m_lit = new();
 
-        public ButterflySampleStage(MergeBoardUI board, IMergeBoardSession session)
-        {
-            m_board = board;
-            m_session = session;
-        }
+        public ButterflySampleStage(MergeBoardUI board) => m_board = board;
 
         public override bool LocksBoard => true;
         public override bool DelaysDeliverable => true;
@@ -182,57 +168,8 @@ public sealed partial class OfflineMergeBoardTests
                 run.Land(i, MergeStageCell.Empty(run.Events[i].Source));
             var rules = m_board.Rules;
             var plan = MergeToolButterflyPlan.Of(rules.Width, run.Events, m_board.ShownPiece, rules.LowerLevelOf);
-            try
-            {
-                await m_board.ToolShow.PlayButterfly(plan, rules.Tools.Butterfly.PieceId, m_board.OrderBar, run.Show, run.Token,
-                    receipted: index => Light(plan.Fills[index]));
-            }
-            finally
-            {
-                foreach (var button in m_lit)
-                    button.SetActive(false);
-            }
-            Settle().Forget();
-        }
-
-        // 这张订单要的都到了：角色微笑、换成交付按钮、播可交付特效；没到齐时只给这一项打勾。
-        private void Light(MergeToolButterflyPlan.Fill fill)
-        {
-            m_arrived.Add(fill.Piece);
-            var rules = m_board.Rules;
-            int index = Array.IndexOf(rules.Days[0].OrderIds.ToArray(), fill.OrderId);
-            var card = Find($"MergeOrder{index}");
-            var needs = rules.Orders[fill.OrderId].Requirements;
-            bool ready = needs.All(need => m_arrived.Contains(need.PieceId) ||
-                                           MergeToolSampleData.ButterflyBoard.Count(piece => piece == need.PieceId) >= need.Count);
-            for (int i = 0; i < needs.Count; i++)
-            {
-                if (ready || needs[i].PieceId == fill.Piece)
-                    Find(Find(card, $"m_itemRequirement{i}"), "m_goCheck").SetActive(!ready);
-            }
-            if (!ready)
-                return;
-            foreach (string name in new[] { "m_btnDeliver", "m_goOrderReadyGlow", "m_goOrderReadyBurst" })
-                Find(card, name).SetActive(true);
-            m_lit.Add(Find(card, "m_btnDeliver"));
-            var role = MergeOrderRoleConfigMgr.Instance.Of(fill.OrderId);
-            if (CardRole(card) is not { } graphic)
-                return;
-            var state = OrderRoleState(graphic);
-            state.SetAnimation(0, role.FeedbackAnimation, false);
-            state.AddAnimation(0, role.IdleAnimation, true, 0);
-        }
-
-        // 结束时订单栏会把“刚变为可交付”再播一遍，正式表现由 #612 避免，这里在同一帧画出来之前收掉。
-        private async UniTaskVoid Settle()
-        {
-            await UniTask.Yield(PlayerLoopTiming.PreLateUpdate);
-            foreach (var card in ButterflyCards())
-            {
-                Find(card, "m_goOrderReadyGlow").SetActive(false);
-                Find(card, "m_goOrderReadyBurst").SetActive(false);
-                DOTween.Complete(Find(card, "m_rectCard").transform);
-            }
+            await m_board.ToolShow.PlayButterfly(plan, rules.Tools.Butterfly.PieceId, m_board.OrderBar, run.Show, run.Token,
+                receipted: index => run.ReleaseOrder(plan.Fills[index].OrderId, plan.Fills[index].Piece));
         }
     }
 }

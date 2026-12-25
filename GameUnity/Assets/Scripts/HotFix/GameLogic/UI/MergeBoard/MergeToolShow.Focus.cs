@@ -29,10 +29,9 @@ namespace GameLogic
             // 第一帧由 DrawFocus 淡入，在那之前不能露出来。
             m_imgToolVeil.canvasRenderer.SetAlpha(0);
             Raise(m_veilCanvas, order + 1);
-            orders.Raise(orderIds, order + 2);
-            Raise(m_canvas, order + 3);
+            float content = orders.Reveal(orderIds, m_butterflySettings.SlideSeconds, m_butterflySettings.SlideEase);
+            Raise(m_canvas, orders.Raise(orderIds, order + 2, content));
             m_mask.padding = -new Vector4(REACH_SIDE, REACH_DOWN, REACH_SIDE, REACH_UP);
-            orders.Reveal(orderIds, m_butterflySettings.SlideSeconds, m_butterflySettings.SlideEase);
 
             static void Raise(Canvas canvas, int order)
             {
