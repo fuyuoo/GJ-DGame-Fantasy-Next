@@ -216,9 +216,8 @@ namespace GameLogic
         {
             var agent = MergeSounds.Play(sound, DGame.AudioType.Sound);
             ForgetEndedSounds();
-            // 资源地址带扩展时是“文件名.片段名”，最后一段就是片段名。
-            string location = SoundConfigMgr.Instance.GetOrDefault(sound).Location;
-            m_playing.Add((agent, location[(location.LastIndexOf('.') + 1)..]));
+            // 片段名就是资源地址（文件名去掉扩展名，名字里可以带点）。
+            m_playing.Add((agent, SoundConfigMgr.Instance.GetOrDefault(sound).Location));
             return agent;
         }
 

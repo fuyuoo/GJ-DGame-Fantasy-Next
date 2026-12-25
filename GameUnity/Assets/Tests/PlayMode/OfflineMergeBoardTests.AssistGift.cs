@@ -561,7 +561,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static string[] PlayingSounds(params int[] ids)
     {
-        var clips = ids.Select(id => TbSoundConfig.GetOrDefault(id).Location.Split('.')[0]).ToArray();
+        var clips = ids.Select(id => TbSoundConfig.GetOrDefault(id).Location).ToArray();
         return UnityEngine.Object.FindObjectsOfType<AudioSource>().Where(source => source.isPlaying && source.clip != null && clips.Contains(source.clip.name))
             .Select(source => source.clip.name).ToArray();
     }
