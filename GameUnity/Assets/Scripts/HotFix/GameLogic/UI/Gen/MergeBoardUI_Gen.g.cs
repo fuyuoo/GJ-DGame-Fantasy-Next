@@ -71,20 +71,6 @@ namespace GameLogic
 		private GameObject m_goRewardFlyGold;
 		private GameObject m_goRewardFlyDiamond;
 		private GameObject m_goRewardFlyPiece;
-		private Canvas m_canvasTopBar;
-		private Button m_btnDay;
-		private Text m_textDay;
-		private Text m_textStamina;
-		private Button m_btnStaminaAdd;
-		private GameObject m_goStaminaCountdown;
-		private Text m_textStaminaCountdown;
-		private Transform m_tfEnergyImg;
-		private Text m_textGold;
-		private Transform m_tfCoinImg;
-		private Text m_textDiamond;
-		private Transform m_tfDiamondImg;
-		private Button m_btnShop;
-		private Button m_btnBoardGm;
 		private RectTransform m_rectDiaryEntry;
 		private Image m_imgDiaryPaper;
 		private RectTransform m_rectDiaryDevelop;
@@ -99,6 +85,20 @@ namespace GameLogic
 		private Image m_imgDiaryFlash;
 		private Button m_btnStarEntry;
 		private Text m_textStarEntry;
+		private Canvas m_canvasTopBar;
+		private Button m_btnDay;
+		private Text m_textDay;
+		private Button m_btnBoardGm;
+		private Text m_textStamina;
+		private Button m_btnStaminaAdd;
+		private GameObject m_goStaminaCountdown;
+		private Text m_textStaminaCountdown;
+		private Transform m_tfEnergyImg;
+		private Text m_textGold;
+		private Transform m_tfCoinImg;
+		private Text m_textDiamond;
+		private Transform m_tfDiamondImg;
+		private Button m_btnShop;
 		private GameObject m_goDiaryPreview;
 		private Button m_btnDiaryDismiss;
 		private RectTransform m_rectDiaryPreviewPanel;
@@ -169,34 +169,34 @@ namespace GameLogic
 			m_goRewardFlyGold = m_bindComponent.GetComponent<RectTransform>(52).gameObject;
 			m_goRewardFlyDiamond = m_bindComponent.GetComponent<RectTransform>(53).gameObject;
 			m_goRewardFlyPiece = m_bindComponent.GetComponent<RectTransform>(54).gameObject;
-			m_canvasTopBar = m_bindComponent.GetComponent<Canvas>(55);
-			m_btnDay = m_bindComponent.GetComponent<Button>(56);
-			m_textDay = m_bindComponent.GetComponent<Text>(57);
-			m_textStamina = m_bindComponent.GetComponent<Text>(58);
-			m_btnStaminaAdd = m_bindComponent.GetComponent<Button>(59);
-			m_goStaminaCountdown = m_bindComponent.GetComponent<RectTransform>(60).gameObject;
-			m_textStaminaCountdown = m_bindComponent.GetComponent<Text>(61);
-			m_tfEnergyImg = m_bindComponent.GetComponent<Transform>(62);
-			m_textGold = m_bindComponent.GetComponent<Text>(63);
-			m_tfCoinImg = m_bindComponent.GetComponent<Transform>(64);
-			m_textDiamond = m_bindComponent.GetComponent<Text>(65);
-			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(66);
-			m_btnShop = m_bindComponent.GetComponent<Button>(67);
-			m_btnBoardGm = m_bindComponent.GetComponent<Button>(68);
-			m_rectDiaryEntry = m_bindComponent.GetComponent<RectTransform>(69);
-			m_imgDiaryPaper = m_bindComponent.GetComponent<Image>(70);
-			m_rectDiaryDevelop = m_bindComponent.GetComponent<RectTransform>(71);
-			m_imgDiaryTint = m_bindComponent.GetComponent<Image>(72);
-			m_rimgDiaryPortrait = m_bindComponent.GetComponent<RawImage>(73);
-			m_imgDiaryFade = m_bindComponent.GetComponent<Image>(74);
-			m_textDiaryTitle = m_bindComponent.GetComponent<Text>(75);
-			m_imgDiarySweep = m_bindComponent.GetComponent<Image>(76);
-			m_goDiaryPrintSlot = m_bindComponent.GetComponent<RectTransform>(77).gameObject;
-			m_imgDiaryPrintSlip = m_bindComponent.GetComponent<Image>(78);
-			m_imgDiaryPrintCamera = m_bindComponent.GetComponent<Image>(79);
-			m_imgDiaryFlash = m_bindComponent.GetComponent<Image>(80);
-			m_btnStarEntry = m_bindComponent.GetComponent<Button>(81);
-			m_textStarEntry = m_bindComponent.GetComponent<Text>(82);
+			m_rectDiaryEntry = m_bindComponent.GetComponent<RectTransform>(55);
+			m_imgDiaryPaper = m_bindComponent.GetComponent<Image>(56);
+			m_rectDiaryDevelop = m_bindComponent.GetComponent<RectTransform>(57);
+			m_imgDiaryTint = m_bindComponent.GetComponent<Image>(58);
+			m_rimgDiaryPortrait = m_bindComponent.GetComponent<RawImage>(59);
+			m_imgDiaryFade = m_bindComponent.GetComponent<Image>(60);
+			m_textDiaryTitle = m_bindComponent.GetComponent<Text>(61);
+			m_imgDiarySweep = m_bindComponent.GetComponent<Image>(62);
+			m_goDiaryPrintSlot = m_bindComponent.GetComponent<RectTransform>(63).gameObject;
+			m_imgDiaryPrintSlip = m_bindComponent.GetComponent<Image>(64);
+			m_imgDiaryPrintCamera = m_bindComponent.GetComponent<Image>(65);
+			m_imgDiaryFlash = m_bindComponent.GetComponent<Image>(66);
+			m_btnStarEntry = m_bindComponent.GetComponent<Button>(67);
+			m_textStarEntry = m_bindComponent.GetComponent<Text>(68);
+			m_canvasTopBar = m_bindComponent.GetComponent<Canvas>(69);
+			m_btnDay = m_bindComponent.GetComponent<Button>(70);
+			m_textDay = m_bindComponent.GetComponent<Text>(71);
+			m_btnBoardGm = m_bindComponent.GetComponent<Button>(72);
+			m_textStamina = m_bindComponent.GetComponent<Text>(73);
+			m_btnStaminaAdd = m_bindComponent.GetComponent<Button>(74);
+			m_goStaminaCountdown = m_bindComponent.GetComponent<RectTransform>(75).gameObject;
+			m_textStaminaCountdown = m_bindComponent.GetComponent<Text>(76);
+			m_tfEnergyImg = m_bindComponent.GetComponent<Transform>(77);
+			m_textGold = m_bindComponent.GetComponent<Text>(78);
+			m_tfCoinImg = m_bindComponent.GetComponent<Transform>(79);
+			m_textDiamond = m_bindComponent.GetComponent<Text>(80);
+			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(81);
+			m_btnShop = m_bindComponent.GetComponent<Button>(82);
 			m_goDiaryPreview = m_bindComponent.GetComponent<RectTransform>(83).gameObject;
 			m_btnDiaryDismiss = m_bindComponent.GetComponent<Button>(84);
 			m_rectDiaryPreviewPanel = m_bindComponent.GetComponent<RectTransform>(85);
@@ -220,11 +220,11 @@ namespace GameLogic
 			m_btnRetry.onClick.AddListener(OnClickRetryBtn);
 			m_btnSave.onClick.AddListener(OnClickSaveBtn);
 			m_btnClear.onClick.AddListener(OnClickClearBtn);
+			m_btnStarEntry.onClick.AddListener(OnClickStarEntryBtn);
 			m_btnDay.onClick.AddListener(OnClickDayBtn);
+			m_btnBoardGm.onClick.AddListener(OnClickBoardGmBtn);
 			m_btnStaminaAdd.onClick.AddListener(OnClickStaminaAddBtn);
 			m_btnShop.onClick.AddListener(OnClickShopBtn);
-			m_btnBoardGm.onClick.AddListener(OnClickBoardGmBtn);
-			m_btnStarEntry.onClick.AddListener(OnClickStarEntryBtn);
 			m_btnDiaryDismiss.onClick.AddListener(OnClickDiaryDismissBtn);
 			m_btnDiaryPreviewClose.onClick.AddListener(OnClickDiaryPreviewCloseBtn);
 			m_btnStarAlbum.onClick.AddListener(OnClickStarAlbumBtn);
@@ -258,15 +258,15 @@ namespace GameLogic
 
 		private partial void OnClickClearBtn();
 
+		private partial void OnClickStarEntryBtn();
+
 		private partial void OnClickDayBtn();
+
+		private partial void OnClickBoardGmBtn();
 
 		private partial void OnClickStaminaAddBtn();
 
 		private partial void OnClickShopBtn();
-
-		private partial void OnClickBoardGmBtn();
-
-		private partial void OnClickStarEntryBtn();
 
 		private partial void OnClickDiaryDismissBtn();
 

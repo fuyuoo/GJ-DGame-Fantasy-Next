@@ -24,6 +24,7 @@ internal static class LedgerCases
         (nameof(LedgerNeedsNoReplayWhenNothingWasPending), LedgerNeedsNoReplayWhenNothingWasPending),
         (nameof(LedgerAdoptsTheFirstSnapshot), LedgerAdoptsTheFirstSnapshot),
         (nameof(LedgerTakesAtMostOneBatch), LedgerTakesAtMostOneBatch),
+        (nameof(LedgerRejectsEveryGmCommandOnline), LedgerRejectsEveryGmCommandOnline),
         (nameof(LedgerSendsOneInkPerBatch), LedgerSendsOneInkPerBatch),
         (nameof(LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap), LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap),
         (nameof(LedgerResumesFromASavedBacklog), LedgerResumesFromASavedBacklog),
@@ -87,6 +88,17 @@ internal static class LedgerCases
         Check.Sequence(expected.Cells, actual.Cells, $"{what}：格子");
         Check.Sequence(expected.States, actual.States, $"{what}：格子状态");
         Check.Equal(expected.LogicalTime, actual.LogicalTime, $"{what}：逻辑时间");
+    }
+
+    /// <summary>内测在线（账本不接受 GM）：每种名字带 Gm 的指令都在预测前被拒，不进待确认。</summary>
+    private static void LedgerRejectsEveryGmCommandOnline()
+    {
+        var (ledger, _) = Opened();
+        var kinds = Enum.GetValues<MergeCommandType>().Where(kind => kind.ToString().StartsWith("Gm")).ToArray();
+        Check.Sequence([MergeCommandType.GmPutPiece, MergeCommandType.GmStoreReward, MergeCommandType.GmAddAssistStars], kinds, "GM 指令");
+        foreach (var kind in kinds)
+            Check.Equal(MergeRejection.GmNotAllowed, ledger.Submit(MergeCommand.Create(kind, 1), T1).Rejection, $"{kind} 的提交结果");
+        Check.Equal(0, ledger.PendingCount, "没有待确认的指令");
     }
 
     /// <summary>序号从已确认序号起连续；一批确认一致时出队、推进已确认序号，确认期间新提交的指令留在待确认里排在后面。</summary>

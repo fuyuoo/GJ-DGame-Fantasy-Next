@@ -124,7 +124,8 @@ internal static class FinalDayCases
             Days = [new MergeDay(1, [new RewardEntry(RewardType.Diamond, 0, 4), new RewardEntry(RewardType.Piece, 2, 1)], [Order])],
             Schedules = schedules,
             Shop = Shop(shelfUnlockDay: 1, shelfFallbackPool: ShelfPool),
-            Tools = Tools()
+            Tools = Tools(),
+            Assist = Assist()
         });
     }
 }

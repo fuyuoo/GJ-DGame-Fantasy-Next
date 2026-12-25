@@ -19,6 +19,7 @@ namespace GameLogic
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
             RegisterGmCmd("merge_put_orders", PutOrderPieces);
+            RegisterGmCmd("merge_assist", AddAssistStars);
             RegisterGmCmd("perf_record", _ => PerfRecordUI.Open());
             RegisterGmCmd("board_guide", SwitchBoardGuide);
         }
@@ -122,6 +123,14 @@ namespace GameLogic
             var session = OpenBoardSession();
             if (session?.State != null && parameters.Count > 0 && int.TryParse(parameters[0], out int piece))
                 session.TrySubmit(MergeCommand.GmStoreReward(piece), out _);
+        }
+
+        /// <summary>merge_assist 颗数：加应援星，加满为止；应援未解锁时没有效果。</summary>
+        private void AddAssistStars(List<string> parameters)
+        {
+            var session = OpenBoardSession();
+            if (session?.State != null && parameters.Count > 0 && int.TryParse(parameters[0], out int count))
+                session.TrySubmit(MergeCommand.GmAddAssistStars(count), out _);
         }
     }
 }

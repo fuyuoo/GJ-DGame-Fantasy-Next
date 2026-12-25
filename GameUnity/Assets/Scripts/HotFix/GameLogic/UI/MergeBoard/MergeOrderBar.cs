@@ -182,8 +182,27 @@ namespace GameLogic
             return 0;
         }
 
-        /// <summary>玩家按住了订单栏：滑向引导目标的就地停下，让给手指。订单刚备齐时回到最前的那种滑动不受影响。</summary>
-        public void StopSlide() => m_slide?.Kill();
+        /// <summary>
+        /// 整盘锁定（整段表现播放中）时手指滑不动订单栏，解锁后恢复。只停手指和惯性，程序的滑动照常，滚动部件也照常通知新进入视口的卡。
+        /// </summary>
+        public void Lock(bool locked)
+        {
+            if (m_scroll.horizontal != locked)
+                return;
+            m_scroll.horizontal = !locked;
+            // 停用再启用一次，丢掉正在进行的拖动：否则解锁后手指再动，会按锁定前的起点跳过去。
+            m_scroll.enabled = false;
+            m_scroll.enabled = true;
+        }
+
+        /// <summary>
+        /// 玩家按住了订单栏：滑向引导目标的就地停下，让给手指。整盘锁定时手指滑不动，不停。订单刚备齐时回到最前的那种滑动不受影响。
+        /// </summary>
+        public void StopSlide()
+        {
+            if (m_scroll.horizontal)
+                m_slide?.Kill();
+        }
 
         /// <summary>
         /// 滑到引导目标：订单滑到第一张订单平时的位置，临时奖励仓和进度卡滑回最前（策划版 scrollOrders）。已经在位时不动。
@@ -300,6 +319,27 @@ namespace GameLogic
         }
 
         /// <summary>
+        /// 应援星从订单卡上起飞：收起卡上的星标，给出它的世界坐标和相对设计坐标的缩放。卡片不在栏里、没有星标或已经飞走时返回 false。
+        /// </summary>
+        public bool LaunchAssistStar(int orderId, out Vector3 from, out float scale)
+        {
+            from = default;
+            scale = m_content.lossyScale.x / m_owner.rectTransform.lossyScale.x;
+            return m_cards.TryGetValue(orderId, out var card) && card.Widget.LaunchAssistStar(out from);
+        }
+
+        /// <summary>栏里从左数第 <paramref name="index"/> 张订单卡上应援星标的世界坐标；没有这张卡、没有星标或卡片中心在视口外时返回 false。</summary>
+        public bool AssistStarAt(int index, out Vector3 position)
+        {
+            position = default;
+            if (m_last == null || index >= m_last.Orders.Count || !m_cards.TryGetValue(m_last.Orders[index].OrderId, out var card))
+                return false;
+            var view = m_scroll.viewport;
+            float x = view.InverseTransformPoint(card.Body.position).x;
+            return x >= view.rect.xMin && x <= view.rect.xMax && card.Widget.TryGetAssistStar(out position);
+        }
+
+        /// <summary>
         /// 来源 RewardDepot ShowIncoming：奖励棋子快到临时奖励仓时，仓里没有显示的棋子就让入口以空仓外观提前出现
         /// （入口可见、栈顶图标与数量隐藏，按正常布局排位）；仓里已有显示的棋子时外观不变。
         /// 入口显示出棋子（落地后重新显示）或跳到终态时结束。
@@ -328,6 +368,7 @@ namespace GameLogic
                 DOTween.Complete(card.Body);
                 card.Widget.StopDeliverableEffects();
                 card.Widget.StopRoleFeedback();
+                card.Widget.ResetAssistStar();
             }
             m_rendered = false;
             m_depotIncoming = false;
@@ -411,7 +452,7 @@ namespace GameLogic
                 scrollToFront |= fresh && order.ComesForward && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
-                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges))
+                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges) || card.Shown.AssistStar != order.AssistStar)
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
                 if (created && fresh && order.Entering)
@@ -561,6 +602,7 @@ namespace GameLogic
         {
             card.Shown = order;
             card.Widget.ShowDeliverable(order.Deliverable);
+            card.Widget.ShowAssistStar(order.AssistStar);
             var requirements = card.Widget.Requirements;
             for (int i = 0; i < requirements.Count; i++)
             {

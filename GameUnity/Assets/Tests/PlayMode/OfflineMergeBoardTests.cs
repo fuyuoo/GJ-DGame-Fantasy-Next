@@ -1828,6 +1828,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => !Exists($"MergeOrder{index}"), "完成动画播完后订单卡从栏里消失", 30);
             yield return WaitForPresentation(session);
             yield return WaitForPlacement();
+            yield return CloseAssistPopup();
             AssertOrderBar(session);
         }
 
@@ -2183,7 +2184,8 @@ public sealed partial class OfflineMergeBoardTests
         Days = production.Days,
         Schedules = Array.Empty<MergeSchedule>(),
         Shop = production.Shop,
-        Tools = production.Tools
+        Tools = production.Tools,
+        Assist = production.Assist
     };
 
     internal static IEnumerator LoadLogin()
@@ -2300,6 +2302,8 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();
+        if (step.Kind == MergeCommandType.DeliverOrder)
+            yield return CloseAssistPopup();
 
         // 日程窗口与切镜时刚激活的按钮，在画布首帧重建前还没有可射线命中的绘制深度。
         // 与三档屏幕的日程用例相同，等一帧后再检查安全区、最上层命中，并从按下走到抬起。

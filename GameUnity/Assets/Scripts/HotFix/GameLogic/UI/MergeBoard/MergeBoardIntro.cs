@@ -33,7 +33,7 @@ namespace GameLogic
         private readonly MergeOrderBar m_orders;
         private readonly RectTransform m_topBar;
         private readonly RectTransform m_design;
-        private readonly RectTransform m_avatar;
+        private readonly RectTransform[] m_lowest;
         private readonly Func<MergeBoardViewData> m_data;
         // 棋盘页第一次显示前没有显示参数：按没有格子、没有订单处理。
         private static readonly MergeBoardViewData s_none = new();
@@ -49,17 +49,17 @@ namespace GameLogic
         /// <param name="orders">订单栏，取订单卡根节点。</param>
         /// <param name="topBar">顶栏。</param>
         /// <param name="design">窗口的 Design 节点：顶栏位移量取到它的顶边。</param>
-        /// <param name="avatar">经营日头像：顶栏最低的触点，位移后整个顶栏都在设计区域之外。</param>
+        /// <param name="lowest">顶栏里靠下的触点（经营日头像、GM 按钮、应援礼盒）：位移后它们的底边都在设计区域之外。</param>
         /// <param name="data">最近一次的棋盘显示参数。</param>
         public MergeBoardIntro(GameObject host, MergeBoardGrid grid, MergeOrderBar orders, RectTransform topBar, RectTransform design,
-            RectTransform avatar, Func<MergeBoardViewData> data)
+            RectTransform[] lowest, Func<MergeBoardViewData> data)
         {
             m_host = host;
             m_grid = grid;
             m_orders = orders;
             m_topBar = topBar;
             m_design = design;
-            m_avatar = avatar;
+            m_lowest = lowest;
             m_data = data;
         }
 
@@ -88,7 +88,10 @@ namespace GameLogic
                 return;
 
             m_topRest = m_topBar.anchoredPosition;
-            m_topShift = m_design.rect.yMax - m_design.InverseTransformPoint(m_avatar.TransformPoint(m_avatar.rect.min)).y;
+            m_topShift = 0f;
+            foreach (var node in m_lowest)
+                m_topShift = Mathf.Max(m_topShift,
+                    m_design.rect.yMax - m_design.InverseTransformPoint(node.TransformPoint(node.rect.min)).y);
             State = Phase.Hidden;
             Keep();
         }
