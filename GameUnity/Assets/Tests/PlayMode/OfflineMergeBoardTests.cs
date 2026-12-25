@@ -1542,16 +1542,27 @@ public sealed partial class OfflineMergeBoardTests
             float seconds = 0f;
             IEnumerator DeliverAndTimeTheSlide(bool refresh, float limit)
             {
+                using var trace = new SlideTrace((RectTransform)Find("MergeOrder1").transform);
                 yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-                yield return WaitFor(() => !Exists("MergeOrder0"), "完成动画播完后订单卡从栏里消失", 30);
+                yield return WaitFor(() =>
+                {
+                    trace.Sample();
+                    return !Exists("MergeOrder0");
+                }, "完成动画播完后订单卡从栏里消失", 30);
                 var sliding = (RectTransform)Find("MergeOrder1").transform;
                 Assert.That(sliding.anchoredPosition.x, Is.Not.EqualTo(front), "第二张卡正在滑动补位");
+                bool depot = Exists("MergeRewardDepot");
+                Assert.That(depot, Is.False, "滑动开始时仓入口还没出现" + trace.Report(!depot));
                 float start = Time.time;
                 for (int i = 0; !Mathf.Approximately(sliding.anchoredPosition.x, front) && Time.time - start < limit; i++)
+                {
                     yield return refresh ? Tap(i % 2 == 0 ? first : second) : null;
+                    trace.Sample();
+                }
                 seconds = Time.time - start;
                 Assert.That(sliding.anchoredPosition.x, Is.EqualTo(front).Within(0.01f),
-                    $"{(refresh ? "边刷新" : "不刷新")}：第二张卡在 {limit} 秒内滑到第一张卡原来的位置");
+                    $"{(refresh ? "边刷新" : "不刷新")}：第二张卡在 {limit} 秒内滑到第一张卡原来的位置" +
+                    trace.Report(Mathf.Abs(sliding.anchoredPosition.x - front) <= 0.01f));
             }
 
             yield return DeliverAndTimeTheSlide(false, 5f);
