@@ -48,6 +48,8 @@ namespace GameLogic
         private static readonly Color32 s_areaLine = new(93, 255, 244, 255);
         private static readonly Color32 s_areaFill = new(145, 255, 239, 18);
         private static readonly Color32 s_areaDash = new(255, 252, 239, 255);
+        private static readonly Color32 s_petalLine = new(255, 255, 255, 255);
+        private static readonly Vector2[] s_petal = PetalShape();
 
         [SerializeField] private Texture m_sheet;
 
@@ -230,6 +232,51 @@ namespace GameLogic
                 Add(x + cos - 0.078f * sin, y + sin + 0.078f * cos, s_solid.x, s_solid.y, tint);
                 Triangle(first, first + 1, first + 2);
             }
+        }
+
+        /// <summary>描白边的花瓣，<paramref name="size"/> 是半长，<paramref name="angle"/> 是顺时针弧度。</summary>
+        internal void Petal(float x, float y, float size, float angle, Color32 color, float alpha)
+        {
+            if (size <= 0 || alpha <= 0)
+                return;
+            var tint = Fade(color, alpha);
+            float cos = Mathf.Cos(angle) * size, sin = Mathf.Sin(angle) * size;
+            Vector2 Point(Vector2 at) => new(x + at.x * cos - at.y * sin, y + at.x * sin + at.y * cos);
+            int first = m_vertices.Count;
+            foreach (var at in s_petal)
+            {
+                var point = Point(at);
+                Add(point.x, point.y, s_solid.x, s_solid.y, tint);
+            }
+            for (int i = 2; i < s_petal.Length; i++)
+                Triangle(first, first + i - 1, first + i);
+            Lift();
+            for (int i = 0; i <= s_petal.Length; i++)
+            {
+                var point = Point(s_petal[i % s_petal.Length]);
+                LineTo(point.x, point.y, 0.08f * size, s_petalLine, alpha);
+            }
+        }
+
+        // 两条三次曲线围成的一瓣，从左端的尖起。
+        private static Vector2[] PetalShape()
+        {
+            const int steps = 5;
+            var points = new Vector2[steps * 2];
+            for (int i = 0; i < steps; i++)
+            {
+                float k = i / (float)steps;
+                points[i] = Curve(new Vector2(-0.9f, 0), new Vector2(0.2f, -0.1f), new Vector2(0.45f, -1.04f), new Vector2(1.05f, -0.45f), k);
+                points[steps + i] = Curve(new Vector2(1.05f, -0.45f), new Vector2(1.18f, 0.52f), new Vector2(-0.18f, 0.7f), new Vector2(-0.9f, 0), k);
+            }
+            return points;
+        }
+
+        /// <summary>三次贝塞尔曲线上的一点。</summary>
+        internal static Vector2 Curve(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float k)
+        {
+            float h = 1 - k;
+            return h * h * h * a + 3 * k * h * h * b + 3 * k * k * h * c + k * k * k * d;
         }
 
         /// <summary>圆角矩形填色。</summary>

@@ -15,6 +15,7 @@ namespace GameLogic
 		#region 脚本工具生成的代码
 
 		private UIBindComponent m_bindComponent;
+		private Image m_imgToolVeil;
 		private RectTransform m_rectToolStage;
 		private RectTransform m_rectToolUnder;
 		private RectTransform m_rectToolArrival;
@@ -25,30 +26,37 @@ namespace GameLogic
 		private RectTransform m_rectToolGlow;
 		private RectTransform m_rectToolPieces;
 		private RectTransform m_rectToolMovers;
+		private RectTransform m_rectToolWings;
 		private RectTransform m_rectToolTop;
 		private RectTransform m_rectToolSparks;
+		private RectTransform m_rectToolHalo;
 		private RectTransform m_rectToolFinish;
+		private RectTransform m_rectToolStars;
 		private Text m_textToolCombo;
 		private Image m_imgToolPiece;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
-			m_rectToolStage = m_bindComponent.GetComponent<RectTransform>(0);
-			m_rectToolUnder = m_bindComponent.GetComponent<RectTransform>(1);
-			m_rectToolArrival = m_bindComponent.GetComponent<RectTransform>(2);
-			m_rectToolEyes = m_bindComponent.GetComponent<RectTransform>(3);
-			m_itemToolEye0 = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
-			m_itemToolEye1 = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_itemToolEye2 = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
-			m_rectToolGlow = m_bindComponent.GetComponent<RectTransform>(7);
-			m_rectToolPieces = m_bindComponent.GetComponent<RectTransform>(8);
-			m_rectToolMovers = m_bindComponent.GetComponent<RectTransform>(9);
-			m_rectToolTop = m_bindComponent.GetComponent<RectTransform>(10);
-			m_rectToolSparks = m_bindComponent.GetComponent<RectTransform>(11);
-			m_rectToolFinish = m_bindComponent.GetComponent<RectTransform>(12);
-			m_textToolCombo = m_bindComponent.GetComponent<Text>(13);
-			m_imgToolPiece = m_bindComponent.GetComponent<Image>(14);
+			m_imgToolVeil = m_bindComponent.GetComponent<Image>(0);
+			m_rectToolStage = m_bindComponent.GetComponent<RectTransform>(1);
+			m_rectToolUnder = m_bindComponent.GetComponent<RectTransform>(2);
+			m_rectToolArrival = m_bindComponent.GetComponent<RectTransform>(3);
+			m_rectToolEyes = m_bindComponent.GetComponent<RectTransform>(4);
+			m_itemToolEye0 = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
+			m_itemToolEye1 = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
+			m_itemToolEye2 = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_rectToolGlow = m_bindComponent.GetComponent<RectTransform>(8);
+			m_rectToolPieces = m_bindComponent.GetComponent<RectTransform>(9);
+			m_rectToolMovers = m_bindComponent.GetComponent<RectTransform>(10);
+			m_rectToolWings = m_bindComponent.GetComponent<RectTransform>(11);
+			m_rectToolTop = m_bindComponent.GetComponent<RectTransform>(12);
+			m_rectToolSparks = m_bindComponent.GetComponent<RectTransform>(13);
+			m_rectToolHalo = m_bindComponent.GetComponent<RectTransform>(14);
+			m_rectToolFinish = m_bindComponent.GetComponent<RectTransform>(15);
+			m_rectToolStars = m_bindComponent.GetComponent<RectTransform>(16);
+			m_textToolCombo = m_bindComponent.GetComponent<Text>(17);
+			m_imgToolPiece = m_bindComponent.GetComponent<Image>(18);
 		}
 
 		#endregion

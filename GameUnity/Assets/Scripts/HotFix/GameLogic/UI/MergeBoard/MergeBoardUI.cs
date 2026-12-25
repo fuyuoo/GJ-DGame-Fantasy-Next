@@ -144,7 +144,10 @@ namespace GameLogic
                 (RectTransform)m_btnDay.transform, () => m_viewData);
             InitializeDiary();
             if (Rules.Tools.StylerPieceId != 0)
-                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, gameObject.GetCancellationTokenOnDestroy()).Forget();
+            {
+                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, Rules.Tools.Butterfly.PieceId,
+                    gameObject.GetCancellationTokenOnDestroy()).Forget();
+            }
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -628,6 +631,12 @@ namespace GameLogic
         }
 
         internal MergeRules Rules => m_viewLogic.Session.Rules;
+
+        /// <summary>订单栏，整段表现聚焦目标订单时用。</summary>
+        internal MergeOrderBar OrderBar => m_orderBar;
+
+        /// <summary>这一格现在显示的棋子，没有为 0。</summary>
+        internal int ShownPiece(int cell) => m_viewData.Cells[cell].Piece;
 
         // 正式的整段表现接在这里：道具（#579）、升级派对（#595）；应援（#588）待接。
         IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) =>

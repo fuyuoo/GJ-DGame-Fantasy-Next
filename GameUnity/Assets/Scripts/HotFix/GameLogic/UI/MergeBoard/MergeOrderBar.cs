@@ -28,6 +28,8 @@ namespace GameLogic
         private const float CARD_WIDTH = 341f;
         // 奖励条右缘伸出托盘的宽度：卡片可见范围是托盘加它，内容总宽和进入视口的判定都按可见范围算。
         private const float CARD_OVERHANG = 17f;
+        // 滑到完整露出时托盘离屏幕边的距离：策划版按卡宽 360 居中算。
+        private const float REVEAL_MARGIN = 9.5f;
         private const float SHIFT_SECONDS = 0.25f;
         private const float ENTER_SECONDS = 0.3f;
         private const float ENTER_STAGGER_SECONDS = 0.08f;
@@ -58,6 +60,8 @@ namespace GameLogic
         private readonly Action<int, int> m_openRequirement;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
+        // 临时提到压暗层之上的订单卡，见 Raise。
+        private readonly List<Canvas> m_raised = new();
         private readonly MergeOrderBarCell m_progress;
         // 进度卡上次显示的状态与已完成数：变化时才刷新，并按它判断是否播音效。
         private MergeProgressCard m_progressCard = MergeProgressCard.Hidden;
@@ -191,6 +195,72 @@ namespace GameLogic
             DOTween.Kill(m_content);
             m_scroll.StopMovement();
             m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+        }
+
+        /// <summary>
+        /// 这几张订单卡没有一张完整露出时，滑到最近的一张；已有一张完整露出时不动（策划版 focusButterflyOrders）。
+        /// </summary>
+        public void Reveal(IReadOnlyList<int> orderIds, float seconds, Ease ease)
+        {
+            float width = m_scroll.viewport.rect.width, content = m_content.anchoredPosition.x, shift = float.PositiveInfinity;
+            foreach (int orderId in orderIds)
+            {
+                if (!m_cards.TryGetValue(orderId, out var card))
+                    continue;
+                float left = card.X + content, need = Mathf.Clamp(left, REVEAL_MARGIN, width - CARD_WIDTH - REVEAL_MARGIN) - left;
+                if (Mathf.Abs(need) < Mathf.Abs(shift))
+                    shift = need;
+            }
+            if (float.IsInfinity(shift) || Mathf.Abs(shift) <= 1f)
+                return;
+            float to = Mathf.Clamp(content + shift, Mathf.Min(0f, width - m_content.rect.width), 0f);
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+        }
+
+        /// <summary>订单卡上这种需求棋子的图标中心，世界坐标；订单或需求不在栏里时为空。</summary>
+        public Vector3? RequirementOf(int orderId, int pieceId)
+        {
+            if (!m_cards.TryGetValue(orderId, out var card) || card.Shown == null)
+                return null;
+            for (int i = 0; i < card.Shown.Requirements.Count; i++)
+            {
+                if (card.Shown.Requirements[i].PieceId != pieceId)
+                    continue;
+                var rect = card.Widget.Requirements[i].rectTransform;
+                return rect.TransformPoint(rect.rect.center);
+            }
+            return null;
+        }
+
+        /// <summary>把这几张订单卡单独排到 <paramref name="sortingOrder"/>，盖过棋盘页的压暗层，直到 <see cref="Lower"/>。期间卡片不接点击。</summary>
+        public void Raise(IReadOnlyList<int> orderIds, int sortingOrder)
+        {
+            Lower();
+            foreach (int orderId in orderIds)
+            {
+                if (!m_cards.TryGetValue(orderId, out var card))
+                    continue;
+                var channels = card.Cell.GetComponentInParent<Canvas>().rootCanvas.additionalShaderChannels;
+                var canvas = card.Cell.gameObject.AddComponent<Canvas>();
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = sortingOrder;
+                canvas.additionalShaderChannels = channels;
+                m_raised.Add(canvas);
+            }
+        }
+
+        /// <summary>提起的订单卡放回原来的层次；没有提起时不变。</summary>
+        public void Lower()
+        {
+            foreach (var canvas in m_raised)
+            {
+                // 立刻去掉：接连用两次时，同一帧里又要给同一张卡加上。
+                if (canvas != null)
+                    UnityEngine.Object.DestroyImmediate(canvas);
+            }
+            m_raised.Clear();
         }
 
         /// <summary>只有订单 <paramref name="orderId"/> 整张卡都能点开详情，为空时都只有需求图标能点。</summary>

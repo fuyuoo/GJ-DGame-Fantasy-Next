@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba7bb7739ebe0fa409931fcbfb3adea0, type: 3}
+  m_Name: MergeButterflyShowSettings
+  m_EditorClassIdentifier: 
+  m_focusInSeconds: 0.28
+  m_focusOutSeconds: 0.34
+  m_veilAlpha: 0.56
+  m_shadeAlpha: 0.4
+  m_slideSeconds: 0.26
+  m_slideEase: 9
+  m_flightSize: 1.07
+  m_flightSwell: 0.22
+  m_shake: 0.095
+  m_bounce: 0.41
+  m_labelSize: 0.44

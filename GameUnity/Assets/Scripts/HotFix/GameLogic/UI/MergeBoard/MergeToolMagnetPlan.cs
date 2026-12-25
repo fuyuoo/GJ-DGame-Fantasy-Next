@@ -21,7 +21,7 @@ namespace GameLogic
         }
     }
 
-    /// <summary>磁铁表现里的声音，按 <see cref="MergeToolCue.Index"/> 取具体一条。</summary>
+    /// <summary>磁铁和蝴蝶表现里的声音，按 <see cref="MergeToolCue.Index"/> 取具体一条。</summary>
     internal enum MergeToolSound
     {
         /// <summary>两件道具吸到一起时的蓄力。</summary>
@@ -43,7 +43,22 @@ namespace GameLogic
         StormBlast,
 
         /// <summary>棋子卷入时的轻响，按 <see cref="MergeToolCue.Pitch"/> 变调。</summary>
-        StormTick
+        StormTick,
+
+        /// <summary>蝴蝶起手。</summary>
+        ButterflyStart,
+
+        /// <summary>蝴蝶飞走。</summary>
+        ButterflyTakeOff,
+
+        /// <summary>蝴蝶停在订单前，下标是第几只。</summary>
+        ButterflyAim,
+
+        /// <summary>蝴蝶俯冲。</summary>
+        ButterflyDive,
+
+        /// <summary>补上一件：命中、闪光和星光到达订单合成一条，下标是第几件。</summary>
+        ButterflyFill
     }
 
     /// <summary>某一刻要播的声音。</summary>

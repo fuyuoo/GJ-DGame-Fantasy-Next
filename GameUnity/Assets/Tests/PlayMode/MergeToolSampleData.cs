@@ -123,6 +123,60 @@ internal static class MergeToolSampleData
         return board;
     }
 
+    /// <summary>
+    /// 蝴蝶的局面（#610）：策划版 GM 的“双蝴蝶”“蝴蝶＋磁铁”试用档，两件道具在 <see cref="Source"/>、<see cref="Target"/> 格，写 -1。
+    /// </summary>
+    public static readonly int[] ButterflyBoard =
+    {
+        301, 903, 502, 303, 0, 902, 503,
+        1002, 302, 301, 903, 502, 303, 1001,
+        303, 901, 0, 1001, 303, 1002, 302,
+        503, 902, 1002, 301, 903, 302, 0,
+        1002, 301, 502, -1, -1, 902, 1002,
+        302, 1001, 0, 303, 1002, 301, 903,
+        0, 502, 301, 903, 302, 503, 1002,
+        302, 1001, 502, 303, 0, 503, 301,
+        503, 903, 303, 1002, 902, 302, 502
+    };
+
+    /// <summary>试用档那天的五张订单，第四张开局就能交。编号用正式表里的，订单卡才有角色。</summary>
+    public static MergeOrder[] ButterflyOrders => new[]
+        {
+            (30051, new[] { 1003 }), (30052, new[] { 304, 502 }), (30053, new[] { 305 }), (30054, new[] { 903, 303 }), (30055, new[] { 504, 303 })
+        }
+        .Select(order => new MergeOrder(order.Item1, order.Item2.Select(piece => new PieceCount(piece, 1)).ToArray(), Array.Empty<RewardEntry>()))
+        .ToArray();
+
+    /// <summary>双蝶补三件，从 <see cref="Source"/> 拖到 <see cref="Target"/>：材料格、材料、补上的棋子、订单。</summary>
+    public static readonly (int Cell, int From, int Piece, int Order)[] TwinButterflyFills =
+    {
+        (8, 302, 305, 30053), (44, 301, 304, 30052), (11, 502, 504, 30055)
+    };
+
+    /// <summary>策划版触发双蝶、蝶加磁铁得到的事件。</summary>
+    public static MergeEvent[] TwinButterflyEvents => new[]
+        {
+            new MergeEvent(MergeEventKind.ToolUsed, Source, Target, Butterfly, (int)MergeToolEffect.TwinButterfly),
+            new MergeEvent(MergeEventKind.SecondToolUsed, Target, Target, Butterfly, 0)
+        }
+        .Concat(TwinButterflyFills.Select(fill => new MergeEvent(MergeEventKind.ButterflyFilled, fill.Cell, fill.Cell, fill.Piece, fill.Order)))
+        .ToArray();
+
+    /// <inheritdoc cref="TwinButterflyEvents"/>
+    public static MergeEvent[] ButterflyMagnetEvents => new[]
+    {
+        new MergeEvent(MergeEventKind.ToolUsed, Source, Target, Magnet, (int)MergeToolEffect.ButterflyMagnet),
+        new MergeEvent(MergeEventKind.SecondToolUsed, Target, Target, Butterfly, 0),
+        new MergeEvent(MergeEventKind.ToolMerged, 8, 46, 303, 1),
+        new MergeEvent(MergeEventKind.ToolMerged, 35, 26, 303, 1),
+        new MergeEvent(MergeEventKind.ToolMerged, 26, 46, 304, 2),
+        new MergeEvent(MergeEventKind.ButterflyFilled, 46, 46, 305, 30053)
+    };
+
+    /// <summary>蝴蝶表现的排期；样片里的棋子编号都是链号加等级，低一级就是减一。</summary>
+    public static MergeToolButterflyPlan ButterflyPlan(MergeEvent[] events) =>
+        MergeToolButterflyPlan.Of(Columns, events, cell => ButterflyBoard[cell], piece => piece - 1);
+
     private static MergeToolPair[][] Pairs(System.Collections.Generic.IEnumerable<string> rounds) => rounds.Select(round =>
         round.Split(',').Select(pair => pair.Split(' ').Select(int.Parse).ToArray())
             .Select(pair => new MergeToolPair(pair[0], pair[1], pair[2], pair[3])).ToArray()).ToArray();
