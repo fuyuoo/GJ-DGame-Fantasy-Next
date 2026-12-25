@@ -35,7 +35,8 @@ namespace GameLogic
             {
                 case Stage.Backstage:
                     Place(m_textSceneCaption, 540, 168, 43);
-                    m_textSceneCaption.GetComponent<Outline>().enabled = false;
+                    // 没有描边，与框里的文字同样处理：StyleTitles 不给它描，换镜头时还原。
+                    m_seated.Add(m_textSceneCaption);
                     Place(m_textSceneLine, 540, 2040, 56);
                     Place(m_textSceneNote, 540, 2182, 55);
                     break;

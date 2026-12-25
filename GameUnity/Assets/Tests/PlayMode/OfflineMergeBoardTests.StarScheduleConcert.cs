@@ -58,6 +58,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Enumerable.Range(0, 3).Select(i => Find("m_imgLook" + i).GetComponent<Image>().sprite.name),
                 Is.EqualTo(new[] { pieces[1], pieces[2], pieces[0] }.Select(id => MergeIcons.Piece(id))), "道具依次是短袖、长袖、渔夫帽");
             Assert.That(Shown("m_textSceneTitle"), Is.EqualTo("上台前一分钟"));
+            Assert.That(Find("m_textSceneCaption").GetComponent<Outline>().enabled, Is.False, "“第 1 天 · 偶像出道”没有描边");
         }
         yield return HalfShown(() => Alpha("m_textSceneNote"), start, 1.985f, "第二句台词");
         yield return film.Shoot("back", start, 2, 2.5f, 3.5f);
