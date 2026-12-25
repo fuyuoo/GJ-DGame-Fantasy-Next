@@ -36,8 +36,5 @@ namespace GameLogic
 		{
 			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R(51000218), G.R(51000218));
 		}
-
-		// Prefab 里隐藏的“下一步”按钮删掉、重新生成绑定后，这个空回调一起去掉。
-		private partial void OnClickNoticeNextBtn() { }
 	}
 }

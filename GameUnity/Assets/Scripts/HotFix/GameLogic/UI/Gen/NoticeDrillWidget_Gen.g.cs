@@ -20,11 +20,8 @@ namespace GameLogic
 		private Text m_textNoticeTitle;
 		private Button m_btnCloseNotice;
 		private Text m_textNoticeBody;
-		private Text m_textNoticeStep;
 		private Button m_btnNoticeOrigin;
 		private Text m_textNoticeOrigin;
-		private Button m_btnNoticeNext;
-		private Text m_textNoticeNext;
 
 		protected override void ScriptGenerator()
 		{
@@ -34,14 +31,10 @@ namespace GameLogic
 			m_textNoticeTitle = m_bindComponent.GetComponent<Text>(2);
 			m_btnCloseNotice = m_bindComponent.GetComponent<Button>(3);
 			m_textNoticeBody = m_bindComponent.GetComponent<Text>(4);
-			m_textNoticeStep = m_bindComponent.GetComponent<Text>(5);
-			m_btnNoticeOrigin = m_bindComponent.GetComponent<Button>(6);
-			m_textNoticeOrigin = m_bindComponent.GetComponent<Text>(7);
-			m_btnNoticeNext = m_bindComponent.GetComponent<Button>(8);
-			m_textNoticeNext = m_bindComponent.GetComponent<Text>(9);
+			m_btnNoticeOrigin = m_bindComponent.GetComponent<Button>(5);
+			m_textNoticeOrigin = m_bindComponent.GetComponent<Text>(6);
 			m_btnCloseNotice.onClick.AddListener(OnClickCloseNoticeBtn);
 			m_btnNoticeOrigin.onClick.AddListener(OnClickNoticeOriginBtn);
-			m_btnNoticeNext.onClick.AddListener(OnClickNoticeNextBtn);
 		}
 
 		#endregion
@@ -51,8 +44,6 @@ namespace GameLogic
 		private partial void OnClickCloseNoticeBtn();
 
 		private partial void OnClickNoticeOriginBtn();
-
-		private partial void OnClickNoticeNextBtn();
 
 		#endregion
 	}
