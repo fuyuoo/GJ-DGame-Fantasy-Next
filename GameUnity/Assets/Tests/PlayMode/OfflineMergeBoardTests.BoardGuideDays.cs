@@ -6,6 +6,7 @@ using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 /// <summary>
 /// 第 2 天、第 4 天和棋盘已满的引导（spec #570，票 #574）：三档屏幕上每种目标真的画出来，订单栏滑到目标后才高亮、不跟玩家抢。
@@ -188,6 +189,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         yield return OnEveryScreen("tool-guide", target => OnPointerBoard(session => GuideToolScreen(session, target), (production, tables) =>
         {
+            // 棋盘页打开时读一次记录，上一档屏幕用掉发夹的“教完”要先忘掉。
+            MergeGuideRecords.Offline(BoardGuideSaveData.Get).Clear();
             ArrangeCells(production, tables, index => index == GUIDE_TOOL_MATERIAL
                 ? (GUIDE_TOOL_MATERIAL_ID, CellState.Normal) : (0, CellState.Empty));
             tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(GUIDE_TOOL_NEED_ID, 1) }, Array.Empty<RewardEntry>()) };
@@ -204,23 +207,66 @@ public sealed partial class OfflineMergeBoardTests
         Submit(session, MergeCommand.GmStoreReward(butterfly), "临时奖励仓放一只发夹");
         yield return CheckSaid(target, "1-depot", G.R(51000908), 1, Find("m_btnDepot"));
         Assert.That(Exists("m_imgGuideHand"), Is.False, "仓里那句没有手指");
-        AssertNote(NoteOf(51000921), "只在仓里");
+        AssertSkippable(NoteOf(51000921), "只在仓里");
 
         Submit(session, MergeCommand.ClaimReward(butterfly), "取出发夹");
         Assert.That(session.State.Cells[GUIDE_TOOL], Is.EqualTo(butterfly), "发夹落在第一个空格");
         yield return CheckSaid(target, "2-notice", G.R(51000903), 1, Find($"MergeCell{GUIDE_TOOL}"));
         Assert.That(Exists("m_imgGuideHand"), Is.True, "已有材料，说明时手指指着发夹");
-        AssertNote(NoteOf(51000923), "说明");
+        AssertSkippable(NoteOf(51000923), "说明");
 
         yield return CheckSaid(target, "3-demo", G.R(51000910), 2, Find($"MergeCell{GUIDE_TOOL}"), Find($"MergeCell{GUIDE_TOOL_MATERIAL}"));
         Assert.That(Exists("m_imgGuideHand"), Is.True, "手指指着发夹");
-        AssertNote(NoteOf(51000926, GUIDE_TOOL_MATERIAL_ID, GUIDE_TOOL_NEED_ID), "示范");
+        AssertSkippable(NoteOf(51000926, GUIDE_TOOL_MATERIAL_ID, GUIDE_TOOL_NEED_ID), "示范");
 
         yield return Tap(GUIDE_TOOL);
         Assert.That(session.State.Cells[GUIDE_TOOL_MATERIAL], Is.EqualTo(GUIDE_TOOL_NEED_ID), "点发夹升级亮格里的单品");
         // 订单备齐了，接着教交付。
         yield return WaitSays(SAY_DELIVER, "用过之后不再教发夹");
         Assert.That(MergeGuideRecords.Offline(BoardGuideSaveData.Get).Has(MergeGuideFact.TaughtButterfly), Is.True, "记下教完");
+        Assert.That(Exists("m_btnSkipTool"), Is.False, "跳过收起");
+    }
+
+    /// <summary>信息栏写着 <paramref name="note"/>，旁边有“跳过”：两者不重叠，短句只有一行。</summary>
+    private static void AssertSkippable(string note, string what)
+    {
+        AssertNote(note, what);
+        Assert.That(Shown("m_textSkipTool"), Is.EqualTo(G.R(51000006)), $"{what}：跳过");
+        var text = Find("m_textGuideNote").GetComponent<Text>();
+        var camera = text.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Assert.That(ScreenRect(text.gameObject, camera).xMax, Is.LessThanOrEqualTo(ScreenRect(Find("m_btnSkipTool"), camera).xMin), $"{what}：短句让位");
+        Assert.That(text.cachedTextGenerator.lineCount, Is.EqualTo(1), $"{what}：短句一行");
+    }
+
+    /// <summary>
+    /// 过了手指开放日，发夹只在仓里那句照样计时，说完就收起（票 #621）；再给一件磁铁，点信息栏的“跳过”只结束磁铁的教学，
+    /// 信息栏换成常驻提示，发夹仍等着示范。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ToolGuideSkipsOneToolAfterTheHandDays() => Run(OnPointerBoard(SkipToolSteps, ArrangeEmptyGuideBoard));
+
+    private static IEnumerator SkipToolSteps(IMergeBoardSession session)
+    {
+        var tools = session.Rules.Tools;
+        yield return OpenOnDay(session, BoardGuideConfigMgr.Instance.Config.HandLastDay + 1);
+        GuideOn();
+        yield return null;
+        Submit(session, MergeCommand.GmStoreReward(tools.Butterfly.PieceId), "临时奖励仓放一只发夹");
+        yield return WaitSays(51000908, "发夹在仓里");
+        yield return WaitFor(() => !Says(51000908), "说完收起", BoardGuideConfigMgr.Instance.Config.ToolNoticeSeconds + 2);
+        Assert.That(Exists("m_btnSkipTool"), Is.False, "说完后没有跳过");
+
+        Submit(session, MergeCommand.GmStoreReward(tools.MagnetPieceId), "临时奖励仓放一件磁铁");
+        yield return WaitSays(51000908, "磁铁在仓里");
+        AssertSkippable(NoteOf(51000921), "磁铁在仓里");
+        yield return Click(Find("m_btnSkipTool"));
+        yield return null;
+        Assert.That(Says(51000908), Is.False, "跳过后不再说");
+        Assert.That(Exists("m_btnSkipTool"), Is.False, "跳过收起");
+        AssertTip(session, "换成常驻提示");
+        var records = MergeGuideRecords.Offline(BoardGuideSaveData.Get);
+        Assert.That(records.Has(MergeGuideFact.TaughtMagnet), Is.True, "磁铁算教完");
+        Assert.That(records.Has(MergeGuideFact.TaughtButterfly), Is.False, "发夹不受影响");
     }
 
     /// <summary>

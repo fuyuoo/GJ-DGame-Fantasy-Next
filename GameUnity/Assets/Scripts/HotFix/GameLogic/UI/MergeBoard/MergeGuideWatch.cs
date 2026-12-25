@@ -196,8 +196,12 @@ namespace GameLogic
         /// <summary>临时奖励仓手指该出现了，只差合成吸引让开：两者轮流，不同时动（策划版 depotHintHand 的 pull）。</summary>
         public bool DepotHandDue => m_hand.DepotDue(m_rest, m_touching);
 
-        /// <summary>今天还给手指提示；关掉引导、过了最后开放日或没有棋盘状态时都没有，不用告知订单栏的现状。</summary>
-        public bool HandsOpen => m_enabled && m_now != null && m_now.Day <= m_parameters.HandLastDay;
+        /// <summary>今天还给手指提示；关掉引导、过了最后开放日或没有棋盘状态时都没有。</summary>
+        private bool HandsOpen => m_enabled && m_now != null && m_now.Day <= m_parameters.HandLastDay;
+
+        /// <summary>要每帧告知订单栏的现状：还给手指提示，或正说着去临时奖励仓取道具（不限经营日，入口露出才计时）。</summary>
+        public bool NeedsOrderBar => HandsOpen ||
+            m_said is { Tool: not 0 } line && line.Focus[0].Kind == MergeGuideTargetKind.Depot;
 
         /// <summary>棋盘状态、订单栏或选中变了，重新判断。</summary>
         /// <param name="now">结算到当前逻辑时间的状态。</param>
