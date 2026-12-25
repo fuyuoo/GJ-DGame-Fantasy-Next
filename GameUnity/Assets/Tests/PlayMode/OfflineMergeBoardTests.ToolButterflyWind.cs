@@ -150,34 +150,109 @@ public sealed partial class OfflineMergeBoardTests
         AssertNoWindLeft(what);
     }
 
-    /// <summary>卷入、飞回途中分别切后台、恢复快照：当场解锁、显示结果，旋风声一起停，没有残留。</summary>
+    /// <summary>
+    /// 临时奖励仓从空开始、旋风补的一件放不下，最前面的卡开局就能交、第二张起才是目标：仓入口起播就以空仓的样子出现，
+    /// 订单栏按右移后的位置滑，第二张从滑完到播完一直完整露出；播完件数是一。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ToolPlayKeepsTheFocusedOrderInView()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return OnToolSampleBoard("cyclone-focus", production => CycloneRules(production, MergeToolSampleData.ButterflyDepotBoard,
+                new[] { (30056, new[] { 902 }), (30052, new[] { 304, 504 }), (30055, new[] { 1003, 903 }) }.Select(order => new MergeOrder(order.Item1,
+                    order.Item2.Select(piece => new PieceCount(piece, 1)).ToArray(), Array.Empty<RewardEntry>())).ToArray()), (session, _) => Watch(session));
+        }
+
+        static IEnumerator Watch(IMergeBoardSession session)
+        {
+            var board = IntroBoard();
+            var view = Find("m_rectOrderScroll").GetComponent<ScrollRect>().viewport.gameObject;
+            var target = Find("MergeOrder1");
+            Assert.That(session.State.RewardDepot, Is.Empty, "仓从空开始");
+            Assert.That(Whole(target), Is.True, "第二张本来就完整露出");
+            Submit(session, MergeCommand.UseButterfly(MergeToolSampleData.Source, MergeToolSampleData.Target), "蝴蝶叠造型机");
+            Assert.That(session.State.RewardDepot, Has.Count.EqualTo(1), "有一件入仓");
+            Assert.That(target.GetComponent<Canvas>() != null && Find("MergeOrder0").GetComponent<Canvas>() == null, Is.True, "目标从第二张起");
+            for (float start = Time.time; !board.Idle;)
+            {
+                float age = Time.time - start;
+                // 订单栏滑动 0.26 秒。
+                if (age > 0.5f)
+                    Assert.That(Whole(target), Is.True, $"第 {age:0.00} 秒：第二张 {Screen(target)} 完整露出在 {Screen(view)}");
+                yield return null;
+            }
+            Assert.That(CycloneDepot(), Is.EqualTo(1), "件数是一");
+            yield return WaitForIdle();
+            AssertBoard(session.State);
+
+            bool Whole(GameObject card)
+            {
+                Rect outer = Screen(view), rect = Screen(card);
+                return rect.xMin >= outer.xMin - 1 && rect.xMax <= outer.xMax + 1;
+            }
+
+            static Rect Screen(GameObject node) => ScreenRect(node, node.GetComponentInParent<GraphicRaycaster>().eventCamera);
+        }
+    }
+
+    private enum CycloneMoment
+    {
+        Sweeping,
+        Storing,
+        Returning
+    }
+
+    /// <summary>
+    /// 补三件卷入时切后台、有一件入仓的最后一件飞出后恢复快照、没被扣的正飞回原格时恢复快照：当场解锁、显示结果和仓里件数，
+    /// 旋风声一起停，没有残留。
+    /// </summary>
     [UnityTest]
     public IEnumerator ToolPlayButterflyWindReleasesWhenInterrupted() => Run(CycloneInterruptSteps());
 
     private static IEnumerator CycloneInterruptSteps()
     {
         yield return LoadLogin();
-        for (int i = 0; i < 2; i++)
+        foreach (var item in new[] { CycloneMoment.Sweeping, CycloneMoment.Storing, CycloneMoment.Returning })
         {
-            int way = i;
-            yield return OnToolSampleBoard("cyclone-stop", CycloneThreeRules, (session, _) => InterruptCyclone(session, way));
+            var moment = item;
+            yield return OnToolSampleBoard("cyclone-stop", moment == CycloneMoment.Storing ? CycloneDepotRules : CycloneThreeRules,
+                (session, _) => InterruptCyclone(session, moment));
         }
     }
 
-    private static IEnumerator InterruptCyclone(IMergeBoardSession session, int way)
+    private static IEnumerator InterruptCyclone(IMergeBoardSession session, CycloneMoment moment)
     {
         const string spin = "MergeTool_ButterflyWind";
         var board = IntroBoard();
-        var (what, interrupt) = Interruptions(session)[way];
-        UseSampleCyclone(session, MergeToolSampleData.ButterflyWindThreeEvents);
+        var (way, interrupt) = Interruptions(session)[moment == CycloneMoment.Sweeping ? 0 : 1];
+        string what = $"{moment} {way}";
+        UseSampleCyclone(session, moment == CycloneMoment.Storing ? MergeToolSampleData.ButterflyWindDepotEvents : MergeToolSampleData.ButterflyWindThreeEvents);
         yield return WaitFor(() => WindSounds().Contains(spin), $"{what}：旋风声响起", 5);
-        // 第二次等到收风、没被扣的正飞回，旋风声的尾音还在。
-        yield return new WaitForSeconds(way == 0 ? 0.4f : 1f);
-        Assert.That(board.ToolShow.Playing && WindSounds().Contains(spin), Is.True, $"{what}：旋风还在播");
+        if (moment == CycloneMoment.Returning)
+        {
+            // 卷完后表现层上一件棋子也没有，再出现的就是没被扣的。
+            yield return WaitFor(() => !OnToolLayer("m_rectToolPieces").Any(), $"{what}：全部卷入", 3);
+            yield return WaitFor(() => OnToolLayer("m_rectToolPieces").Any(), $"{what}：棋子重新出现", 3);
+            Assert.That(OnToolLayer("m_rectToolPieces").All(item => (item.At - Vector2.one / 2 - new Vector2(Mathf.Floor(item.At.x), Mathf.Floor(item.At.y))).magnitude > 1e-3f),
+                Is.True, $"{what}：正在飞回，还没到格子中央");
+        }
+        else
+        {
+            // 旋风声 1.18 秒；入仓的那件在旋风出现后 1.35 秒飞出。
+            yield return new WaitForSeconds(moment == CycloneMoment.Sweeping ? 0.4f : 1.5f);
+        }
+        Assert.That(board.ToolShow.Playing, Is.True, $"{what}：还在播");
+        if (moment == CycloneMoment.Sweeping)
+            Assert.That(WindSounds(), Has.Some.EqualTo(spin), $"{what}：旋风声还在响");
         interrupt();
         Assert.That(board.Idle, Is.True, $"{what}：当场解锁");
         Assert.That(WindSounds(), Has.None.EqualTo(spin), $"{what}：旋风声停了");
         AssertBoard(session.State);
+        Assert.That(CycloneDepot(), Is.EqualTo(session.State.RewardDepot.Count), $"{what}：仓里件数");
         AssertButterflyUnfocused(what);
         AssertNothingFloats(what);
         yield return WaitFor(() => !WindSounds().Any(), $"{what}：短促的声音放完", 2);
@@ -207,6 +282,14 @@ public sealed partial class OfflineMergeBoardTests
 
     private static MergeRules CycloneRules(MergeRules production, int[] pieces, params int[] orders)
     {
+        // 交掉前面的订单后补进来的两张：第一张开局就能交，第二张补不起，都不影响补哪几件。
+        var later = new[] { (30056, 902), (30057, 308) }
+            .Select(order => new MergeOrder(order.Item1, new[] { new PieceCount(order.Item2, 1) }, Array.Empty<RewardEntry>()));
+        return CycloneRules(production, pieces, MergeToolSampleData.ButterflyOrders.Concat(later).Where(order => orders.Contains(order.Id)).ToArray());
+    }
+
+    private static MergeRules CycloneRules(MergeRules production, int[] pieces, MergeOrder[] orders)
+    {
         var tables = ControlledTables(production, "butterfly-wind");
         ArrangeCells(production, tables, index =>
         {
@@ -218,10 +301,7 @@ public sealed partial class OfflineMergeBoardTests
             };
             return (piece, piece == 0 ? CellState.Empty : CellState.Normal);
         });
-        // 交掉前面的订单后补进来的两张：第一张开局就能交，第二张补不起，都不影响补哪几件。
-        var later = new[] { (30056, 902), (30057, 308) }
-            .Select(order => new MergeOrder(order.Item1, new[] { new PieceCount(order.Item2, 1) }, Array.Empty<RewardEntry>()));
-        ArrangeSampleDay(tables, MergeToolSampleData.ButterflyOrders.Concat(later).Where(order => orders.Contains(order.Id)).ToArray());
+        ArrangeSampleDay(tables, orders);
         return MergeRules.FromTables(tables);
     }
 

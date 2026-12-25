@@ -103,6 +103,9 @@ namespace GameLogic
                 if (fill.Cell >= 0)
                     m_steps.Add(new Step(plan.Seconds, fill.Cell, fill.Piece));
             }
+            // 空着的临时奖励仓这时就让入口出现，订单栏按右移后的位置滑；等棋子飞到再出现，会把聚焦的订单卡推出屏幕。
+            if (plan.Fills.Any(fill => fill.Cell < 0))
+                orders.ShowDepotIncoming();
             BeginFocus(orders, plan.Fills.Select(fill => fill.OrderId).Distinct().ToArray());
             return Run(plan.Seconds, DrawButterfly, show, token);
         }
