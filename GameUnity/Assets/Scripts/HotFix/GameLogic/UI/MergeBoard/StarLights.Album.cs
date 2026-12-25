@@ -66,7 +66,8 @@ namespace GameLogic
         {
             float k = 1 / m_scale;
             Round(v, 540, 1200, 378 * k, 416 * k, 24 * k, Rgb(0xebedff, .08f), Rgb(0xebedff, .08f));
-            Border(v, 378 * k, 416 * k, 24 * k, 3 * k, .5f * k, Rgb(0xdcd9ff, .45f));
+            // 描边在框以内，Border 以外沿为中线。
+            Border(v, 375 * k, 413 * k, 22.5f * k, 3 * k, .5f * k, Rgb(0xdcd9ff, .45f));
         }
 
         void StampPlate(VertexHelper v)
@@ -92,6 +93,38 @@ namespace GameLogic
             Hoop(v, 1200, width, height, radius, half + fade, half - fade, Alpha(color, 0), color);
             Hoop(v, 1200, width, height, radius, half - fade, fade - half, color, color);
             Hoop(v, 1200, width, height, radius, fade - half, -half - fade, color, Alpha(color, 0));
+        }
+
+        /// <summary>相册虚化图上面的三段渐变、左上暖光和淡色罩，铺满 <paramref name="area"/>。</summary>
+        internal static void AlbumSky(VertexHelper v, Rect area, Color top, Color middle, Color bottom, Color tint)
+        {
+            float half = area.width * .5f, from = 1200 - area.yMax, to = 1200 - area.yMin;
+            Band(v, 540, from, 540, 1200, half, half, top, middle);
+            Band(v, 540, 1200, 540, to, half, half, middle, bottom);
+            Aura(v, 120, 574, 613, Rgb(0xffcd8b, .44f), 32);
+            Band(v, 540, from, 540, to, half, half, tint, tint);
+        }
+
+        // 相册闪星的颗数和来回一趟的秒数。
+        const int ALBUM_STARS = 26;
+        const float ALBUM_SHINE = 2.8f;
+
+        /// <summary>相册卡片后面的闪星，上下浮动、转动，同时忽明忽暗。<paramref name="spread"/> 是画面比 1080 宽多少倍。</summary>
+        internal static void AlbumStars(VertexHelper v, float spread, float clock)
+        {
+            // 与策划版同一颗星在同一个位置，Scatter 用单精度算出来的不一样。
+            static float Place(int i)
+            {
+                double value = System.Math.Sin(i * 345.618 + 15) * 4528.14 % 1;
+                return (float)(value < 0 ? value + 1 : value);
+            }
+            for (int i = 0; i < ALBUM_STARS; i++)
+            {
+                float side = 21.6f + 54 * Place(i + 14), q = Mathf.SmoothStep(0, 1, Mathf.PingPong(clock / ALBUM_SHINE + i * .37f / ALBUM_SHINE, 1));
+                float x = Place(i + 30) * 1080 + side * .5f, y = Place(i + 4) * 2400 + side * .5f + Mathf.Lerp(32.4f, -32.4f, q);
+                // 星形图四周留白，看得见的星只有边长的三成多。
+                Spark(v, 540 + (x - 540) * spread, y, side / 158, Mathf.Lerp(.18f, .95f, q), Mathf.Lerp(-25, 20, q) * Mathf.Deg2Rad, WIDE_WAIST);
+            }
         }
     }
 }

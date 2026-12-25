@@ -133,10 +133,10 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(run.Session.TrySubmit(MergeCommand.ClaimDayReward(), out var again), Is.True);
         Assert.That(again, Is.EqualTo(MergeRejection.DayRewardNotReady), "同一天不能再领");
         yield return OpenAlbum();
-        yield return WaitFor(() => Exists($"m_rimgThumb{run.Day - 1}"), "第 3 张照片");
-        Assert.That(SignedImage($"m_rimgThumb{run.Day - 1}"), Is.EqualTo(run.Print), "缩略图是签名合影");
+        yield return WaitFor(() => AlbumShows(run.Day), "第 3 张照片");
+        Assert.That(AlbumImage(run.Day), Is.EqualTo(run.Print), "缩略图是签名合影");
         yield return CaptureSettled($"{run.Target.name}-grid", target: run.Target);
-        yield return PressStar($"m_btnAlbumSlot{run.Day - 1}");
+        yield return PressAlbum(run.Day);
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是签名合影");
         yield return AssertLargeCard(run.Day, false);
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);

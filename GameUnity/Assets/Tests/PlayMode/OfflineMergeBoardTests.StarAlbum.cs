@@ -12,11 +12,316 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 相册分帧合成（spec #530「日程窗口」，票 #545）：快进到第 5 天，第一页有四张照片，每次打开相册窗口都要重新合成。
+/// 相册（spec #625「相册」，票 #633）：两列上下滚动的 18 格、空位、统一背景、已收录数，以及按天缓存的分帧合成（spec #530，票 #545）。
+/// 别的用例经 <see cref="AlbumShows"/>、<see cref="PressAlbum"/>、<see cref="AlbumImage"/> 用相册，不直接找格子里的节点。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
     private const int ALBUM_PHOTOS = 4;
+    // 网格视口的设计高度，和开大图的翻页声。
+    private const float ALBUM_VIEW = 1598.4f;
+    private const int SOUND_PAGE = 1100399;
+
+    /// <summary>第 <paramref name="day"/> 天那一格里的节点。</summary>
+    private static GameObject AlbumNode(int day, string name) => Find(Find($"AlbumSlot{day}"), name);
+
+    /// <summary>相册网格开着，而且这些日子的照片都合成出来了。</summary>
+    internal static bool AlbumShows(params int[] days) =>
+        Exists("m_goStarGrid") && days.All(day => AlbumNode(day, "m_rimgSlotThumb").activeInHierarchy);
+
+    /// <summary>第 <paramref name="day"/> 天缩略图用的成片。</summary>
+    internal static byte[] AlbumImage(int day) =>
+        ((Texture2D)AlbumNode(day, "m_rimgSlotThumb").GetComponent<RawImage>().texture).EncodeToPNG();
+
+    /// <summary>点第 <paramref name="day"/> 天那一格的中心，格子要在视口里。空位也能点，点了没有反应。</summary>
+    internal static IEnumerator PressAlbum(int day)
+    {
+        yield return WaitFor(() => Exists("m_goStarGrid"), "相册网格");
+        yield return null;
+        TapAlbum(day);
+        yield return null;
+    }
+
+    private static void TapAlbum(int day)
+    {
+        Canvas.ForceUpdateCanvases();
+        var slot = AlbumNode(day, "m_btnSlot");
+        ScreenPointer.Press(ScreenCenter(slot), slot).Release();
+    }
+
+    /// <summary>当前滚动位置，设计像素，顶部为 0。</summary>
+    private static float AlbumScroll() => Find("m_gridAlbum").GetComponent<RectTransform>().anchoredPosition.y;
+
+    /// <summary>手指按在左列格子上拖动，让网格滚过 <paramref name="distance"/>（向下为正），到头停住；整段在一帧里完成，没有惯性。</summary>
+    private static void SwipeAlbum(float distance)
+    {
+        var view = Find("m_rectAlbumView");
+        float scale = ScreenSize(view).y / ALBUM_VIEW, way = Mathf.Sign(distance), left = Mathf.Abs(distance);
+        var center = ScreenCenter(view) + Vector2.left * 234 * scale;
+        while (left > 0)
+        {
+            float step = Mathf.Min(left, 1300);
+            var from = center - Vector2.up * way * 700 * scale;
+            var pointer = ScreenPointer.Press(from);
+            // 过了拖动阈值才开始滚，滚动量从那一刻算起。
+            var begin = from + Vector2.up * way * 24;
+            pointer.MoveTo(begin);
+            pointer.MoveTo(begin + Vector2.up * way * step * scale);
+            pointer.Release();
+            left -= step;
+        }
+    }
+
+    /// <summary>
+    /// 从顶部打开，拖动能滑到第 18 格，到头停住；没有照片的格子写“第 N 天”、点了没有反应也没有声音；
+    /// 打开大图再返回停在原位，关掉再开回到顶部。拖动时按在照片上也不会打开照片。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarAlbumScrollsThroughEighteen() => Run(OnAlbumBoard(ScrollSteps));
+
+    private static IEnumerator ScrollSteps(RenderTexture target)
+    {
+        yield return OpenAlbum();
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4), "四张照片");
+        int capacity = TbGameConfig.AlbumCapacity;
+        Assert.That(capacity, Is.EqualTo(18), "spec #625：18 格");
+        Assert.That(AlbumScroll(), Is.EqualTo(0).Within(1e-3f), "从顶部打开");
+        Assert.That(Shown("m_textAlbumCount"), Does.EndWith($"{ALBUM_PHOTOS} / {capacity}"));
+        Assert.That(Exists("m_btnStarExit"), Is.False, "相册没有“×”");
+        var seen = new HashSet<int>();
+        while (true)
+        {
+            float at = AlbumScroll();
+            foreach (int day in Enumerable.Range(1, capacity).Where(InView))
+            {
+                if (!seen.Add(day) || day <= ALBUM_PHOTOS)
+                    continue;
+                Assert.That(AlbumNode(day, "m_imgSlotLock").activeInHierarchy, Is.True, $"第 {day} 天是空位");
+                Assert.That(AlbumNode(day, "m_textSlotDay").GetComponent<Text>().text, Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, day)), "空位写第几天");
+                yield return PressAlbum(day);
+                Assert.That(Exists("m_goStarGrid") && !Exists("m_imgPrint"), Is.True, $"点第 {day} 天的空位没有反应");
+                Assert.That(PlayingClip(SOUND_PAGE), Is.False, "点空位没有声音");
+            }
+            SwipeAlbum(400);
+            yield return null;
+            Assert.That(Exists("m_goStarGrid"), Is.True, "拖动不打开照片");
+            if (AlbumScroll() - at < .5f)
+                break;
+        }
+        Assert.That(seen, Is.EquivalentTo(Enumerable.Range(1, capacity)), "每一格都能滑到");
+        yield return CaptureSettled("star-album-bottom", target: target);
+        yield return AlbumReturnsInPlace(target);
+
+        // 整格都在视口里。
+        static bool InView(int day)
+        {
+            var view = (RectTransform)Find("m_rectAlbumView").transform;
+            var slot = (RectTransform)AlbumNode(day, "m_btnSlot").transform;
+            float y = view.InverseTransformPoint(slot.position).y, half = slot.rect.height * .5f;
+            return y + half < view.rect.yMax && y - half > view.rect.yMin;
+        }
+    }
+
+    private static IEnumerator AlbumReturnsInPlace(RenderTexture target)
+    {
+        SwipeAlbum(-5000);
+        yield return null;
+        Assert.That(AlbumScroll(), Is.EqualTo(0).Within(1e-3f), "滑回顶部也停住");
+        SwipeAlbum(260);
+        yield return null;
+        float offset = AlbumScroll();
+        Assert.That(offset, Is.EqualTo(260).Within(2), "跟手滚动");
+        yield return PressAlbum(3);
+        Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo("NO.003"));
+        Assert.That(PlayingClip(SOUND_PAGE), Is.True, "点开照片响翻页声");
+        AssertDesignPoint("m_btnAlbumBack", new Vector2(540, 2086), "大图");
+        Assert.That(Shown("m_textAlbumBack"), Is.EqualTo(G.R(StarScheduleUI.TEXT_BACK_TO_ALBUM)));
+        yield return CaptureSettled("star-album-large", target: target);
+        yield return PressStar("m_btnAlbumBack");
+        Assert.That(AlbumScroll(), Is.EqualTo(offset).Within(1e-3f), "从大图返回停在原位");
+        for (int i = 0; i < 5; i++)
+            yield return null;
+        Assert.That(AlbumScroll(), Is.EqualTo(offset).Within(1e-3f), "返回后不再滑动");
+        yield return CaptureSettled("star-album-back", target: target);
+
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "返回棋盘");
+        yield return OpenAlbum();
+        Assert.That(AlbumScroll(), Is.EqualTo(0).Within(1e-3f), "再打开又从顶部看起");
+    }
+
+    /// <summary>总数和格数取配置，换成别的数跟着变；待领取的照片计入已收录、照常写编号。</summary>
+    [UnityTest]
+    public IEnumerator StarAlbumCountsFollowTheConfig() => Run(CountSteps());
+
+    private static IEnumerator CountSteps()
+    {
+        yield return LoadLogin();
+        var config = TbGameConfig.Instance.Data;
+        int production = config.AlbumCapacity;
+        try
+        {
+            foreach (int capacity in new[] { 7, 24 })
+            {
+                config.AlbumCapacity = capacity;
+                yield return OnStarBoard(null, session =>
+                {
+                    FastForwardTo(session, 3, ForwardStop.AllOrders);
+                    TakePhoto(session);
+                }, session => CountIs(session, capacity));
+            }
+        }
+        finally
+        {
+            config.AlbumCapacity = production;
+        }
+    }
+
+    private static IEnumerator CountIs(IMergeBoardSession session, int capacity)
+    {
+        yield return WaitForSettlement();
+        Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True);
+        yield return PressStar("m_btnStarAlt");
+        yield return WaitFor(() => AlbumShows(1, 2, 3), "三张照片");
+        Assert.That(Shown("m_textAlbumCount"), Does.EndWith($"3 / {capacity}"), "待领取的照片计入已收录，总数取配置");
+        Assert.That(AlbumNode(3, "m_textSlotNumber").GetComponent<Text>().text, Is.EqualTo("NO.003"), "待领取的照片照常写编号");
+        Assert.That(Exists($"AlbumSlot{capacity}") && !Exists($"AlbumSlot{capacity + 1}"), Is.True, $"正好 {capacity} 格");
+        SwipeAlbum(10000);
+        yield return null;
+        yield return PressAlbum(capacity);
+        Assert.That(AlbumNode(capacity, "m_textSlotDay").activeInHierarchy, Is.True, "滑到底，最后一格是空位");
+    }
+
+    /// <summary>网格和大图都用当前经营日的底色，看别的天的照片不变；全部完成后用最后一天的。</summary>
+    [UnityTest]
+    public IEnumerator StarAlbumBackdropFollowsToday() => Run(BackdropSteps());
+
+    private static IEnumerator BackdropSteps()
+    {
+        yield return LoadLogin();
+        foreach (int day in new[] { 2, 6 })
+            yield return OnStarBoard(null, session =>
+            {
+                FastForwardTo(session, day, ForwardStop.AllOrders);
+                TakePhoto(session);
+            }, session => BackdropIs(session, day));
+    }
+
+    private static IEnumerator BackdropIs(IMergeBoardSession session, int day)
+    {
+        yield return WaitForSettlement();
+        yield return PressStar("m_btnStarAlt");
+        yield return SameBackdrop("网格");
+        foreach (int other in Enumerable.Range(1, day))
+        {
+            yield return PressAlbum(other);
+            yield return SameBackdrop($"看第 {other} 天的照片");
+            yield return PressStar("m_btnAlbumBack");
+        }
+        if (day != session.Rules.Days.Count)
+            yield break;
+        yield return PressStar("m_btnStarAction");
+        yield return WaitForSettlement();
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后日程窗口关闭");
+        yield return SkipForwardedPresentation();
+        Assert.That(session.State.AllDaysCompleted, Is.True);
+        yield return OpenAlbum();
+        yield return SameBackdrop("全部完成后");
+
+        IEnumerator SameBackdrop(string at)
+        {
+            yield return null;
+            var row = TbMergeScheduleConfig.DataList.Single(item => item.Day == day);
+            Assert.That(Find("m_imgAlbumScene").GetComponent<Image>().sprite.name, Is.EqualTo(row.BlurBackdrop), $"第 {day} 天{at}：背景图");
+            var tones = Find("m_rectSky").GetComponent<CanvasRenderer>().GetMesh().colors32.Select(tone => ColorUtility.ToHtmlStringRGBA(tone)).ToHashSet();
+            Assert.That(new[] { row.BackdropGradient.Top, row.BackdropGradient.Middle, row.BackdropGradient.Bottom, row.AlbumTint }
+                .Where(tone => !tones.Contains(tone)), Is.Empty, $"第 {day} 天{at}：渐变和淡色罩");
+            Assert.That(Exists("m_imgScene") || Exists("m_goAudience"), Is.False, $"第 {day} 天{at}：演出的画面不再画");
+        }
+    }
+
+    /// <summary>
+    /// 受控配置里有 8 天的照片：上下滚动后每格仍是自己那天的，不会互相顶掉；每帧最多合成一张；
+    /// 离视口超过一屏的释放，滚回来再合成；关窗后全部释放。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarAlbumKeepsEachDaysPrint() => Run(OnEveryScreen1080(target => EightPhotos(target)));
+
+    private static IEnumerator EightPhotos(RenderTexture target)
+    {
+        // 第 7、8 天借用第 1 天的日程，各选一种应援色，八张照片都不一样。
+        var row = TbMergeScheduleConfig.DataList.Single(item => item.Day == 1);
+        var shots = new List<MergeShotConfig>();
+        var extra = new List<MergeSchedule>();
+        try
+        {
+            for (int i = 1; i <= 2; i++)
+            {
+                int id = 9000 + i;
+                extra.Add(new MergeSchedule(id, 6 + i, new[] { row.Choices[i] }));
+                TbMergeScheduleConfig.DataMap[id] = row.DeepCopy();
+                foreach (var shot in TbMergeShotConfig.DataList.Where(item => item.ScheduleId == row.Id))
+                {
+                    var copy = shot.DeepCopy();
+                    copy.ScheduleId = id;
+                    shots.Add(copy);
+                }
+            }
+            TbMergeShotConfig.DataList.AddRange(shots);
+            yield return AlbumBoard(8, extra, () => EightPhotoSteps(target));
+        }
+        finally
+        {
+            foreach (var schedule in extra)
+                TbMergeScheduleConfig.DataMap.Remove(schedule.Id);
+            foreach (var copy in shots)
+                TbMergeShotConfig.DataList.Remove(copy);
+        }
+    }
+
+    private static IEnumerator EightPhotoSteps(RenderTexture target)
+    {
+        int[] all = Enumerable.Range(1, 8).ToArray();
+        yield return AlbumEntry();
+        var prints = new PrintWatch();
+        TapStar("m_btnStarAlbum");
+        yield return Until(() => AlbumShows(all));
+        var images = all.ToDictionary(day => day, AlbumImage);
+        Assert.That(all.SelectMany(a => all.Where(b => b < a && images[a].SequenceEqual(images[b]))), Is.Empty, "八张照片各不相同");
+        Assert.That(prints.Total, Is.EqualTo(8), "每张只合成一次");
+
+        SwipeAlbum(10000);
+        yield return null;
+        yield return null;
+        Assert.That(all.Where(day => AlbumShows(day)), Is.EqualTo(new[] { 5, 6, 7, 8 }), "离视口超过一屏的成片不留");
+        Assert.That(prints.Left, Is.EqualTo(4), "释放了四张");
+        yield return Until(() => true);
+        Assert.That(prints.Total, Is.EqualTo(8), "看不到的不合成");
+
+        SwipeAlbum(-10000);
+        yield return Until(() => AlbumShows(all));
+        foreach (int day in all)
+            Assert.That(AlbumImage(day), Is.EqualTo(images[day]), $"滚回来后第 {day} 格仍是自己那天的");
+        Assert.That(prints.MostPerFrame, Is.EqualTo(1), "每帧最多合成一张");
+        SwipeAlbum(500);
+        yield return PressAlbum(7);
+        Assert.That(SignedImage(), Is.EqualTo(images[7]), "第 7 天的大图");
+        Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo("NO.007"));
+        yield return PressStar("m_btnAlbumBack");
+        yield return CloseAlbum(prints);
+
+        IEnumerator Until(Func<bool> done)
+        {
+            int frame = 0;
+            do
+            {
+                Assert.That(frame++, Is.LessThan(120), "成片都合成出来");
+                yield return null;
+                prints.Sample();
+            } while (!done() || frame < 3);
+        }
+    }
 
     /// <summary>四张未合成的照片：每帧最多多出一张成片，没轮到的位置是写着编号的空相框；合成完不再合成，关窗后全部释放。</summary>
     [UnityTest]
@@ -35,11 +340,11 @@ public sealed partial class OfflineMergeBoardTests
             prints.Sample();
             if (!Exists("m_goStarGrid"))
                 continue;
-            for (int slot = 0; slot < ALBUM_PHOTOS; slot++)
+            for (int day = 1; day <= ALBUM_PHOTOS; day++)
             {
-                Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo($"NO.{slot + 1:000}"), "相框一开始就写编号");
-                Assert.That(Exists($"m_imgStarLock{slot}"), Is.False, "空相框不上锁");
-                if (!Exists($"m_rimgThumb{slot}"))
+                Assert.That(AlbumNode(day, "m_textSlotNumber").GetComponent<Text>().text, Is.EqualTo($"NO.{day:000}"), "相框一开始就写编号");
+                Assert.That(AlbumNode(day, "m_imgSlotLock").activeInHierarchy, Is.False, "空相框不上锁");
+                if (!AlbumShows(day))
                     blank++;
             }
         }
@@ -57,7 +362,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return CloseAlbum(prints);
     }
 
-    /// <summary>合成中翻页、点开没合成的照片、关窗、重开：都不报错，已合成的不重复合成，关窗后没有遗留的成片。</summary>
+    /// <summary>合成中滑走、点开没合成的照片、关窗、重开：都不报错，已合成的不重复合成，关窗后没有遗留的成片。</summary>
     [UnityTest]
     public IEnumerator StarAlbumComposingIsInterruptible() => Run(OnAlbumBoard(InterruptSteps));
 
@@ -67,20 +372,19 @@ public sealed partial class OfflineMergeBoardTests
         var prints = new PrintWatch();
         yield return OpenUntilFirstThumb(prints);
 
-        TapStar("m_btnStarNext");
+        // 四张照片都滑出视口，但离得不到一屏。
+        SwipeAlbum(1100);
         for (int i = 0; i < 5; i++)
         {
             yield return null;
             prints.Sample();
         }
-        Assert.That(Exists("m_imgStarLock0"), Is.True, "第二页还没有照片");
-        Assert.That(Shown("m_textAlbumDay0"), Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, StarScheduleUI.PageSize + 1)), "没有日程的日子写第几天");
-        Assert.That(prints.Total, Is.EqualTo(1), "翻走后不再合成上一页");
+        Assert.That(prints.Total, Is.EqualTo(1), "滑走后不再合成看不到的照片");
 
-        TapStar("m_btnStarPrev");
-        Assert.That(Exists("m_rimgThumb0"), Is.True, "翻回来时已合成的直接显示");
+        SwipeAlbum(-1100);
+        Assert.That(AlbumShows(1), Is.True, "滑回来时已合成的直接显示");
         Assert.That(ShownThumbs(), Is.EqualTo(1));
-        TapStar($"m_btnAlbumSlot{ALBUM_PHOTOS - 1}");
+        TapAlbum(ALBUM_PHOTOS);
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo($"NO.{ALBUM_PHOTOS:000}"));
         var large = SignedImage();
         for (int i = 0; i < 5; i++)
@@ -90,9 +394,9 @@ public sealed partial class OfflineMergeBoardTests
         }
         Assert.That(prints.Total, Is.EqualTo(2), "点开空相框当场合成这一张，看大图时不合成别的");
 
-        TapStar("m_btnStarAlt");
+        TapStar("m_btnAlbumBack");
         yield return FillAlbum(prints);
-        Assert.That(SignedImage($"m_rimgThumb{ALBUM_PHOTOS - 1}"), Is.EqualTo(large), "缩略图与大图是同一张");
+        Assert.That(AlbumImage(ALBUM_PHOTOS), Is.EqualTo(large), "缩略图与大图是同一张");
         Assert.That(prints.Total, Is.EqualTo(ALBUM_PHOTOS), "每张只合成一次");
         Assert.That(prints.MostPerFrame, Is.EqualTo(1), "中断前后每帧都不超过一张");
         yield return CloseAlbum(prints);
@@ -108,13 +412,13 @@ public sealed partial class OfflineMergeBoardTests
         TapStar("m_btnStarAlbum");
         yield return FillAlbum(prints);
         Assert.That(prints.Total, Is.EqualTo(ALBUM_PHOTOS), "重开后从头合成");
-        Assert.That(SignedImage($"m_rimgThumb{ALBUM_PHOTOS - 1}"), Is.EqualTo(large), "重开后照片不变");
+        Assert.That(AlbumImage(ALBUM_PHOTOS), Is.EqualTo(large), "重开后照片不变");
         yield return CloseAlbum(prints);
     }
 
     /// <summary>
     /// 六天收齐后的相册照策划版 game.css 的 .album-*（#600）：相纸比例和圆角、停放角度、印章位置和文字、编号颜色；
-    /// 当天照片才带入册贴纸、往另一侧歪，编号处待领取时写预览。最后一天领取后经营日不变，这张照片仍带贴纸，只把预览换成编号
+    /// 当天照片才带入册贴纸、往另一侧歪，没领取时也写编号。最后一天领取后经营日不变，这张照片仍带贴纸
     /// （策划版“六日相册实机预览.png”）。三档屏幕各开一局，1080×2400 那档逐张看大图并领取。
     /// </summary>
     [UnityTest]
@@ -134,17 +438,28 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForSettlement();
         yield return PressStar("m_btnStarAlt");
-        yield return AssertAlbumGrid(session, true);
+        yield return AssertAlbumGrid(session);
+        AssertInSafeArea(target, "m_btnStarAction");
         yield return Linger(1);
         yield return CaptureSettled($"{target.name}-grid", target: target);
+        if (Shooting)
+        {
+            SwipeAlbum(1380);
+            yield return CaptureSettled($"{target.name}-middle", target: target);
+            SwipeAlbum(5000);
+            yield return CaptureSettled($"{target.name}-bottom", target: target);
+            SwipeAlbum(-5000);
+            yield return null;
+        }
         bool full = target.width == 1080 && target.height == 2400;
         for (int day = full ? 1 : 5; day <= 6; day++)
         {
-            yield return PressStar($"m_btnAlbumSlot{day - 1}");
+            yield return PressAlbum(day);
             yield return AssertLargeCard(day, day == 6);
+            AssertInSafeArea(target, "m_btnAlbumBack");
             yield return Linger(.3f);
             yield return CaptureSettled($"{target.name}-day{day}", target: target);
-            yield return PressStar("m_btnStarAlt");
+            yield return PressStar("m_btnAlbumBack");
         }
         if (!full)
             yield break;
@@ -155,32 +470,30 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后日程窗口关闭");
         yield return SkipForwardedPresentation();
         yield return OpenAlbum();
-        yield return AssertAlbumGrid(session, false);
-        yield return PressStar("m_btnAlbumSlot5");
+        yield return AssertAlbumGrid(session);
+        yield return PressAlbum(6);
         yield return AssertLargeCard(6, true);
     }
 
-    /// <summary>
-    /// 第 6 天的网格：六张照片都合成出来，再逐张核对外观和已收录数；<paramref name="pending"/> 为第 6 天的照片还没领取。
-    /// </summary>
-    private static IEnumerator AssertAlbumGrid(IMergeBoardSession session, bool pending)
+    /// <summary>第 6 天的网格：六张照片都合成出来，再逐张核对外观和已收录数，领取前后一样。</summary>
+    private static IEnumerator AssertAlbumGrid(IMergeBoardSession session)
     {
         const int today = 6;
-        yield return WaitFor(() => Enumerable.Range(0, 6).All(slot => Exists($"m_rimgThumb{slot}")), "六张照片都合成出来");
-        Assert.That(Shown("m_textSceneCaption"), Does.EndWith($"   {(pending ? 5 : 6)} / 6"), "已收录数不含待领取的");
-        for (int slot = 0; slot < 6; slot++)
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4, 5, 6), "六张照片都合成出来");
+        Assert.That(Shown("m_textAlbumCount"), Does.EndWith("6 / 18"), "已收录数包含待领取的");
+        for (int day = 1; day <= today; day++)
         {
-            int day = slot + 1;
             string at = $"网格第 {day} 天";
             var row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[day].Id];
-            var card = Find($"m_btnAlbumSlot{slot}").transform;
+            var card = AlbumNode(day, "m_btnSlot").transform;
             AssertTilt(card, day == today ? -.054f : .044f, at);
-            AssertPaper($"m_rectAlbumSheet{slot}", at);
-            AssertStamp($"m_textAlbumStamp{slot}", card, 375f / 900, day, row, at, s_albumStamp);
-            Assert.That(Shown($"m_textAlbumTitle{slot}"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
-            Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo(pending && day == today ? G.R(51000641) : $"NO.{day:000}"), $"{at}：编号");
-            Assert.That(Hex(Find($"m_textAlbumDay{slot}").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");
-            Assert.That(Exists($"m_imgAlbumSticker{slot}"), Is.EqualTo(day == today), $"{at}：只有当天带贴纸");
+            AssertPaper(AlbumNode(day, "m_rectSlotSheet"), at);
+            AssertStamp(AlbumNode(day, "m_textSlotStamp"), card, 375f / 900, day, row, at, s_albumStamp);
+            Assert.That(AlbumNode(day, "m_textSlotTitle").GetComponent<Text>().text, Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
+            var number = AlbumNode(day, "m_textSlotNumber").GetComponent<Text>();
+            Assert.That(number.text, Is.EqualTo($"NO.{day:000}"), $"{at}：编号");
+            Assert.That(Hex(number.color), Is.EqualTo(0x255860), $"{at}：编号颜色");
+            Assert.That(AlbumNode(day, "m_imgSlotSticker").activeInHierarchy, Is.EqualTo(day == today), $"{at}：只有当天带贴纸");
         }
     }
 
@@ -193,21 +506,24 @@ public sealed partial class OfflineMergeBoardTests
         var card = Find("m_imgPrint").transform;
         AssertDesignPoint("m_imgPrint", new Vector2(540, 1086), at);
         AssertTilt(card, .019f, at);
-        AssertPaper("m_rectSheet", at);
-        AssertStamp("m_textStamp", card, 1, day, row, at, s_albumStamp);
+        AssertPaper(Find("m_rectSheet"), at);
+        AssertStamp(Find("m_textStamp"), card, 1, day, row, at, s_albumStamp);
         Assert.That(Shown("m_textPhotoTitle"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo($"NO.{day:000}"), $"{at}：编号");
         Assert.That(Hex(Find("m_textPhotoNumber").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");
         Assert.That(Exists("m_imgDiaryCollected"), Is.EqualTo(today), $"{at}：只有当天带贴纸");
+        Assert.That(Shown("m_textSceneCaption"), Is.Empty, $"{at}：不写选项名");
     }
 
     private static void AssertTilt(Transform card, float radians, string at) =>
         Assert.That(Mathf.DeltaAngle(radians * Mathf.Rad2Deg, card.localEulerAngles.z), Is.EqualTo(0).Within(.05f), $"{at}：相纸倾斜");
 
+    private static void AssertPaper(string sheet, string at) => AssertPaper(Find(sheet), at);
+
     /// <summary>底纸是 900×1042 的圆角：不透明的部分够到四边，够不到四角。</summary>
-    private static void AssertPaper(string sheet, string at)
+    private static void AssertPaper(GameObject sheet, string at)
     {
-        var mesh = Find(sheet).GetComponent<CanvasRenderer>().GetMesh();
+        var mesh = sheet.GetComponent<CanvasRenderer>().GetMesh();
         var solid = mesh.vertices.Zip(mesh.colors32, (point, color) => (point, color)).Where(v => v.color.a == 255).Select(v => v.point).ToArray();
         Assert.That(solid.Max(p => p.x), Is.EqualTo(450).Within(3), $"{at}：相纸宽 900");
         Assert.That(solid.Max(p => p.y), Is.EqualTo(521).Within(3), $"{at}：相纸高 1042");
@@ -219,12 +535,14 @@ public sealed partial class OfflineMergeBoardTests
     private static readonly int[][] s_resultStamps =
         { new[] { 0x311034, 0xffebc1 }, new[] { 0x3e3428, 0xffebb8 }, new[] { 0x491637, 0xffefb8 }, s_albumStamp };
 
+    private static void AssertStamp(string label, Transform card, float scale, int day, MergeScheduleConfig row, string at, int[] tones) =>
+        AssertStamp(Find(label), card, scale, day, row, at, tones);
+
     /// <summary>印章：第 2、3 天在左下，其余在右下，往左抬；<paramref name="scale"/> 为卡片与 900×1042 相纸的比。</summary>
-    private static void AssertStamp(string label, Transform card, float scale, int day, MergeScheduleConfig row, string at, int[] tones)
+    private static void AssertStamp(GameObject text, Transform card, float scale, int day, MergeScheduleConfig row, string at, int[] tones)
     {
-        Assert.That(Shown(label), Is.EqualTo(G.R(row.StampTextId)), $"{at}：印章文字");
-        var text = Find(label);
-        Vector2 center = card.InverseTransformPoint(text.transform.position) / scale;
+        Assert.That(text.GetComponent<Text>().text, Is.EqualTo(G.R(row.StampTextId)), $"{at}：印章文字");
+        Vector2 center = card.InverseTransformPoint(text.transform.parent.position) / scale;
         Assert.That(new[] { center.x, center.y }, Is.EqualTo(new[] { day is 2 or 3 ? -275.4f : 289, -265 }).Within(1), $"{at}：印章位置");
         float angle = Mathf.DeltaAngle(card.eulerAngles.z, text.transform.eulerAngles.z);
         Assert.That(angle, Is.EqualTo(.19f * Mathf.Rad2Deg).Within(.05f), $"{at}：印章倾斜");
@@ -234,33 +552,36 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>1080×2400 一档屏幕上，前四天照片都已收藏的 GM 离线棋盘。</summary>
-    private static IEnumerator OnAlbumBoard(Func<RenderTexture, IEnumerator> steps)
+    private static IEnumerator OnAlbumBoard(Func<RenderTexture, IEnumerator> steps) =>
+        OnEveryScreen1080(target => AlbumBoard(ALBUM_PHOTOS, Array.Empty<MergeSchedule>(), () => steps(target)));
+
+    private static IEnumerator OnEveryScreen1080(Func<RenderTexture, IEnumerator> steps)
     {
         yield return LoadLogin();
-        yield return OnEveryScreen("star-album", target => target.width == 1080 && target.height == 2400 ? AlbumBoard(target, steps) : null,
+        yield return OnEveryScreen("star-album", target => target.width == 1080 && target.height == 2400 ? steps(target) : null,
             () => GameModule.UIModule.CloseWindow<StarScheduleUI>());
     }
 
-    private static IEnumerator AlbumBoard(RenderTexture target, Func<RenderTexture, IEnumerator> steps)
+    /// <summary>前 <paramref name="photos"/> 天照片都已收藏的棋盘；超过正式天数的日子由 <paramref name="extra"/> 给日程。</summary>
+    private static IEnumerator AlbumBoard(int photos, IReadOnlyList<MergeSchedule> extra, Func<IEnumerator> steps)
     {
         var previous = s_sessionField.GetValue(null);
         string saves = Path.Combine(Application.temporaryCachePath, $"album-{Guid.NewGuid():N}");
-        // 正式配置的天数一页就装得下，受控天数补满两页，才有第二页可翻；两页都满，翻回来时格子一直激活，同一帧就能点。
         var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null)).Rules;
         var tables = ControlledTables(production, "album-test");
-        tables.Schedules = production.Schedules.Values.ToArray();
-        tables.Days = Enumerable.Range(1, StarScheduleUI.PageSize * 2).Select(day => day <= production.Days.Count
+        tables.Schedules = production.Schedules.Values.Concat(extra).ToArray();
+        tables.Days = Enumerable.Range(1, 12).Select(day => day <= production.Days.Count
             ? production.Days[day - 1]
             : new MergeDay(day, Array.Empty<RewardEntry>(), production.Days[0].OrderIds)).ToArray();
         var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, MergeRules.FromTables(tables));
         try
         {
-            FastForwardTo(session, ALBUM_PHOTOS + 1);
-            Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(Enumerable.Range(1, ALBUM_PHOTOS)));
+            FastForwardTo(session, photos + 1);
+            Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(Enumerable.Range(1, photos)));
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            yield return steps(target);
+            yield return steps();
         }
         finally
         {
@@ -289,7 +610,7 @@ public sealed partial class OfflineMergeBoardTests
         ScreenPointer.Press(ScreenCenter(node), node).Release();
     }
 
-    private static int ShownThumbs() => Enumerable.Range(0, ALBUM_PHOTOS).Count(slot => Exists($"m_rimgThumb{slot}"));
+    private static int ShownThumbs() => Enumerable.Range(1, ALBUM_PHOTOS).Count(day => AlbumShows(day));
 
     private static IEnumerator OpenUntilFirstThumb(PrintWatch prints)
     {
@@ -315,7 +636,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator CloseAlbum(PrintWatch prints)
     {
-        TapStar("m_btnStarExit");
+        TapStar("m_btnStarAction");
         for (int i = 0; i < 3; i++)
         {
             yield return null;

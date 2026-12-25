@@ -4830,22 +4830,6 @@
     ]
   },
   {
-    "ID": 51000625,
-    "ArgNum": 0,
-    "Content": [
-      "上张",
-      "Previous"
-    ]
-  },
-  {
-    "ID": 51000626,
-    "ArgNum": 0,
-    "Content": [
-      "下张",
-      "Next"
-    ]
-  },
-  {
     "ID": 51000627,
     "ArgNum": 0,
     "Content": [
@@ -4931,14 +4915,6 @@
     "Content": [
       "返回结算",
       "Back to rewards"
-    ]
-  },
-  {
-    "ID": 51000641,
-    "ArgNum": 0,
-    "Content": [
-      "预览",
-      "Preview"
     ]
   },
   {

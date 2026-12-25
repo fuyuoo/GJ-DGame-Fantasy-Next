@@ -96,10 +96,9 @@ public sealed partial class OfflineMergeBoardTests
     {
         Assert.That(run.Session.State.Photos.Select(photo => photo.Day), Is.EqualTo(new[] { 1, 2, 3, 4 }));
         yield return OpenAlbum();
-        yield return WaitFor(() => Exists("m_rimgThumb3"), "四张都已入册");
-        Assert.That(Enumerable.Range(0, 4).All(i => Exists("m_rimgThumb" + i)), Is.True, "前四格都有照片");
-        Assert.That(SignedImage("m_rimgThumb3"), Is.EqualTo(run.Print), "第 4 格是品牌大片");
-        yield return PressStar("m_btnAlbumSlot3");
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4), "四张都已入册");
+        Assert.That(AlbumImage(4), Is.EqualTo(run.Print), "第 4 格是品牌大片");
+        yield return PressAlbum(4);
         Assert.That(SignedImage(), Is.EqualTo(run.Print));
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
         yield return PressStar("m_btnStarAction");
