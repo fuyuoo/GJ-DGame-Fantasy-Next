@@ -20,6 +20,7 @@ internal static class SubmitEntryCases
         (nameof(UnmappedRejectionsShowNoTip), UnmappedRejectionsShowNoTip),
         (nameof(EveryPlayerSubmitClearsTheRestoreNotice), EveryPlayerSubmitClearsTheRestoreNotice),
         (nameof(BlockedEntriesKeepTheRestoreNotice), BlockedEntriesKeepTheRestoreNotice),
+        (nameof(CannotOperateTipPointsAtTheReason), CannotOperateTipPointsAtTheReason),
         (nameof(AutoEmitKeepsTheRestoreNoticeAndShowsNoTip), AutoEmitKeepsTheRestoreNoticeAndShowsNoTip),
         (nameof(OpeningTellsWhatHappenedToTheSavedSteps), OpeningTellsWhatHappenedToTheSavedSteps)
     ];
@@ -27,8 +28,8 @@ internal static class SubmitEntryCases
     internal const string TextCharging = "#51000018", TextNoDiamond = "#51000020",
         TextBoardFull = "#51000021", TextBagFull = "#51000024", TextNoGold = "#51000025", TextUndoOccupied = "#51000026",
         TextCannotStore = "#51000027";
-    /// <summary>会话不能提交时点任何要提交的按钮。</summary>
-    internal const string TextCannotOperate = "#51000936";
+    /// <summary>会话不能提交时点任何要提交的按钮：信息栏写着原因，和没有写原因。</summary>
+    internal const string TextCannotOperateWhy = "#51000936", TextCannotOperate = "#51000937";
     /// <summary>买货架棋子被拒的提示：已售罄、货架已变化（商城格与详情直购共用）。</summary>
     internal const string TextSoldOut = "#51000052", TextShelfChanged = "#51000053";
     /// <summary>快照恢复后说明栏的恢复提示：不需要重放、需要重放。</summary>
@@ -344,6 +345,42 @@ internal static class SubmitEntryCases
                 Check.Equal(submitted, board.Session.Submitted.Count, $"{what}：不提交");
             }
             Check.True(board.View.Data.Description != notice, $"{what}后恢复提示消失");
+        }
+    }
+
+    /// <summary>
+    /// 会话的每一种状态下不能提交时点按钮：提示“请看棋盘下方的说明”时，信息栏确实写着这个状态的说明；
+    /// 会话正常只是在等快照恢复、弹窗盖着棋盘、信息栏写着刚取出的棋子名称时，只说暂时不能操作。
+    /// </summary>
+    private static void CannotOperateTipPointsAtTheReason()
+    {
+        string Tap(Board board)
+        {
+            int tips = board.View.Tips.Count;
+            board.Logic.ExpandBag();
+            Check.Equal(tips + 1, board.View.Tips.Count, "提示一句");
+            return board.View.Tips[^1];
+        }
+
+        foreach (var status in Enum.GetValues<EMergeSessionStatus>())
+        {
+            var board = EntryBoard();
+            board.Tick(1);
+            board.Session.CanSubmit = false;
+            board.Session.Status = status;
+            board.Logic.Refresh();
+            bool explained = status != EMergeSessionStatus.Ready;
+            Check.Equal(explained, !string.IsNullOrEmpty(board.View.Data.Description), $"{status}：信息栏有没有说明");
+            Check.Equal(explained ? TextCannotOperateWhy : TextCannotOperate, Tap(board), $"{status}：提示");
+
+            board.OverlayOpen = true;
+            board.Tick(1);
+            Check.Equal(TextCannotOperate, Tap(board), $"{status}：弹窗盖着棋盘");
+            board.OverlayOpen = false;
+            board.Tick(1);
+            Check.Equal(explained ? TextCannotOperateWhy : TextCannotOperate, Tap(board), $"{status}：弹窗关掉后");
+            board.Logic.DepotTakes.Launch(3, Plain, false, new MergeDepotTakeTimes { Flight = 1, Settle = 1, ToolSettle = 1 }, () => { });
+            Check.Equal(TextCannotOperate, Tap(board), $"{status}：信息栏写着取出的棋子");
         }
     }
 

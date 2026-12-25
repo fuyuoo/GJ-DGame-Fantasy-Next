@@ -153,7 +153,9 @@ namespace GameLogic
         private const int TEXT_BUTTERFLY_NO_MERGE_MATERIAL = 51000866;
         private const int TEXT_BUTTERFLY_NO_AREA = 51000867;
         private const int TEXT_BUTTERFLY_NO_MATERIAL = 51000868;
-        private const int TEXT_CANNOT_OPERATE = 51000936;
+        // 后一条在信息栏没有写原因时用。
+        private const int TEXT_CANNOT_OPERATE_WHY = 51000936;
+        private const int TEXT_CANNOT_OPERATE = 51000937;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -282,7 +284,7 @@ namespace GameLogic
         private bool CanInteract => CanBrowse && m_session.CanSubmit;
 
         /// <summary>
-        /// 玩家点了要提交的操作：可操作时为真。只是会话不能提交（要重新登录、更新等，原因写在信息栏）时提示一句；
+        /// 玩家点了要提交的操作：可操作时为真。只是会话不能提交（要重新登录、更新等）时提示一句，信息栏写着原因就让玩家看那里；
         /// 换天、整段表现等锁住棋盘时不提示。
         /// </summary>
         private bool AcceptsOperation()
@@ -290,9 +292,16 @@ namespace GameLogic
             if (CanInteract)
                 return true;
             if (CanBrowse)
-                m_view.ShowTip(m_texts.Text(TEXT_CANNOT_OPERATE));
+                m_view.ShowTip(m_texts.Text(ReasonShown ? TEXT_CANNOT_OPERATE_WHY : TEXT_CANNOT_OPERATE));
             return false;
         }
+
+        /// <summary>
+        /// 信息栏此刻写着会话不能提交的原因：会话正常时没有（如服务器分歧，等快照恢复的一瞬），
+        /// 被弹窗、商城、详情页盖住或换成刚取出的棋子名称时看不到。
+        /// </summary>
+        private bool ReasonShown => m_session.Status != EMergeSessionStatus.Ready && !m_overlayOpen && !m_detail.IsOpen &&
+            DepotTakes.Piece == 0;
 
         /// <summary>空闲：表现任务全部播完（没有锁定的格子和订单卡），棋盘接受输入。只读，不影响显示和操作。</summary>
         public bool Idle => CanInteract && m_queue.Idle;
