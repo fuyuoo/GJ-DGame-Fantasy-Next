@@ -271,6 +271,7 @@ internal static class StageCases
             Check.True(data.Orders[0].Deliverable && data.Orders[0].Owned[0] == 1, "结束后可交付");
             Check.Equal(MergeOrderBadge.Ready, data.OrderBadges[put], "结束后的订单底板");
             Check.Sequence(skipped ? [] : [waiting], view.BecameDeliverable, skipped ? "跳到终态不补播" : "结束后反馈只播一次");
+            Check.Equal(skipped ? 0 : 1, view.ReadySounds, "提示音跟着反馈播");
         }
     }
 
@@ -321,6 +322,7 @@ internal static class StageCases
                 stage.Run.ReleaseOrder(target, piece);
                 AssertOrders(board, $"{what}：放行两件", (ready, 1, true), (target, 2, true), (same, 0, false));
                 Check.Sequence([target], view.BecameDeliverable, $"{what}：凑齐时播一次反馈");
+                Check.Equal(1, view.ReadySounds, $"{what}：亮起时播一声");
                 Check.Sequence([], view.ComesForward, $"{what}：订单栏不滑回最前");
                 stage.Run.ReleaseOrder(target, piece);
                 stage.Run.ReleaseOrder(999, piece);
@@ -369,6 +371,7 @@ internal static class StageCases
         Check.True(card is { Ready: true, Deliverable: true }, "最后一件放行后亮起");
         stage.Run.Complete();
         Check.Sequence([target], board.View.BecameDeliverable, "反馈只播一次");
+        Check.Equal((1, 1), (board.View.ReadySounds, board.View.ComesForward.Count), "亮起时播过一声，滑到最前时不再播");
     }
 
     /// <summary>两张订单都要 3、场上只有一件：两张卡都亮着，发夹补的是后一张。放行只加它的数量，不播反馈。</summary>

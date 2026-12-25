@@ -38,6 +38,8 @@ namespace GameLogic
         // 来源音效（spec #216）：今日进度显示值加一、进入可领取。
         private const int SOUND_PROGRESS = 1100057;
         private const int SOUND_CLAIMABLE = 1100058;
+        // 策划先行版 orderReady（#625）：有订单凑齐、亮起绿勾。
+        private const int SOUND_ORDER_READY = 1100398;
 
         private sealed class Card
         {
@@ -493,6 +495,8 @@ namespace GameLogic
                     smiles.Add(card);
                 x += CARD_WIDTH + GAP;
             }
+            if (fresh && data.AnyBecameDeliverable)
+                MergeSounds.PlayUI(SOUND_ORDER_READY);
 
             var gone = new List<int>();
             foreach (var pair in m_cards)

@@ -63,6 +63,8 @@ namespace GameLogic
         public bool CanRetry;
         /// <summary>订单栏里的在场订单（候场的不在内），按显示顺序：可交付的在前，同类按当天订单序列。</summary>
         public List<MergeOrderViewData> Orders = new();
+        /// <summary>这次重算里有订单刚变为可交付：和爆光同时播一声提示音，几张一起也只有一声。</summary>
+        public bool AnyBecameDeliverable => Orders.Exists(order => order.BecameDeliverable);
         /// <summary>右上角的应援礼盒入口。</summary>
         public MergeAssistView Assist;
         /// <summary>订单栏显示的经营日有明星日程。</summary>

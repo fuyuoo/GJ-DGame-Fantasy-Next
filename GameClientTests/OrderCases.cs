@@ -21,6 +21,7 @@ internal static class OrderCases
         (nameof(OrderViewDataFollowsTheSessionRules), OrderViewDataFollowsTheSessionRules),
         (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState),
         (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
+        (nameof(OrdersReadyTogetherChimeOnce), OrdersReadyTogetherChimeOnce),
         (nameof(DeliverableCardsAreNotReplayedOnOpenOrRestore), DeliverableCardsAreNotReplayedOnOpenOrRestore),
         (nameof(DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery), DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery),
         (nameof(OrderDeliveryIsAcceptedOncePerValidDelivery), OrderDeliveryIsAcceptedOncePerValidDelivery),
@@ -583,6 +584,34 @@ internal static class OrderCases
         view.CompleteAll();
         Check.Equal(0, data.Orders.Count, "完成落地后订单卡离开");
         Check.Sequence([], view.BecameDeliverable, "交付后不标");
+    }
+
+    /// <summary>
+    /// #625：订单凑齐时和爆光同时播一声。501 开局已凑齐；502、503 都要 12，放一件 12 时一起凑齐，只播一声。
+    /// 打开页面、之后的重算、跳到终态和快照恢复都不补播。整段表现推迟反馈的见 <see cref="StageCases"/>。
+    /// </summary>
+    private static void OrdersReadyTogetherChimeOnce()
+    {
+        const int ready = 501, first = 502, second = 503;
+        var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
+            orders: [new(ready, [new(Plain, 1)], []), new(first, [new(Sellable, 1)], []), new(second, [new(Sellable, 1)], [])],
+            days: [new(1, [], [ready, first, second])]));
+        var view = board.View;
+        board.Logic.Tap(0);
+        Check.True(view.Data.Orders.Single(order => order.OrderId == ready).Deliverable, "501 开局已可交付");
+        Check.Equal(0, view.ReadySounds, "打开页面不补播");
+
+        PutSellable(board);
+        Check.Sequence([first, second], view.BecameDeliverable, "一件 12 让两单一起凑齐");
+        Check.Equal(1, view.ReadySounds, "一起凑齐只播一声");
+
+        view.CompleteAll();
+        board.Logic.Tap(0);
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        board.Session.Restore(board.Session.Game.Clone());
+        board.Logic.Refresh();
+        Check.Equal(1, view.ReadySounds, "重算、跳到终态和恢复快照都不补播");
     }
 
     /// <summary>
