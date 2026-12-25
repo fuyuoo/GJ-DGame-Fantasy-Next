@@ -19,6 +19,7 @@ namespace GameLogic
         public const int TEXT_FIRST_MATERIALS = 51000831;
         public const int TEXT_MATERIALS = 51000832;
         public const int TEXT_MATERIAL_RANGE = 51000833;
+        public const int TEXT_UNLOCK = 51000891;
         // 首盒材料最多摆几种示意图标。
         private const int MAX_SAMPLES = 3;
 
@@ -26,6 +27,8 @@ namespace GameLogic
         public int Target { get; private set; }
         /// <summary>主按钮是领取；否则是“知道了”，只关窗。</summary>
         public bool Ready { get; private set; }
+        /// <summary>解锁弹窗：标题、说明和主按钮换掉，主按钮开始应援教学的演出。</summary>
+        public bool Unlock { get; private set; }
         public string Intro { get; private set; }
         /// <summary>这一盒的道具：按盒数固定的是一件，随机的是全部抽得到的。</summary>
         public IReadOnlyList<int> Tools { get; private set; }
@@ -36,8 +39,9 @@ namespace GameLogic
 
         /// <param name="entry">右上角入口此刻的显示，进度和能不能领取与它一致。</param>
         /// <param name="samples">首盒之后的示意棋子（应援配置表的客户端字段）。</param>
+        /// <param name="unlock">第 3 天开工的解锁弹窗。</param>
         public static MergeAssistPopupView Of(MergeRules rules, IMergeQuery now, in MergeAssistView entry, IMergeBoardTexts texts,
-            IReadOnlyList<int> samples)
+            IReadOnlyList<int> samples, bool unlock = false)
         {
             var assist = rules.Assist;
             bool first = now.AssistBoxes == 0;
@@ -46,7 +50,8 @@ namespace GameLogic
                 Stars = entry.Stars,
                 Target = entry.Target,
                 Ready = entry.Ready,
-                Intro = MergeAssist.IsDayLimitReached(rules, now) ? texts.Text(TEXT_CLAIMED_TODAY)
+                Unlock = unlock,
+                Intro = unlock ? texts.Text(TEXT_UNLOCK) : MergeAssist.IsDayLimitReached(rules, now) ? texts.Text(TEXT_CLAIMED_TODAY)
                     : entry.Ready ? first ? texts.Text(TEXT_FIRST_READY, assist.FirstMaterialCount) : texts.Text(TEXT_LATER_READY)
                     : entry.Stars >= entry.Target ? texts.Text(TEXT_ORDERS_SET)
                     : texts.Text(MergeAssistView.TEXT_NEED_ORDERS, entry.Target - entry.Stars)

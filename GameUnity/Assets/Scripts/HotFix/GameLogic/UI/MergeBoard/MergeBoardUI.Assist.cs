@@ -25,7 +25,8 @@ namespace GameLogic
             m_assist.Initialize(m_viewLogic.TapAssist);
             m_presenter.FlyStar = FlyAssistStar;
             m_presenter.ToolClaimed = cell => FlashClaimedTool(cell).Forget();
-            m_assistPopup = new MergeAssistPopupData { Claim = m_viewLogic.ClaimAssist };
+            m_assistPopup = new MergeAssistPopupData { Claim = m_viewLogic.ClaimAssist, Look = m_viewLogic.StartAssistReveal };
+            SetEscCloseLastOneWindowCallback(m_viewLogic.SkipAssistGuide);
         }
 
         // 弹窗接下来要显示的内容；弹窗打开时和开着期间才调用。

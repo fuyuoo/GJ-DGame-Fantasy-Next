@@ -32,7 +32,7 @@ namespace GameLogic
                 else
                     m_flashes.RemoveAt(i);
             }
-            if (m_scene != null)
+            if (m_scene != null || Unlocking)
                 return;
             if (m_flashes.Count == 0)
             {
@@ -56,7 +56,7 @@ namespace GameLogic
             if (IsDestroyed || m_flashes.Count == 0)
                 return;
             m_flashes.Clear();
-            if (m_scene == null)
+            if (m_scene == null && !Unlocking)
                 gameObject.SetActive(false);
         }
 
@@ -73,13 +73,12 @@ namespace GameLogic
         // 清掉上一次发奖留在各层的画面。
         private void Blank()
         {
-            foreach (var paint in new[] { m_under, m_over, m_trail, m_spark })
-            {
-                paint.Begin();
-                paint.End();
-            }
-            foreach (var image in new[] { m_imgGiftStar, m_imgGiftSmall, m_imgGiftOpen, m_imgGiftClosed })
-                Show(image, 0);
+            BeginLayers();
+            EndLayers();
+            Show(m_imgGiftStar, 0);
+            Show(m_imgGiftSmall, 0);
+            Show(m_imgGiftOpen, 0);
+            Show(m_imgGiftClosed, 0);
             foreach (var icon in m_icons)
                 icon.gameObject.SetActive(false);
             var ink = m_textGiftCaption.color;

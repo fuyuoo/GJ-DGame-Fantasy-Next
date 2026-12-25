@@ -161,6 +161,10 @@ namespace GameLogic
             float y = MergeBoardGuideLayout.DialogueTop(m_boxes, MergeBoardGuideLayout.PrefersBelow(m_line.Focus), top, bottom);
             if (m_line.KeepClearRows.Count > 0 && Measure(new MergeGuideTarget(MergeGuideTargetKind.Cell)) is { } corner)
                 y = MergeBoardGuideLayout.KeepClear(y, m_boxes[0], corner, m_line.KeepClearRows);
+            float scale = 1f;
+            if (m_line.DialogueLeft)
+                (y, scale) = MergeBoardGuideLayout.DialogueLeftOf(m_boxes[0], top);
+            m_btnGuideDialogue.transform.localScale = new Vector3(scale, scale, 1f);
             // 跟着落点换句时不再上升，免得每移一格跳一下。
             float rise = m_line.Aiming ? 0f : m_settings.RiseLeft(m_age);
             ((RectTransform)m_btnGuideDialogue.transform).anchoredPosition = new Vector2(0f, -(y + rise));

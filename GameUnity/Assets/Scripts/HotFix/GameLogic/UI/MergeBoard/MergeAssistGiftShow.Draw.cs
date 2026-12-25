@@ -30,10 +30,7 @@ namespace GameLogic
 
         private void Draw(float t)
         {
-            m_under.Begin();
-            m_over.Begin();
-            m_trail.Begin();
-            m_spark.Begin();
+            BeginLayers();
             Vector2 home = ToStage(m_scene.Home.TransformPoint(m_scene.Home.rect.center));
             DrawReveal(t, home);
             for (int i = 0; i < m_launched; i++)
@@ -45,10 +42,33 @@ namespace GameLogic
                     DrawLanding(gift, t - gift.Land);
             }
             DrawFlashes();
+            EndLayers();
+        }
+
+        private void BeginLayers()
+        {
+            m_under.Begin();
+            m_over.Begin();
+            m_trail.Begin();
+            m_spark.Begin();
+        }
+
+        private void EndLayers()
+        {
             m_under.End();
             m_over.End();
             m_trail.End();
             m_spark.End();
+        }
+
+        private void Veil(Color night)
+        {
+            if (night.a <= 0)
+                return;
+            // 舞台随棋盘缩放，遮罩按整页铺满。
+            var page = ((RectTransform)rectTransform.parent).rect;
+            float reach = Mathf.Max(page.width, page.height) / m_rectGiftStage.localScale.x + CENTER_Y;
+            m_under.Slope(CENTER_X - reach, CENTER_X + reach, CENTER_Y - reach, CENTER_Y + reach, night, night);
         }
 
         private void DrawReveal(float t, Vector2 home)
@@ -57,13 +77,7 @@ namespace GameLogic
             var night = s_night;
             float unveil = Mathf.Max(0, times.Open - m_settings.VeilLead);
             night.a = (1 - Smooth(unveil, unveil + m_settings.VeilSeconds, t)) * m_settings.GiftVeil;
-            if (night.a > 0)
-            {
-                // 舞台随棋盘缩放，遮罩按整页铺满。
-                var page = ((RectTransform)rectTransform.parent).rect;
-                float reach = Mathf.Max(page.width, page.height) / m_rectGiftStage.localScale.x + CENTER_Y;
-                m_under.Slope(CENTER_X - reach, CENTER_X + reach, CENTER_Y - reach, CENTER_Y + reach, night, night);
-            }
+            Veil(night);
 
             float enter = Spring(Step(0, m_settings.GiftEnterSeconds, t));
             float open = Smooth(times.Open, times.Open + m_settings.LidSeconds, t);

@@ -91,6 +91,29 @@ namespace GameLogic
         [SerializeField] private float m_toolSparkSeconds = 0.65f;
         [SerializeField] private float m_toolGlintDelay = 0.06f;
         [SerializeField] private float m_toolGlintSeconds = 0.49f;
+        [Header("应援解锁演出：都从点“看看吧”算起，全长在棋盘引导配置表")]
+        [SerializeField] private float m_unlockFirstStar = 1.16f;
+        [SerializeField] private float m_unlockStarInterval = 0.19f;
+        [SerializeField] private float m_unlockStarFlight = 0.55f;
+        [SerializeField] private float m_unlockStarBurst = 0.61f;
+        [SerializeField] private float m_unlockTurnFrom = 1.93f;
+        [SerializeField] private float m_unlockTurnTo = 2.5f;
+        [SerializeField] private float m_unlockCaptionSwap = 2.2f;
+        [SerializeField] private float m_unlockFadeFrom = 3.25f;
+        [SerializeField] private float m_unlockFadeTo = 3.7f;
+        [SerializeField] private float m_unlockDockFrom = 3.35f;
+        [SerializeField] private float m_unlockDockTo = 3.98f;
+        [SerializeField] private float m_unlockEntryShown = 3.94f;
+        [SerializeField] private float m_unlockStarSound = 1.1f;
+        [SerializeField] private float m_unlockGiftSound = 2.33f;
+
+        internal MergeAssistRevealTimes RevealTimes => new()
+        {
+            FirstStar = m_unlockFirstStar, StarInterval = m_unlockStarInterval, StarFlight = m_unlockStarFlight, StarBurst = m_unlockStarBurst,
+            TurnFrom = m_unlockTurnFrom, TurnTo = m_unlockTurnTo, CaptionSwap = m_unlockCaptionSwap, FadeFrom = m_unlockFadeFrom,
+            FadeTo = m_unlockFadeTo, DockFrom = m_unlockDockFrom, DockTo = m_unlockDockTo, EntryShown = m_unlockEntryShown,
+            StarSound = m_unlockStarSound, GiftSound = m_unlockGiftSound
+        };
 
         public float GiftVeil => m_giftVeil;
         public float GiftEnterSeconds => m_giftEnterSeconds;

@@ -62,6 +62,9 @@ namespace GameLogic
         // 对话在上方时，整组上沿到目标上沿的距离；在下方时，目标下沿到整组上沿的距离。
         private const float ABOVE = 405f;
         private const float BELOW = 45f;
+        // 对话在左边时。策划版从高亮中心抬高 160，这里的高亮中心比它低 9。
+        private const float LEFT_RAISE = 169f;
+        private const float LEFT_GAP = 20f;
         private const float MARGIN = 8f;
         // 轻点动画会把手指向右下推，靠边时要给它留出来。
         private const float HAND_MARGIN = 12f;
@@ -76,8 +79,18 @@ namespace GameLogic
             MergeGuideTargetKind.Depot => (8f, 10.5f),
             MergeGuideTargetKind.ProgressCard => (0f, 2f),
             MergeGuideTargetKind.Schedule => (12f, 12f),
+            // 从入口的触区（168 × 146）外扩：宽和下沿照策划版的 184 × 203，上沿跟着触区让开商城按钮。
+            MergeGuideTargetKind.AssistEntry => (8f, 19.5f),
             _ => (0f, 0f)
         };
+
+        /// <summary>
+        /// 对话缩小摆在目标左边：整组从画面左缘排到离高亮 <see cref="LEFT_GAP"/> 处，上沿比目标中心高 <see cref="LEFT_RAISE"/>（策划版 guideLayout 的 left）。
+        /// </summary>
+        /// <param name="top">可用区域的上沿（避开刘海）。</param>
+        /// <returns>整组的上沿和缩放。</returns>
+        public static (float Y, float Scale) DialogueLeftOf(MergeGuideBox box, float top) =>
+            (Math.Max(top + MARGIN, box.Y - LEFT_RAISE), (box.Left - LEFT_GAP) / WIDTH);
 
         /// <summary>两格同行或同列紧挨着，合成一个框。</summary>
         public static bool Joined(MergeGuideBox a, MergeGuideBox b)
@@ -185,6 +198,7 @@ namespace GameLogic
             {
                 MergeGuideTargetKind.Cell => (14f, 12f, 96f),
                 MergeGuideTargetKind.Order => (27f, 132f, 129.6f),
+                MergeGuideTargetKind.AssistEntry => (16f, 58f, 96f),
                 MergeGuideTargetKind.Depot when alone => (12f, 16f, 112f),
                 // 比策划版小一圈（原为 129.6）：对话紧挨在仓下面，再大会碰到阿律的头顶。
                 MergeGuideTargetKind.Depot => (27f, 14f, 106f),
