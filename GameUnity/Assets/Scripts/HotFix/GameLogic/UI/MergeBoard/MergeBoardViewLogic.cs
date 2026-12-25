@@ -72,6 +72,9 @@ namespace GameLogic
 
         /// <summary>点进行中或已完结的进度卡、或点头像星标，打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
         void OpenProgressPopup();
+
+        /// <summary>打开应援弹窗，内容取 <see cref="MergeBoardViewLogic.AssistPopup"/>。</summary>
+        void OpenAssistPopup();
         void OpenSchedule();
 
         /// <summary>
@@ -173,6 +176,8 @@ namespace GameLogic
         private bool m_ordersRegistered;
         // 应援礼盒入口最近一次的显示。
         private MergeAssistView m_assist;
+        // 交付刚把星攒满，等表现播完、没有别的弹窗时自动弹一次应援弹窗。
+        private bool m_assistPopupDue;
         // 交付时加了星、完成动画还没播完的订单 ID：卡上的星标留着，等它飞出。
         private readonly HashSet<int> m_starOrders = new();
         // 上一次整体重算时订单栏里的订单 ID，新出现的播放入场；打开页面和跳到终态后为空，那次重算只登记。
@@ -473,6 +478,7 @@ namespace GameLogic
                 m_idleSubmitDue = false;
                 SubmitIdleCommands();
             }
+            OpenDueAssistPopup();
             m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
                 m_railSliding, m_depotVisible);
 
@@ -806,22 +812,40 @@ namespace GameLogic
             ProgressCard != MergeProgressCard.Schedule && GuideLine is not { Text: not null };
 
         /// <summary>
-        /// 点应援礼盒、领取按钮或气泡：待领时提交领取；其余时候提示还差几单，或今天为什么不能领（应援弹窗接入后改为打开弹窗，#592）。
+        /// 点应援礼盒、领取按钮或气泡：待领时直接提交领取，其余时候打开应援弹窗说明还差几单或今天为什么不能领。
         /// </summary>
         public void TapAssist()
         {
             if (!CanBrowse || !m_assist.Shown)
                 return;
             if (m_assist.Ready)
-            {
-                Submit(MergeCommand.ClaimAssistBox());
-                return;
-            }
+                ClaimAssist();
+            else
+                m_view.OpenAssistPopup();
+        }
 
-            var now = m_session.Project();
-            m_view.ShowTip(MergeAssist.IsDayLimitReached(m_session.Rules, now) ? m_texts.Text(MergeAssistView.TEXT_DAY_LIMIT)
-                : m_assist.Stars >= m_assist.Target ? m_texts.Text(MergeAssistView.TEXT_NO_MISSING)
-                : m_texts.Text(MergeAssistView.TEXT_NEED_ORDERS, m_assist.Target - m_assist.Stars));
+        /// <summary>提交领取应援礼盒；返回是否被接受，应援弹窗被接受后才关。</summary>
+        public bool ClaimAssist() => Submit(MergeCommand.ClaimAssistBox());
+
+        /// <summary>
+        /// 应援弹窗此刻的内容：打开时和开着期间每次整体重算后取。弹窗已经显示满星时不再另外自动弹。
+        /// </summary>
+        /// <param name="samples">首盒之后的示意棋子，由宿主从配置读出。</param>
+        public MergeAssistPopupView AssistPopup(IReadOnlyList<int> samples)
+        {
+            m_assistPopupDue &= m_assist.Stars < m_assist.Target;
+            return MergeAssistPopupView.Of(m_session.Rules, m_session.Project(), m_assist, m_texts, samples);
+        }
+
+        // 攒满后等全部表现播完、上面没有弹窗、玩家没有按着棋盘时弹一次（策划版 base.js:357）；等待期间已经领掉就不弹。
+        private void OpenDueAssistPopup()
+        {
+            if (!m_assistPopupDue || !m_queue.Idle || !AssistAwake || !CanBrowse || m_dragging || m_pressing)
+                return;
+
+            m_assistPopupDue = false;
+            if (MergeAssistPopupView.IsFull(m_session.Rules, m_session.State))
+                m_view.OpenAssistPopup();
         }
 
         /// <summary>
@@ -1393,6 +1417,7 @@ namespace GameLogic
                 if (item.Kind == MergeEventKind.AssistStarAdded && commit.Command.Kind == MergeCommandType.DeliverOrder)
                     m_starOrders.Add(commit.Command.A);
             }
+            m_assistPopupDue |= MergeAssistPopupView.OpensAfter(m_session.Rules, commit);
 
             // 两个相同气泡交换时，原格的状态和棋子完全没变。按事件立即撤销旧目标。
             if (PendingBubble != null && Array.Exists(commit.Events, PendingBubble.AffectedBy))
@@ -1491,6 +1516,7 @@ namespace GameLogic
             // 快照恢复（有分歧）、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
             m_detail.Clear();
             m_hints.Clear();
+            m_assistPopupDue = false;
             m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }

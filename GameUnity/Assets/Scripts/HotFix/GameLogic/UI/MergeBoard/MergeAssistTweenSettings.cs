@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace GameLogic
 {
-    /// <summary>应援礼盒入口的动效参数，初值照策划版 <c>support-motion.js</c>、<c>board-motion.js</c>。每帧或起播时现读。气泡停留和轻晃周期在应援配置表。</summary>
+    /// <summary>应援礼盒入口与弹窗的动效参数，初值照策划版 <c>support-motion.js</c>、<c>board-motion.js</c>、<c>game.css</c>。每帧或起播时现读。气泡停留和轻晃周期在应援配置表。</summary>
     [CreateAssetMenu(menuName = "DGame/Tween/MergeAssist", fileName = nameof(MergeAssistTweenSettings))]
     public sealed class MergeAssistTweenSettings : ScriptableObject
     {
@@ -33,6 +33,12 @@ namespace GameLogic
         [SerializeField] private float m_foldDelay = 0.05f;
         [SerializeField] private float m_foldSeconds = 0.51f;
         [SerializeField] private Ease m_foldEase = Ease.InOutSine;
+        [Header("应援弹窗：面板与奖励预览弹出")]
+        [SerializeField] private float m_popupSeconds = 0.22f;
+        [SerializeField] private float m_previewSeconds = 0.16f;
+        [SerializeField] private float m_popupFrom = 0.9f;
+        [SerializeField] private float m_popupFadeFrom = 0.4f;
+        [SerializeField] private Ease m_popupEase = Ease.OutSine;
 
         public float ShakeSeconds => m_shakeSeconds;
         public float ShakeRise => m_shakeRise;
@@ -55,5 +61,10 @@ namespace GameLogic
         public float FoldDelay => m_foldDelay;
         public float FoldSeconds => m_foldSeconds;
         public Ease FoldEase => m_foldEase;
+        public float PopupSeconds => m_popupSeconds;
+        public float PreviewSeconds => m_previewSeconds;
+        public float PopupFrom => m_popupFrom;
+        public float PopupFadeFrom => m_popupFadeFrom;
+        public Ease PopupEase => m_popupEase;
     }
 }

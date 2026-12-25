@@ -99,6 +99,7 @@ public sealed partial class OfflineMergeBoardTests
         SimulatePause(true);
         SimulatePause(false);
         yield return WaitForIdle();
+        yield return CloseAssistPopup();
     }
 
     /// <summary>

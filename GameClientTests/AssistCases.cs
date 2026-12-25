@@ -14,10 +14,26 @@ internal static class AssistCases
         (nameof(AssistOrderStarsShowOnlyWhenTheyCount), AssistOrderStarsShowOnlyWhenTheyCount),
         (nameof(AssistReadyEntryClaimsWithOneTap), AssistReadyEntryClaimsWithOneTap),
         (nameof(AssistEntryHoldsBackWhenTheGiftCannotBeClaimed), AssistEntryHoldsBackWhenTheGiftCannotBeClaimed),
-        (nameof(AssistNoticeWaitsForAClearBoard), AssistNoticeWaitsForAClearBoard)
+        (nameof(AssistNoticeWaitsForAClearBoard), AssistNoticeWaitsForAClearBoard),
+        (nameof(AssistPopupExplainsEveryState), AssistPopupExplainsEveryState),
+        (nameof(AssistPopupPreviewsTheRewards), AssistPopupPreviewsTheRewards),
+        (nameof(AssistPopupOpensOnceWhenFull), AssistPopupOpensOnceWhenFull)
     ];
 
     private const int Need = 6;
+    // 首盒之后的示意棋子，由宿主传入。
+    private static readonly int[] Samples = [1, 2, 3];
+
+    /// <summary>应援弹窗此刻的内容。</summary>
+    private static MergeAssistPopupView Popup(Board board) => board.Logic.AssistPopup(Samples);
+
+    private static void ExpectPopup(Board board, string intro, bool ready, string what)
+    {
+        var popup = Popup(board);
+        var entry = board.View.Data.Assist;
+        Check.Equal((intro, ready), (popup.Intro, popup.Ready), $"{what}：说明、能不能领取");
+        Check.Equal((entry.Stars, entry.Target), (popup.Stars, popup.Target), $"{what}：进度与入口一致");
+    }
 
     /// <summary>每个经营日 <paramref name="ordersPerDay"/> 单，订单 ID 从 101 起连续；棋盘上有 <paramref name="pieces"/> 件 6，一行。</summary>
     private static Board Open(MergeAssistSettings assist, int pieces, params int[] ordersPerDay)
@@ -59,7 +75,7 @@ internal static class AssistCases
         var data = board.View.Data;
         Check.True(!data.Assist.Shown, "解锁前隐藏");
         board.Logic.TapAssist();
-        Check.Equal(0, board.View.Tips.Count, "没有入口时点击无效");
+        Check.Equal(0, board.View.AssistPopups, "没有入口时点击无效");
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();
         Check.True(!data.Assist.Shown && !data.Orders.Any(order => order.AssistStar), "第 1 天交单不攒星");
@@ -124,13 +140,13 @@ internal static class AssistCases
         Check.True(data.Orders.Single().AssistStar, "领取后重新攒星");
     }
 
-    /// <summary>最后一颗星落地才待领；待领时连点只提交一次领取，星数清零、目标换成后续的；没满时点击只提示还差几单。</summary>
+    /// <summary>最后一颗星落地才待领；待领时连点只提交一次领取、不打开弹窗，星数清零、目标换成后续的；没满时点击只打开弹窗。</summary>
     private static void AssistReadyEntryClaimsWithOneTap()
     {
         var board = Open(OpenAssist(), 2, 4);
         int Claims() => board.Session.Submitted.Count(item => item.Command.Kind == MergeCommandType.ClaimAssistBox);
         board.Logic.TapAssist();
-        Check.Sequence([$"#{MergeAssistView.TEXT_NEED_ORDERS}(2)"], board.View.Tips, "还差 2 单");
+        Check.Equal((1, 0), (board.View.AssistPopups, board.View.Tips.Count), "没满时打开弹窗，不出提示");
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();
         DeliverUntilTheStarFlies(board, 1);
@@ -140,7 +156,9 @@ internal static class AssistCases
         Playing(board, MergeEventKind.AssistStarAdded).Single().Complete();
         Expect(board, 2, 2, true, "满星待领");
 
+        int popups = board.View.AssistPopups;
         board.Logic.TapAssist();
+        Check.Equal(popups, board.View.AssistPopups, "待领时直接领取，不打开弹窗");
         board.Logic.TapAssist();
         board.Logic.TapAssist();
         Check.Equal(1, Claims(), "连点只提交一次");
@@ -151,7 +169,7 @@ internal static class AssistCases
     }
 
     /// <summary>
-    /// 满星但当天到上限、后续礼盒没有缺件时不显示待领，点击说明原因；首盒没有可发的材料时照策划版仍显示待领，点了才提示，星数不变。
+    /// 满星但当天到上限、后续礼盒没有缺件时不显示待领，点击打开弹窗，不提交；首盒没有可发的材料时照策划版仍显示待领，点了才提示，星数不变。
     /// </summary>
     private static void AssistEntryHoldsBackWhenTheGiftCannotBeClaimed()
     {
@@ -162,7 +180,7 @@ internal static class AssistCases
         AddStars(board, 3);
         Expect(board, 3, 3, false, "到了当日上限");
         board.Logic.TapAssist();
-        Check.Equal($"#{MergeAssistView.TEXT_DAY_LIMIT}", board.View.Tips[^1], "说明今日已领");
+        Check.Equal((1, 1), (board.View.AssistPopups, board.Session.State.AssistBoxes), "到了上限：打开弹窗，没有领取");
 
         board = Open(OpenAssist(needMissingFromDay: 1), 0, 1);
         AddStars(board, 2);
@@ -171,7 +189,7 @@ internal static class AssistCases
         AddStars(board, 3);
         Expect(board, 3, 3, false, "没有缺件");
         board.Logic.TapAssist();
-        Check.Equal($"#{MergeAssistView.TEXT_NO_MISSING}", board.View.Tips[^1], "说明委托已备齐");
+        Check.Equal((1, 1), (board.View.AssistPopups, board.Session.State.AssistBoxes), "没有缺件：打开弹窗，没有领取");
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();
         Check.True(!board.View.Data.Assist.Ready, "没有在场订单也不待领");
@@ -204,6 +222,154 @@ internal static class AssistCases
         board.OverlayOpen = false;
         board.Tick();
         Check.True(board.Logic.AssistNoticeClear, "弹窗关掉后恢复");
+    }
+
+    /// <summary>五种说明：还差几单、首盒可领、后续可领、今日已领（不管攒没攒满）、委托已备齐。弹窗里领取被拒时星数不变，说明不变。</summary>
+    private static void AssistPopupExplainsEveryState()
+    {
+        var board = Open(OpenAssist(limits: [new(1, 2)], needMissingFromDay: 1), 0, 2);
+        ExpectPopup(board, $"#{MergeAssistView.TEXT_NEED_ORDERS}(2)", false, "还差 2 单");
+        AddStars(board, 1);
+        ExpectPopup(board, $"#{MergeAssistView.TEXT_NEED_ORDERS}(1)", false, "还差 1 单");
+        Check.True(!board.Logic.ClaimAssist(), "没满时领取被拒");
+        AddStars(board, 1);
+        ExpectPopup(board, $"#{MergeAssistPopupView.TEXT_FIRST_READY}(1)", true, "首盒可领");
+        Check.True(board.Logic.ClaimAssist(), "弹窗里领取首盒");
+        board.View.CompleteAll();
+
+        AddStars(board, 3);
+        ExpectPopup(board, $"#{MergeAssistPopupView.TEXT_LATER_READY}", true, "后续可领");
+        Put(board, Need);
+        Put(board, Need);
+        ExpectPopup(board, $"#{MergeAssistPopupView.TEXT_ORDERS_SET}", false, "委托已备齐");
+        Check.True(!board.Logic.ClaimAssist(), "没有缺件时领取被拒");
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        ExpectPopup(board, $"#{MergeAssistPopupView.TEXT_ORDERS_SET}", false, "仍没有缺件");
+
+        board = Open(OpenAssist(limits: [new(1, 1)]), 0, 2);
+        AddStars(board, 2);
+        Check.True(board.Logic.ClaimAssist(), "领到当日上限");
+        ExpectPopup(board, $"#{MergeAssistPopupView.TEXT_CLAIMED_TODAY}", false, "今日已领，还没攒满");
+        AddStars(board, 3);
+        ExpectPopup(board, $"#{MergeAssistPopupView.TEXT_CLAIMED_TODAY}", false, "今日已领，又攒满");
+    }
+
+    /// <summary>
+    /// 奖励预览：首盒显示固定道具、真的会发的材料和件数；第二盒显示第二件固定道具和件数范围；之后显示抽得到的道具，权重不同时写出权重。
+    /// 权重为 0 的抽不到，不显示、不算进范围；件数只有一种时不写范围。
+    /// </summary>
+    private static void AssistPopupPreviewsTheRewards()
+    {
+        void ExpectRewards(MergeAssistSettings assist, int boxes, int[] tools, string toolLabel, int[] materials, string materialLabel)
+        {
+            var board = Open(assist, 0, 2);
+            for (int box = 0; box < boxes; box++)
+            {
+                AddStars(board, 99);
+                Check.True(board.Logic.ClaimAssist(), $"领第 {box + 1} 盒");
+                board.View.CompleteAll();
+            }
+            var popup = Popup(board);
+            string what = $"领过 {boxes} 盒";
+            Check.Sequence(tools, popup.Tools, $"{what}：道具");
+            Check.Equal(toolLabel, popup.ToolLabel, $"{what}：道具说明");
+            Check.Sequence(materials, popup.Materials, $"{what}：材料图标");
+            Check.Equal(materialLabel, popup.MaterialLabel, $"{what}：材料件数");
+        }
+
+        MergeAssistSettings Settings(int firstCount, WeightedPiece[] weights, params WeightedValue[] counts) => new(unlockDay: 1,
+            firstTarget: 1, laterTarget: 1, firstMaterialCount: firstCount, fixedTools: [Tool, Tool], toolWeights: weights,
+            laterCounts: counts, laterLevels: [new(1, 1)], dayClaimLimits: [], needMissingFromDay: 99);
+        var range = Settings(3, [new(Tool, 1), new(Tool, 1)], new(2, 1), new(4, 5), new(9, 0));
+        ExpectRewards(range, 0, [Tool], $"#{MergeAssistPopupView.TEXT_FIRST_TOOL}(name{Tool})", [Plain],
+            $"#{MergeAssistPopupView.TEXT_FIRST_MATERIALS}(3)");
+        ExpectRewards(range, 1, [Tool], $"#{MergeAssistPopupView.TEXT_FIXED_TOOL}(2,name{Tool})", Samples,
+            $"#{MergeAssistPopupView.TEXT_MATERIAL_RANGE}(2,4)");
+        ExpectRewards(range, 2, [Tool, Tool], $"#{MergeAssistPopupView.TEXT_EQUAL_TOOLS}", Samples,
+            $"#{MergeAssistPopupView.TEXT_MATERIAL_RANGE}(2,4)");
+        ExpectRewards(Settings(5, [new(Tool, 3), new(Tool, 0), new(Tool, 1)], new WeightedValue(6, 1)), 2, [Tool, Tool],
+            $"#{MergeAssistPopupView.TEXT_WEIGHTED_TOOLS}(3∶1)", Samples, $"#{MergeAssistPopupView.TEXT_MATERIALS}(6)");
+    }
+
+    /// <summary>
+    /// 交付攒满后，表现全部播完、上面没有弹窗、手指离开棋盘时弹一次，之后不再自动弹；GM 加满不弹。
+    /// “必须有缺件”那天之前最后一单攒满照样弹，从那天起不弹；当日到上限不弹；委托全备齐、暂不能领时照策划版弹一次说明原因。
+    /// 等待期间已经领掉、快照恢复后都不弹。
+    /// </summary>
+    private static void AssistPopupOpensOnceWhenFull()
+    {
+        int Popups(Board board)
+        {
+            board.Tick(3);
+            return board.View.AssistPopups;
+        }
+
+        var board = Open(OpenAssist(), 2, 4);
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        Check.Equal(0, Popups(board), "没满不弹");
+        DeliverUntilTheStarFlies(board, 1);
+        Playing(board, MergeEventKind.AssistStarAdded).Single().Complete();
+        Check.Equal(0, Popups(board), "星星到了，奖励还在飞");
+        board.View.CompleteAll();
+        board.OverlayOpen = true;
+        Check.Equal(0, Popups(board), "有别的弹窗");
+        board.OverlayOpen = false;
+        board.Logic.OnCellPressed();
+        Check.Equal(0, Popups(board), "手指按着棋盘");
+        board.Logic.OnGestureEnded();
+        Check.Equal(1, Popups(board), "弹出一次");
+        Put(board, Need);
+        board.Logic.DeliverOrder(2);
+        board.View.CompleteAll();
+        Check.Equal(1, Popups(board), "没领，再交单也不再弹");
+
+        board = Open(OpenAssist(), 0, 2);
+        AddStars(board, 2);
+        Check.Equal(0, Popups(board), "GM 加满不弹");
+
+        // 只有两单：第二单攒满，也是当天最后一单。
+        int LastOrder(int needMissingFromDay)
+        {
+            var last = Open(OpenAssist(needMissingFromDay: needMissingFromDay), 2, 2);
+            last.Logic.DeliverOrder(0);
+            last.Logic.DeliverOrder(1);
+            last.View.CompleteAll();
+            return Popups(last);
+        }
+        Check.Equal(1, LastOrder(2), "第 1 天还不要求缺件：最后一单攒满照样弹");
+        Check.Equal(0, LastOrder(1), "要求缺件：最后一单不弹");
+
+        // 领过首盒，再交三单攒满：一次到上限，一次其余委托全备齐。
+        int Later(MergeAssistSettings assist)
+        {
+            var later = Open(assist, 0, 5);
+            AddStars(later, 2);
+            Check.True(later.Logic.ClaimAssist(), "领首盒");
+            AddStars(later, 2);
+            for (int i = 0; i < 5; i++)
+                Put(later, Need);
+            later.Logic.DeliverOrder(0);
+            later.View.CompleteAll();
+            return Popups(later);
+        }
+        Check.Equal(0, Later(OpenAssist(limits: [new(1, 1)])), "当日到上限不弹");
+        Check.Equal(1, Later(OpenAssist(needMissingFromDay: 1)), "委托全备齐：弹一次说明星星已保留");
+
+        board = Open(OpenAssist(), 2, 4);
+        board.Logic.DeliverOrder(0);
+        board.Logic.DeliverOrder(1);
+        board.View.CompleteAll();
+        board.Logic.TapAssist();
+        board.View.CompleteAll();
+        Check.Equal((1, 0), (board.Session.State.AssistBoxes, Popups(board)), "已经领掉就不弹");
+
+        board = Open(OpenAssist(), 2, 4);
+        board.Logic.DeliverOrder(0);
+        board.Logic.DeliverOrder(1);
+        board.Session.Restore(board.Session.Game);
+        Check.Equal(0, Popups(board), "快照恢复后不弹");
     }
 
     private static void AddStars(Board board, int count)

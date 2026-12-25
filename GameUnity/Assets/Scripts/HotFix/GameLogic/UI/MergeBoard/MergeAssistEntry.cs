@@ -85,6 +85,9 @@ namespace GameLogic
             ShowReady();
         }
 
+        /// <summary>待领提醒重新开始计时，下一次可以计时时从头露出气泡。</summary>
+        internal void RestartReminder() => m_readyAge = -1f;
+
         /// <summary>每帧推进待领提醒。</summary>
         /// <param name="awake">可以开始计时，见 <see cref="MergeBoardViewLogic.AssistAwake"/>。</param>
         /// <param name="noticeClear">气泡可以露出来，见 <see cref="MergeBoardViewLogic.AssistNoticeClear"/>。</param>

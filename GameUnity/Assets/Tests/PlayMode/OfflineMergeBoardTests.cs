@@ -2276,6 +2276,8 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();
+        if (step.Kind == MergeCommandType.DeliverOrder)
+            yield return CloseAssistPopup();
 
         // 日程窗口与切镜时刚激活的按钮，在画布首帧重建前还没有可射线命中的绘制深度。
         // 与三档屏幕的日程用例相同，等一帧后再检查安全区、最上层命中，并从按下走到抬起。

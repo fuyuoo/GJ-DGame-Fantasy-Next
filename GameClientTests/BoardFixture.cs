@@ -328,6 +328,11 @@ internal sealed class FakeView : IMergeBoardView
     public int ProgressPopups { get; private set; }
 
     public void OpenProgressPopup() => ProgressPopups++;
+
+    /// <summary>收到“打开应援弹窗”的次数。</summary>
+    public int AssistPopups { get; private set; }
+
+    public void OpenAssistPopup() => AssistPopups++;
     public int SchedulesOpened { get; private set; }
     public void OpenSchedule() => SchedulesOpened++;
 

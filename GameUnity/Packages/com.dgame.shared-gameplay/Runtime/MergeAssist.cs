@@ -165,7 +165,7 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>首盒可发的一级棋子：每个缺件所在的链一份，不去重；都取不到时改用发射器的链。本身就是缺件的不发。</summary>
-        private static List<int> FirstPieces(MergeRules rules, IMergeQuery state)
+        public static IReadOnlyList<int> FirstPieces(MergeRules rules, IMergeQuery state)
         {
             var missing = MissingPieces(rules, state);
             List<int> LevelOnes(IEnumerable<int> chains) => chains.Select(chain => rules.PieceAtLevel(chain, 1))

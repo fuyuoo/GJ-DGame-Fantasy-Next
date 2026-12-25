@@ -17,7 +17,8 @@ namespace GameLogic
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
     /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，引导画面在 <see cref="MergeBoardGuide"/>（接线在 <c>MergeBoardUI.Guide.cs</c>），
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
-    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
+    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，
+    /// 应援礼盒的入口和弹窗在 <see cref="MergeAssistEntry"/>、<see cref="MergeAssistPopupUI"/>（接线在 <c>MergeBoardUI.Assist.cs</c>），新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -740,7 +741,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
+        /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页、应援弹窗。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
         /// 新一天弹窗和气泡确认由跳到终态（<see cref="IMergeBoardView.CompleteAnimations"/>）关，不在这里。
         /// </summary>
         private static void CloseBoardPopups()
@@ -750,6 +751,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
             GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
+            GameModule.UIModule.CloseWindow<MergeAssistPopupUI>();
         }
 
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
@@ -820,7 +822,7 @@ namespace GameLogic
     /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID；各窗口独有的留在窗口里）与播放入口。</summary>
     internal static class MergeSounds
     {
-        /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。</summary>
+        /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。应援弹窗的按钮也用它，与策划版的点击音是同一段。</summary>
         public const int BuyClick = 1100037;
         /// <summary>
         /// 不可购买。三处的播放条件照各自来源，有意不同：商城（来源 ShopInteractionAdapter）是钻石不足或点了售罄格，

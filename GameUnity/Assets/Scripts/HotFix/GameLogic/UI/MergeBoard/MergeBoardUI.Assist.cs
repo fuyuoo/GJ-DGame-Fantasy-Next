@@ -1,6 +1,7 @@
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 
 namespace GameLogic
@@ -12,6 +13,7 @@ namespace GameLogic
         private static readonly Vector2 s_assistBesideEntry = new(422f, 37f);
 
         private MergeAssistEntry m_assist;
+        private MergeAssistPopupData m_assistPopup;
 
         /// <summary>应援礼盒入口，测试读它的节点与计时。</summary>
         internal MergeAssistEntry Assist => m_assist;
@@ -22,11 +24,25 @@ namespace GameLogic
             m_assist = CreateWidgetByPath<MergeAssistEntry>(m_canvasTopBar.transform, nameof(MergeAssistEntry));
             m_assist.Initialize(m_viewLogic.TapAssist);
             m_presenter.FlyStar = FlyAssistStar;
+            m_assistPopup = new MergeAssistPopupData { Claim = m_viewLogic.ClaimAssist };
+        }
+
+        private MergeAssistPopupView AssistPopup() =>
+            m_viewLogic.AssistPopup(TbMergeAssistConfig.Instance.Data.PreviewPieceIds);
+
+        // 打开后待领提醒重新开始：关掉仍没领取时，气泡再露一次（策划版 openSupport）。
+        void IMergeBoardView.OpenAssistPopup()
+        {
+            m_assist.RestartReminder();
+            m_assistPopup.View = AssistPopup();
+            GameModule.UIModule.ShowWindow<MergeAssistPopupUI>(m_assistPopup);
         }
 
         private void ShowAssist(MergeBoardViewData data)
         {
             m_assist.Render(data.Assist, data.Day);
+            if (data.Assist.Shown)
+                m_assistPopup.Changed?.Invoke(AssistPopup());
             float scale = m_rectDiaryEntry.localScale.x;
             Vector2? fold = null;
             if (data.ProgressCard == MergeProgressCard.Schedule)
