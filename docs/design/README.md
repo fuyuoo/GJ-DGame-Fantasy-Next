@@ -63,3 +63,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 策划先行版 S4 · 星风造型机与爱心磁铁 | [道具棋子](系统/道具棋子/设计.md) | [#579](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/579) | 规划 |
 | 策划先行版 S5 · 粉丝应援礼盒 | [粉丝应援](系统/粉丝应援/设计.md) | [#588](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/588) | 规划 |
 | 策划先行版 S6 · 升级派对 | [棋盘与生产](系统/棋盘与生产/设计.md#升级派对595) | [#595](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/595) | 规划 |
+| 策划先行版 S7 · 蝴蝶发夹 | [道具棋子](系统/道具棋子/设计.md#规划607) | [#607](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/607) | 规划 |
