@@ -98,6 +98,10 @@ namespace Unity.Pipeline.Editor.Testing
                         $"playmode --async-tests) and poll the {CommandNames.TestStatus} command for results.");
                 }
 
+                // DGame 本地改动：编译没过时进不了 Play，请求文件会一直留着，之后的 test status 永远是 running。
+                if (EditorUtility.scriptCompilationFailed)
+                    return CreateErrorResponse("Scripts have compile errors, so no tests were started. Fix them and recompile first.");
+
                 var normalizedFilterType = filterType.ToString().ToLowerInvariant();
 
                 // Cancel any previous run
