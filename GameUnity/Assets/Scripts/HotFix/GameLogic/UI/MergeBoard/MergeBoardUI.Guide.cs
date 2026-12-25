@@ -158,8 +158,8 @@ namespace GameLogic
             MergeGuideTargetKind.Bag => (RectTransform)m_btnBag.transform,
             MergeGuideTargetKind.Schedule => (RectTransform)m_btnStarEntry.transform,
             MergeGuideTargetKind.AssistEntry => m_assist.GuideNode,
-            // 订单栏滑到位、玩家没按着它时才高亮（策划版 focusBoxes）。
-            _ => m_railPressed || RailSliding ? null : m_orderBar.GuideNode(target)
+            // 订单栏滑到位、玩家没按着它时才高亮（策划版 focusBoxes）；应援教学时订单栏拖不动，按着照样高亮。
+            _ => m_railPressed && !TeachesAssist || RailSliding ? null : m_orderBar.GuideNode(target)
         };
     }
 }

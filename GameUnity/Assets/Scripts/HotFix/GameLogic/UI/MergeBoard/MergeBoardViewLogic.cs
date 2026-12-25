@@ -289,9 +289,10 @@ namespace GameLogic
         /// <summary>
         /// 引导显示时底部信息栏换成的短句（策划版 board.js bottom），没有时为空、信息栏照旧。
         /// 会话状态、选中的棋子和撤销提示优先，新包袋那一句和道具教学只让给会话状态（<see cref="MergeGuideLine.NoteFirst"/>）。
+        /// 教道具时拿着别的棋子，说明和“跳过”一起收起。
         /// </summary>
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
-            (line.NoteFirst || InfoBarFree) ? note : null;
+            (line.NoteFirst || InfoBarFree) && !(line.Tool != 0 && m_dragging) ? note : null;
 
         /// <summary>
         /// 没有选中棋子，也没有撤销提示要显示。撤销的原格又有了棋子就撤不了，提示让给短句（策划版 bottom）；

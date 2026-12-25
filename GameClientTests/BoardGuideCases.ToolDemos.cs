@@ -156,6 +156,7 @@ internal static partial class BoardGuideCases
     /// <summary>
     /// 拖着在教的道具时，提示和高亮跟着落点，没有箭头和手指，信息栏是预览的文字。拖到棋盘外（含背包）、别的道具上，
     /// 发夹指着订单卡，发夹和磁铁在没有效果的位置时都收起，信息栏照常显示预览。放回后恢复示范，拖着时不计时。
+    /// 拿起普通棋子时，说明和“跳过”也收起。
     /// </summary>
     private static void ToolGuideFollowsTheDrag()
     {
@@ -183,6 +184,11 @@ internal static partial class BoardGuideCases
         const string Idle = "#51000935";
         var magnet = Demo(Rules(Magnet, Styler), Magnet);
         AssertMagnetDemo(magnet, 0, 3, [2, 3], "拿起之前");
+        magnet.Logic.SetDragging(true);
+        Check.Equal(Idle, magnet.Logic.InfoNote(null), "拿起普通棋子：说明收起");
+        Check.True(!magnet.Logic.CanSkipToolGuide, "拿起普通棋子：没有跳过");
+        magnet.Logic.SetDragging(false);
+        AssertMagnetDemo(magnet, 0, 3, [2, 3], "放下普通棋子后恢复");
         magnet.Logic.LiftTool(0);
         Check.True(magnet.Logic.ToolAim != null, "拿起磁铁");
         magnet.Logic.SetDragging(true);

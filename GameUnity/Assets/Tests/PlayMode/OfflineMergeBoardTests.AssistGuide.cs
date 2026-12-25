@@ -75,7 +75,18 @@ public sealed partial class OfflineMergeBoardTests
         record?.Mark("order");
         yield return CheckSaid(target, "2-order", G.R(SAY_STAR), 1, OrderCards().First().gameObject);
         AssertMarks(hand: false, next: true);
-        yield return ClickNode("m_btnAssistNext");
+        // 玩家最自然的点法：按在高亮的订单卡上。按着时画面不变，松手才换句。
+        using (var touch = new VirtualTouch())
+        {
+            yield return touch.Press(1, ScreenCenter(Find(OrderCards().First().gameObject, "m_rectCard")));
+            for (int i = 0; i < 5; i++)
+            {
+                yield return null;
+                Assert.That(Exists("m_canvasGroupGuide") && Says(SAY_STAR), Is.True, $"{name}：按着订单卡时压暗、高亮和对话都在");
+            }
+            yield return touch.Release(1);
+            yield return null;
+        }
         record?.Mark("gift");
         yield return CheckSaid(target, "3-gift", G.R(SAY_GIFT), 1, Find("m_btnAssistIdle"));
         AssertMarks(hand: true, next: false);
@@ -192,9 +203,10 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 else
                 {
+                    yield return WaitFor(() => PlayingSounds(1100057).Length > 0, "星星落下的声音在播", 1);
                     SimulatePause(true);
                     SimulatePause(false);
-                    Assert.That(GiftSounds(), Is.Empty, "声音停下");
+                    Assert.That(PlayingSounds(1100207, 1100057, 1100061, 1100209), Is.Empty, "声音停下");
                 }
                 Assert.That(GiftGraphics(), Is.Empty, $"{way}：画面当场收起");
                 Assert.That(Exists("m_btnAssistIdle") && Exists("m_btnBag"), Is.True, $"{way}：入口和底部回来");

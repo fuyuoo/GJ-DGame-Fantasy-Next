@@ -76,7 +76,37 @@ internal static partial class BoardGuideCases
     private static void AssertButterflyDemo(Board board, int cell, int material, string what) =>
         AssertTeaches(board, Butterfly, 51000909, 51000910, $"#51000926(name{Other},name8)", what, Cell(cell), Cell(cell), Cell(material));
 
-    private static void TickFor(Board board, float seconds) => board.Tick((int)(seconds / Step), Step);
+    // 道具教学一帧最多算 0.15 秒，按更短的帧走。
+    private static void TickFor(Board board, float seconds) => board.Tick((int)(seconds / (Step / 4)), Step / 4);
+
+    /// <summary>切后台回来或卡顿的一帧间隔很长，说明和示范都只算 0.15 秒，不会一帧就算说完、教完；之后照常走到时限。</summary>
+    private static void ToolGuideCountsALongFrameAsAShortOne()
+    {
+        const float longest = 0.15f;
+        foreach (bool notice in new[] { true, false })
+        {
+            var storage = notice ? new FakeStorage() : Remembering(MergeGuideFact.IntroducedButterfly);
+            var board = ToolBoard(ToolGuide(storage), (0, Butterfly), (1, Other));
+            var recorded = notice ? MergeGuideFact.IntroducedButterfly : MergeGuideFact.TaughtButterfly;
+            bool Recorded() => MergeGuideRecords.Offline(storage).Has(recorded);
+            void AssertShown(string what)
+            {
+                if (notice)
+                    AssertNotice(board, Butterfly, 0, what, pointed: true);
+                else
+                    AssertButterflyDemo(board, 0, 1, what);
+                Check.True(!Recorded(), $"{what}：没有记");
+            }
+
+            board.Tick(1, 30);
+            AssertShown("停了 30 秒的一帧");
+            float left = (notice ? NoticeSeconds : DemoSeconds) - longest;
+            board.Tick((int)(left / (Step / 4)), Step / 4);
+            AssertShown("长的一帧只算 0.15 秒，还差一点");
+            board.Tick(1, Step / 4);
+            Check.True(Recorded(), "到时限照常记下");
+        }
+    }
 
     /// <summary>
     /// 三种同时到手：按造型机、发夹、磁铁逐个说明，各停配置的秒数，重新打开后不再说；仓里的说用途之前先说去哪里取。

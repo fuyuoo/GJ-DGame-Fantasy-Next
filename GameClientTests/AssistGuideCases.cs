@@ -398,20 +398,25 @@ internal static class AssistGuideCases
     }
 
     /// <summary>
-    /// 演出里三张订单的星标都先藏起来，逐张在自己的时刻出现，入口在礼盒飞到时出现；换一组时刻照样跟着变。
+    /// 演出里三张订单的星标都先藏起来，逐张在自己的时刻出现，入口在礼盒飞到时出现；换一组时刻和音量照样跟着变。
     /// 五处声音的时刻和音量照 spec。离屏的卡不飞星星，星标照样按时出现。
     /// </summary>
     private static void AssistGuideStarsLandOnEveryOrder()
     {
-        var custom = new MergeAssistRevealTimes { FirstStar = 1.5f, StarInterval = 0.25f, EntryShown = 3f };
+        var custom = new MergeAssistRevealTimes
+        {
+            FirstStar = 1.5f, StarInterval = 0.25f, EntryShown = 3f,
+            GlitterVolume = 0.1f, StarVolume = 0.2f, GiftVolume = 0.3f, OrderVolume = 0.5f, ChimeVolume = 0.6f
+        };
         foreach (var times in new[] { new MergeAssistRevealTimes(), custom })
         {
             var rules = Rules();
             var plan = new MergeAssistRevealPlan(times);
             var lesson = Open();
             var orders = lesson.Board.View.Data.Orders;
+            var volumes = new List<float>();
             var guide = new MergeAssistGuide(new MergeAssistGuideParameters { RevealSeconds = 4.05f, Times = () => times },
-                lesson.Watch.Records, new FakeTexts(), (_, _) => { });
+                lesson.Watch.Records, new FakeTexts(), (_, volume) => volumes.Add(volume));
             var board = new Board(rules, guide: lesson.Watch, assistGuide: guide);
             board.Session.Restore(GameOn(rules, Day));
             board.Tick();
@@ -431,6 +436,9 @@ internal static class AssistGuideCases
             }
             Check.Equal(3, orders.Count, "三张订单");
             Check.True(!guide.HidesEntry && board.View.Data.Orders.All(order => !order.AssistStarHidden), "演出之后都在");
+            board.Logic.NextAssistLine();
+            board.Logic.NextAssistLine();
+            Check.Sequence(times == custom ? [0.1f, 0.2f, 0.3f, 0.5f, 0.6f] : [0.42f, 0.4f, 0.35f, 0.38f, 0.4f], volumes, "音量照传入的值");
         }
 
         var formal = new MergeAssistRevealPlan(new MergeAssistRevealTimes());

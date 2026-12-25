@@ -547,9 +547,11 @@ public sealed partial class OfflineMergeBoardTests
         .Select(graphic => graphic.name).ToArray();
 
     // 还在播的发奖声音。
-    private static string[] GiftSounds()
+    private static string[] GiftSounds() => PlayingSounds(1100061, 1100207, 1100025, 1100029);
+
+    private static string[] PlayingSounds(params int[] ids)
     {
-        var clips = new[] { 1100061, 1100207, 1100025, 1100029 }.Select(id => TbSoundConfig.GetOrDefault(id).Location.Split('.')[0]).ToArray();
+        var clips = ids.Select(id => TbSoundConfig.GetOrDefault(id).Location.Split('.')[0]).ToArray();
         return UnityEngine.Object.FindObjectsOfType<AudioSource>().Where(source => source.isPlaying && source.clip != null && clips.Contains(source.clip.name))
             .Select(source => source.clip.name).ToArray();
     }

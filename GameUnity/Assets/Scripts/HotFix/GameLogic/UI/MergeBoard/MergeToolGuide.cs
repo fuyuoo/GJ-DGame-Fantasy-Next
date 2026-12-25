@@ -33,6 +33,8 @@ namespace GameLogic
         private const int NOTE_STYLER = 51000925;
         private const int NOTE_BUTTERFLY = 51000926;
         private const int NOTE_MAGNET = 51000927;
+        // 一帧最多算多少秒：切后台回来的长帧不能当成一直显示着（策划版 updateToolGuide）。
+        private const float LONGEST_FRAME = 0.15f;
 
         /// <summary>一种道具的教学内容，不随棋盘变化。</summary>
         private sealed class Lesson
@@ -135,7 +137,7 @@ namespace GameLogic
         /// <summary>教学真的显示着又过了一帧；这一阶段停留够了就记下并返回真，之后要重新判断。</summary>
         public bool Advance(float deltaSeconds)
         {
-            m_age += deltaSeconds;
+            m_age += Math.Min(deltaSeconds, LONGEST_FRAME);
             if (m_age < (m_demo ? m_parameters.ToolDemoSeconds : m_parameters.ToolNoticeSeconds))
                 return false;
             m_records.Mark(m_demo ? m_lesson.Taught : m_lesson.Introduced);

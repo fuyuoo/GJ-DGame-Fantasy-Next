@@ -27,7 +27,7 @@ namespace GameLogic
         public float RevealSeconds;
         /// <summary>每句话出现后多久才接受点击（秒）。</summary>
         public float TapDelaySeconds;
-        /// <summary>演出的各个时刻，每次开始演出时取一次。</summary>
+        /// <summary>演出的各个时刻和教学的音量，每次开始演出时取一次。</summary>
         public Func<MergeAssistRevealTimes> Times = () => new MergeAssistRevealTimes();
     }
 
@@ -149,9 +149,9 @@ namespace GameLogic
                 return false;
             Enter(Stage + 1);
             if (Stage == MergeAssistGuideStage.Order)
-                m_play(MergeAssistRevealPlan.SOUND_STAR, 0.38f);
+                m_play(MergeAssistRevealPlan.SOUND_STAR, Plan.Times.OrderVolume);
             else
-                m_play(MergeAssistRevealPlan.SOUND_CHIME, 0.4f);
+                m_play(MergeAssistRevealPlan.SOUND_CHIME, Plan.Times.ChimeVolume);
             return true;
         }
 

@@ -2,7 +2,7 @@ using System;
 
 namespace GameLogic
 {
-    /// <summary>应援解锁演出的时刻（秒），都从点“看看吧”算起，初值照策划版 <c>fan-guide.js</c>；界面从 <c>MergeAssistTweenSettings</c> 取值传入。</summary>
+    /// <summary>应援解锁演出的时刻（秒，都从点“看看吧”算起）和应援教学的音量，初值照策划版 <c>fan-guide.js</c>；界面从 <c>MergeAssistTweenSettings</c> 取值传入。</summary>
     internal sealed class MergeAssistRevealTimes
     {
         /// <summary>第一颗星落到第一张订单卡；之后每隔 <see cref="StarInterval"/> 落到下一张。</summary>
@@ -27,6 +27,12 @@ namespace GameLogic
         /// <summary>星星出发、转成礼盒时的两处声音；另一处在开始时。</summary>
         public float StarSound = 1.1f;
         public float GiftSound = 2.33f;
+        /// <summary>五处声音的绝对音量：演出开始、星星出发、转成礼盒，以及之后的第二句和第三句。</summary>
+        public float GlitterVolume = 0.42f;
+        public float StarVolume = 0.4f;
+        public float GiftVolume = 0.35f;
+        public float OrderVolume = 0.38f;
+        public float ChimeVolume = 0.4f;
     }
 
     /// <summary>
@@ -50,7 +56,8 @@ namespace GameLogic
             Times = times;
             Sounds = new[]
             {
-                (0f, SOUND_GLITTER, 0.42f), (times.StarSound, SOUND_STAR, 0.4f), (times.GiftSound, SOUND_GIFT, 0.35f)
+                (0f, SOUND_GLITTER, times.GlitterVolume), (times.StarSound, SOUND_STAR, times.StarVolume),
+                (times.GiftSound, SOUND_GIFT, times.GiftVolume)
             };
         }
 

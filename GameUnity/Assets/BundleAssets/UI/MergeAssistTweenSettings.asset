@@ -106,3 +106,8 @@ MonoBehaviour:
   m_unlockEntryShown: 3.94
   m_unlockStarSound: 1.1
   m_unlockGiftSound: 2.33
+  m_unlockGlitterVolume: 0.42
+  m_unlockStarVolume: 0.4
+  m_unlockGiftVolume: 0.35
+  m_unlockOrderVolume: 0.38
+  m_unlockChimeVolume: 0.4

@@ -117,13 +117,21 @@ namespace GameLogic
         [SerializeField] private float m_unlockEntryShown = 3.94f;
         [SerializeField] private float m_unlockStarSound = 1.1f;
         [SerializeField] private float m_unlockGiftSound = 2.33f;
+        [Header("应援教学的音量：演出三处（开始、星星出发、转成礼盒）、第二句、第三句；绝对值，按音效表折算")]
+        [SerializeField] private float m_unlockGlitterVolume = 0.42f;
+        [SerializeField] private float m_unlockStarVolume = 0.4f;
+        [SerializeField] private float m_unlockGiftVolume = 0.35f;
+        [SerializeField] private float m_unlockOrderVolume = 0.38f;
+        [SerializeField] private float m_unlockChimeVolume = 0.4f;
 
         internal MergeAssistRevealTimes RevealTimes => new()
         {
             FirstStar = m_unlockFirstStar, StarInterval = m_unlockStarInterval, StarFlight = m_unlockStarFlight, StarBurst = m_unlockStarBurst,
             TurnFrom = m_unlockTurnFrom, TurnTo = m_unlockTurnTo, CaptionSwap = m_unlockCaptionSwap, FadeFrom = m_unlockFadeFrom,
             FadeTo = m_unlockFadeTo, DockFrom = m_unlockDockFrom, DockTo = m_unlockDockTo, EntryShown = m_unlockEntryShown,
-            StarSound = m_unlockStarSound, GiftSound = m_unlockGiftSound
+            StarSound = m_unlockStarSound, GiftSound = m_unlockGiftSound,
+            GlitterVolume = m_unlockGlitterVolume, StarVolume = m_unlockStarVolume, GiftVolume = m_unlockGiftVolume,
+            OrderVolume = m_unlockOrderVolume, ChimeVolume = m_unlockChimeVolume
         };
 
         internal MergeDepotTakeTimes TakeTimes => new()

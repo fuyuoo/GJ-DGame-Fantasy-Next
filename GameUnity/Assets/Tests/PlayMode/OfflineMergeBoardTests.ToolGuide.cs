@@ -195,6 +195,8 @@ public sealed partial class OfflineMergeBoardTests
             pointer = Lift(DEMO_MATCH);
             yield return MoveTo(CellCenter(DEMO_BARE));
             Assert.That(GuideShown(), Is.False, What("拿起普通棋子：教学收起"));
+            Assert.That(Exists("m_btnSkipTool"), Is.False, What("拿起普通棋子：没有跳过"));
+            Assert.That(Find("m_canvasInfoBar").GetComponent<Canvas>().overrideSorting, Is.False, What("拿起普通棋子：信息栏不压在棋子上面"));
             AssertLit(What("拿起普通棋子"), Array.Empty<int>(), false);
             yield return PutBack();
         }

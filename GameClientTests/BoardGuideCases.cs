@@ -61,6 +61,7 @@ internal static partial class BoardGuideCases
         (nameof(ToolGuideIntroducesEachToolOnce), ToolGuideIntroducesEachToolOnce),
         (nameof(ToolGuideWaitsForARealTarget), ToolGuideWaitsForARealTarget),
         (nameof(ToolGuideEndsWhenUsedSkippedOrSeen), ToolGuideEndsWhenUsedSkippedOrSeen),
+        (nameof(ToolGuideCountsALongFrameAsAShortOne), ToolGuideCountsALongFrameAsAShortOne),
         (nameof(ToolGuideKeepsItsPlaceInTheOrder), ToolGuideKeepsItsPlaceInTheOrder),
         (nameof(ToolGuidePicksTheMagnetTarget), ToolGuidePicksTheMagnetTarget),
         (nameof(ToolGuidePicksTheStylerTarget), ToolGuidePicksTheStylerTarget),
