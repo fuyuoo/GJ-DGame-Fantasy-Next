@@ -10,6 +10,7 @@ internal static class BoardGuideLayoutCases
     [
         (nameof(BoardGuideLayoutPutsBoardLinesAbove), BoardGuideLayoutPutsBoardLinesAbove),
         (nameof(BoardGuideLayoutPutsOrderLinesBelow), BoardGuideLayoutPutsOrderLinesBelow),
+        (nameof(AssistGuideDialogueSitsLeftOfTheGift), AssistGuideDialogueSitsLeftOfTheGift),
         (nameof(BoardGuideLayoutSwitchesSidesWhenThereIsNoRoom), BoardGuideLayoutSwitchesSidesWhenThereIsNoRoom),
         (nameof(BoardGuideLayoutJoinsOnlyNeighbours), BoardGuideLayoutJoinsOnlyNeighbours),
         (nameof(BoardGuideLayoutHandStaysOnScreenBesideTheCenter), BoardGuideLayoutHandStaysOnScreenBesideTheCenter),
@@ -50,6 +51,27 @@ internal static class BoardGuideLayoutCases
         Check.True(Below(MergeGuideTargetKind.Cell, MergeGuideTargetKind.OrderNeed), "新包袋先放下方");
         var card = new MergeGuideBox(600f, 1000f, 365f, 441f);
         Check.True(Top(true, card) >= card.Bottom, "上方放得下也放在下方");
+    }
+
+    /// <summary>应援教学（#620）：对话缩小摆在礼盒入口左边，不盖高亮、不出画面，刘海高时让到它下面；手指整只留在画面里、不盖入口中心。</summary>
+    private static void AssistGuideDialogueSitsLeftOfTheGift()
+    {
+        foreach (float center in new[] { 224f, 300f })
+        {
+            var entry = new MergeGuideBox(962f, center, 184f, 185f);
+            foreach (float notch in new[] { 0f, 120f })
+            {
+                var (y, scale) = MergeBoardGuideLayout.DialogueLeftOf(entry, notch);
+                Check.True(scale is > 0.7f and < 1f, $"缩小到 {scale}");
+                Check.True(MergeBoardGuideLayout.WIDTH * scale < entry.Left, "整组在高亮左边");
+                Check.True(y >= notch, "不进刘海");
+                Check.True(y < entry.Bottom && y + MergeBoardGuideLayout.DIALOGUE_HEIGHT * scale > entry.Y, "与入口同高");
+            }
+            var hand = MergeBoardGuideLayout.Hand(MergeGuideTargetKind.AssistEntry, entry, alone: false, SCREEN);
+            Check.True(hand.X > entry.X && hand.Y > entry.Y, "指尖在入口中心右下");
+            Check.True(hand.X + hand.Width * (1 - MergeBoardGuideLayout.HAND_TIP_X) <= MergeBoardGuideLayout.WIDTH, "手指不出画面");
+            Check.True(hand.Width >= 90f, $"手指够大（{hand.Width}）");
+        }
     }
 
     private static void BoardGuideLayoutSwitchesSidesWhenThereIsNoRoom()

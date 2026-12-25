@@ -157,6 +157,7 @@ namespace GameLogic
             MergeGuideTargetKind.Cell => target.Id < m_grid.CellCount ? m_grid.Cell(target.Id).rectTransform : null,
             MergeGuideTargetKind.Bag => (RectTransform)m_btnBag.transform,
             MergeGuideTargetKind.Schedule => (RectTransform)m_btnStarEntry.transform,
+            MergeGuideTargetKind.AssistEntry => m_assist.GuideNode,
             // 订单栏滑到位、玩家没按着它时才高亮（策划版 focusBoxes）。
             _ => m_railPressed || RailSliding ? null : m_orderBar.GuideNode(target)
         };

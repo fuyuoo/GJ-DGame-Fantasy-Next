@@ -11,7 +11,7 @@ internal static class ToolButterflyCases
 {
     private const int Emitter = 40, Resource = 50, Prerequisite = 61, Styler = 90, Magnet = 91, Butterfly = 92;
 
-    public static FixedCase[] Run() => [Single(), Protected(), Double(), Wind(), MagnetCombo(), Rejected()];
+    public static FixedCase[] Run() => [Single(), Protected(), Double(), Wind(), MagnetCombo(), NoParty(), Rejected()];
 
     /// <summary>
     /// 各行依次是：
@@ -265,6 +265,41 @@ internal static class ToolButterflyCases
         ]);
     }
 
+    /// <summary>
+    /// 升级派对已开放、7 级起触发：单蝶、双蝶、蝶加造型机、蝶加磁铁各直接补出 7 级的 17，都不开派对，也不记录等级，31 没有升级。
+    /// 之后亲手合出同是 7 级的 27 才触发，把 31 升到 33。
+    /// </summary>
+    private static FixedCase NoParty()
+    {
+        ToolWindCases.Script Play(int width, string cells, int target, int pair)
+        {
+            var script = new ToolWindCases.Script(Rules(width, cells, [[17]], partyUnlockDay: 1));
+            script.Use(MergeCommand.UseButterfly(0, target));
+            script.Note($"party[{string.Join(",", script.Game.State.PartyLevels)}]");
+            script.Do(MergeCommand.Drag(pair, pair + 1));
+            script.Note($"party[{string.Join(",", script.Game.State.PartyLevels)}]");
+            return script;
+        }
+        const string empties = "0E 0E 0E 0E 0E";
+        return Play(3, "92N 15N 26N 26N 31N 0E", 0, 2).Case("tool-butterfly-no-party",
+            [
+                Play(3, "92N 92N 15N 26N 26N 31N", 1, 3),
+                Play(6, $"92N 15N 0E 26N 26N 31N 0E 15N 15N 0E 0E 0E 90N {empties}", 12, 3),
+                Play(3, "92N 91N 14N 14N 14N 14N 26N 26N 31N", 1, 6)
+            ],
+            "None [0E 17N 26N 26N 31N 0E] depot[] Tool Butterfly 92 0>0; Fill 17 1>1 #1", "party[]",
+            "None [0E 17N 0E 27N 33N 0E] depot[] Merge 2>3 =27; Party 27 at 3 x1; Upgrade 4 31>33 by 3", "party[7]",
+            "None [0E 0E 17N 26N 26N 31N] depot[] Tool TwinButterfly 92 0>1; Tool2 92 1>1; Fill 17 2>2 #1", "party[]",
+            "None [0E 0E 17N 0E 27N 33N] depot[] Merge 3>4 =27; Party 27 at 4 x1; Upgrade 5 31>33 by 4", "party[7]",
+            $"None [0E 17N 0E 26N 26N 31N 0E 0E 0E 0E 0E 0E 0E {empties}] depot[] Tool ButterflyWind 92 0>12; Tool2 90 12>12; " +
+            "Sweep 15 from 1; Sweep 15 from 7; Sweep 15 from 8; Fill 17 7>1 #1", "party[]",
+            $"None [0E 17N 0E 0E 27N 33N 0E 0E 0E 0E 0E 0E 0E {empties}] depot[] Merge 3>4 =27; Party 27 at 4 x1; Upgrade 5 31>33 by 4",
+            "party[7]",
+            "None [0E 0E 0E 0E 17N 0E 26N 26N 31N] depot[] Tool ButterflyMagnet 92 0>1; Tool2 91 1>1; " +
+            "ToolMerge r1 5>4 =15; ToolMerge r1 3>2 =15; ToolMerge r2 2>4 =16; Fill 17 4>4 #1", "party[]",
+            "None [0E 0E 0E 0E 17N 0E 0E 27N 33N] depot[] Merge 6>7 =27; Party 27 at 7 x1; Upgrade 8 31>33 by 7", "party[7]");
+    }
+
     private static ToolWindCases.Script Used(int width, string cells, int[][] orders, MergeCommand command, MergeToolSettings? tools = null)
     {
         var script = new ToolWindCases.Script(Rules(width, cells, orders, tools));
@@ -272,9 +307,10 @@ internal static class ToolButterflyCases
         return script;
     }
 
-    /// <summary><see cref="ToolPreviewCases"/> 共用。</summary>
     /// <param name="orders">每张订单要的棋子，各一件。</param>
-    public static MergeRules Rules(int width, string cells, int[][] orders, MergeToolSettings? tools = null, int activeOrderLimit = 5)
+    /// <summary><see cref="ToolPreviewCases"/> 共用。</summary>
+    public static MergeRules Rules(int width, string cells, int[][] orders, MergeToolSettings? tools = null, int activeOrderLimit = 5,
+        int partyUnlockDay = PartyLockedDay)
     {
         var initial = InitialCells(width, cells);
         MergePiece Piece(int id, PieceKind kind, int level, int chain, int next = 0) => new(id: id, kind: kind,
@@ -287,7 +323,7 @@ internal static class ToolButterflyCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "tool-butterfly-case", "v1", 7)],
-            Settings = Settings(activeOrderLimit: activeOrderLimit),
+            Settings = Settings(activeOrderLimit: activeOrderLimit, partyUnlockDay: partyUnlockDay),
             Pieces = [.. products, Piece(Emitter, PieceKind.Emitter, 1, 4), Piece(Resource, PieceKind.Resource, 1, 5),
                 Piece(Prerequisite, PieceKind.Prerequisite, 1, 6, Prerequisite + 1), Piece(Prerequisite + 1, PieceKind.Prerequisite, 2, 6),
                 Piece(Styler, PieceKind.Tool, 1, 20), Piece(Magnet, PieceKind.Tool, 1, 22), Piece(Butterfly, PieceKind.Tool, 1, 21)],

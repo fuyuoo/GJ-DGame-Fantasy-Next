@@ -24,7 +24,9 @@ namespace GameLogic
             m_assist = CreateWidgetByPath<MergeAssistEntry>(m_canvasTopBar.transform, nameof(MergeAssistEntry));
             m_assist.Initialize(m_viewLogic.TapAssist);
             m_presenter.FlyStar = FlyAssistStar;
-            m_assistPopup = new MergeAssistPopupData { Claim = m_viewLogic.ClaimAssist };
+            m_presenter.ToolClaimed = cell => FlashClaimedTool(cell).Forget();
+            m_assistPopup = new MergeAssistPopupData { Claim = m_viewLogic.ClaimAssist, Look = m_viewLogic.StartAssistReveal };
+            SetEscCloseLastOneWindowCallback(m_viewLogic.SkipAssistGuide);
         }
 
         // 弹窗接下来要显示的内容；弹窗打开时和开着期间才调用。
@@ -45,7 +47,8 @@ namespace GameLogic
         private void ShowAssist(MergeBoardViewData data)
         {
             m_assist.Render(data.Assist, data.Day);
-            if (data.Assist.Ready && m_giftReady == null)
+            // 仓顶是道具时也备好：取出落地要用同一套闪光。
+            if (m_giftReady == null && (data.Assist.Ready || data.DepotTopPiece != 0 && Rules.Pieces[data.DepotTopPiece].Kind == PieceKind.Tool))
                 PrepareGiftShow().Forget();
             if (data.Assist.Shown)
                 m_assistPopup.Changed?.Invoke(ShownAssistPopup());

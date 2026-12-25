@@ -24,7 +24,9 @@ namespace GameLogic
         /// <summary>日程入口。</summary>
         Schedule,
         /// <summary>一片棋盘格，画成一个框。</summary>
-        Area
+        Area,
+        /// <summary>右上角的应援礼盒入口。</summary>
+        AssistEntry
     }
 
     /// <summary>一个目标：<see cref="Id"/> 是格子下标、订单 ID 或一片格子的左上角，其余种类为 0。</summary>
@@ -82,6 +84,10 @@ namespace GameLogic
         public bool Aiming;
         /// <summary>有能操作的棋子的行，对话摆在高亮上方时要让开；只有道具教学给出。</summary>
         public IReadOnlyList<int> KeepClearRows = Array.Empty<int>();
+        /// <summary>对话缩小，摆在高亮左边；否则按目标摆在上方或下方。</summary>
+        public bool DialogueLeft;
+        /// <summary>气泡里带“▼”，提示点任意处继续。</summary>
+        public bool NextMark;
 
         /// <summary>同一句，加上手指；身份不变。</summary>
         public MergeGuideLine WithHand(MergeGuideTarget hand)

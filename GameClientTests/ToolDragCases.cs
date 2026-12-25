@@ -331,6 +331,9 @@ internal static class ToolDragCases
         waiting.Logic.Tap(0);
         Check.Sequence(["#51000809"], waiting.View.Tips, "别的表现在播时要等");
         Check.Equal((1, -1), (waiting.Session.Submitted.Count, waiting.View.Data.Selected), "没有提交，选中不变");
+        waiting.Logic.Tap(1);
+        waiting.Logic.Tap(0);
+        Check.Equal((1, 1), (waiting.Session.Submitted.Count, waiting.View.Data.Selected), "先选中的一件仍选中");
         waiting.View.CompleteAll();
         waiting.Logic.Tap(0);
         Check.Equal(MergeCommand.UseButterfly(0, 0), waiting.Session.Submitted[^1].Command, "播完就能用");

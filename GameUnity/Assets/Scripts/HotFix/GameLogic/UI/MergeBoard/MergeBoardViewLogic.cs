@@ -110,6 +110,7 @@ namespace GameLogic
     /// 拒绝声、跳过充能声和前台可见区间里的自然恢复声（<see cref="MergeChargeWatch"/>）当下经 <see cref="IMergeBoardView.Cue"/> 给出。
     /// 玩家停手时的合成吸引由 <see cref="MergeAttractWatch"/> 选对和计时；这里判断能不能播，并给出“会合成”判定、投影和订单底板。
     /// 棋盘引导该说哪一句、开局教学哪一对由 <see cref="MergeGuideWatch"/> 判断；这里判断能不能显示，并挡下开局教学以外的操作。
+    /// 应援教学走到哪一步由 <see cref="MergeAssistGuide"/> 判断；这里决定什么时候弹，教学期间挡下全部操作。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -222,6 +223,8 @@ namespace GameLogic
         private (IMergeQuery State, long LogicalTime, int Source) m_judgedKey;
         // 棋盘引导，没有启用时为空。
         private readonly MergeGuideWatch m_guide;
+        // 应援教学，没有启用引导时为空；它在教时先于 m_guide 说话，并挡住别的操作。
+        private readonly MergeAssistGuide m_assistGuide;
         // 引导启用时信息栏最末位的一句。
         private readonly MergeBoardTip m_tip;
         // 上一帧宿主的情况：开局入场已经结束；上面开着弹窗、全屏窗口或开场视频。
@@ -232,10 +235,12 @@ namespace GameLogic
         private string m_status;
 
         /// <param name="guide">棋盘引导；为空时不启用，操作和表现与没有引导时完全相同。</param>
+        /// <param name="assistGuide">应援教学，跟着 <paramref name="guide"/> 的开关；为空时不教。</param>
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
-            IMergePieceDetailConfig detailConfig, MergeGuideWatch guide = null)
+            IMergePieceDetailConfig detailConfig, MergeGuideWatch guide = null, MergeAssistGuide assistGuide = null)
         {
             m_guide = guide;
+            m_assistGuide = assistGuide;
             m_session = session;
             m_view = view;
             m_texts = texts;
@@ -259,10 +264,13 @@ namespace GameLogic
 
         public IMergeBoardSession Session => m_session;
 
-        /// <summary>整段表现没有锁住整盘：可以打开背包、商城和体力入口。界面打开这些窗口前先问。</summary>
-        public bool CanOpenPanels => !m_queue.LocksBoard;
+        /// <summary>整段表现没有锁住整盘，应援教学也没有在教：可以打开背包、商城和体力入口。界面打开这些窗口前先问。</summary>
+        public bool CanOpenPanels => !m_queue.LocksBoard && !TeachesAssist;
 
-        private bool CanBrowse => m_session.State != null && !m_shown.Modal && !m_queue.LocksBoard && PendingBubble == null;
+        /// <summary>应援教学在教（含解锁弹窗）：棋盘的全部操作没有反应也不提示，合成吸引、自动补位和商城结算暂停。</summary>
+        public bool TeachesAssist => m_assistGuide is { Active: true };
+
+        private bool CanBrowse => m_session.State != null && !m_shown.Modal && CanOpenPanels && PendingBubble == null;
         private bool CanInteract => CanBrowse && m_session.CanSubmit;
 
         /// <summary>空闲：表现任务全部播完（没有锁定的格子和订单卡），棋盘接受输入。只读，不影响显示和操作。</summary>
@@ -271,9 +279,10 @@ namespace GameLogic
         /// <summary>
         /// 现在要显示的引导，没有时为空：表现播放中、换天过场、开局入场、有弹窗或全屏窗口、页面不在前台时都不显示，结束后恢复。
         /// 界面每帧 <see cref="Tick"/> 之后取一次交给画面部件；同一句的 <see cref="MergeGuideLine.Key"/> 不变。
-        /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。教道具时拿着道具，换成跟着落点的一句。
+        /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。教道具时拿着道具，换成跟着落点的一句。应援教学在教时只说它的。
         /// </summary>
-        public MergeGuideLine GuideLine => !GuideClear || !m_queue.Idle ? null
+        public MergeGuideLine GuideLine => TeachesAssist ? m_assistGuide.Line
+            : !GuideClear || !m_queue.Idle ? null
             : ToolAim != null && m_guide?.Line is { Tool: not 0 } ? m_guide.Follow(ToolAim)
             : m_guide?.Line;
 
@@ -322,11 +331,12 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 信息栏整条换成的短句，没有时为空：拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），
-        /// 再次是升级派对的 <paramref name="stageNote"/>，然后是 <see cref="GuideNote"/>，最后是常驻提示。可以每帧调用。
+        /// 信息栏整条换成的短句，没有时为空：从临时奖励仓取出的棋子飞向棋盘时是它的名称，先后同发奖说明（策划版 bottom 的 bonus）；
+        /// 拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），再次是升级派对的 <paramref name="stageNote"/>，
+        /// 然后是 <see cref="GuideNote"/>，最后是常驻提示。可以每帧调用。
         /// </summary>
-        public string InfoNote(string stageNote) =>
-            ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote ?? BoardTip : null);
+        public string InfoNote(string stageNote) => m_queue.ClaimedPiece is not 0 and var claimed ? m_texts.PieceName(claimed)
+            : ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote ?? BoardTip : null);
 
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 bottom）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
@@ -355,6 +365,7 @@ namespace GameLogic
                 data.CanRetry = m_session.CanRetry;
                 m_nextChange = long.MinValue;
                 m_guide?.Clear();
+                m_assistGuide?.Interrupt();
                 m_view.Render(data);
                 m_attract.Stop(false);
                 return;
@@ -539,6 +550,7 @@ namespace GameLogic
             }
 
             WatchCharges();
+            AdvanceAssistGuide(deltaSeconds);
             if (m_idleSubmitDue)
             {
                 m_idleSubmitDue = false;
@@ -707,7 +719,7 @@ namespace GameLogic
         /// <summary>画面上引导的手指真的出现了，发射器手指据此计次；手指还在时重复告知不多算。</summary>
         public void OnGuideHandShown()
         {
-            if (GuideLine != null)
+            if (!TeachesAssist && GuideLine != null)
                 m_guide.OnHandShown();
         }
 
@@ -800,6 +812,8 @@ namespace GameLogic
             m_ordersRegistered = true;
 
             SortOrders(data.Orders, orderIds);
+            for (int i = 0; TeachesAssist && i < data.Orders.Count; i++)
+                data.Orders[i].AssistStarHidden = m_assistGuide.HidesStar(i);
             if (current)
                 ShowOrderBadges(data, now);
         }
@@ -965,7 +979,82 @@ namespace GameLogic
         /// <summary>应援弹窗此刻的内容：打开时和开着期间每次整体重算后取。</summary>
         /// <param name="samples">首盒之后的示意棋子，由宿主从配置读出。</param>
         public MergeAssistPopupView AssistPopup(IReadOnlyList<int> samples) =>
-            MergeAssistPopupView.Of(m_session.Rules, m_session.Project(), m_assist, m_texts, samples);
+            MergeAssistPopupView.Of(m_session.Rules, m_session.Project(), m_assist, m_texts, samples,
+                unlock: m_assistGuide is { Stage: MergeAssistGuideStage.Popup });
+
+        /// <summary>应援教学，画面照它的进度演；没有启用引导时为空。操作走下面几个方法。</summary>
+        public MergeAssistGuide AssistGuide => m_assistGuide;
+
+        /// <summary>
+        /// 每帧推进应援教学：该教时等棋盘空闲、没有弹窗、玩家没有按着才弹解锁弹窗；引导关着时不弹，直接记为教过。
+        /// 弹窗没点“看看吧”就关掉等于跳过；会话不能提交（如要重新登录）时当场结束、不记，恢复后从弹窗重来。
+        /// </summary>
+        private void AdvanceAssistGuide(float deltaSeconds)
+        {
+            if (m_assistGuide == null)
+                return;
+            if (!TeachesAssist)
+            {
+                if (!GuideClear || !m_queue.Idle || m_dragging || m_pressing || m_data.Orders.Count == 0 ||
+                    !m_assistGuide.Due(m_session.Rules, m_session.State))
+                    return;
+                if (!m_guide.Enabled)
+                {
+                    m_assistGuide.Finish();
+                    return;
+                }
+                m_assistGuide.Offer(m_assist.Target, m_data.Orders[0].OrderId);
+                m_shown.Selected = -1;
+                Refresh();
+                m_view.OpenAssistPopup();
+                m_overlayOpen = true;
+            }
+            else if (!m_assistGuide.Playing)
+            {
+                if (!m_overlayOpen)
+                    SkipAssistGuide();
+            }
+            else if (!m_session.CanSubmit)
+            {
+                m_assistGuide.Interrupt();
+                Refresh();
+            }
+            else if (!m_overlayOpen && m_assistGuide.Advance(deltaSeconds))
+                Refresh();
+        }
+
+        /// <summary>解锁弹窗点了“看看吧”：开始演出，弹窗由界面关掉。</summary>
+        public void StartAssistReveal()
+        {
+            if (m_assistGuide?.Look() == true)
+                Refresh();
+        }
+
+        /// <summary>应援教学期间点了礼盒和“跳过”以外的任意处：前两句换到下一句。</summary>
+        public void NextAssistLine()
+        {
+            if (m_assistGuide?.Next() == true)
+                Refresh();
+        }
+
+        /// <summary>应援教学第三句里点了礼盒：教完，打开应援弹窗看进度。</summary>
+        public void TapAssistGuideGift()
+        {
+            if (m_assistGuide?.TapGift() != true)
+                return;
+            Refresh();
+            m_view.OpenAssistPopup();
+            m_overlayOpen = true;
+        }
+
+        /// <summary>应援教学点了“跳过”或系统返回：结束并记为教过，之后不再出现。没有在教时无效。</summary>
+        public void SkipAssistGuide()
+        {
+            if (!TeachesAssist)
+                return;
+            m_assistGuide.Finish();
+            Refresh();
+        }
 
         /// <summary>应援弹窗正显示着此刻的内容：打开时和开着期间每次换内容时由界面告知。已经显示满星就不再另外自动弹。</summary>
         public void AssistPopupShown() => m_assistPopupDue &= m_assist.Stars < m_assist.Target;
@@ -1719,12 +1808,14 @@ namespace GameLogic
 
         /// <summary>
         /// 丢掉全部表现任务，界面直接显示最新逻辑状态（含订单栏；奖励弹窗由界面关掉）。
-        /// 关闭界面、切后台、快照恢复、读档和清空时调用。
+        /// 关闭界面、切后台、快照恢复、读档和清空时调用。应援教学的演出和三句话当场结束、不记；解锁弹窗切后台不关，照旧开着。
         /// </summary>
         public void SkipToLatest()
         {
             PendingBubble = null;
             ReleaseTool();
+            if (m_assistGuide is { Playing: true })
+                m_assistGuide.Interrupt();
             m_attract.Stop(true);
             // 被推迟的可交付反馈不补播：下一次重算只登记。
             m_ordersRegistered &= !m_queue.DelaysDeliverable && m_queue.PendingGifts() == 0;
@@ -1778,6 +1869,8 @@ namespace GameLogic
                 return;
 
             SkipToLatest();
+            // 解锁弹窗由界面关掉；重新满足条件时再弹。
+            m_assistGuide?.Interrupt();
             // 恢复、读档、清空：之前的观察作废，从恢复后的时间重新开始，已错过的恢复不补。
             m_charges.Stop();
             m_guide?.OnRestored(discarded: m_session.NeedsReplay == true);

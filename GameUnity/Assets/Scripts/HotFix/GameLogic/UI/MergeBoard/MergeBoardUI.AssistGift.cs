@@ -67,6 +67,17 @@ namespace GameLogic
             }
         }
 
+        /// <summary>从临时奖励仓取出的道具落到 <paramref name="cell"/>。画面在仓顶是道具时就开始载入，还没好就等它。</summary>
+        private async UniTaskVoid FlashClaimedTool(int cell)
+        {
+            await PrepareGiftShow().AttachExternalCancellation(gameObject.GetCancellationTokenOnDestroy());
+            AlignGiftShow();
+            m_giftShow.FlashTool(m_grid.Cell(cell));
+        }
+
+        private void AlignGiftShow() =>
+            m_giftShow.Align(m_grid.Cell(0).rectTransform, m_grid.Cell(Rules.Width - 1).rectTransform, Rules.Width);
+
         private async UniTask PlayGifts(IMergeStageRun run)
         {
             // 跳到终态时当场收起画面，不等下一帧。
@@ -80,7 +91,7 @@ namespace GameLogic
                 m_assist.Cover(MergeAssistCover.All);
                 await PrepareGiftShow().AttachExternalCancellation(run.Token);
                 var rules = m_viewLogic.Session.Rules;
-                m_giftShow.Align(m_grid.Cell(0).rectTransform, m_grid.Cell(rules.Width - 1).rectTransform, rules.Width);
+                AlignGiftShow();
                 m_orderBar.SlideTo(new MergeGuideTarget(MergeGuideTargetKind.ProgressCard), m_giftShow.RailSeconds, Ease.OutCubic);
                 var scene = new MergeAssistGiftScene
                 {

@@ -17,6 +17,7 @@ internal static partial class BoardGuideCases
         (nameof(BoardGuideOpeningBlocksTools), BoardGuideOpeningBlocksTools),
         (nameof(BoardGuideSwitchTurnsEverythingOff), BoardGuideSwitchTurnsEverythingOff),
         (nameof(BoardGuideOpeningRestrictsWhileAnimationsPlay), BoardGuideOpeningRestrictsWhileAnimationsPlay),
+        (nameof(BoardGuideOpeningBlocksTheButterfly), BoardGuideOpeningBlocksTheButterfly),
         (nameof(BoardGuideOpeningAcceptsTapsAndReversedDrags), BoardGuideOpeningAcceptsTapsAndReversedDrags),
         (nameof(BoardGuideGesturesAreUnchangedAfterTheFirstDay), BoardGuideGesturesAreUnchangedAfterTheFirstDay),
         (nameof(BoardGuideFollowsTheFirstDay), BoardGuideFollowsTheFirstDay),
@@ -68,6 +69,7 @@ internal static partial class BoardGuideCases
         (nameof(ToolGuideHandSlidesToTheTarget), ToolGuideHandSlidesToTheTarget),
         (nameof(BoardTipPicksTheFirstThatApplies), BoardTipPicksTheFirstThatApplies),
         (nameof(BoardTipGivesWayToOtherText), BoardTipGivesWayToOtherText),
+        (nameof(DepotClaimNamesThePiece), DepotClaimNamesThePiece),
         (nameof(BoardTipIgnoresHintsWhilePressed), BoardTipIgnoresHintsWhilePressed),
         (nameof(BoardTipFollowsTheAttractsTurn), BoardTipFollowsTheAttractsTurn),
         (nameof(BoardTipSearchesOnlyWhenTheBoardChanges), BoardTipSearchesOnlyWhenTheBoardChanges)
@@ -372,6 +374,41 @@ internal static partial class BoardGuideCases
         board.Tick();
         AssertSilent(board, "弹窗开着");
         AssertBlocked(board, "#51000484", "弹窗开着时拖别的棋子", () => board.Logic.Drag(5, 9));
+    }
+
+    /// <summary>
+    /// 开局教学期间蝴蝶发夹用不了：拖到材料上、拖到订单卡上、叠到另一只发夹上、点选都不提交并重新强调，发夹与棋盘不变；教学照常进到下一步。
+    /// 同一局面关掉引导就能用，说明挡下来的不是没有效果。
+    /// </summary>
+    private static void BoardGuideOpeningBlocksTheButterfly()
+    {
+        const int material = 5, hairpin = 7, twin = 8;
+        foreach (var (target, order, what) in new[]
+        {
+            (material, MergeCommand.AnyOrder, "拖到材料上"), (-1, FirstOrder, "拖到订单卡上"), (twin, MergeCommand.AnyOrder, "叠到另一只上")
+        })
+        {
+            var guide = Guide();
+            var board = new Board(Rules(OpeningCells), guide: guide);
+            Put(board, hairpin, Butterfly);
+            Put(board, twin, Butterfly);
+            board.Tick();
+            AssertSays(board, "G1", 51000481, 51000482, "第一步", Cell(0), Cell(1));
+            var cells = board.Session.State.Cells.ToArray();
+
+            board.Logic.LiftTool(hairpin);
+            board.Logic.AimTool(target, 0, order);
+            Check.True(board.Logic.ToolAim.Plan.Effective, $"{what}：松手处有效果");
+            AssertBlocked(board, "#51000482", what, () => Check.True(!board.Logic.DropTool(target, 0, order), $"{what}：没有用掉"));
+            AssertBlocked(board, "#51000482", "点发夹", () => Check.True(!board.Logic.Tap(hairpin), "点发夹无效"));
+            Check.Sequence(cells, board.Session.State.Cells, $"{what}：发夹还在，棋盘不变");
+            Merge(board, (0, 1));
+            AssertSays(board, "G1", 51000483, 51000484, "照常进到第二步", Cell(1), Cell(2));
+
+            guide.Enabled = false;
+            board.Logic.LiftTool(hairpin);
+            Check.True(board.Logic.DropTool(target, 0, order), $"{what}：关掉引导就能用");
+        }
     }
 
     /// <summary>先后点选两格（两种顺序）、从目标格往源格拖都提交正向指令；第三步的半遮罩格也能这样拖，只是棋子不跟手。</summary>

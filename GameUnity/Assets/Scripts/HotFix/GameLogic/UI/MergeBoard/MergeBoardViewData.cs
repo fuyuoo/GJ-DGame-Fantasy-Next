@@ -308,6 +308,8 @@ namespace GameLogic
         public IReadOnlyList<RewardEntry> Rewards;
         /// <summary>奖励后面显示应援星：现在交付会加星；已经交付的看那次有没有加。</summary>
         public bool AssistStar;
+        /// <summary>应援解锁演出里星星还没落到这张卡：<see cref="AssistStar"/> 占着位置但看不见。</summary>
+        public bool AssistStarHidden;
         /// <summary>这张订单刚进入订单栏（换天装入、补位、追加单），只在这一次重算为真，播放入场。打开页面时和跳到终态后不标。</summary>
         public bool Entering;
         /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>

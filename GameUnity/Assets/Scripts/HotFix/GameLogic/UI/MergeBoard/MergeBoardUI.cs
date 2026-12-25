@@ -103,7 +103,7 @@ namespace GameLogic
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig(),
-                CreateGuideWatch(session));
+                CreateGuideWatch(session), CreateAssistGuide());
             // 链卡同步取订单底图。先缓存两种共用底图，避免同帧棋盘格的异步 SetSprite 尚未完成时重复注册。
             m_icons.Get(MergeOrderBar.ORDER_PARTIAL);
             m_icons.Get(MergeOrderBar.ORDER_READY);
@@ -429,7 +429,9 @@ namespace GameLogic
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
             UpdateGuide(Time.unscaledDeltaTime);
+            ShowAssistGuide();
             m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
+            m_giftShow?.TickFlashes(Time.deltaTime);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -563,6 +565,7 @@ namespace GameLogic
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
             ShowAssist(data);
+            ShowAssistGuide();
             RefreshDiaryPreview(data);
             m_intro.Keep();
 
@@ -736,6 +739,7 @@ namespace GameLogic
         {
             CompleteDiaryAnimations();
             m_assist.CompleteAnimations();
+            m_giftShow?.ClearFlashes();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)
@@ -868,7 +872,8 @@ namespace GameLogic
     public sealed class GmMergeBoardUI : MergeBoardUI
     {
         public override string AssetLocation => nameof(MergeBoardUI);
-        public override bool CanEscClose => true;
+        // 应援教学期间返回键是跳过教学。
+        public override bool CanEscClose => !TeachesAssist;
     }
 
     /// <summary>棋盘页文本来源的正式实现：文本模块与棋子表。</summary>
