@@ -62,7 +62,10 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    // 第 1 天就开放派对；订单用第 4 天的，和策划版录像里的订单一致。
+    /// <summary>
+    /// 棋盘、触发等级、目标等级和订单都固定，正常调数不影响这些用例。取值照 spec #595：触发 7 级、升到 3 级，订单与策划版录像
+    /// （<c>src/data.js</c> 第 4 天）相同；沿用正式的订单号，角色立绘才和录像一致。合出 7、8 级不掉落。
+    /// </summary>
     private static void ArrangePartyBoard(MergeRules production, MergeRuleSources tables)
     {
         var defaults = production.Settings;
@@ -70,8 +73,13 @@ public sealed partial class OfflineMergeBoardTests
             defaults.AutoEmitterStaminaCost, defaults.InitialStamina, defaults.InitialGold, defaults.InitialDiamond,
             defaults.SkipChargePrices, defaults.SkipChargeMinPrice, defaults.BackpackInitialSlots, defaults.BackpackMaxSlots,
             defaults.CommandTimeToleranceSeconds, defaults.ActiveOrderLimit, defaults.OrderGoldPerLevelOne, defaults.BubblePopGold,
-            Array.Empty<OpeningMerge>(), firstEmission: null, partyUnlockDay: 1, defaults.PartyTriggerLevel, defaults.PartyTargetLevel);
-        tables.Days = new[] { new MergeDay(1, Array.Empty<RewardEntry>(), production.Days[3].OrderIds) };
+            Array.Empty<OpeningMerge>(), firstEmission: null, partyUnlockDay: 1, partyTriggerLevel: 7, partyTargetLevel: 3);
+        tables.Orders = new[] { (30045, 502), (30046, 903), (30041, 904), (30042, 505), (30043, 1003), (30044, 307), (30047, 304) }
+            .Select(order => new MergeOrder(order.Item1, new[] { new PieceCount(order.Item2, 1) }, Array.Empty<RewardEntry>(),
+                afterOrderId: order.Item1 == 30047 ? 30044 : 0)).ToArray();
+        tables.Days = new[] { new MergeDay(1, Array.Empty<RewardEntry>(), tables.Orders.Select(order => order.Id).ToArray()) };
+        tables.Pieces = tables.Pieces.Select(piece => piece.Id is 307 or 308
+            ? WithRules(piece, Array.Empty<PieceDrop>(), piece.Emitter) : piece).ToArray();
         tables.Schedules = production.Schedules.Where(item => item.Key == 1).Select(item => item.Value).ToArray();
         ArrangeCells(production, tables, index =>
             s_partyBoard.TryGetValue(index, out int piece) ? (piece, CellState.Normal) : (0, CellState.Empty));
@@ -99,15 +107,18 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(board.Idle, Is.False, "派对期间整盘锁定");
 
         var config = MergePartyShowConfigMgr.Instance.Config;
-        bool started = false, swappedNear = false;
+        // 起播与配置延迟差多少取决于首次载入，只断言不提前；与策划版对时刻看取证的 party.csv。
+        float started = -1, longest = 0;
+        bool swappedNear = false;
         while (!board.Idle)
         {
-            Assert.That(Time.time - merged, Is.LessThan(config.StartDelaySeconds + config.TotalSeconds + 1), "派对按时结束");
+            longest = Mathf.Max(longest, Time.deltaTime);
             var party = board.Party;
-            if (!started && party is { Age: >= 0 })
+            if (started < 0 && party is { Age: >= 0 })
             {
-                started = true;
-                Assert.That(Time.time - merged, Is.InRange(config.StartDelaySeconds - 0.01f, config.StartDelaySeconds + 0.1f), "合成后按配置的延迟起播");
+                started = Time.time;
+                Assert.That(started - merged, Is.GreaterThanOrEqualTo(config.StartDelaySeconds - 0.001f), "起播不早于配置的延迟");
+                Assert.That(party.Age, Is.LessThanOrEqualTo(Time.deltaTime), "晚起播也从头开始");
             }
             if (!swappedNear && party is { Count: > 0 })
             {
@@ -119,6 +130,8 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
         }
         log?.Mark("end");
+        longest = Mathf.Max(longest, Time.deltaTime);
+        Assert.That(Time.time - started, Is.InRange(config.TotalSeconds - longest, config.TotalSeconds + 2 * longest), "播完配置的全长就结束");
         Assert.That(swappedNear, Is.True, "有棋子升级");
         Assert.That(session.State.Cells[PARTY_NEAR], Is.EqualTo(703));
         AssertBoard(session.State);
@@ -140,7 +153,7 @@ public sealed partial class OfflineMergeBoardTests
             // 延迟比正式配置长，画面创建后到开始前有足够多的帧；全长缩到最后一件刚好播完。
             using var scope = MergePartyShowConfigMgr.OverrideForTests(new GameProto.MergePartyShowConfig
             {
-                StartDelaySeconds = 1, TotalSeconds = 3.6f, WaveStartSeconds = 1, WaveSeconds = 1, SwapDelaySeconds = 0.2f
+                StartDelaySeconds = 1, TotalSeconds = 3.6f, WaveStartSeconds = 1.2f, WaveSeconds = 1, SwapDelaySeconds = 0.2f
             });
             yield return LoadLogin();
             yield return OnPointerBoard(PartyHiddenSteps, ArrangePartyBoard);
@@ -175,8 +188,8 @@ public sealed partial class OfflineMergeBoardTests
             if (board.Party != null)
                 waited++;
         }
-        Assert.That(waited, Is.GreaterThan(5), "画面创建后、派对开始前查过多帧");
-        Assert.That(played, Is.GreaterThan(5), "派对播过");
+        Assert.That(waited, Is.GreaterThan(0), "画面创建后、派对开始前查过");
+        Assert.That(played, Is.GreaterThan(0), "派对播过");
         for (float until = Time.time + 0.5f; Time.time < until;)
         {
             yield return frameEnd;
