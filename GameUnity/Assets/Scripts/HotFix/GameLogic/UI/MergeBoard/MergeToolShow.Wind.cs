@@ -22,9 +22,6 @@ namespace GameLogic
         // 落地后的光留在格上的时长。
         private const float LANDED_SECONDS = 0.55f;
 
-        private static readonly Color32 s_frame = new(93, 255, 244, 255);
-        private static readonly Color32 s_frameFill = new(145, 255, 239, 18);
-        private static readonly Color32 s_frameDash = new(255, 252, 239, 255);
         private static readonly Color32 s_dawn = new(255, 246, 183, 255);
         private static readonly Color32 s_landed = new(255, 244, 136, 255);
         private static readonly Color32 s_frontGlow = new(255, 243, 179, 255);
@@ -82,9 +79,7 @@ namespace GameLogic
             m_windTime = t;
 
             BeginFrame();
-            m_under.Panel(plan.Left, plan.Top, plan.Width, plan.Height, 18, s_frameFill, 1);
-            m_under.Frame(plan.Left, plan.Top, plan.Width, plan.Height, 18, 8, s_frame, 1);
-            m_under.Dashes(plan.Left, plan.Top, plan.Width, plan.Height, 22, 24, seconds * 55, 4, s_frameDash);
+            m_under.WindArea(plan.Left, plan.Top, plan.Width, plan.Height, seconds);
             if (t < 0.49f)
                 DrawArrival(Step(0, 0.49f, t));
 

@@ -57,6 +57,13 @@ namespace GameLogic
         private MergeCellEffect m_originHint;
         private MergeCellEffect m_canMerge;
         private MergeCellEffect m_mergeBurst;
+        private MergeCellEffect m_toolTile;
+        // 策划版 main.js 的 draw：合为一体的两台造型机左右各移 57 像素（一格 148）、各向外倾 0.26 弧度，大小从 1.08 变成 0.87。
+        private const float TWIN_OFFSET = 57f / 148f;
+        private const float TWIN_ANGLE = 0.26f * Mathf.Rad2Deg;
+        private const float TWIN_SCALE = 0.87f / 1.08f;
+        // 合为一体时右边那台，第一次用到时创建。
+        private Image m_twinPiece;
         // 发射器角标粒子，这一格第一次放发射器时创建。
         private MergeCellEmitterBadge m_emitterBadge;
         // 图标的点按反馈（Play_3）或普通落地回弹（Play_2），同一时间只播一个。
@@ -513,6 +520,44 @@ namespace GameLogic
             }
             Item.localPosition = next;
         }
+
+        /// <summary>道具瞄准时棋子下面的高亮底。</summary>
+        /// <param name="template">高亮底的模板（<see cref="MergeToolPreview.Tile"/>）。</param>
+        public void ShowToolTile(bool shown, GameObject template)
+        {
+            m_toolTile ??= new MergeCellEffect(template, m_tfRearFX, null);
+            m_toolTile.SetActive(shown);
+        }
+
+        /// <summary>拿着的造型机与另一台合为一体：图标变成左右两台；为假时变回一台。</summary>
+        public void ShowTwin(bool twin)
+        {
+            if (m_twinPiece == null)
+            {
+                if (!twin)
+                    return;
+                m_twinPiece = new GameObject("TwinPiece", typeof(RectTransform)).AddComponent<Image>();
+                m_twinPiece.raycastTarget = false;
+                m_twinPiece.gameObject.layer = m_imgPiece.gameObject.layer;
+                m_twinPiece.transform.SetParent(m_imgPiece.transform.parent, false);
+                m_twinPiece.transform.SetSiblingIndex(m_imgPiece.transform.GetSiblingIndex() + 1);
+                m_twinPiece.rectTransform.sizeDelta = m_imgPiece.rectTransform.sizeDelta;
+            }
+            m_twinPiece.sprite = m_imgPiece.sprite;
+            m_twinPiece.gameObject.SetActive(twin);
+            Pose(m_imgPiece.rectTransform, -1);
+            Pose(m_twinPiece.rectTransform, 1);
+
+            void Pose(RectTransform piece, int side)
+            {
+                piece.anchoredPosition = new Vector2(twin ? side * TWIN_OFFSET * rectTransform.rect.width : 0f, 0f);
+                piece.localEulerAngles = new Vector3(0f, 0f, twin ? -side * TWIN_ANGLE : 0f);
+                piece.localScale = Vector3.one * (twin ? TWIN_SCALE : 1f);
+            }
+        }
+
+        /// <summary>这一格的造型机被拿走合为一体：棋子先不画，内容不变。</summary>
+        public void HidePiece(bool hidden) => m_canvasGroup.alpha = hidden ? 0f : 1f;
 
         /// <summary>棋子在格子外（拖动中、收拢中或合成吸引中，挂在飞行层）。</summary>
         public bool Detached => Item.parent != m_itemParent;

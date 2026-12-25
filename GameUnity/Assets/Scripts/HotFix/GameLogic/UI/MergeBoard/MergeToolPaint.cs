@@ -43,6 +43,9 @@ namespace GameLogic
         private const float ARC_STEP = 26f;
 
         private static readonly Vector2 s_solid = CellCenter(MergeToolSprite.Solid);
+        private static readonly Color32 s_areaLine = new(93, 255, 244, 255);
+        private static readonly Color32 s_areaFill = new(145, 255, 239, 18);
+        private static readonly Color32 s_areaDash = new(255, 252, 239, 255);
 
         [SerializeField] private Texture m_sheet;
 
@@ -253,6 +256,14 @@ namespace GameLogic
                 }
                 offset -= length;
             }
+        }
+
+        /// <summary>造型机的作用范围：淡底、亮边和滚动的虚线（策划版 <c>drawBoard</c> 的 outline），瞄准和起风时相同。</summary>
+        internal void WindArea(float x, float y, float width, float height, float seconds)
+        {
+            Panel(x, y, width, height, 18, s_areaFill, 1);
+            Frame(x, y, width, height, 18, 8, s_areaLine, 1);
+            Dashes(x, y, width, height, 22, 24, seconds * 55, 4, s_areaDash);
         }
 
         private static (float X, float Y) Corner(float x, float y, float width, float height, float radius, int index, int steps)

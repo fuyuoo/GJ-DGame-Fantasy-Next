@@ -137,6 +137,11 @@ namespace GameLogic
         private const int TEXT_SHELF_CHANGED = 51000053;
         private const int TEXT_SAVED_RESUMED = 51000403;
         private const int TEXT_SAVED_LOST = 51000404;
+        private const int TEXT_STYLER_NO_EFFECT = 51000807;
+        private const int TEXT_MAGNET_NO_EFFECT = 51000808;
+        private const int TEXT_TOOL_WAIT = 51000809;
+        private const int TEXT_STYLER_SELECTED = 51000810;
+        private const int TEXT_MAGNET_SELECTED = 51000811;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -260,6 +265,9 @@ namespace GameLogic
 
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 board.js:664）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
+
+        /// <summary>信息栏整条换成的一句：拿着道具瞄准时是它的提示，否则是引导的短句（<see cref="GuideNote"/>）；没有时为空。</summary>
+        public string InfoNote => ToolAim?.Message ?? GuideNote;
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
@@ -879,6 +887,7 @@ namespace GameLogic
         /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
         /// 返回这次点按是否有效（棋盘可浏览且格子在棋盘内），界面只给有效的点按播点击反馈。
         /// 开局教学期间有棋子的格子只能点教学的两格，先后点选两格就是合成。
+        /// 选中磁铁后点别的棋子是使用（<see cref="TapsMagnet"/>），没有点击反馈，返回假。
         /// </summary>
         public bool Tap(int cell)
         {
@@ -899,6 +908,13 @@ namespace GameLogic
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
             ClearNotice();
             var now = m_session.Project();
+            if (TapsMagnet(now, cell))
+            {
+                var aim = new MergeToolAim(m_session.Rules, m_texts, m_shown.Selected, now.Cells[m_shown.Selected]);
+                aim.MoveTo(cell, m_session.State, m_session.Project, 0);
+                UseTool(aim);
+                return false;
+            }
             var piece = m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell)
                 ? m_session.Rules.Pieces[now.Cells[cell]] : null;
             if (piece?.Kind == PieceKind.Emitter)
@@ -909,9 +925,89 @@ namespace GameLogic
                 return true;
             }
 
-            m_shown.Selected = m_shown.States[cell] == CellState.Empty ? -1 : cell;
+            // 点道具时提示怎么用；再点一次选中的磁铁是取消（策划版 input.js 的 onTap）。
+            var tools = m_session.Rules.Tools;
+            int shown = m_shown.States[cell] == CellState.Normal ? m_shown.Pieces[cell] : 0;
+            bool magnet = shown != 0 && shown == tools.MagnetPieceId;
+            bool cancels = magnet && m_shown.Selected == cell;
+            m_shown.Selected = cancels || m_shown.States[cell] == CellState.Empty ? -1 : cell;
             Refresh();
+            if (magnet && !cancels)
+                m_view.ShowTip(m_texts.Text(TEXT_MAGNET_SELECTED));
+            else if (shown != 0 && shown == tools.StylerPieceId)
+                m_view.ShowTip(m_texts.Text(TEXT_STYLER_SELECTED));
             return true;
+        }
+
+        /// <summary>先选中了磁铁再点别的棋子，或先选中了造型机再点磁铁：点选等于拖过去松手。</summary>
+        private bool TapsMagnet(IMergeQuery now, int cell)
+        {
+            int selected = m_shown.Selected;
+            if (selected < 0 || selected == cell || m_shown.States[cell] == CellState.Empty || !m_shown.ShowsLogic(now, selected) ||
+                now.States[selected] != CellState.Normal)
+                return false;
+            var tools = m_session.Rules.Tools;
+            int piece = now.Cells[selected];
+            return tools.MagnetPieceId != 0 && (piece == tools.MagnetPieceId ||
+                piece == tools.StylerPieceId && m_shown.Pieces[cell] == tools.MagnetPieceId);
+        }
+
+        /// <summary>
+        /// 拿着的道具棋子的瞄准，没有拿着道具时为空。棋盘格拿起时 <see cref="LiftTool"/>，移动时 <see cref="AimTool"/>，
+        /// 每帧 <see cref="HoldTool"/>，松手时 <see cref="DropTool"/>，手势结束或中断时 <see cref="ReleaseTool"/>。
+        /// </summary>
+        public MergeToolAim ToolAim { get; private set; }
+
+        /// <summary>拿起 <paramref name="cell"/> 的棋子；是道具时开始瞄准，返回是不是道具。</summary>
+        public bool LiftTool(int cell)
+        {
+            var now = m_session.Project();
+            int piece = now.Cells[cell];
+            ToolAim = now.States[cell] == CellState.Normal && piece != 0 &&
+                (piece == m_session.Rules.Tools.StylerPieceId || piece == m_session.Rules.Tools.MagnetPieceId)
+                ? new MergeToolAim(m_session.Rules, m_texts, cell, piece) : null;
+            return ToolAim != null;
+        }
+
+        /// <summary>拿着的道具移到 <paramref name="target"/> 格上，不在棋盘上为 -1；不提交任何指令。</summary>
+        public void AimTool(int target, double time) => ToolAim?.MoveTo(target, m_session.State, m_session.Project, time);
+
+        /// <summary>造型机停在另一台上的计时，<paramref name="holdSeconds"/> 是合为一体要停的秒数。</summary>
+        public void HoldTool(double time, float holdSeconds) => ToolAim?.Hold(time, holdSeconds);
+
+        /// <summary>
+        /// 拿着的道具在 <paramref name="target"/> 格松手：有效果就提交，返回是否用掉。盘外、磁铁放回原格时什么也不发生；
+        /// 别的表现还在播、没有效果时不提交，只提示。
+        /// </summary>
+        public bool DropTool(int target, double time)
+        {
+            AimTool(target, time);
+            var aim = ToolAim;
+            ReleaseTool();
+            return aim is { Plan: not null } && UseTool(aim);
+        }
+
+        /// <summary>不再瞄准，道具留在原格。</summary>
+        public void ReleaseTool() => ToolAim = null;
+
+        private bool UseTool(MergeToolAim aim)
+        {
+            if (!CanInteract)
+                return false;
+            bool magnetic = MergeToolAim.Magnetic(aim.Plan.Effect);
+            // 磁铁用没用成都取消选中，免得下一次点选误用。
+            if (magnetic && m_shown.Selected >= 0)
+            {
+                m_shown.Selected = -1;
+                Refresh();
+            }
+            int tip = !m_queue.Idle ? TEXT_TOOL_WAIT
+                : aim.Plan.Effective ? 0
+                : magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT;
+            if (tip == 0)
+                return Submit(aim.Command);
+            m_view.ShowTip(m_texts.Text(tip));
+            return false;
         }
 
         /// <summary>一次戳破的目标和回调。弹窗保留这次请求，迟到的回调不能操作下一个目标。</summary>
@@ -1358,7 +1454,8 @@ namespace GameLogic
                 m_shown.Selected = Array.Find(commit.Events, item => item.Kind == MergeEventKind.PiecesMerged) is
                     { Kind: MergeEventKind.PiecesMerged } merged ? merged.Target : commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
-                     or MergeCommandType.Delete or MergeCommandType.StoreToBag or MergeCommandType.PopBubble)
+                     or MergeCommandType.Delete or MergeCommandType.StoreToBag or MergeCommandType.PopBubble
+                     or MergeCommandType.UseStyler or MergeCommandType.UseMagnet)
                 m_shown.Selected = -1;
 
             var stage = commit.Command.AdvancesDay ? null : m_view.StageOf(commit);
@@ -1386,6 +1483,7 @@ namespace GameLogic
         public void SkipToLatest()
         {
             PendingBubble = null;
+            ReleaseTool();
             m_attract.Stop(true);
             // 被推迟的可交付反馈不补播：下一次重算只登记。
             m_ordersRegistered &= !m_queue.DelaysDeliverable;

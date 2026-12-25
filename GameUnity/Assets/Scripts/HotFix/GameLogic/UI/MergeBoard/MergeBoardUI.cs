@@ -124,7 +124,7 @@ namespace GameLogic
             var bag = new MergeBagButton((RectTransform)m_btnBag.transform, m_imgBagDoor, m_icons.Get(MergeBagButton.DOOR_OPEN),
                 m_goBagDropReady, m_goBagStore);
             m_backpackData = new MergeBackpackData { ViewLogic = m_viewLogic, BagButton = bag.Rect, Opened = bag.SetBackpackOpen };
-            m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
+            m_grid = new MergeBoardGrid(this, m_rectBoard, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
                 m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
             var resourceTargets = new Dictionary<RewardType, Transform>
             {
@@ -565,13 +565,13 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 信息栏的标题、说明和按钮组显隐；引导有短句时只显示短句，选中棋子时可能只换掉说明。随引导出现和收起，不必等整体重算。
+        /// 信息栏的标题、说明和按钮组显隐；拿着道具瞄准或引导有短句时只显示那一句，选中棋子时引导可能只换掉说明。随它们出现和收起，不必等整体重算。
         /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
-            m_guideNote = m_viewLogic.GuideNote;
+            m_infoNote = m_viewLogic.InfoNote;
             m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
-            bool noted = m_guideNote != null;
+            bool noted = m_infoNote != null;
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
             // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
             m_goActions.SetActive(!noted && (data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
@@ -583,7 +583,7 @@ namespace GameLogic
             m_textFeedback.gameObject.SetActive(!noted);
             m_textFeedback.text = m_guideSelectedNote ?? data.Description;
             m_textGuideNote.gameObject.SetActive(noted);
-            m_textGuideNote.text = m_guideNote;
+            m_textGuideNote.text = m_infoNote;
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
@@ -607,12 +607,12 @@ namespace GameLogic
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
 
         /// <summary>
-        /// 按指令或事件给出整段表现（<see cref="MergeAsyncStage"/>），目前没有指令用它；
-        /// 道具（#579）、应援（#588）、升级派对（#595）接在这里，测试换成受控的一段。
+        /// 测试给出的受控整段表现，返回 null 时用正式的。
         /// </summary>
         internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
 
-        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit);
+        // 按指令或事件给出整段表现（MergeAsyncStage）：应援（#588）、升级派对（#595）也接在这里。
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit) ?? MergeToolStage.Of(this, commit);
 
         private MergeToolShow m_toolShow;
 
