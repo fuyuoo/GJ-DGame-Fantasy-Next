@@ -58,11 +58,14 @@ namespace GameLogic
             private readonly MergePresentationQueue m_queue;
             private readonly PresentationTask m_task;
             private readonly CancellationTokenSource m_stop;
+            // 蝴蝶补件里还没放行的各件。
+            private readonly List<MergeEvent> m_fills;
 
             public StageRun(MergePresentationQueue queue, PresentationTask task)
             {
                 m_queue = queue;
                 m_task = task;
+                m_fills = new List<MergeEvent>(Array.FindAll(task.Events, item => item.Kind == MergeEventKind.ButterflyFilled));
                 m_stop = CancellationTokenSource.CreateLinkedTokenSource(task.Token);
                 Token = m_stop.Token;
             }
@@ -95,6 +98,19 @@ namespace GameLogic
                         m_queue.ShowUnsettled(UnsettledCells(m_task, -1), board);
                         m_queue.m_refresh();
                     });
+            }
+
+            public void ReleaseOrder(int orderId, int piece)
+            {
+                if (!Running(m_task) || !m_task.Stage.DelaysDeliverable)
+                    return;
+                int fill = m_fills.FindIndex(item => item.Value == orderId && item.Piece == piece);
+                if (fill >= 0)
+                    m_fills.RemoveAt(fill);
+                else if (Array.Exists(m_task.Events, item => item.Kind == MergeEventKind.ButterflyFilled && item.Value == orderId))
+                    return;
+                bool last = !m_fills.Exists(item => item.Value == orderId);
+                m_queue.LandOrAbort(m_task, 0, () => m_queue.m_release?.Invoke(orderId, piece, last));
             }
 
             public void Complete()
@@ -144,6 +160,7 @@ namespace GameLogic
         private readonly Action<IMergeQuery, MergeEvent, IReadOnlyCollection<int>> m_land;
         private readonly Action<IReadOnlyList<MergeStageCell>> m_show;
         private readonly Action m_refresh;
+        private readonly Action<int, int, bool> m_release;
         private readonly List<PresentationTask> m_tasks = new();
         // 已结算但还没落地的收益，下标为 RewardType。
         private readonly int[] m_pendingGains = new int[(int)RewardType.Diamond + 1];
@@ -160,9 +177,13 @@ namespace GameLogic
         /// （例如合成掉落落在腾空的源格）；整段表现时是它自己给的内容。
         /// </param>
         /// <param name="refresh">任务入队、事件落地或任务播完后重新显示。</param>
+        /// <param name="release">
+        /// 整段表现放行一件（<see cref="IMergeStageRun.ReleaseOrder"/>），由它自己重新显示：订单 ID、棋子 ID、这条指令补给这张订单的各件是否都已放行。
+        /// </param>
         public MergePresentationQueue(IMergeBoardView view, Action<IMergeQuery, MergeEvent, IReadOnlyCollection<int>> land,
-            Action<IReadOnlyList<MergeStageCell>> show, Action refresh)
+            Action<IReadOnlyList<MergeStageCell>> show, Action refresh, Action<int, int, bool> release = null)
         {
+            m_release = release;
             m_view = view;
             m_land = land;
             m_show = show;
