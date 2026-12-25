@@ -38,11 +38,11 @@ public sealed partial class MergePartyShowConfig : Luban.BeanBase
     /// </summary>
     public float StartDelaySeconds;
     /// <summary>
-    /// 全长（秒，正数）：从派对开始到结束，期间整盘锁定
+    /// 全长（秒，正数）：从派对开始到结束，期间整盘锁定；不小于声波开始 + 声波时长 + 0.98，最后一件的效果才播得完
     /// </summary>
     public float TotalSeconds;
     /// <summary>
-    /// 声波开始（秒，非负）：从派对开始算
+    /// 声波开始（秒，不小于 1.11）：从派对开始算；横幅移动、光束、压暗和触发棋子的渐隐都跟着它移动，再早横幅来不及移开
     /// </summary>
     public float WaveStartSeconds;
     /// <summary>
@@ -50,7 +50,7 @@ public sealed partial class MergePartyShowConfig : Luban.BeanBase
     /// </summary>
     public float WaveSeconds;
     /// <summary>
-    /// 换图延迟（秒，非负）：声波到达棋子后，多久换成升级后的棋子
+    /// 换图延迟（秒，非负，小于 0.64）：声波到达棋子后，多久换成升级后的棋子；0.64 秒时棋子落回格子
     /// </summary>
     public float SwapDelaySeconds;
 
