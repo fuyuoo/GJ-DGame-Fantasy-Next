@@ -105,6 +105,38 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(board.Idle, Is.False, "操作之后派对照常在播");
     }
 
+    /// <summary>界面音效的 4 个声道都被别的音效占着时开派对：顶掉一条，派对的声音照常播，棋盘音乐照常停。</summary>
+    [UnityTest]
+    public IEnumerator PartyIsHeardWhenEveryChannelIsBusy() => Run(OnPartyBoard(FastParty(), PartyBusySteps));
+
+    private static IEnumerator PartyBusySteps(IMergeBoardSession session)
+    {
+        const int channels = 4, wind = 1100300;
+        string clip = SoundConfigMgr.Instance.GetOrDefault(wind).Location;
+        int Busy() => Object.FindObjectsOfType<AudioSource>().Count(source => source.isPlaying && source.clip != null && source.clip.name == clip);
+        yield return WaitFor(() => Lobby(session) is { isPlaying: true } lobby &&
+            Object.FindObjectsOfType<AudioSource>().All(source => source == lobby || !source.isPlaying), "之前的音效播完");
+        // 风声长 6 秒，盖过派对的起播。
+        var fillers = Enumerable.Range(0, channels).Select(_ => SoundConfigMgr.Instance.Play(wind, DGame.AudioType.UISound, false)).ToArray();
+        try
+        {
+            Assert.That(SoundConfigMgr.Instance.Play(wind, DGame.AudioType.UISound, false), Is.Null, "声道已占满");
+            yield return WaitFor(() => Busy() == channels, "4 条都在播", 1);
+            var board = StartParty(session);
+            yield return WaitFor(() => board.Party is { Age: >= 0 }, "派对起播", 5);
+            yield return WaitFor(PartySounds, "派对的声音在播", 1);
+            Assert.That(Busy(), Is.EqualTo(channels - 1), "只顶掉一条");
+            Assert.That(Lobby(session).isPlaying, Is.False, "派对中棋盘音乐停着");
+        }
+        finally
+        {
+            foreach (var filler in fillers)
+                filler?.Stop();
+        }
+        yield return WaitForIdle();
+        AssertPartyGone(session, "播完后");
+    }
+
     /// <summary>派对中切后台：直接显示结果，画面和派对的声音收起，棋盘音乐恢复。</summary>
     [UnityTest]
     public IEnumerator PartySettlesWhenTheAppIsPaused() => Run(OnPartyBoard(FastParty(), session => PartyInterruptSteps(session, "切后台", () =>
