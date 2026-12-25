@@ -1828,6 +1828,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => !Exists($"MergeOrder{index}"), "完成动画播完后订单卡从栏里消失", 30);
             yield return WaitForPresentation(session);
             yield return WaitForPlacement();
+            yield return CloseAssistPopup();
             AssertOrderBar(session);
         }
 
