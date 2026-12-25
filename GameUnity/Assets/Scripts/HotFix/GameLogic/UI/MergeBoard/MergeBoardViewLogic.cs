@@ -216,10 +216,6 @@ namespace GameLogic
         private readonly MergeChargeWatch m_charges = new();
         private bool m_foreground = true;
         private readonly MergeAttractWatch m_attract;
-        // 一条提交刚整体重算过，紧跟的“棋盘已变化”还没来；下一帧作废（离线会话不发这次通知）。
-        private bool m_commitShown;
-        // 上一次整体重算时的会话状态。
-        private SessionStamp m_shownSession;
         // 棋盘格手势进行中（按下到手势结束，含按住不拖），这期间不播合成吸引。
         private bool m_pressing;
         // 已判过“会合成”的目标格，只对这一个逻辑状态、逻辑时间和源格成立（见 CanMerge）。
@@ -381,7 +377,6 @@ namespace GameLogic
                 return;
             }
 
-            m_shownSession = new SessionStamp(m_session);
             // 没有表现在播时，格子按结算到当前时间的状态显示（充能恢复）。
             var now = m_session.Project();
             if (m_queue.Idle || m_shown.Pieces.Length != state.Cells.Count)
@@ -552,7 +547,6 @@ namespace GameLogic
         {
             m_introIdle = introIdle;
             m_overlayOpen = overlayOpen;
-            m_commitShown = false;
             if (m_session.State == null)
             {
                 m_attract.Interrupt();
@@ -1876,7 +1870,6 @@ namespace GameLogic
                 m_detail.TrackDirectBuy(commit);
                 m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation), stage);
             }
-            m_commitShown = true;
         }
 
         /// <summary>
@@ -1899,42 +1892,14 @@ namespace GameLogic
             m_barOrders = null;
         }
 
-        /// <summary>会话通知棋盘已变化：整体重算。联机提交后紧跟的那次，提交已经重算过、会话状态也没再变时跳过。</summary>
+        /// <summary>会话通知棋盘已变化（同步状态、待确认数量或提示）：整体重算。提交不发这条，<see cref="OnCommitted"/> 自己重算。</summary>
         public void OnBoardChanged(IMergeBoardSession session)
         {
             if (session != m_session)
                 return;
 
             m_guide?.OnPendingChanged(m_session.PendingCount);
-            bool shown = m_commitShown && m_shownSession.Matches(new SessionStamp(m_session));
-            m_commitShown = false;
-            if (!shown)
-                Refresh();
-        }
-
-        /// <summary>棋盘状态之外、会话里影响显示的内容。</summary>
-        private readonly struct SessionStamp
-        {
-            private readonly long m_time;
-            private readonly EMergeSessionStatus m_status;
-            private readonly bool m_canSubmit, m_canRetry, m_syncDelayed;
-            private readonly int m_pending;
-            private readonly string m_notice;
-
-            public SessionStamp(IMergeBoardSession session)
-            {
-                m_time = session.LogicalTime;
-                m_status = session.Status;
-                m_canSubmit = session.CanSubmit;
-                m_canRetry = session.CanRetry;
-                m_syncDelayed = session.SyncDelayed;
-                m_pending = session.PendingCount;
-                m_notice = session.Notice;
-            }
-
-            public bool Matches(in SessionStamp other) => m_time == other.m_time && m_status == other.m_status &&
-                m_canSubmit == other.m_canSubmit && m_canRetry == other.m_canRetry && m_syncDelayed == other.m_syncDelayed &&
-                m_pending == other.m_pending && m_notice == other.m_notice;
+            Refresh();
         }
 
         public void OnStateRestored(IMergeBoardSession session)
