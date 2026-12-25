@@ -86,7 +86,8 @@ namespace GameLogic
         static readonly Mask Mirror = new(true), Cover = new(false);
 
         static float Luma(Color c) => .3f*c.r + .59f*c.g + .11f*c.b;
-        static Color PreserveLight(Color ink, float light)
+        /// <summary>取 <paramref name="ink"/> 的色相和饱和度、<paramref name="light"/> 的明暗。</summary>
+        internal static Color PreserveLight(Color ink, float light)
         {
             var c = ink + Color.white * (light - Luma(ink));
             float lo = Mathf.Min(c.r, Mathf.Min(c.g, c.b));

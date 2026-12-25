@@ -32,6 +32,14 @@ namespace GameProto
         /// 品牌
         /// </summary>
         Campaign = 4,
+        /// <summary>
+        /// 见面会
+        /// </summary>
+        FanMeeting = 5,
+        /// <summary>
+        /// 演唱会
+        /// </summary>
+        EncoreConcert = 6,
     }
 
 } 

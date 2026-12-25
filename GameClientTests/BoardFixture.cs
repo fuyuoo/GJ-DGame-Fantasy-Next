@@ -286,6 +286,11 @@ internal sealed class FakeView : IMergeBoardView
             request.Complete();
     }
 
+    /// <summary>收到的“全部完成”收尾：经营日，与收到时棋盘是否已经可以操作。</summary>
+    public List<(int Day, bool Interactable)> Finales { get; } = [];
+
+    public void ShowFinale(int finishedDay) => Finales.Add((finishedDay, Data.CanInteract));
+
     /// <summary>逐条完成挂起的表现与新一天弹窗请求（完成可能开始新的表现或请求），直到没有挂起的。</summary>
     public void CompleteAll()
     {

@@ -208,6 +208,13 @@ namespace GameLogic
 
         void IMergeBoardView.OpenSchedule() => ShowSchedule(false);
 
+        // 领取可能还没被服务器确认，照样打开：被改判时快照恢复会关掉它。
+        void IMergeBoardView.ShowFinale(int finishedDay)
+        {
+            if (m_viewLogic.Session.Rules.Schedules.ContainsKey(finishedDay))
+                ShowSchedule(true);
+        }
+
         // 合成吸引的表现在棋盘格里。
         void IMergeBoardView.PlayAttract(int first, int second) => m_grid.PlayAttract(first, second);
 

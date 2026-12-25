@@ -1754,7 +1754,7 @@ public sealed partial class OfflineMergeBoardTests
         var rules = session.Rules;
         int day = session.State.Day;
         var orderIds = rules.Days[day - 1].OrderIds;
-        Assert.That(day, Is.LessThan(rules.Days.Count), "不是最后一个配置日");
+        bool final = day == rules.Days.Count;
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
         AssertOrderBar(session);
@@ -1812,12 +1812,11 @@ public sealed partial class OfflineMergeBoardTests
         {
             Assert.IsFalse(session.State.DayRewardReady, "活动日拍照前不能领取");
             if (beforeClaim != null) yield return beforeClaim();
-            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
-                schedule.RequiresInk ? ScheduleInk.Flower : null));
+            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule)));
             Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
             var photographed = session.State;
             yield return PlayStep(session, MergeCommand.ClaimDayReward());
-            Assert.AreEqual(day + 1, session.State.Day);
+            Assert.AreEqual((final ? day : day + 1, final), (session.State.Day, session.State.AllDaysCompleted));
             Assert.AreEqual(photographed.Diamond + rules.Days[day - 1].Rewards
                 .Where(r => r.Type == RewardType.Diamond).Sum(r => r.Count), session.State.Diamond);
             CollectionAssert.AreEqual(photographed.Photos, session.State.Photos);
@@ -1825,6 +1824,7 @@ public sealed partial class OfflineMergeBoardTests
             AssertTopBar(session.State);
             yield break;
         }
+        Assert.That(final, Is.False, "下面核对换天；没有日程的最后一天由进度弹窗的用例覆盖");
         Assert.That(session.State.DayRewardReady, Is.True, "当天订单全部完成后日奖励可领取");
         yield return WaitFor(ProgressClaimable, "最后一单的订单动画结束后进度卡变为可领取", 30);
         Assert.That(OrderCards(), Is.Empty);
@@ -2262,7 +2262,7 @@ public sealed partial class OfflineMergeBoardTests
         if (step.Kind == MergeCommandType.DeliverOrder)
             yield return WaitFor(() => !Exists($"MergeOrder{order}"), "完成动画播完后订单卡从栏里消失", 30);
         if (scheduledClaim)
-            yield return SkipNewDay();
+            yield return session.State.AllDaysCompleted ? LeaveFinalAlbum() : SkipNewDay();
         else if (step.Kind == MergeCommandType.ClaimDayReward)
         {
             yield return WaitFor(() => Exists("m_btnClaimReward") && Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(),
@@ -2346,7 +2346,9 @@ public sealed partial class OfflineMergeBoardTests
                         break;
                     }
                     yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
-                    if (shade > 0) yield return PressSchedule("m_btnTone" + shade);
+                    // 首演默认选中第一色；演唱会不选颜色不能点亮。
+                    if (shade > 0 || scheduleRow.Template == MergeScheduleTemplate.EncoreConcert)
+                        yield return PressSchedule("m_btnTone" + shade);
                     yield return PressSchedule("m_btnStarAction");
                     yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");
                     yield return PressSchedule("m_btnStarSkip");

@@ -41,7 +41,7 @@ public sealed partial class OfflineMergeBoardTests
             lips[i] = MirrorLip();
         }
         Assert.That(lips.Distinct().Count(), Is.EqualTo(count), "每个色号的镜中唇色不同");
-        yield return run.Shot("choose", Tones(run).Concat(new[] { "m_btnStarAction", "m_btnStarExit" }).ToArray());
+        yield return run.Shot("choose", Tones(run).Append("m_btnStarAction").ToArray());
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_btnPump"), "试香台");
         yield return CoversScreen(run, "bottle", true);
@@ -57,9 +57,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_btnPump"), "改色后回到试香台");
             Assert.That(Exists("m_btnShutter"), Is.False, "改色后必须重新喷");
-            yield return PressStar("m_btnStarExit");
-            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "试香台退出");
-            yield return PressStar("m_btnStarEntry");
+            yield return ReenterSchedule("试香台");
             yield return WaitFor(() => Exists("m_btnPump"), "重开回到试香台");
         }
         yield return Spray(run, "m_btnPump");
@@ -67,14 +65,12 @@ public sealed partial class OfflineMergeBoardTests
         if (run.Full)
         {
             Assert.That(preview, Is.Not.EqualTo(first), "改色反映到成片");
-            yield return PressStar("m_btnStarExit");
-            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "取景时退出");
-            yield return PressStar("m_btnStarEntry");
+            yield return ReenterSchedule("取景时");
             yield return WaitFor(() => Exists("m_btnShutter"), "重开回到取景");
             Assert.That(SignedImage("m_rimgSelfie"), Is.EqualTo(preview), "重开后大片不变");
         }
         yield return Linger(.7f);
-        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAction", "m_btnStarAlt", "m_btnStarExit");
+        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAction", "m_btnStarAlt");
         var shutter = Find("m_btnShutter").GetComponent<Button>();
         yield return PressStar(run.Full ? "m_btnStarAction" : "m_btnShutter");
         shutter.onClick.Invoke();

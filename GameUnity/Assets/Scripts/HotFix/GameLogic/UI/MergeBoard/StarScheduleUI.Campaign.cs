@@ -23,8 +23,6 @@ namespace GameLogic
         {
             m_btnStarSkip.gameObject.SetActive(m_stage is Stage.Shop or Stage.Reveal);
             m_textSceneTitle.color = m_textSceneCaption.color = new Color(1,.98f,.88f);
-            m_textSceneTitle.resizeTextMaxSize = 79;
-            m_textSceneCaption.resizeTextMaxSize = 46;
             if (m_stage != Stage.Campaign) ReleaseSelfie();
             if (m_stage == Stage.Result) ReleaseMirror();
             if (m_stage is Stage.Fitting or Stage.Bottle or Stage.Campaign)
@@ -43,12 +41,10 @@ namespace GameLogic
                     m_flash = .19f;
                     break;
                 case Stage.Fitting:
-                    m_textSceneTitle.resizeTextMaxSize = 67;
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 998;
                     if (m_mirror == null)
                     {
                         var sprite = m_assets.Get(m_current.Image);
-                        if (sprite == null) { MissingCampaignImage(); return; }
+                        if (sprite == null) { MissingArt(); return; }
                         m_mirror = StarPhotoComposer.ReadPlate(sprite, 887, 1774);
                         m_rimgMirror.texture = m_mirror;
                     }
@@ -56,12 +52,11 @@ namespace GameLogic
                     break;
                 case Stage.Bottle:
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 865;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 706;
                     break;
                 case Stage.Campaign:
                     var plate = m_assets.Get(m_row.Photo);
-                    if (plate == null) { MissingCampaignImage(); return; }
+                    if (plate == null) { MissingArt(); return; }
                     m_preview = StarPhotoComposer.Compose(plate, m_row, m_row.Choices[m_choice], null);
                     m_rimgSelfie.texture = m_preview;
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
@@ -69,15 +64,6 @@ namespace GameLogic
                     m_flash = .18f;
                     break;
             }
-        }
-
-        void MissingCampaignImage()
-        {
-            m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
-            m_textSceneCaption.text = "";
-            m_btnStarAction.gameObject.SetActive(false);
-            m_btnStarAlt.gameObject.SetActive(false);
-            m_stage = null;
         }
 
         void PaintShade()
@@ -107,10 +93,10 @@ namespace GameLogic
                 case Stage.Shop: FrameImage(m_imgScene, 540, 1200, 4800 + 180 * progress); break;
                 case Stage.Reveal:
                     FrameImage(m_imgScene, 546 - 16*progress, 1194 + 53*progress, 1114 + 78*progress);
-                    bool talking = t >= 1.26f;
+                    bool talking = t >= StarLights.REVEAL_TALK;
+                    if (talking == m_title.enabled) StyleTitles();
                     m_textSceneTitle.text = talking ? ShotText(m_current.LaterTitleTextId) : G.R(m_row.TitleTextId);
-                    m_textSceneTitle.rectTransform.anchoredPosition = talking ? new Vector2(-110,982) : Vector2.up * 950;
-                    m_textSceneTitle.resizeTextMaxSize = talking ? 46 : 92;
+                    if (talking) Place(m_textSceneTitle, 430, 218, 46);
                     m_textSceneTitle.color = m_textSceneCaption.color = new Color(.09f,.27f,.29f);
                     m_textSceneCaption.text = talking ? (t >= 2.3f ? ShotText(m_current.LaterCaptionTextId) : "") : ShotText(m_current.CaptionTextId);
                     m_textSceneCaption.rectTransform.anchoredPosition = talking ? new Vector2(115,785) : Vector2.up * 805;

@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DGame.SharedGameplay;
+using GameLogic;
 using GameProto;
 using Luban;
 using NUnit.Framework;
@@ -10,8 +12,9 @@ namespace DGame.Tests
 {
     /// <summary>
     /// #436 明星日程跨列检查（spec #434「配置」）：Luban 的 ref 管不到的列间关系。
-    /// 选项文本、应援色、高光与选色音效跟着选项逐项对应；每个日程都有结算镜头，各模板的窗口要找的镜头都配了。
-    /// 生产 Binary 必须通过；受控配置的三种错误各报到表、行、主键与列。
+    /// 选项文本、应援色、高光与选色音效跟着选项逐项对应；每个日程都有结算镜头，各模板的窗口要找的镜头都配了，
+    /// 镜头里会用到的图、配乐、声音和文字列都填了，靠时长离开的镜头时长大于 0，按连号取的文字和声音都在（#562）。
+    /// 生产 Binary 必须通过；受控配置的每种错误都要报出具体位置。
     /// </summary>
     public class StarScheduleConfigTests
     {
@@ -32,10 +35,105 @@ namespace DGame.Tests
             {
                 MergeShotStage.Shop, MergeShotStage.Fitting, MergeShotStage.Bottle, MergeShotStage.Mist, MergeShotStage.Campaign
             },
+            [MergeScheduleTemplate.FanMeeting] = new[]
+            {
+                MergeShotStage.Welcome, MergeShotStage.Sign, MergeShotStage.Pen, MergeShotStage.Flower, MergeShotStage.Selfie,
+                MergeShotStage.Stage
+            },
+            [MergeScheduleTemplate.EncoreConcert] = new[]
+            {
+                MergeShotStage.Training, MergeShotStage.Huddle, MergeShotStage.SideStage, MergeShotStage.LightUp, MergeShotStage.Chorus,
+                MergeShotStage.Selfie, MergeShotStage.Stage
+            },
         };
 
-        // 首演按选项给灯海着色，品牌日按选项试色，两者都逐项取 Tones、Lights 与选色音效。
-        private static readonly MergeScheduleTemplate[] PerChoicePalette = { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign };
+        [System.Flags]
+        private enum Columns
+        {
+            Image = 1, Music = 2, Sound = 4, Title = 8, Caption = 16, Line = 32, Note = 64, Action = 128, Alt = 256,
+            LaterTitle = 512, LaterCaption = 1024
+        }
+
+        private static readonly (Columns Column, string Name, System.Func<MergeShotConfig, bool> Filled, System.Action<MergeShotConfig, int> Fill)[] ShotColumns =
+        {
+            (Columns.Image, "Image", shot => !string.IsNullOrEmpty(shot.Image), (shot, id) => shot.Image = id == 0 ? "" : "Art" + id),
+            (Columns.Music, "Music", shot => shot.Music != 0, (shot, id) => shot.Music = id),
+            (Columns.Sound, "Sound", shot => shot.Sound != 0, (shot, id) => shot.Sound = id),
+            (Columns.Title, "TitleTextId", shot => shot.TitleTextId != 0, (shot, id) => shot.TitleTextId = id),
+            (Columns.Caption, "CaptionTextId", shot => shot.CaptionTextId != 0, (shot, id) => shot.CaptionTextId = id),
+            (Columns.Line, "LineTextId", shot => shot.LineTextId != 0, (shot, id) => shot.LineTextId = id),
+            (Columns.Note, "NoteTextId", shot => shot.NoteTextId != 0, (shot, id) => shot.NoteTextId = id),
+            (Columns.Action, "ActionTextId", shot => shot.ActionTextId != 0, (shot, id) => shot.ActionTextId = id),
+            (Columns.Alt, "AltTextId", shot => shot.AltTextId != 0, (shot, id) => shot.AltTextId = id),
+            (Columns.LaterTitle, "LaterTitleTextId", shot => shot.LaterTitleTextId != 0, (shot, id) => shot.LaterTitleTextId = id),
+            (Columns.LaterCaption, "LaterCaptionTextId", shot => shot.LaterCaptionTextId != 0, (shot, id) => shot.LaterCaptionTextId = id),
+        };
+
+        // 窗口在这个阶段会用到、填 0 或留空就少图少声少字的列。不读的列（如花签镜头的标题）和写死在代码里的声音（如选色的提示音）不列。
+        // 结算六个模板都要配乐和快门声：结算的配乐也用于首演取景，读档直接进结算时只有它。
+        private static readonly Dictionary<(MergeScheduleTemplate, MergeShotStage), Columns> RequiredColumns = new()
+        {
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Backstage)] = Columns.Image | Columns.Music | Columns.Title | Columns.Caption | Columns.Line | Columns.Note,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Huddle)] = Columns.Image,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Choose)] = Columns.Image | Columns.Title | Columns.Note | Columns.Action,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Ignite)] = Columns.Music | Columns.Sound,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Stage)] = Columns.Image,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Intro)] = Columns.Image | Columns.Sound | Columns.Caption,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Solo)] = Columns.Image,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Duet)] = Columns.Image,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Live)] = Columns.Image | Columns.Sound,
+            [(MergeScheduleTemplate.Concert, MergeShotStage.Camera)] = Columns.Image | Columns.Title | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.Toast, MergeShotStage.Closet)] = Columns.Image | Columns.Music | Columns.Sound,
+            [(MergeScheduleTemplate.Toast, MergeShotStage.Cafe)] = Columns.Image | Columns.Sound | Columns.Caption,
+            [(MergeScheduleTemplate.Toast, MergeShotStage.Chat)] = Columns.Image | Columns.Title | Columns.Caption,
+            [(MergeScheduleTemplate.Toast, MergeShotStage.Toast)] = Columns.Image | Columns.Title | Columns.Caption | Columns.Action,
+            [(MergeScheduleTemplate.Toast, MergeShotStage.Clink)] = Columns.Image,
+            [(MergeScheduleTemplate.Toast, MergeShotStage.Cheers)] = Columns.Image | Columns.Sound,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Terrace)] = Columns.Image | Columns.Music | Columns.Sound,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Fan)] = Columns.Image | Columns.Sound | Columns.Title | Columns.LaterTitle | Columns.LaterCaption,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Sign)] = Columns.Image | Columns.Sound | Columns.Caption | Columns.Action,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Pen)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Flower)] = Columns.Image | Columns.Sound | Columns.Caption,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Selfie)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.Campaign, MergeShotStage.Shop)] = Columns.Image | Columns.Music | Columns.Sound,
+            [(MergeScheduleTemplate.Campaign, MergeShotStage.Reveal)] = Columns.Image | Columns.Sound | Columns.Caption | Columns.LaterTitle | Columns.LaterCaption,
+            [(MergeScheduleTemplate.Campaign, MergeShotStage.Fitting)] = Columns.Image | Columns.Sound | Columns.Title | Columns.Action,
+            [(MergeScheduleTemplate.Campaign, MergeShotStage.Bottle)] = Columns.Image | Columns.Sound | Columns.Caption | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.Campaign, MergeShotStage.Mist)] = Columns.Image | Columns.Sound,
+            [(MergeScheduleTemplate.Campaign, MergeShotStage.Campaign)] = Columns.Sound | Columns.Caption | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Welcome)] = Columns.Image | Columns.Music | Columns.Sound | Columns.Title | Columns.Line,
+            [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Sign)] = Columns.Image | Columns.Sound | Columns.Title | Columns.Caption | Columns.Line | Columns.Action,
+            [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Pen)] = Columns.Sound | Columns.Caption | Columns.Line | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Flower)] = Columns.Sound,
+            [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Selfie)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Line | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Stage)] = Columns.Image,
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.Training)] = Columns.Image | Columns.Music | Columns.Sound | Columns.Title | Columns.Caption |
+                Columns.Line | Columns.Note | Columns.Action | Columns.LaterTitle,
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.Huddle)] = Columns.Image,
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.SideStage)] = Columns.Image | Columns.Music | Columns.Sound | Columns.Title | Columns.Line | Columns.Action,
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.LightUp)] = Columns.Image | Columns.Music | Columns.Sound | Columns.Title | Columns.Caption,
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.Chorus)] = Columns.Image | Columns.Music | Columns.Sound | Columns.Title | Columns.Caption,
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.Selfie)] = Columns.Music | Columns.Sound | Columns.Title | Columns.Caption | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.Stage)] = Columns.Image,
+        };
+
+        private static Columns Required(MergeScheduleTemplate template, MergeShotStage stage) =>
+            stage == MergeShotStage.Result ? Columns.Music | Columns.Sound : RequiredColumns.GetValueOrDefault((template, stage));
+
+        // 没有主按钮、演满 Duration 才离开的阶段（StarScheduleUI.OnUpdate 的换镜头跳转）：填 0 就停在原地，有的连跳过都没有。
+        // 见面会的 Flower 不进镜头，但一键签名按它的时长描笔，同样不能是 0。
+        private static readonly HashSet<MergeShotStage> TimedStages = new()
+        {
+            MergeShotStage.Backstage, MergeShotStage.Ignite, MergeShotStage.Intro, MergeShotStage.Solo, MergeShotStage.Duet, MergeShotStage.Live,
+            MergeShotStage.Closet, MergeShotStage.Cafe, MergeShotStage.Chat, MergeShotStage.Clink, MergeShotStage.Cheers,
+            MergeShotStage.Terrace, MergeShotStage.Fan, MergeShotStage.Flower,
+            MergeShotStage.Shop, MergeShotStage.Reveal, MergeShotStage.Mist,
+            MergeShotStage.Welcome, MergeShotStage.LightUp, MergeShotStage.Chorus
+        };
+
+        // 首演和演唱会按选项给应援棒着色，品牌日按选项试色，都逐项取 Tones、Lights 与选色音效；演唱会的应援棒另取 Deeps。
+        private static readonly MergeScheduleTemplate[] PerChoicePalette =
+            { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign, MergeScheduleTemplate.EncoreConcert };
 
         [Test]
         public void StarScheduleConfigProductionPassesCrossColumnChecks()
@@ -44,6 +142,73 @@ namespace DGame.Tests
             var shots = new TbMergeShotConfig(Binary("tbmergeshotconfig")).dataList;
             Assert.That(schedules, Is.Not.Empty, "有明星日程");
             Assert.That(Check(schedules, shots), Is.Empty);
+            var texts = new TbTextConfig(Binary("tbtextconfig")).dataList.Select(row => row.ID).ToHashSet();
+            var sounds = new TbSoundConfig(Binary("tbsoundconfig")).dataList.Select(row => row.ID).ToHashSet();
+            Assert.That(CheckRuns(schedules, shots, texts, sounds), Is.Empty);
+        }
+
+        /// <summary>各模板每个阶段的必填列逐个清空，都报出表、行、主键、阶段与列，且只报这一处。</summary>
+        [Test]
+        public void StarScheduleConfigReportsEachEmptyShotColumn([Values] MergeScheduleTemplate template)
+        {
+            var (schedules, all) = Controlled();
+            int id = schedules.Single(row => row.Template == template).Id;
+            int checkedColumns = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].ScheduleId != id)
+                    continue;
+                foreach (var column in ShotColumns.Where(column => Required(template, all[i].Stage).HasFlag(column.Column)))
+                {
+                    var (_, shots) = Controlled();
+                    column.Fill(shots[i], 0);
+                    Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+                    {
+                        $"TbMergeShotConfig 第 {i + 1} 行（Id={i + 1}） {template} 模板的 {all[i].Stage} 镜头没填 {column.Name}"
+                    }));
+                    checkedColumns++;
+                }
+            }
+            Assert.That(checkedColumns, Is.Positive, $"{template} 有必填列");
+        }
+
+        /// <summary>靠时长离开的镜头逐个填 0 和负数，都报出表、行、主键与阶段，且只报这一处。</summary>
+        [Test]
+        public void StarScheduleConfigReportsTimedShotsWithoutDuration([Values(0, -1)] int duration)
+        {
+            var (schedules, all) = Controlled();
+            var reported = new HashSet<MergeShotStage>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (!TimedStages.Contains(all[i].Stage))
+                    continue;
+                var (_, shots) = Controlled();
+                shots[i].Duration = duration;
+                var template = schedules.Single(row => row.Id == all[i].ScheduleId).Template;
+                Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+                {
+                    $"TbMergeShotConfig 第 {i + 1} 行（Id={i + 1}） {template} 模板的 {all[i].Stage} 镜头 Duration 是 {duration}，应大于 0"
+                }));
+                reported.Add(all[i].Stage);
+            }
+            Assert.That(reported, Is.EquivalentTo(TimedStages), "受控数据含全部靠时长离开的镜头");
+        }
+
+        /// <summary>窗口按连号取的动作名、动作声和灯海进度，任一行不在都会报错。</summary>
+        [Test]
+        public void StarScheduleConfigReportsBrokenRuns()
+        {
+            var (schedules, shots) = Controlled();
+            int zone = shots.Single(shot => shot.Stage == MergeShotStage.LightUp).CaptionTextId;
+            var texts = Enumerable.Range(0, 3).SelectMany(i => new[] { StarScheduleUI.TEXT_MOVE + i, zone + i }).ToList();
+            var sounds = Enumerable.Range(0, 3).Select(i => StarScheduleUI.SOUND_MOVE + i).ToList();
+            Assert.That(CheckRuns(schedules, shots, texts.ToHashSet(), sounds.ToHashSet()), Is.Empty, "三组都齐");
+            foreach (int text in texts)
+                Assert.That(CheckRuns(schedules, shots, texts.Where(id => id != text).ToHashSet(), sounds.ToHashSet()),
+                    Is.EqualTo(new[] { $"TbTextConfig 缺 {text}：{(text >= StarScheduleUI.TEXT_MOVE && text < StarScheduleUI.TEXT_MOVE + 3 ? "动作名" : "灯海进度")}按连号取" }));
+            foreach (int sound in sounds)
+                Assert.That(CheckRuns(schedules, shots, texts.ToHashSet(), sounds.Where(id => id != sound).ToHashSet()),
+                    Is.EqualTo(new[] { $"TbSoundConfig 缺 {sound}：动作声按连号取" }));
         }
 
         [Test]
@@ -86,6 +251,127 @@ namespace DGame.Tests
             }));
         }
 
+        [Test]
+        public void StarScheduleConfigReportsEachMissingShotOfTheLastTwoShows(
+            [Values(MergeScheduleTemplate.FanMeeting, MergeScheduleTemplate.EncoreConcert)] MergeScheduleTemplate template)
+        {
+            foreach (var stage in RequiredStages[template])
+            {
+                var (schedules, shots) = Controlled();
+                int index = schedules.FindIndex(row => row.Template == template), id = schedules[index].Id;
+                shots.RemoveAll(shot => shot.ScheduleId == id && shot.Stage == stage);
+                Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+                {
+                    $"TbMergeScheduleConfig 第 {index + 1} 行（Id={id}） {template} 模板缺 {stage} 镜头（TbMergeShotConfig）"
+                }));
+            }
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsEncoreColorsShorterThanChoices()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[5].Tones.RemoveAt(0);
+            schedules[5].Lights.RemoveAt(0);
+            schedules[5].Deeps.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 6 行（Id=16） Tones 有 2 项，应与 Choices 的 3 项等长",
+                "TbMergeScheduleConfig 第 6 行（Id=16） Lights 有 2 项，应与 Choices 的 3 项等长",
+                "TbMergeScheduleConfig 第 6 行（Id=16） Deeps 有 0 项，应与 Choices 的 3 项等长"
+            }));
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsInkAreaWithoutPrintArea()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[2].InkPrintAreas.RemoveAt(1);
+            schedules[4].InkAreas.Clear();
+            schedules[4].InkPrintAreas.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 3 行（Id=13） InkAreas 有 2 项、InkPrintAreas 有 1 项，签名日至少一项且逐项对应",
+                "TbMergeScheduleConfig 第 5 行（Id=15） InkAreas 有 0 项、InkPrintAreas 有 0 项，签名日至少一项且逐项对应"
+            }));
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsInkLayersWithoutWidths()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[2].InkWidths.RemoveAt(0);
+            schedules[4].InkPrintTones.Clear();
+            schedules[4].InkPrintWidths.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 3 行（Id=13） InkTones 有 2 项、InkWidths 有 1 项，签名日至少一项且逐项对应",
+                "TbMergeScheduleConfig 第 5 行（Id=15） InkPrintTones 有 0 项、InkPrintWidths 有 0 项，签名日至少一项且逐项对应"
+            }));
+        }
+
+        /// <summary>照片上的笔迹按表里的颜色、粗细由外到内叠画：横笔取竖向粗细，竖笔取横向粗细。</summary>
+        [TestCase(10f, 6f, 4f, 2f)]
+        [TestCase(6f, 10f, 2f, 4f)]
+        public void StarScheduleInkPrintsConfiguredLayers(float outerX, float outerY, float innerX, float innerY)
+        {
+            var row = Schedule(13, MergeScheduleTemplate.Signing, 1, false, 1);
+            row.InkPrintAreas = new List<Vector4> { new(20, 20, 400, 260) };
+            row.InkPrintTones = new List<string> { "FF0000", "0000FF" };
+            row.InkPrintWidths = new List<Vector2> { new(outerX, outerY), new(innerX, innerY) };
+            var across = new ScheduleInk.Stroke(0);
+            across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
+            var down = new ScheduleInk.Stroke(0);
+            down.Points.AddRange(new ScheduleInk.Point[] { new(200, 130), new(200, 240) });
+            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            try
+            {
+                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
+                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across, down }), row);
+                var pixels = photo.GetPixels32();
+                Color32 red = Color.red, blue = Color.blue;
+                Color32 At(int x, int y) => pixels[(299 - y) * 440 + x];
+                int Column(Color32 color) => Enumerable.Range(0, 300).Count(y => At(100, y).Equals(color));
+                int Line(Color32 color) => Enumerable.Range(0, 440).Count(x => At(x, 200).Equals(color));
+                // 笔尖盖住圆心像素和两侧各半个粗细。
+                Assert.That(new[] { Column(red) + Column(blue), Column(blue) }, Is.EqualTo(new[] { (int)outerY + 1, (int)innerY + 1 }), "横笔");
+                Assert.That(new[] { Line(red) + Line(blue), Line(blue) }, Is.EqualTo(new[] { (int)outerX + 1, (int)innerX + 1 }), "竖笔");
+            }
+            finally
+            {
+                Object.DestroyImmediate(photo);
+            }
+        }
+
+        /// <summary>见面会照片的笔迹边缘按盖住的比例混色：一笔横线各层盖住的高度合起来就是表里的竖向粗细，边上有半透明的过渡（#565）。</summary>
+        [TestCase(10.6f, 3.2f)]
+        [TestCase(7.4f, 4.8f)]
+        public void StarScheduleFanMeetingInkHasSmoothEdges(float outer, float inner)
+        {
+            var row = Schedule(15, MergeScheduleTemplate.FanMeeting, 1, false, 1);
+            row.InkPrintAreas = new List<Vector4> { new(20, 20, 400, 260) };
+            row.InkPrintTones = new List<string> { "FF0000", "0000FF" };
+            row.InkPrintWidths = new List<Vector2> { new(9, outer), new(3, inner) };
+            var across = new ScheduleInk.Stroke(0);
+            across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
+            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            try
+            {
+                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
+                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across }), row);
+                var pixels = photo.GetPixels32();
+                var column = Enumerable.Range(0, 300).Select(y => pixels[y * 440 + 200]).ToArray();
+                // 白底盖红、再盖蓝：绿色少掉的是外层，红色少掉的是内层。
+                Assert.That(column.Sum(color => 1 - color.g / 255f), Is.EqualTo(outer).Within(.05f), "外层粗细");
+                Assert.That(column.Sum(color => 1 - color.r / 255f), Is.EqualTo(inner).Within(.05f), "内层粗细");
+                Assert.That(column.Any(color => color.g is > 0 and < 255), Is.True, "边缘有过渡色");
+            }
+            finally
+            {
+                Object.DestroyImmediate(photo);
+            }
+        }
+
         private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
         {
             var errors = new List<string>();
@@ -103,7 +389,16 @@ namespace DGame.Tests
                 Column("NameTextIds", row.NameTextIds.Count, true);
                 Column("Tones", row.Tones.Count, perChoice);
                 Column("Lights", row.Lights.Count, perChoice);
+                Column("Deeps", row.Deeps.Count, row.Template == MergeScheduleTemplate.EncoreConcert);
                 Column("Tunes", row.Tunes.Count, perChoice);
+                void InkPair(string name, int count, string other, int others)
+                {
+                    if (!row.RequiresInk || count > 0 && count == others) return;
+                    errors.Add($"{at} {name} 有 {count} 项、{other} 有 {others} 项，签名日至少一项且逐项对应");
+                }
+                InkPair("InkAreas", row.InkAreas.Count, "InkPrintAreas", row.InkPrintAreas.Count);
+                InkPair("InkTones", row.InkTones.Count, "InkWidths", row.InkWidths.Count);
+                InkPair("InkPrintTones", row.InkPrintTones.Count, "InkPrintWidths", row.InkPrintWidths.Count);
 
                 var stages = shots.Where(shot => shot.ScheduleId == row.Id).Select(shot => shot.Stage).ToHashSet();
                 if (!stages.Contains(MergeShotStage.Result))
@@ -111,27 +406,64 @@ namespace DGame.Tests
                 foreach (var stage in RequiredStages[row.Template].Where(stage => !stages.Contains(stage)))
                     errors.Add($"{at} {row.Template} 模板缺 {stage} 镜头（TbMergeShotConfig）");
             }
+            var templates = schedules.ToDictionary(row => row.Id, row => row.Template);
+            for (int i = 0; i < shots.Count; i++)
+            {
+                var shot = shots[i];
+                var template = templates[shot.ScheduleId];
+                var required = Required(template, shot.Stage);
+                foreach (var column in ShotColumns.Where(column => required.HasFlag(column.Column) && !column.Filled(shot)))
+                    errors.Add($"TbMergeShotConfig 第 {i + 1} 行（Id={shot.Id}） {template} 模板的 {shot.Stage} 镜头没填 {column.Name}");
+                if (TimedStages.Contains(shot.Stage) && shot.Duration <= 0)
+                    errors.Add($"TbMergeShotConfig 第 {i + 1} 行（Id={shot.Id}） {template} 模板的 {shot.Stage} 镜头 Duration 是 {shot.Duration}，应大于 0");
+            }
             return errors;
         }
 
-        /// <summary>四个模板各一行：首演三选项，碰杯与签售单选项不配色，品牌日三选项；每行配齐结算镜头和模板所需镜头。</summary>
+        /// <summary>演唱会按“起点 + 序号”取的文字和声音：表里没有列引用它们，清理无引用的行时容易误删。</summary>
+        private static List<string> CheckRuns(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots,
+            ICollection<int> texts, ICollection<int> sounds)
+        {
+            var errors = new List<string>();
+            void Run(string table, ICollection<int> ids, int first, string what)
+            {
+                for (int id = first; id < first + StarScheduleUI.BEATS; id++)
+                    if (!ids.Contains(id)) errors.Add($"{table} 缺 {id}：{what}按连号取");
+            }
+            Run("TbTextConfig", texts, StarScheduleUI.TEXT_MOVE, "动作名");
+            Run("TbSoundConfig", sounds, StarScheduleUI.SOUND_MOVE, "动作声");
+            var concerts = schedules.Where(row => row.Template == MergeScheduleTemplate.EncoreConcert).Select(row => row.Id).ToHashSet();
+            foreach (var shot in shots.Where(shot => shot.Stage == MergeShotStage.LightUp && concerts.Contains(shot.ScheduleId)))
+                Run("TbTextConfig", texts, shot.CaptionTextId, "灯海进度");
+            return errors;
+        }
+
+        /// <summary>六个模板各一行：首演、品牌日与演唱会三选项，碰杯、签售与见面会单选项不配色；签售两个签名区、见面会一个；每行配齐结算镜头和模板用到的镜头，各列都填。</summary>
         private static (List<MergeScheduleConfig>, List<MergeShotConfig>) Controlled()
         {
             var schedules = new List<MergeScheduleConfig>
             {
                 Schedule(11, MergeScheduleTemplate.Concert, 3, true),
                 Schedule(12, MergeScheduleTemplate.Toast, 1, false),
-                Schedule(13, MergeScheduleTemplate.Signing, 1, false),
+                Schedule(13, MergeScheduleTemplate.Signing, 1, false, 2),
                 Schedule(14, MergeScheduleTemplate.Campaign, 3, true),
+                Schedule(15, MergeScheduleTemplate.FanMeeting, 1, false, 1),
+                Schedule(16, MergeScheduleTemplate.EncoreConcert, 3, true),
             };
             var shots = new List<MergeShotConfig>();
             foreach (var row in schedules)
-                foreach (var stage in RequiredStages[row.Template].Append(MergeShotStage.Result))
-                    shots.Add(new MergeShotConfig { Id = shots.Count + 1, ScheduleId = row.Id, Stage = stage });
+                foreach (var stage in RequiredColumns.Keys.Where(key => key.Item1 == row.Template).Select(key => key.Item2).Append(MergeShotStage.Result))
+                {
+                    var shot = new MergeShotConfig
+                        { Id = shots.Count + 1, ScheduleId = row.Id, Stage = stage, Duration = TimedStages.Contains(stage) ? 1000 : 0 };
+                    foreach (var column in ShotColumns.Where(column => Required(row.Template, stage).HasFlag(column.Column)))
+                        column.Fill(shot, 70000 + shot.Id * 10);
+                    shots.Add(shot);
+                }
             return (schedules, shots);
         }
 
-        private static MergeScheduleConfig Schedule(int id, MergeScheduleTemplate template, int choices, bool palette)
+        private static MergeScheduleConfig Schedule(int id, MergeScheduleTemplate template, int choices, bool palette, int inkAreas = 0)
         {
             var options = Enumerable.Range(1, choices).ToList();
             List<T> PerChoice<T>(System.Func<int, T> value) => palette ? options.Select(value).ToList() : new List<T>();
@@ -140,7 +472,13 @@ namespace DGame.Tests
                 Id = id, Template = template, Choices = options,
                 NameTextIds = options.Select(option => 90000 + option).ToList(),
                 Tones = PerChoice(option => "FF000" + option), Lights = PerChoice(option => "00FF0" + option),
-                Tunes = PerChoice(option => 80000 + option),
+                Deeps = template == MergeScheduleTemplate.EncoreConcert ? PerChoice(option => "0000F" + option) : new List<string>(),
+                Tunes = PerChoice(option => 80000 + option), RequiresInk = inkAreas > 0,
+                InkAreas = Enumerable.Repeat(new Vector4(0, 0, 400, 260), inkAreas).ToList(),
+                InkPrintAreas = Enumerable.Repeat(new Vector4(0, 0, 200, 130), inkAreas).ToList(),
+                InkTones = new List<string> { "984318", "FFE78C" }, InkWidths = new List<float> { 18, 4 },
+                InkPrintTones = new List<string> { "984318", "FFE78C" },
+                InkPrintWidths = new List<Vector2> { new(8, 6), new(2, 2) },
             };
         }
 
