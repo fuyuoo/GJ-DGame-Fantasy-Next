@@ -31,6 +31,7 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 | `ruleCases` | 受控配置的星风造型机：范围裁切、订单保留与不吸入的棋子、预算与降级、扣件、溢出落位和拒绝；每一步先预览再执行，两者须一致（`ToolWindCases.cs`） | `tool-wind-area`、`tool-wind-reserve`、`tool-wind-budget`、`tool-wind-cost`、`tool-wind-rejected`、`tool-wind-overflow` |
 | `ruleCases` | 受控配置的爱心磁铁：单磁铁、双磁铁、磁力龙卷的逐轮配对与订单保留、奇数留件、两种叠放、等距时的先后、不解遮罩不掉落和拒绝；同样先预览再执行（`ToolMagnetCases.cs`） | `tool-magnet-single`、`tool-magnet-double`、`tool-magnet-storm`、`tool-magnet-quiet`、`tool-magnet-order`、`tool-magnet-rejected` |
 | `ruleCases` | 受控配置的蝴蝶发夹：选单次序、跨级上限、指定订单与材料，双蝶的名额、整单回退与落点分散，蝶加造型机的选区与落位，蝶加磁铁的选材与合成，哪些棋子不能用，各种拒绝原因；同样先预览再执行（`ToolButterflyCases.cs`） | `tool-butterfly-single`、`tool-butterfly-double`、`tool-butterfly-wind`、`tool-butterfly-magnet`、`tool-butterfly-protected`、`tool-butterfly-rejected` |
+| `ruleCases` | 道具预览的内容：造型机、磁铁、蝴蝶的九种效果各一例，预览的逐轮配对、补件、卷入、扣件、产物和总价值与执行后的事件分别写死，预览不改状态；无效时哪些字段为空（`ToolPreviewCases.cs`） | `tool-preview-details` |
 | `ruleCases` | 与策划版逐项比对，预期来自导出的数据，见[策划版规则对照](#策划版规则对照)（`PlannerParity/PlannerParityCases.cs`） | `planner-random-stream`、`order-planner-parity`、`planner-parity-finds-cell`、`tool-planner-parity`、`tool-butterfly-parity` |
 | `configurationCases` | 规则配置装配的缺项报告，含明星日程表缺表与六种行错误（`ConfigurationCases.cs`） | `config-*`（日程表为 `config-schedule-*`） |
 

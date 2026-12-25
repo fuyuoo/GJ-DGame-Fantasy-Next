@@ -272,8 +272,9 @@ internal static class ToolButterflyCases
         return script;
     }
 
+    /// <summary><see cref="ToolPreviewCases"/> 共用。</summary>
     /// <param name="orders">每张订单要的棋子，各一件。</param>
-    private static MergeRules Rules(int width, string cells, int[][] orders, MergeToolSettings? tools = null, int activeOrderLimit = 5)
+    public static MergeRules Rules(int width, string cells, int[][] orders, MergeToolSettings? tools = null, int activeOrderLimit = 5)
     {
         var initial = InitialCells(width, cells);
         MergePiece Piece(int id, PieceKind kind, int level, int chain, int next = 0) => new(id: id, kind: kind,
