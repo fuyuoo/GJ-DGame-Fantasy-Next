@@ -129,9 +129,9 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator LoginNoticeOpensBuildAAtOnceAndKeepsOriginalNotice() => Run(LoginNoticeSteps());
+    public IEnumerator LoginNoticeOpensAtOnceAndKeepsOriginalNotice() => Run(LoginNoticeSteps());
 
-    // 内测演练甲版（#299）：公告按钮一次展开 BuildA，Violet 图，无计步和下一步；原公告从面板进入，关闭后登录页照常可点。
+    // 内测公告（#299）：公告按钮一次展开标题、正文和 Violet 图；原公告从面板进入，关闭后登录页照常可点。
     private static IEnumerator LoginNoticeSteps()
     {
         yield return LoadLogin();
@@ -143,11 +143,10 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.LocalizationModule.SetLanguage(locale);
                 yield return TapLoginControl(Find("m_btnNotify"));
                 Assert.That(Exists("m_itemNoticeDrill"), Is.True, "公告按钮展开内测公告");
-                Assert.That(Shown("m_textNoticeTitle"), Is.EqualTo(G.R(PatchTexts.BuildA.Title)));
-                Assert.That(Shown("m_textNoticeBody"), Is.EqualTo(G.R(PatchTexts.BuildA.Pages.Single())));
+                Assert.That(Shown("m_textNoticeTitle"), Is.EqualTo(G.R(PatchTexts.NOTICE_TITLE)));
+                Assert.That(Shown("m_textNoticeBody"), Is.EqualTo(G.R(PatchTexts.NOTICE_BODY)));
                 Assert.That(Find("m_imgNoticeArt").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyLoginViolet"));
-                Assert.That(Exists("m_textNoticeStep") || Exists("m_btnNoticeNext"), Is.False, "一次展开，没有计步和下一步");
-                yield return CaptureSettled("login-notice-a-" + locale);
+                yield return CaptureSettled("login-notice-" + locale);
                 yield return TapLoginControl(Find("m_btnNoticeOrigin"));
                 yield return WaitFor(() => Exists("m_textContent") && Shown("m_textContent") == G.R(51000218), "原公告");
                 yield return WaitFor(() => PlayingAnimations().Length == 0, "弹窗展开", 3);

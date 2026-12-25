@@ -5574,54 +5574,6 @@
     ]
   },
   {
-    "ID": 51000452,
-    "ArgNum": 0,
-    "Content": [
-      "内测公告 · 乙版",
-      "Beta Notice · Build B"
-    ]
-  },
-  {
-    "ID": 51000453,
-    "ArgNum": 0,
-    "Content": [
-      "乙版公告第一步：内容改为分步显示。",
-      "Build B, step 1: this notice now shows one step at a time."
-    ]
-  },
-  {
-    "ID": 51000454,
-    "ArgNum": 0,
-    "Content": [
-      "乙版公告第二步：文案和图片随补丁一起更新。",
-      "Build B, step 2: the text and image arrived with the patch."
-    ]
-  },
-  {
-    "ID": 51000455,
-    "ArgNum": 0,
-    "Content": [
-      "乙版公告第三步：看到这里，说明正在运行乙版。",
-      "Build B, step 3: reaching this step means Build B is running."
-    ]
-  },
-  {
-    "ID": 51000456,
-    "ArgNum": 2,
-    "Content": [
-      "第 {0}/{1} 步",
-      "Step {0}/{1}"
-    ]
-  },
-  {
-    "ID": 51000457,
-    "ArgNum": 0,
-    "Content": [
-      "下一步",
-      "Next"
-    ]
-  },
-  {
     "ID": 51000722,
     "ArgNum": 0,
     "Content": [

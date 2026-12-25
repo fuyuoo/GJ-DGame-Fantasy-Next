@@ -5,8 +5,8 @@ using GameProto;
 using Luban;
 
 /// <summary>
-/// 整版热更的提示与内测演练文本（spec #291「兼容内容成套」）：状态文本和甲、乙两组演练内容都在本批两端导出里，
-/// 两组分别读出、互不串用；缺键、参数数与代码期望不符、缺语言都报出源表、行 ID 和字段。只核对结构，不锁定措辞。
+/// 整版热更的提示与登录页内测公告文本（spec #291「兼容内容成套」）都在本批两端导出里；
+/// 缺键、参数数与代码期望不符、缺语言都报出源表、行 ID 和字段。只核对结构，不锁定措辞。
 /// </summary>
 internal static class PatchTextCases
 {
@@ -18,7 +18,6 @@ internal static class PatchTextCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(PatchTextsAreExportedOnBothSides), PatchTextsAreExportedOnBothSides),
-        (nameof(PatchTextDrillBuildsReadSeparately), PatchTextDrillBuildsReadSeparately),
         (nameof(PatchTextCheckLocatesMissingKeysAndMismatches), PatchTextCheckLocatesMissingKeysAndMismatches)
     ];
 
@@ -41,16 +40,8 @@ internal static class PatchTextCases
     {
         var expected = PatchTexts.Status.ToDictionary(id => id, _ => 0);
         expected[PatchTexts.RECONNECT_KEPT] = 1;
-        foreach (var drill in new[] { PatchTexts.BuildA, PatchTexts.BuildB })
-        {
-            expected.Add(drill.Title, 0);
-            foreach (int page in drill.Pages)
-                expected.Add(page, 0);
-            if (drill.StepCounter != 0)
-                expected.Add(drill.StepCounter, 2);
-            if (drill.Next != 0)
-                expected.Add(drill.Next, 0);
-        }
+        expected.Add(PatchTexts.NOTICE_TITLE, 0);
+        expected.Add(PatchTexts.NOTICE_BODY, 0);
         return expected;
     }
 
@@ -99,25 +90,6 @@ internal static class PatchTextCases
             .ToList();
         Check.True(problems.Count == 0, string.Join("\n", problems));
         Check.True(File.ReadAllBytes(Repo(client)).SequenceEqual(File.ReadAllBytes(Repo(server))), "两端 Binary 同批导出");
-    }
-
-    /// <summary>甲版一次展开、乙版分步：两组不共用行，读出的标题和正文互不相同。</summary>
-    private static void PatchTextDrillBuildsReadSeparately()
-    {
-        var rows = FromBinary("GameUnity/Assets/BundleAssets/Configs/Binary/tbtextconfig.bytes");
-        var a = PatchTexts.BuildA;
-        var b = PatchTexts.BuildB;
-        Check.Equal(1, a.Pages.Length, "甲版一次展开");
-        Check.Equal(0, a.StepCounter + a.Next, "甲版没有步骤计数和下一步");
-        Check.True(b.Pages.Length > 1 && b.StepCounter != 0 && b.Next != 0, "乙版分步显示");
-
-        int[] Ids(NoticeDrill drill) => drill.Pages.Append(drill.Title).Append(drill.StepCounter).Append(drill.Next).Where(id => id != 0).ToArray();
-        Check.True(!Ids(a).Intersect(Ids(b)).Any(), "两组不共用文本行");
-        foreach (int language in new[] { 0, 1 })
-        {
-            string Read(NoticeDrill drill) => string.Join("\n", drill.Pages.Prepend(drill.Title).Select(id => rows[id].Content[language]));
-            Check.True(Read(a) != Read(b), $"{Languages[language]}：甲乙两版内容可辨认");
-        }
     }
 
     /// <summary>受控坏行：缺行、参数数不符、缺语言、占位与 ArgNum 不符、超出区段都报出行 ID 和字段。</summary>

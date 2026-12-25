@@ -38,12 +38,10 @@ namespace GameLogic
             CANDIDATE_READY, RECOVERED_AWAIT_BATCH
         };
 
-        /// <summary>内测演练甲版：随冻结包内置，登录页公告按钮一次展开。</summary>
-        public static readonly NoticeDrill BuildA = new NoticeDrill("A", 51000450, new[] { 51000451 }, 0, 0);
-
-        /// <summary>内测演练乙版：随补丁投放，同一按钮分步显示。</summary>
-        public static readonly NoticeDrill BuildB =
-            new NoticeDrill("B", 51000452, new[] { 51000453, 51000454, 51000455 }, 51000456, 51000457);
+        /// <summary>登录页内测公告的标题。</summary>
+        public const int NOTICE_TITLE = 51000450;
+        /// <summary>登录页内测公告的正文。</summary>
+        public const int NOTICE_BODY = 51000451;
 
         /// <summary>
         /// 规则切换让棋盘停下时要显示的文本，一条一行，登录页和棋盘页共用。有操作作废时先说要重做，再说下一步 <paramref name="next"/>；
@@ -57,25 +55,5 @@ namespace GameLogic
                 return new[] { RECOVERED_AWAIT_BATCH };
             return new[] { RESTORED_REPLAY, next };
         }
-    }
-
-    /// <summary>一组内测演练公告内容。步骤计数和下一步按钮只有分步显示时才有，一次展开时为 0。</summary>
-    public sealed class NoticeDrill
-    {
-        public NoticeDrill(string build, int title, int[] pages, int stepCounter, int next)
-        {
-            Build = build;
-            Title = title;
-            Pages = pages;
-            StepCounter = stepCounter;
-            Next = next;
-        }
-
-        public string Build { get; }
-        public int Title { get; }
-        public int[] Pages { get; }
-        /// <summary>参数：当前步、总步数。</summary>
-        public int StepCounter { get; }
-        public int Next { get; }
     }
 }
