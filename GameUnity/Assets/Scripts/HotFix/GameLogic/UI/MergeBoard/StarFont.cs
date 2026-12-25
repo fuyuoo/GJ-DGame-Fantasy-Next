@@ -23,6 +23,9 @@ namespace GameLogic
         internal static void Count(Text label, float size) =>
             label.fontSize = label.resizeTextMaxSize = Mathf.RoundToInt(size / (label.text.Length > 2 ? MORE_DIGITS : ONE_DIGIT));
 
+        /// <summary>奖励数量比策划版的坐标多上移多少，画出来才与策划版同高：数字比汉字偏低。</summary>
+        internal static int CountRise(float size) => Mathf.RoundToInt(.06f * size);
+
         internal static int Convert(float size) => Mathf.RoundToInt(size / HAN);
 
         /// <summary>这段文字的策划版字号，描边粗细按它算。</summary>

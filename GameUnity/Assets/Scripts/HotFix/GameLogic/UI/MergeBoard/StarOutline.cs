@@ -41,6 +41,19 @@ namespace GameLogic
             return points.ToArray();
         }
 
+        /// <summary>整圈移到 <paramref name="center"/>，再外扩 <paramref name="grow"/> 像素，负数是内缩。轮廓按画面上的顺时针给出。</summary>
+        internal static Vector2[] Around(Vector2[] outline, Vector2 center, float grow)
+        {
+            int count = outline.Length;
+            var moved = new Vector2[count];
+            for (int i = 0; i < count; i++)
+            {
+                var along = (outline[(i + 1) % count] - outline[(i + count - 1) % count]).normalized;
+                moved[i] = outline[i] + new Vector2(center.x + along.y * grow, center.y - along.x * grow);
+            }
+            return moved;
+        }
+
         /// <summary>第 <paramref name="y"/> 行各像素被多边形盖住的比例，写进 <paramref name="cover"/>；<paramref name="hits"/> 是反复使用的缓冲。</summary>
         internal static void Cover(Vector2[] outline, int y, float[] cover, List<float> hits)
         {

@@ -329,6 +329,9 @@ public sealed partial class OfflineMergeBoardTests
         (929, 819, .05f, 0x953f63), (929, 819, .05f, 0x953f63)
     };
 
+    // 前四天奖励数量摆放的高度，这样画出来的数字与策划版画面同高（#640 实测）。
+    private static readonly int[] s_countHeights = { 1658, 1662, 1658, 1660 };
+
     /// <summary>
     /// 结算画面，相纸的停放和编号颜色照策划版各天的 result。前四天的相纸带印章、贴纸，印章与相册一致，奖励不带名称（#600）；
     /// 第 5、6 天没有印章和贴纸，奖励下面有名称（用户 2026-12-24 定，#565、#566）。
@@ -358,7 +361,7 @@ public sealed partial class OfflineMergeBoardTests
                 continue;
             float x = 540 + (i - (rewards.Count - 1) / 2f) * (polaroid ? 320 : 295);
             AssertDesignPoint("m_imgPrize" + i, polaroid ? new Vector2(x - 48, 1621) : new Vector2(x - 71, 1655), at);
-            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, 1662), at);
+            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, s_countHeights[day - 1]), at);
             if (!polaroid)
                 continue;
             AssertDesignPoint("m_textPrizeName" + i, new Vector2(x, 1734), at);
@@ -452,6 +455,13 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator StarScheduleConcertCheerColor() => Run(ScheduleDay(1, ConcertSteps, ConcertAlbum));
 
+    // 策划版第 1 天成片里星棒上几处 16 见方的平均颜色，三种应援色各一个（#640）。坐标以照片左上角为原点。
+    private static readonly (int X, int Y, string[] Tones)[] s_crystalTones =
+    {
+        (590, 1030, new[] { "FF93C9", "69E4FC", "FFCD69" }), (648, 800, new[] { "FF9ACE", "6CEAFE", "FFD876" }),
+        (700, 900, new[] { "FFC2E2", "A6F2FE", "FFE5A0" })
+    };
+
     // 整局那档另核对：快门前退出再进恢复取景，从取景回选色改色；成片退出后存档重载，从未领取的照片恢复同一张。
     private static IEnumerator ConcertSteps(ScheduleRun run)
     {
@@ -493,12 +503,14 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(run.Session.State.Photos.Last().Choice, Is.EqualTo(run.Choice(color)), "照片记下所选的应援色");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "成片");
         run.Print = SignedImage();
-        // 星棒内靠边的一点，色相是所选的应援色。
         var photo = (Texture2D)Find("m_rimgPhotograph").GetComponent<RawImage>().texture;
-        ColorUtility.TryParseHtmlString("#" + run.Row.Tones[color], out var tone);
-        Color.RGBToHSV(tone, out float expected, out _, out _);
-        Color.RGBToHSV(photo.GetPixel(590, 1253 - 1030), out float hue, out _, out _);
-        Assert.That(Mathf.Abs(Mathf.DeltaAngle(hue * 360, expected * 360)), Is.LessThan(20), $"照片里的星棒是第 {color} 种颜色");
+        foreach (var (x, y, tones) in s_crystalTones)
+        {
+            var block = photo.GetPixels(x - 8, 1254 - y - 8, 16, 16);
+            var seen = block.Aggregate(Color.clear, (sum, pixel) => sum + pixel) / block.Length;
+            ColorUtility.TryParseHtmlString("#" + tones[color], out var expected);
+            Assert.That(Vector4.Distance(seen, expected), Is.LessThan(.03f), $"照片里的星棒是第 {color} 种颜色，({x}, {y})：{seen}");
+        }
         if (!run.Full)
             yield break;
         yield return CloseSettlement();
@@ -521,9 +533,13 @@ public sealed partial class OfflineMergeBoardTests
         }
         // 翻页和没有日程的日子在 StarAlbumComposingIsInterruptible 用多于一页的受控天数核对。
         Assert.That(Exists("m_btnStarNext"), Is.EqualTo(rules.Days.Count > StarScheduleUI.PageSize), "天数超过一页才能翻页");
+        yield return WaitFor(() => Exists("m_rimgThumb0"), "第 1 张照片");
+        Assert.That(SignedImage("m_rimgThumb0"), Is.EqualTo(run.Print), "缩略图是同一张成片");
         yield return PressStar("m_btnAlbumSlot0");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "相册里第 1 天是同一张成片");
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
+        yield return PressStar("m_btnStarAction");
+        Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的图是同一张成片");
     }
 
     /// <summary>咖啡厅碰杯（第 2 天）：衣帽间 → 跳过直达碰杯 → 碰杯后自动快门。</summary>

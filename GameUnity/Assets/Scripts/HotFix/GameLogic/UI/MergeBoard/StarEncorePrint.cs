@@ -94,17 +94,7 @@ namespace GameLogic
                 }
         }
 
-        // 灯罩移到底片上，整圈外扩 grow 像素，负数是内缩。
-        static Vector2[] Around(float grow)
-        {
-            int count = s_lamp.Length;
-            var moved = new Vector2[count];
-            for (int i = 0; i < count; i++)
-            {
-                var along = (s_lamp[(i + 1) % count] - s_lamp[(i + count - 1) % count]).normalized;
-                moved[i] = s_lamp[i] + new Vector2(LAMP_X + along.y * grow, LAMP_Y - along.x * grow);
-            }
-            return moved;
-        }
+        // 灯罩移到底片上，整圈外扩 grow 像素。
+        static Vector2[] Around(float grow) => StarOutline.Around(s_lamp, new Vector2(LAMP_X, LAMP_Y), grow);
     }
 }

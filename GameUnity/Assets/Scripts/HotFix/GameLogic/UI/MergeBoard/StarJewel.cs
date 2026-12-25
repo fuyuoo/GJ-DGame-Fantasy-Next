@@ -86,9 +86,7 @@ namespace GameLogic
             {
                 float cover = m_cover[i], edge = .7f * m_edge[i];
                 if (cover <= 0 && edge <= 0) continue;
-                var stone = Color.Lerp(m_plate[i], Recolor(deep, Luma(m_plate[i])), .88f);
-                stone = Color.Lerp(stone, stone * tone, .67f);
-                stone = Color.Lerp(stone, light, edge);
+                var stone = Color.Lerp(Stone(m_plate[i], tone, deep), light, edge);
                 float alpha = cover + (1 - cover) * edge;
                 var color = Color.Lerp(light, stone, cover / alpha);
                 color.a = alpha;
@@ -98,6 +96,13 @@ namespace GameLogic
             face.SetPixels(pixels);
             face.Apply(false, true);
             return face;
+        }
+
+        /// <summary>水晶上一点换色后的颜色：换成深色的色相，再压一层主色。合影照片里的星棒也用它。</summary>
+        internal static Color Stone(Color plate, Color tone, Color deep)
+        {
+            var stone = Color.Lerp(plate, Recolor(deep, Luma(plate)), .88f);
+            return Color.Lerp(stone, stone * tone, .67f);
         }
 
         static float Luma(Color c) => .3f * c.r + .59f * c.g + .11f * c.b;

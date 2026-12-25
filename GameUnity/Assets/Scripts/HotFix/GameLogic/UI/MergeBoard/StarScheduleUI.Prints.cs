@@ -15,16 +15,17 @@ namespace GameLogic
         {
             /// <summary>照片显影前露出的底色，奖励标题的颜色。</summary>
             public readonly int Plate, PrizeTone;
-            public readonly int CaptionY, CaptionSize, PrizeY, PrizeSize, CountSize, ActionY, LinkY;
+            public readonly int CaptionY, CaptionSize, PrizeY, PrizeSize, CountY, CountSize, ActionY, LinkY;
             /// <summary>标题两侧的星星离标题中心的位置。</summary>
             public readonly Vector2 LeftStar, RightStar;
             public readonly StarLights.StampFace Stamp;
 
-            public ResultStyle(int plate, int captionY, int captionSize, int prizeY, int prizeSize, int prizeTone, int countSize, int actionY, int linkY,
+            public ResultStyle(int plate, int captionY, int captionSize, int prizeY, int prizeSize, int prizeTone, int countY, int countSize, int actionY, int linkY,
                 float left, float right, float drop, in StarLights.StampFace stamp)
             {
                 (Plate, PrizeTone) = (plate, prizeTone);
-                (CaptionY, CaptionSize, PrizeY, PrizeSize, CountSize, ActionY, LinkY) = (captionY, captionSize, prizeY, prizeSize, countSize, actionY, linkY);
+                (CaptionY, CaptionSize, PrizeY, PrizeSize) = (captionY, captionSize, prizeY, prizeSize);
+                (CountY, CountSize, ActionY, LinkY) = (countY, countSize, actionY, linkY);
                 (LeftStar, RightStar) = (new Vector2(left, 0), new Vector2(right, drop));
                 Stamp = stamp;
             }
@@ -48,13 +49,13 @@ namespace GameLogic
 
         ResultStyle ResultLook => m_row.Template switch
         {
-            MergeScheduleTemplate.Concert => new ResultStyle(0x342043, 358, 43, 1518, 48, 0xffebce, 55, 1892, 2116, -284, 284, 9,
+            MergeScheduleTemplate.Concert => new ResultStyle(0x342043, 358, 43, 1518, 48, 0xffebce, 1661, 55, 1892, 2116, -284, 284, 9,
                 new StarLights.StampFace(232, 84, 12, 4, StarLights.Rgb(0x311034, .635f), StarLights.Rgb(0xffebc1))),
-            MergeScheduleTemplate.Toast => new ResultStyle(0x302346, 364, 46, 1520, 46, 0xffeba9, 52, 1894, 2118, -291, 291, -11,
+            MergeScheduleTemplate.Toast => new ResultStyle(0x302346, 364, 46, 1520, 46, 0xffeba9, 1665, 52, 1894, 2118, -291, 291, -11,
                 new StarLights.StampFace(248, 88, 13, 5, StarLights.Rgb(0x3e3428, .44f), StarLights.Rgb(0xffebb8))),
-            MergeScheduleTemplate.Signing => new ResultStyle(0x362334, 360, 47, 1530, 49, 0xffeaa9, 62, 1893, 2118, -318, 318, 9,
+            MergeScheduleTemplate.Signing => new ResultStyle(0x362334, 360, 47, 1530, 49, 0xffeaa9, 1662, 62, 1893, 2118, -318, 318, 9,
                 new StarLights.StampFace(232, 88, 12, 5, StarLights.Rgb(0x491637, .525f), StarLights.Rgb(0xffefb8))),
-            _ => new ResultStyle(0x103d49, 359, 45, 1529, 48, 0xffeec9, 51, 1892, 2112, -310, 311, 8, StarLights.StampFace.Album)
+            _ => new ResultStyle(0x103d49, 359, 45, 1529, 48, 0xffeec9, 1663, 51, 1892, 2112, -310, 311, 8, StarLights.StampFace.Album)
         };
 
         void InitializePrints()

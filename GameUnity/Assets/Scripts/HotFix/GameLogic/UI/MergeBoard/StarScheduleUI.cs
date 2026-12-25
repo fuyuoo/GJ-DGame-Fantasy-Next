@@ -440,7 +440,8 @@ namespace GameLogic
                 }
                 float x = slot * 295;
                 icon.rectTransform.anchoredPosition = new Vector2(x - 71, -455);
-                count.rectTransform.anchoredPosition = new Vector2(x + 71, -462);
+                var look = ResultLook;
+                count.rectTransform.anchoredPosition = new Vector2(x + 71, 1200 - look.CountY + StarFont.CountRise(look.CountSize));
             }
         }
 
