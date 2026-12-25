@@ -243,7 +243,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     // 点一个节点的中心：真的走射线，被挡住就点不到。
-    private static IEnumerator ClickNode(string node)
+    internal static IEnumerator ClickNode(string node)
     {
         yield return new WaitForSecondsRealtime(TbBoardGuideConfig.Instance.Data.AssistTapDelaySeconds + 0.1f);
         var button = Find(node);

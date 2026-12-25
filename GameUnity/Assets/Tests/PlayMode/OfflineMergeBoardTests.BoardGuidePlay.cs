@@ -34,11 +34,11 @@ public sealed partial class OfflineMergeBoardTests
         MergeGuideRecords.Offline(BoardGuideSaveData.Get).Clear();
     }
 
-    private static bool Says(int text) => Says(G.R(text));
+    internal static bool Says(int text) => Says(G.R(text));
 
     private static bool Says(string text) => Exists("m_btnGuideDialogue") && Shown("m_textGuideText") == text;
 
-    private static IEnumerator WaitSays(int text, string what) => WaitSays(G.R(text), what);
+    internal static IEnumerator WaitSays(int text, string what) =>WaitSays(G.R(text), what);
 
     private static IEnumerator WaitSays(string text, string what) => WaitFor(() => Says(text), $"{what}：{text}", 8);
 
