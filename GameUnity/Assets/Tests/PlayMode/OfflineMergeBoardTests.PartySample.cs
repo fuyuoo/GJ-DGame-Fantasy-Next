@@ -1,0 +1,201 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using DGame.SharedGameplay;
+using GameLogic;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+/// <summary>
+/// 升级派对样片（spec #595、票 #597）：固定棋盘上把 30 格拖到 31 格合出 7 级，升级 12 件；棋盘与策划版录制脚本一致。
+/// 画面和声音都来自正式部件 <see cref="MergePartyShow"/>，这里只有固定棋盘、录制和临时静音棋盘音乐。
+/// 目录 <see cref="PARTY_CAPTURE"/> 存在时按 1080×2400 录画面、声音和逐帧时刻，不存在时只跑断言。
+/// </summary>
+public sealed partial class OfflineMergeBoardTests
+{
+    private const string PARTY_CAPTURE = "Library/DGame.PartyCapture";
+    private const int PARTY_FROM = 30, PARTY_AT = 31, PARTY_COUNT = 12;
+    // 紧挨触发格的一件和最远的一件。
+    private const int PARTY_NEAR = 32, PARTY_FAR = 1;
+
+    private static readonly Dictionary<int, int> s_partyBoard = new()
+    {
+        [PARTY_FROM] = 306, [PARTY_AT] = 306, [PARTY_FAR] = 301, [5] = 501, [9] = 701, [13] = 302, [15] = 501, [24] = 901,
+        [PARTY_NEAR] = 702, [36] = 902, [41] = 301, [46] = 501, [52] = 701, [60] = 302, [3] = 304, [21] = 505, [38] = 404, [44] = 704,
+        [58] = 406, [62] = 601
+    };
+
+    [UnityTest]
+    public IEnumerator PartySamplePlaysOnTheFixedBoard()
+    {
+        bool capturing = Directory.Exists(PARTY_CAPTURE);
+        var target = capturing ? new RenderTexture(1080, 2400, 24) { name = "party-sample" } : null;
+        var cameras = Camera.allCameras;
+        return Run(Steps());
+
+        IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            float music = GameModule.AudioModule.MusicVolume;
+            try
+            {
+                cameras = Camera.allCameras;
+                foreach (var camera in cameras)
+                    camera.targetTexture = target;
+                yield return null;
+                yield return OnPointerBoard(session => PartySampleSteps(session, target), ArrangePartyBoard);
+            }
+            finally
+            {
+                GameModule.AudioModule.MusicVolume = music;
+                foreach (var camera in cameras.Where(camera => camera != null))
+                    camera.targetTexture = null;
+                if (target != null)
+                {
+                    target.Release();
+                    UnityEngine.Object.Destroy(target);
+                }
+            }
+        }
+    }
+
+    // 第 1 天就开放派对；订单用第 4 天的，和策划版录像里的订单一致。
+    private static void ArrangePartyBoard(MergeRules production, MergeRuleSources tables)
+    {
+        var defaults = production.Settings;
+        tables.Settings = new MergeSettings(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
+            defaults.AutoEmitterStaminaCost, defaults.InitialStamina, defaults.InitialGold, defaults.InitialDiamond,
+            defaults.SkipChargePrices, defaults.SkipChargeMinPrice, defaults.BackpackInitialSlots, defaults.BackpackMaxSlots,
+            defaults.CommandTimeToleranceSeconds, defaults.ActiveOrderLimit, defaults.OrderGoldPerLevelOne, defaults.BubblePopGold,
+            Array.Empty<OpeningMerge>(), firstEmission: null, partyUnlockDay: 1, defaults.PartyTriggerLevel, defaults.PartyTargetLevel);
+        tables.Days = new[] { new MergeDay(1, Array.Empty<RewardEntry>(), production.Days[3].OrderIds) };
+        tables.Schedules = production.Schedules.Where(item => item.Key == 1).Select(item => item.Value).ToArray();
+        ArrangeCells(production, tables, index =>
+            s_partyBoard.TryGetValue(index, out int piece) ? (piece, CellState.Normal) : (0, CellState.Empty));
+    }
+
+    private static IEnumerator PartySampleSteps(IMergeBoardSession session, RenderTexture target)
+    {
+        var board = IntroBoard();
+        board.StageSource = board.PartyStageOf;
+        using var log = target == null ? null : new PartyLog(board, target);
+        if (log != null)
+            yield return log.Wait(1.5f);
+
+        var from = CellCenter(PARTY_FROM);
+        var pointer = ScreenPointer.Press(from, Find($"MergeCell{PARTY_FROM}"));
+        for (int step = 1; step <= 12; step++)
+        {
+            pointer.MoveTo(Vector2.Lerp(from, CellCenter(PARTY_AT), step / 12f));
+            log?.Frame();
+            yield return null;
+        }
+        pointer.Release();
+        log?.Mark("merge");
+        float merged = Time.time;
+        Assert.That(session.State.Cells[PARTY_AT], Is.EqualTo(307), "合出 7 级");
+        Assert.That(board.Idle, Is.False, "派对期间整盘锁定");
+
+        var config = MergePartyShowConfigMgr.Instance.Config;
+        float music = GameModule.AudioModule.MusicVolume;
+        bool muted = false, swappedNear = false;
+        while (!board.Idle)
+        {
+            Assert.That(Time.time - merged, Is.LessThan(config.StartDelaySeconds + config.TotalSeconds + 1), "派对按时结束");
+            var party = board.Party;
+            if (!muted && party is { Age: >= 0 })
+            {
+                muted = true;
+                GameModule.AudioModule.MusicVolume = 0;
+                Assert.That(Time.time - merged, Is.InRange(config.StartDelaySeconds - 0.01f, config.StartDelaySeconds + 0.1f), "合成后按配置的延迟起播");
+            }
+            if (!swappedNear && party is { Count: > 0 })
+            {
+                swappedNear = true;
+                Assert.That(party.Count, Is.LessThan(PARTY_COUNT), "近的先升级");
+                Assert.That(IconName(PARTY_FAR), Is.EqualTo(TbMergePieceIcon(301)), "声波还没到的棋子不变");
+            }
+            log?.Frame();
+            yield return null;
+        }
+        GameModule.AudioModule.MusicVolume = music;
+        log?.Mark("end");
+        Assert.That(swappedNear, Is.True, "有棋子升级");
+        Assert.That(session.State.Cells[PARTY_NEAR], Is.EqualTo(703));
+        AssertBoard(session.State);
+        if (log != null)
+            yield return log.Wait(1.5f);
+    }
+
+    private static string TbMergePieceIcon(int piece) => GameProto.TbMergePieceConfig.DataMap[piece].Icon;
+
+    /// <summary>录制：画面与声音交给 <see cref="StarCapture"/>，这里按同一时钟逐帧记派对时刻、件数、顶点数和帧耗。</summary>
+    private sealed class PartyLog : IDisposable
+    {
+        private readonly MergeBoardUI m_board;
+        private readonly StarCapture m_capture;
+        private readonly StreamWriter m_lines = File.CreateText(PARTY_CAPTURE + "/party.csv");
+        private readonly double m_start;
+        private readonly (int VSync, int FrameRate) m_pace = (QualitySettings.vSyncCount, Application.targetFrameRate);
+
+        public PartyLog(MergeBoardUI board, RenderTexture target)
+        {
+            m_board = board;
+            // 目录里有 perf 文件时只量帧耗，不读回画面，免得把录制的开销算进去。
+            if (!File.Exists(PARTY_CAPTURE + "/perf"))
+            {
+                m_capture = UnityEngine.Object.FindObjectOfType<AudioListener>().gameObject.AddComponent<StarCapture>();
+                m_capture.Begin(target, PARTY_CAPTURE);
+            }
+            else
+            {
+                // 不等垂直同步，帧间隔才等于一帧的实际开销。
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = -1;
+            }
+            m_start = Time.realtimeSinceStartupAsDouble;
+        }
+
+        public void Frame() => Mark("");
+
+        public void Mark(string name)
+        {
+            var paints = m_board.Party == null ? Array.Empty<MergePartyPaint>()
+                : m_board.Party.gameObject.GetComponentsInChildren<MergePartyPaint>();
+            int graphics = m_board.Party == null ? 0 : m_board.Party.gameObject.GetComponentsInChildren<Graphic>().Length;
+            int materials = m_board.Party == null ? 0 : m_board.Party.gameObject.GetComponentsInChildren<Graphic>()
+                .Select(graphic => graphic.materialForRendering).Distinct().Count();
+            m_lines.WriteLine(string.Join(",", new[]
+            {
+                name, Number(Time.realtimeSinceStartupAsDouble - m_start), Number(m_board.Party?.Age ?? -1),
+                Number(m_board.Party?.Count ?? 0), Number(Time.unscaledDeltaTime * 1000), Number(paints.Sum(paint => paint.VertexCount)),
+                Number(graphics), Number(materials)
+            }));
+        }
+
+        public IEnumerator Wait(float seconds)
+        {
+            double until = Time.realtimeSinceStartupAsDouble + seconds;
+            while (Time.realtimeSinceStartupAsDouble < until)
+            {
+                Frame();
+                yield return null;
+            }
+        }
+
+        public void Dispose()
+        {
+            m_lines.Dispose();
+            (QualitySettings.vSyncCount, Application.targetFrameRate) = m_pace;
+            if (m_capture != null)
+                m_capture.Finish();
+        }
+
+        private static string Number(double value) => value.ToString("0.#####", CultureInfo.InvariantCulture);
+    }
+}
