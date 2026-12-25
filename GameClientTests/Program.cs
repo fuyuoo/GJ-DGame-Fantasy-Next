@@ -9,6 +9,7 @@ if (args.Length != 0 && (args.Length != 2 || args[0] != "--filter"))
 
 var cases = PresentationQueueCases.All()
     .Concat(PresentationLandingCases.All())
+    .Concat(StageCases.All())
     .Concat(TimerCases.All())
     .Concat(ProductionCases.All())
     .Concat(AutoEmitCases.All())

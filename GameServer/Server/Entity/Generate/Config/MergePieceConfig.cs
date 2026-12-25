@@ -87,7 +87,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// </summary>
     public int ResourceValue;
     /// <summary>
-    /// 气泡释放价（钻石）
+    /// 气泡释放价（钻石），释放时最低收 1
     /// </summary>
     public int BubbleReleasePrice;
     /// <summary>
@@ -99,11 +99,11 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// </summary>
     public int SellPrice;
     /// <summary>
-    /// 商城货架售价（钻石），0 为不上架；低于 2 的不上架
+    /// 商城货架售价（钻石），0 为不上架；低于 2 的和 1 级棋子不上架，填 0
     /// </summary>
     public int ShopDiamondPrice;
     /// <summary>
-    /// 合成出本棋子后的掉落：棋子,权重,气泡秒数；棋子 0 为不掉落
+    /// 合成出本棋子后的掉落：棋子,权重,是否气泡（0 或 1）；棋子 0 为不掉落
     /// </summary>
     public System.Collections.Generic.List<MergeDropWeight> AfterMergeDrops;
     /// <summary>

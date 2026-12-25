@@ -23,13 +23,17 @@ namespace GameLogic
             initialStamina: row.InitialStamina,
             initialGold: row.InitialGold,
             initialDiamond: row.InitialDiamond,
-            bubbleExpirePieceId: row.BubbleExpirePieceId,
-            bubbleReleasePrices: row.BubbleReleasePrices,
             skipChargePrices: row.SkipChargePrices,
             skipChargeMinPrice: row.SkipChargeMinPrice,
             backpackInitialSlots: row.BackpackInitialSlots,
             backpackMaxSlots: row.BackpackMaxSlots,
-            commandTimeToleranceSeconds: row.CommandTimeToleranceSeconds);
+            commandTimeToleranceSeconds: row.CommandTimeToleranceSeconds,
+            activeOrderLimit: row.ActiveOrderLimit,
+            orderGoldPerLevelOne: row.OrderGoldPerLevelOne,
+            bubblePopGold: row.BubblePopGold,
+            openingMerges: row.OpeningMerges.ConvertAll(merge =>
+                new OpeningMerge(merge.SourceX, merge.SourceY, merge.TargetX, merge.TargetY, merge.PieceId)),
+            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId));
 
         public static MergePiece Piece(MergePieceConfig row) => new(
             id: row.Id,
@@ -43,7 +47,7 @@ namespace GameLogic
             disposal: (PieceDisposal)row.Disposal,
             sellPrice: row.SellPrice,
             shopDiamondPrice: row.ShopDiamondPrice,
-            afterMergeDrops: row.AfterMergeDrops.ConvertAll(drop => new PieceDrop(drop.PieceId, drop.Weight, drop.BubbleSeconds)),
+            afterMergeDrops: row.AfterMergeDrops.ConvertAll(drop => new PieceDrop(drop.PieceId, drop.Weight, drop.IsBubble)),
             // 非发射器行误填了发射器字段时也带上，交给共享核心照常校验并计入配置版本。
             emitter: (PieceKind)row.Kind == PieceKind.Emitter || row.EmitMode != null || row.DropBag.Count > 0 ||
                      row.UsesPerLayer != 0 || row.Layers != 0 || row.ChargeSeconds != 0 || row.SkipChargeFactor != 0 ||
@@ -69,7 +73,8 @@ namespace GameLogic
             => new(row.Slots, row.DiamondPrice);
 
         public static MergeOrder Order(MergeOrderConfig row) => new(row.Id,
-            row.Requirements.ConvertAll(need => new PieceCount(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward));
+            row.Requirements.ConvertAll(need => new PieceCount(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward),
+            row.AfterOrderId, row.FirstNeedChoices);
 
         public static MergeShopSettings Shop(MergeShopConfig row) => new(
             staminaProductId: row.StaminaProductId,

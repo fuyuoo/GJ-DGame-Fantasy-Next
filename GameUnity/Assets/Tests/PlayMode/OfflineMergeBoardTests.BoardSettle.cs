@@ -249,8 +249,8 @@ public sealed partial class OfflineMergeBoardTests
         RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
         tables.Orders = new[]
         {
-            new MergeOrder(id, new[] { new PieceCount(q, 1) }, new[] { Gold(3) }),
-            new MergeOrder(id + 1, new[] { new PieceCount(p.Id, 2) }, new[] { Gold(5) })
+            new MergeOrder(id, new[] { new PieceCount(q, 1) }, System.Array.Empty<RewardEntry>()),
+            new MergeOrder(id + 1, new[] { new PieceCount(p.Id, 2) }, System.Array.Empty<RewardEntry>())
         };
         tables.Days = new[] { new MergeDay(1, new[] { Gold(1) }, new[] { id }), new MergeDay(2, new[] { Gold(1) }, new[] { id + 1 }) };
     }

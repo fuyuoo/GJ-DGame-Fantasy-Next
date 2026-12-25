@@ -172,7 +172,7 @@ public sealed partial class OfflineMergeBoardTests
             MergeRelease(DROP_A, DROP_B);
             var spawned = log.Commits.Last().Events.Single(item => item.Kind == MergeEventKind.PieceSpawned);
             Assert.That((spawned.Source, spawned.Target), Is.EqualTo((DROP_B, DROP_A)), "掉落从目标格飞回腾空的源格");
-            Assert.That(spawned.BubbleSeconds, Is.GreaterThan(0), "掉落带气泡");
+            Assert.That(spawned.IsBubble, Is.True, "掉落带气泡");
             Assert.That(PieceShown(DROP_A), Is.False, "合成落地当帧腾空的源格不显示掉落");
             var drop = new ProductFlight(parts, DROP_A);
             int shots = 0;
@@ -483,7 +483,7 @@ public sealed partial class OfflineMergeBoardTests
             piece.Id == emitter.Id ? WithRules(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
                 dropBag: piece.Emitter.DropBag, usesPerLayer: 20, layers: 1, chargeSeconds: 600,
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
-            piece.Id == p.MergeResultId ? WithRules(piece, new[] { new PieceDrop(filler.Id, 1, 600) }, piece.Emitter) :
+            piece.Id == p.MergeResultId ? WithRules(piece, new[] { new PieceDrop(filler.Id, 1, true) }, piece.Emitter) :
             piece).ToArray();
         ArrangeCells(production, tables, index => index switch
         {

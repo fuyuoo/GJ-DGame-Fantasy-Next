@@ -14,8 +14,21 @@ internal static class BoardSettleCases
         (nameof(BoardSettleDecaysByTheConfiguredSpeedAndEndDistance), BoardSettleDecaysByTheConfiguredSpeedAndEndDistance),
         (nameof(BoardSettleMoveAndSwapLandAtOnceWithoutLocks), BoardSettleMoveAndSwapLandAtOnceWithoutLocks),
         (nameof(BoardSettleFailedReleasesKeepThePlay), BoardSettleFailedReleasesKeepThePlay),
-        (nameof(BoardSettleDeliveringRightAfterASwapLandsOnce), BoardSettleDeliveringRightAfterASwapLandsOnce)
+        (nameof(BoardSettleDeliveringRightAfterASwapLandsOnce), BoardSettleDeliveringRightAfterASwapLandsOnce),
+        (nameof(BoardSettleReversedOpeningMergeSelectsTheResult), BoardSettleReversedOpeningMergeSelectsTheResult)
     ];
+
+    /// <summary>开局教学合成（5 从格 0 到格 1）反着拖：结果按正向落在格 1，选中跟到结果，不停在腾空的格 0。</summary>
+    private static void BoardSettleReversedOpeningMergeSelectsTheResult()
+    {
+        var board = new Board(Build(2, "5N 5N 0E 0E", Settings(openingMerges: [new OpeningMerge(0, 0, 1, 0, Plain)])));
+        Check.True(board.Logic.Drag(1, 0), "反着拖被接受");
+        Check.Equal(1, board.View.Data.Selected, "选中跟到合成结果");
+        board.View.CompleteAll();
+        board.AssertShows(board.Session.State, "播完后显示最新状态");
+        Check.Equal(6, board.View.Data.Cells[1].Piece, "结果在正向的目标格");
+        Check.Equal(1, board.View.Data.Selected, "播完后仍选中结果");
+    }
 
     /// <summary>
     /// 正式值速度 10、终止距离 1：一格（150）收拢约 0.501 秒，结束时剩余正好是终止距离；起点已在终止距离内为 0 秒。

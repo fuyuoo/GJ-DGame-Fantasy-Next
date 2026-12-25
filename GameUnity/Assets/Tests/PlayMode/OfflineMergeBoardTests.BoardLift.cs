@@ -213,7 +213,7 @@ public sealed partial class OfflineMergeBoardTests
         tables.Settings = BagSettings(production.Settings, 1, 3, 7);
         tables.BackpackExpansions = new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) };
         int id = production.Orders.Keys.Max() + 1;
-        var reward = new[] { new RewardEntry(RewardType.Gold, 0, 1) };
+        var reward = new[] { new RewardEntry(RewardType.Diamond, 0, 1) };
         tables.Orders = new[]
         {
             new MergeOrder(id, new[] { new PieceCount(q, 1) }, reward),

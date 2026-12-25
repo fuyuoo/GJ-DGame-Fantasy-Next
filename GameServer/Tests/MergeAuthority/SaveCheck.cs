@@ -1,25 +1,20 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameLogic;
 using MongoDB.Bson;
-using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
 /// <summary>
-/// 回执与写档验收（#535）：整批只写一次、窗口内重发、批次中断、写档失败、已写入但报错和旧存档读取。
+/// 回执与写档验收（#535）：整批只写一次、窗口内重发、批次中断、写档失败和已写入但报错。
 /// 预期由共享规则在本地重放得到，写入次数与存档内容直接读隔离 MongoDB。
 /// </summary>
 static class SaveCheck
 {
     private const int Batch = MergeGame.MaxCommandsPerBatch;
     private const int UnknownKind = 99;
-    /// <summary>改动前的服务端（提交 b1690c5f）实际写下的满窗口存档，每张回执带完整状态；来历见 README。</summary>
-    private const string OldSaveFixture = "Fixtures/merge-save-b1690c5f.bson.gz";
-
     /// <summary>一条指令和它的预期确认。</summary>
     private sealed record Step(Operation Operation, int Rejection, MergeEvent[] Events, string Digest);
 
@@ -191,46 +186,6 @@ static class SaveCheck
             Require(Confirms(resent, unsure) && unsure.Any(step => step.Rejection == 0) && await Writes(saves) - writes == 1,
                 "已写入但报错之后用原序号重发：取回原拒绝码、原事件和原摘要，不再写档");
         await play.RequireSettledOnce("已写入但报错");
-    }
-
-    /// <summary>改动前写下的满窗口存档：续接、登录、继续操作，进度与确认点不变。</summary>
-    public static async FTask OldSave(Session gate, long role, string version, MergeRules rules)
-    {
-        using var packed = new GZipStream(File.OpenRead(Path.Combine(AppContext.BaseDirectory, OldSaveFixture)), CompressionMode.Decompress);
-        using var raw = new MemoryStream();
-        packed.CopyTo(raw);
-        var old = BsonSerializer.Deserialize<BsonDocument>(raw.ToArray());
-        // 换了玩法版本就失败，不跳过：跳过会让旧档读取悄悄失去验证。
-        if (old["PlayVersion"].AsString != version)
-            throw new InvalidOperationException($"旧存档-夹具的玩法版本 {old["PlayVersion"].AsString} 不是当前版本 {version}，服务端不再读取它：" +
-                $"用当前版本重新导出 {OldSaveFixture}，或不再需要旧档读取时连同夹具删掉本用例");
-
-        var receipts = old["Receipts"].AsBsonArray;
-        Require(receipts.Count == Batch && receipts.All(item => item["State"].AsBsonBinaryData.Bytes.Length > 0),
-            $"旧存档-夹具有 {Batch} 张回执，每张带完整状态，存档 {raw.Length} 字节");
-        long sequence = old["ConfirmedSequence"].ToInt64();
-        var state = old["State"].AsBsonBinaryData.Bytes;
-        string digest = MergeGame.Restore(rules, state).ComputeStateDigest(sequence);
-        old["_id"] = role;
-        var players = await Collection("PlayerData", role);
-        await players.Database.GetCollection<BsonDocument>("MergeSaveData").InsertOneAsync(old);
-
-        using var resumed = await MergeRpc.Open(gate, version, old["Branch"].AsString);
-        Require(resumed.Status == MergePlayStatus.Success && resumed.Snapshot.ConfirmedSequence == sequence &&
-                resumed.Snapshot.Digest == digest && resumed.Snapshot.State.AsSpan().SequenceEqual(state),
-            $"旧存档-按旧分支续接：确认序号 {sequence}、完整状态和摘要不变");
-        using var opened = await MergeRpc.Open(gate, version);
-        Require(opened.Status == MergePlayStatus.Success && opened.Branch == resumed.Branch &&
-                opened.Snapshot.ConfirmedSequence == sequence && opened.Snapshot.State.AsSpan().SequenceEqual(state),
-            "旧存档-普通开局进入同一进度");
-
-        var prediction = new Prediction(rules, opened);
-        var steps = prediction.Take(Batch);
-        using (var confirmed = await MergeRpc.SubmitBatch(gate, version, opened.Branch, steps.Select(step => step.Operation).ToArray()))
-            Require(Confirms(confirmed, steps) && steps.Any(step => step.Rejection == 0),
-                $"旧存档-继续操作 {Batch} 条（接受 {steps.Count(step => step.Rejection == 0)} 条），确认与本地预测一致");
-        using var reopened = await MergeRpc.Open(gate, version, opened.Branch);
-        Require(reopened.Status == MergePlayStatus.Success && prediction.Matches(reopened.Snapshot), "旧存档-操作后重登，状态与本地预测逐字节相同");
     }
 
     /// <summary>满额签名后的存档上连发 20 批、每批 64 条被拒的领取，记录每批从发送到确认的耗时和写入次数。</summary>

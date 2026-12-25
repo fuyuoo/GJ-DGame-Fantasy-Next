@@ -44,7 +44,7 @@ namespace GameLogic
             public RectTransform Body;
             /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
             public float X = float.NaN;
-            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和货架在售标记。</summary>
+            /// <summary>卡片上次显示的内容；订单表的额外奖励不变、金币随需求变，所以比较需求、进度、可交付和货架在售标记。</summary>
             public MergeOrderViewData Shown;
         }
 
@@ -258,12 +258,13 @@ namespace GameLogic
                 bool became = fresh && order.BecameDeliverable;
                 scrollToFront |= became && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
-                    !card.Shown.Owned.SequenceEqual(order.Owned) || !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges))
+                    !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
+                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges))
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
-                if (created && fresh && data.OrdersEntering)
+                if (created && fresh && order.Entering)
                 {
-                    // 新一天的订单依次弹出。
+                    // 新一天的订单、补位和追加单依次弹出。
                     card.Body.localScale = Vector3.zero;
                     card.Body.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetDelay(entering++ * ENTER_STAGGER_SECONDS)
                         .SetLink(card.Body.gameObject);

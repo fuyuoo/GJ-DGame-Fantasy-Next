@@ -57,7 +57,7 @@ internal static class BoardAttractCases
         Enumerable.Range(0, count).Select(_ => NextPlay(board) ?? (-1, -1)).ToArray();
 
     private static MergeOrder[] OrderNeeding(int piece, int count) =>
-        [new MergeOrder(1, [new PieceCount(piece, count)], [Gold(10)])];
+        [new MergeOrder(1, [new PieceCount(piece, count)], [])];
 
     /// <summary>不相邻的两格成对；同一对只出现一次；多对按（小格下标，大格下标）升序轮到；不满一个间隔不播，帧间隔累计到点才播。</summary>
     private static void BoardAttractPairsAnyTwoMergeableCellsOnceInStableOrder()
@@ -153,7 +153,7 @@ internal static class BoardAttractCases
 
     /// <summary>第 1 天一单要 3×1，第 2 天一单要 <paramref name="nextNeeds"/>×1；交付并领取日奖励（<see cref="ClaimTheDay"/>）后换天。</summary>
     private static Board TwoDays(string cells, int nextNeeds) => Open(cells,
-        [new MergeOrder(1, [new PieceCount(3, 1)], [Gold(10)]), new MergeOrder(2, [new PieceCount(nextNeeds, 1)], [Gold(10)])],
+        [new MergeOrder(1, [new PieceCount(3, 1)], []), new MergeOrder(2, [new PieceCount(nextNeeds, 1)], [])],
         days: [new MergeDay(1, [Gold(3)], [1]), new MergeDay(2, [Gold(9)], [2])]);
 
     /// <summary>交付第 1 天的订单、播完后点进度卡领取：逻辑立即换天，整盘在领取表现播完前不可操作。</summary>

@@ -35,7 +35,7 @@ namespace DGame.SharedGameplay
         NotInDepot,
         /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
         GmNotAllowed,
-        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、气泡秒数为负。</summary>
+        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、是否气泡不是 0 或 1、道具棋子带气泡。</summary>
         GmInvalid,
         /// <summary>棋子的处置方式不是这条指令要的那一种（不可处置，或出售与删除用错）。</summary>
         CannotDispose,
@@ -57,7 +57,7 @@ namespace DGame.SharedGameplay
         OrderCompleted,
         /// <summary>棋盘上可交付的格子加背包凑不齐订单需求。</summary>
         NotEnoughPieces,
-        /// <summary>日奖励还不能领取：当天订单没有全部完成，或已是最后一个配置日。</summary>
+        /// <summary>日奖励还不能领取：当天订单没有全部完成，有明星日程时还没拍照，或已经全部完成（见 <see cref="IMergeQuery.AllDaysCompleted"/>）。</summary>
         DayRewardNotReady,
         /// <summary>自动补位一件都没产出：没有可补位的自动发射器（邻格满、次数用尽、格子不可激活）或体力不够第一件。</summary>
         NothingToEmit,
@@ -74,7 +74,9 @@ namespace DGame.SharedGameplay
         /// <summary>货架这一格的剩余可买数为 0。</summary>
         SoldOut,
         ScheduleNotReady,
-        InvalidPhotoChoice
+        InvalidPhotoChoice,
+        /// <summary>这个订单还是候场订单（见 <see cref="MergeOrders.Active"/>），不能交付。</summary>
+        OrderNotActive
     }
 
     /// <summary>
@@ -215,10 +217,10 @@ namespace DGame.SharedGameplay
         /// <summary>花钻石补满发射器最快恢复的那一层。</summary>
         public static MergeCommand SkipCharge(int cell) => Create(MergeCommandType.SkipCharge, cell);
 
-        /// <summary>花钻石释放气泡，保留原棋子。</summary>
+        /// <summary>花钻石释放气泡，保留原棋子；价格见 <see cref="MergeGame.BubbleReleasePrice"/>。</summary>
         public static MergeCommand ReleaseBubble(int cell) => Create(MergeCommandType.ReleaseBubble, cell);
 
-        /// <summary>戳破气泡，变成替换棋子。</summary>
+        /// <summary>戳破气泡：清空格子，得到 <see cref="MergeSettings.BubblePopGold"/> 金币。</summary>
         public static MergeCommand PopBubble(int cell) => Create(MergeCommandType.PopBubble, cell);
 
         /// <summary>收取资源棋子。</summary>
@@ -251,10 +253,10 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// GM：在空格 <paramref name="cell"/> 上生成一个棋子，<see cref="FirstEmptyCell"/> 为行优先第一个空格；
-        /// <paramref name="bubbleSeconds"/> 大于 0 时是这么多秒后到期的气泡。
+        /// <paramref name="bubble"/> 为 1 时带气泡，0 为不带，其他值拒绝。
         /// </summary>
-        public static MergeCommand GmPutPiece(int cell, int pieceId, int bubbleSeconds) =>
-            Create(MergeCommandType.GmPutPiece, cell, pieceId, bubbleSeconds);
+        public static MergeCommand GmPutPiece(int cell, int pieceId, int bubble) =>
+            Create(MergeCommandType.GmPutPiece, cell, pieceId, bubble);
 
         /// <summary>GM：往临时奖励仓放一个棋子。</summary>
         public static MergeCommand GmStoreReward(int pieceId) => Create(MergeCommandType.GmStoreReward, pieceId);
@@ -266,7 +268,7 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。
-        /// 有明星日程的经营日要先拍下当天照片，照片随换天转为收藏。
+        /// 有明星日程的经营日要先拍下当天照片，照片随领取转为收藏。最后一个配置日只发日奖励并标记全部完成，不换天。
         /// </summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
 
@@ -277,7 +279,7 @@ namespace DGame.SharedGameplay
         public static MergeCommand RecordSchedulePhoto(int day, int choice, ScheduleInk ink = null) =>
             Create(MergeCommandType.RecordSchedulePhoto, day, choice, 0, ink?.Copy());
 
-        /// <summary>这条指令会换天（领取日奖励）。</summary>
+        /// <summary>这条指令领取日奖励：换天，最后一个配置日为全部完成。</summary>
         public bool AdvancesDay => Kind == MergeCommandType.ClaimDayReward;
 
         /// <summary>
@@ -293,7 +295,7 @@ namespace DGame.SharedGameplay
         public static MergeCommand BuyStamina(int productId) => Create(MergeCommandType.BuyStamina, productId);
 
         /// <summary>
-        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按当天订单缺口重新生成货架，
+        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按在场订单缺口重新生成货架，
         /// 版本加 1、所属刷新点取当前值、付费刷新次数归零。离线跨多个刷新点也只生成一次。
         /// 不是玩家输入：宿主在货架已解锁且过期时提交。
         /// </summary>
@@ -337,12 +339,12 @@ namespace DGame.SharedGameplay
         ResourceChanged = 5,
         /// <summary>Value 个棋子 Piece 进入临时奖励仓；Source 是来源格，没有为 -1。</summary>
         RewardStored = 6,
-        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格），GM 生成的为 -1。Value 大于 0 时是气泡，值为气泡秒数。</summary>
+        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格），GM 生成的为 -1。Value 为 1 时带气泡。</summary>
         PieceSpawned = 7,
         /// <summary>Target 的气泡被释放，原棋子 Piece 留下。</summary>
         BubbleReleased = 8,
-        /// <summary>Target 的气泡变成替换棋子 Piece；Value 为 1 是到期，0 是戳破。</summary>
-        BubbleEnded = 9,
+        /// <summary>Target 的气泡被戳破，连同里面的棋子 Piece 消失；得到的金币事件紧随其后。</summary>
+        BubblePopped = 9,
         /// <summary>Source 的棋子 Piece 被收取。</summary>
         PieceCollected = 10,
         /// <summary>临时奖励仓的棋子 Piece 领取到 Target。</summary>
@@ -372,7 +374,9 @@ namespace DGame.SharedGameplay
         /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
         ShelfRefreshed = 23,
         /// <summary>拍下第 Source 个经营日的日程照片，Value 是选项；日奖励可领取事件紧随其后。</summary>
-        SchedulePhotoRecorded = 24
+        SchedulePhotoRecorded = 24,
+        /// <summary>领取了最后一个配置日（第 Source 个经营日）的日奖励，全部完成，经营日仍为 Value；日奖励的事件紧随其后，不发换天事件。</summary>
+        AllDaysCompleted = 25
     }
 
     /// <summary>
@@ -391,12 +395,10 @@ namespace DGame.SharedGameplay
         public RewardType ResourceType => (RewardType)Piece;
         /// <summary>资源变化：变化量，负数为花费；入临时奖励仓：件数。</summary>
         public int Amount => Value;
-        /// <summary>棋子出现：气泡秒数，0 为不是气泡。</summary>
-        public int BubbleSeconds => Value;
+        /// <summary>棋子出现：是否带气泡。</summary>
+        public bool IsBubble => Value == 1;
         /// <summary>格子状态变化：新状态。</summary>
         public CellState NewState => (CellState)Value;
-        /// <summary>气泡结束：到期为 true，戳破为 false。</summary>
-        public bool Expired => Value == 1;
         /// <summary>处置：出售得到的金币，删除为 0。</summary>
         public int SoldGold => Value;
         /// <summary>交换：到达 Source 的棋子。</summary>
@@ -411,7 +413,7 @@ namespace DGame.SharedGameplay
         public int OrderIndex => Value;
         /// <summary>日奖励可领：完成的经营日；换天：新的经营日。</summary>
         public int Day => Value;
-        /// <summary>换天：领取日奖励的经营日。</summary>
+        /// <summary>换天、全部完成：领取日奖励的经营日。</summary>
         public int FinishedDay => Source;
         /// <summary>货架刷新：新的货架版本。</summary>
         public int ShelfRevision => Value;

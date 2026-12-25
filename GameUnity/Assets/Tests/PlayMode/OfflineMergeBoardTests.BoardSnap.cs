@@ -292,7 +292,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitSettled();
 
         // 气泡目标不提示，松手被拒回源。
-        yield return PutPiece(session, SNAP_BUBBLE, p, 600);
+        yield return PutPiece(session, SNAP_BUBBLE, p, 1);
         Assert.That(session.State.States[SNAP_BUBBLE], Is.EqualTo(CellState.Bubble));
         var before = session.State;
         yield return HoverAndRelease(touch, SNAP_S, CellCenter(SNAP_BUBBLE), "气泡目标");
@@ -387,10 +387,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitSettled();
     }
 
-    /// <summary>GM 在空格 <paramref name="cell"/> 放一枚 <paramref name="piece"/>（<paramref name="bubbleSeconds"/> 大于 0 时是气泡），等落地。</summary>
-    private static IEnumerator PutPiece(IMergeBoardSession session, int cell, int piece, int bubbleSeconds = 0)
+    /// <summary>GM 在空格 <paramref name="cell"/> 放一枚 <paramref name="piece"/>（<paramref name="bubble"/> 为 1 时带气泡），等落地。</summary>
+    private static IEnumerator PutPiece(IMergeBoardSession session, int cell, int piece, int bubble = 0)
     {
-        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, bubbleSeconds), out var result) &&
+        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, bubble), out var result) &&
             result == MergeRejection.None, Is.True, $"GM 在 {cell} 放 {piece}");
         yield return WaitForIdle();
     }

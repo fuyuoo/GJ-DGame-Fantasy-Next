@@ -52,7 +52,7 @@ public sealed partial class OfflineMergeBoardTests
         DeliverOrders(session, stop == ForwardStop.LastOrder ? orders.Count - 1 : orders.Count);
         if (stop != ForwardStop.LastOrder)
             return;
-        var last = rules.Orders[orders[orders.Count - 1]];
+        var last = CurrentOrder(session, orders[orders.Count - 1]);
         MakeRoom(session, last);
         Assert.That(session.State.OrderDone[orders.Count - 1], Is.False, "腾空格时没有交掉最后一单");
         PutOrderPieces(session, last);
@@ -64,7 +64,7 @@ public sealed partial class OfflineMergeBoardTests
         var ids = session.Rules.Days[session.State.Day - 1].OrderIds;
         for (int i = 0; i < count; i++)
         {
-            var order = session.Rules.Orders[ids[i]];
+            var order = CurrentOrder(session, ids[i]);
             if (!session.State.OrderDone[i])
                 MakeRoom(session, order);
             if (session.State.OrderDone[i])
@@ -405,10 +405,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textAlbumDay1"), Is.EqualTo(G.R(TbMergeScheduleConfig.DataMap[rules.Schedules[2].Id].TitleTextId)));
         int plain = Enumerable.Range(1, StarScheduleUI.PageSize).First(day => !rules.Schedules.ContainsKey(day));
         Assert.That(Shown($"m_textAlbumDay{plain - 1}"), Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, plain)), "没有日程的日子写第几天");
-        Assert.That(rules.Days.Count, Is.GreaterThan(StarScheduleUI.PageSize), "相册不止一页");
-        yield return PressStar("m_btnStarNext");
-        Assert.That(Exists("m_imgStarLock0"), Is.True, "第二页从未到的日子开始");
-        yield return PressStar("m_btnStarPrev");
+        // 翻页在 StarAlbumComposingIsInterruptible 用多于一页的受控天数核对。
+        Assert.That(Exists("m_btnStarNext"), Is.EqualTo(rules.Days.Count > StarScheduleUI.PageSize), "天数超过一页才能翻页");
         yield return PressStar("m_btnAlbumSlot0");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "相册里第 1 天是同一张成片");
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);

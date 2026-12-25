@@ -8,11 +8,11 @@ using static CaseFixture;
 /// z = (z ^ (z >> 27)) × 0x94D049BB133111EB；输出 z ^ (z >> 31)。每条指令的流初值 = 从种子走一步的输出 ^ (序号 × 0x9E3779B97F4A7C15)，
 /// 合成后掉落的加权抽取和掉落袋抽取都从这条流按发生顺序取数。掉落袋每抽一件取下一个输出，对袋中剩余件数取模，
 /// 按掉落袋各项的配置顺序逐项扣减，落到哪项就抽哪项（不放回，抽空后补满）。SplitMix64 本身由 random-stream 用例对照公开参考向量把关。
-/// 格子写法同 <see cref="RuleCases"/>，另加「@到期时间」表示气泡、「~恢复时间」表示发射器各层次数都用完。
+/// 格子写法同 <see cref="RuleCases"/>，另加「~恢复时间」表示发射器各层次数都用完。
 /// 开局时间 1000；每条指令的序号按提交顺序从 1 递增（含被拒绝和不打印的铺垫指令）。
 /// 受控棋子表：
-/// 1→2→3（合成出 2 必掉 60 秒气泡 7，合成出 3 必掉不带气泡的 9）；5 链顶；7→8（气泡释放价 4，合成出 8 的掉落只有「不掉落」）；
-/// 13→14；资源棋子 9 金币 3、11 体力 5、12 钻石 2；
+/// 1→2→3（合成出 2 必掉带气泡的 7，合成出 3 必掉不带气泡的 9）；5 链顶；7→8（气泡释放价 4，合成出 8 的掉落只有「不掉落」）；
+/// 13→14；资源棋子 9 金币 3、11 体力 5、12 钻石 2（气泡释放价都是 0）；
 /// 发射器 20（袋 [1]，每层 3 次 × 2 层，充能 60 秒，跳过系数 7）、21（袋 [1×2, 5×1]，10 次 × 1 层）、
 /// 22（袋 [1]，2 次 × 1 层，耗尽后变成 5）、24（袋 [1]，10 次 × 1 层）；23 是普通产品（链 11 链顶）。
 /// </summary>
@@ -21,7 +21,7 @@ internal static class ProductionCases
     public static FixedCase[] Run() =>
     [
         EmitterTap(), EmitterRejections(), EmitterBag(), EmitterLayers(), EmitterDepleted(), SkipCharge(),
-        StaminaRecover(), BubbleDrop(), BubbleReleaseAndPop(), BubbleExpire(), CollectResource(), ClaimReward(),
+        StaminaRecover(), BubbleDrop(), BubbleRelease(), BubblePopGold(), CollectResource(), ClaimReward(),
         OfflineSettle(), ProductionRoundTrip(), GmGenerate()
     ];
 
@@ -53,7 +53,7 @@ internal static class ProductionCases
             script.Do(1001, MergeCommand.TapEmitter(cell));
 
         var costly = new Script(Rules(2, "20N 0E 0E 0E",
-            Settings(emitterStaminaCost: 3, initialStamina: 5, bubbleExpirePieceId: 9)));
+            Settings(emitterStaminaCost: 3, initialStamina: 5)));
         costly.Do(1001, MergeCommand.TapEmitter(0));
         costly.Do(1002, MergeCommand.TapEmitter(0));
         return script.Case("emitter-reject", costly,
@@ -130,7 +130,7 @@ internal static class ProductionCases
     /// </summary>
     private static FixedCase SkipCharge()
     {
-        var script = new Script(Rules(5, "20N" + Empties(19), Settings(initialDiamond: 10, bubbleExpirePieceId: 9,
+        var script = new Script(Rules(5, "20N" + Empties(19), Settings(initialDiamond: 10,
             skipChargePrices: [0, 3], skipChargeMinPrice: 2)), cells: [0]);
         var tap = MergeCommand.TapEmitter(0);
         var skip = MergeCommand.SkipCharge(0);
@@ -154,7 +154,7 @@ internal static class ProductionCases
         script.Do(1085, MergeCommand.SkipCharge(1));
 
         var minimum = new Script(Rules(5, "20N" + Empties(19),
-            Settings(bubbleExpirePieceId: 9, skipChargePrices: [], skipChargeMinPrice: 5)), cells: [0]);
+            Settings(skipChargePrices: [], skipChargeMinPrice: 5)), cells: [0]);
         minimum.Setup(1000, tap, 6);
         minimum.Do(1059, skip);
         return script.Case("skip-charge", minimum,
@@ -180,7 +180,7 @@ internal static class ProductionCases
     private static FixedCase StaminaRecover()
     {
         var script = new Script(Rules(5, "24N 11N" + Empties(18),
-            Settings(staminaMax: 10, initialStamina: 10, bubbleExpirePieceId: 9)), cells: [], anchor: true);
+            Settings(staminaMax: 10, initialStamina: 10)), cells: [], anchor: true);
         var tap = MergeCommand.TapEmitter(0);
         script.Do(1000, tap);
         script.Project(1119);
@@ -212,8 +212,8 @@ internal static class ProductionCases
     }
 
     /// <summary>
-    /// 合成后按结果棋子的掉落配置掉在离目标格最近的空格：配了秒数的带气泡，秒数为 0 的是普通棋子。
-    /// 气泡可以移动和换位（计时跟着走），不能作为目标；到期后在下一条指令前变成替换棋子 9。
+    /// 合成后按结果棋子的掉落配置掉在离目标格最近的空格：是否气泡为真的带气泡，为假的是普通棋子。
+    /// 气泡可以移动和换位，不能作为目标；没有时限，一年后的指令仍看到两个气泡。
     /// </summary>
     private static FixedCase BubbleDrop()
     {
@@ -225,75 +225,88 @@ internal static class ProductionCases
         script.Do(1004, MergeCommand.Drag(4, 2));
         script.Do(1005, MergeCommand.Drag(1, 3));
         script.Do(1006, MergeCommand.Drag(4, 1));
-        script.Do(1061, MergeCommand.Drag(4, 5));
+        script.Do(1006 + YearSeconds, MergeCommand.Drag(4, 5));
         return script.Case("bubble-drop",
             "open [1N 1N 1N 1N 0E 0E 5N 5N] 100/100/100 depot[] t1000",
-            "None [7B@1061 2N 1N 1N 0E 0E 5N 5N] 100/100/100 depot[] t1001 Merge 0>1 =2; Spawn 7 1>0 bubble 60s",
-            "None [7B@1061 2N 7B@1062 2N 0E 0E 5N 5N] 100/100/100 depot[] t1002 Merge 2>3 =2; Spawn 7 3>2 bubble 60s",
-            "None [0E 2N 7B@1062 2N 7B@1061 0E 5N 5N] 100/100/100 depot[] t1003 Move 0>4 7",
-            "TargetLocked [0E 2N 7B@1062 2N 7B@1061 0E 5N 5N] 100/100/100 depot[] t1003",
-            "None [0E 9N 7B@1062 3N 7B@1061 0E 5N 5N] 100/100/100 depot[] t1005 Merge 1>3 =3; Spawn 9 3>1",
-            "None [0E 7B@1061 7B@1062 3N 9N 0E 5N 5N] 100/100/100 depot[] t1006 Swap 4<>1 7/9",
-            "None [0E 9N 7B@1062 3N 0E 9N 5N 5N] 100/100/100 depot[] t1061 BubbleEnd 1=9 expired; Move 4>5 9");
+            "None [7B 2N 1N 1N 0E 0E 5N 5N] 100/100/100 depot[] t1001 Merge 0>1 =2; Spawn 7 1>0 bubble",
+            "None [7B 2N 7B 2N 0E 0E 5N 5N] 100/100/100 depot[] t1002 Merge 2>3 =2; Spawn 7 3>2 bubble",
+            "None [0E 2N 7B 2N 7B 0E 5N 5N] 100/100/100 depot[] t1003 Move 0>4 7",
+            "TargetLocked [0E 2N 7B 2N 7B 0E 5N 5N] 100/100/100 depot[] t1003",
+            "None [0E 9N 7B 3N 7B 0E 5N 5N] 100/100/100 depot[] t1005 Merge 1>3 =3; Spawn 9 3>1",
+            "None [0E 7B 7B 3N 9N 0E 5N 5N] 100/100/100 depot[] t1006 Swap 4<>1 7/9",
+            "None [0E 7B 7B 3N 0E 9N 5N 5N] 100/100/100 depot[] t31537006 Move 4>5 9");
     }
 
     /// <summary>
-    /// 释放气泡保留原棋子并转普通格：价格先取序列 [0]，用完后取棋子的气泡释放价 4；钻石不足拒绝。
-    /// 戳破免费，变成替换棋子 9。不是气泡的格子两种操作都拒绝。释放出的 7 可以照常合成，结果 8 的掉落配置只有「不掉落」。
+    /// 释放气泡保留原棋子并转普通格，每次都扣棋子的气泡释放价：7 扣 4，标价为 0 的 11 扣 1；第一次也不免费。
+    /// 钻石不够 4、不够 1 都拒绝，不是气泡、越界也拒绝。释放出的 7 可以照常合成，结果 8 的掉落配置只有「不掉落」。
     /// </summary>
-    private static FixedCase BubbleReleaseAndPop()
+    private static FixedCase BubbleRelease()
     {
-        var script = new Script(Rules(4, "1N 1N 1N 1N 1N 1N 0E 0E", Settings(initialDiamond: 5, bubbleExpirePieceId: 9)));
-        script.Open();
-        script.Do(1001, MergeCommand.Drag(0, 1));
-        script.Do(1002, MergeCommand.Drag(2, 3));
-        script.Do(1003, MergeCommand.Drag(4, 5));
+        var script = new Script(Rules(4, "1N 1N 1N 1N 1N 1N 0E 0E", Settings(initialDiamond: 9)));
+        script.Setup(1001, MergeCommand.Drag(0, 1), 1);
+        script.Setup(1002, MergeCommand.Drag(2, 3), 1);
+        script.Setup(1003, MergeCommand.Drag(4, 5), 1);
+        script.Do(1003, MergeCommand.GmPutPiece(6, 11, 1), gm: true);
+        script.Do(1003, MergeCommand.GmPutPiece(7, 11, 1), gm: true);
         script.Do(1004, MergeCommand.ReleaseBubble(1));
         script.Do(1004, MergeCommand.ReleaseBubble(9));
-        script.Do(1004, MergeCommand.PopBubble(1));
         script.Do(1004, MergeCommand.ReleaseBubble(0));
         script.Do(1005, MergeCommand.ReleaseBubble(2));
         script.Do(1006, MergeCommand.ReleaseBubble(4));
-        script.Do(1007, MergeCommand.PopBubble(4));
-        script.Do(1008, MergeCommand.Drag(0, 2));
+        script.Do(1007, MergeCommand.ReleaseBubble(6));
+        script.Do(1008, MergeCommand.ReleaseBubble(7));
+        script.Do(1009, MergeCommand.Drag(0, 2));
         return script.Case("bubble-release-pop",
-            "open [1N 1N 1N 1N 1N 1N 0E 0E] 100/100/5 depot[] t1000",
-            "None [7B@1061 2N 1N 1N 1N 1N 0E 0E] 100/100/5 depot[] t1001 Merge 0>1 =2; Spawn 7 1>0 bubble 60s",
-            "None [7B@1061 2N 7B@1062 2N 1N 1N 0E 0E] 100/100/5 depot[] t1002 Merge 2>3 =2; Spawn 7 3>2 bubble 60s",
-            "None [7B@1061 2N 7B@1062 2N 7B@1063 2N 0E 0E] 100/100/5 depot[] t1003 Merge 4>5 =2; Spawn 7 5>4 bubble 60s",
-            "NotBubble [7B@1061 2N 7B@1062 2N 7B@1063 2N 0E 0E] 100/100/5 depot[] t1003",
-            "CellOutOfBounds [7B@1061 2N 7B@1062 2N 7B@1063 2N 0E 0E] 100/100/5 depot[] t1003",
-            "NotBubble [7B@1061 2N 7B@1062 2N 7B@1063 2N 0E 0E] 100/100/5 depot[] t1003",
-            "None [7N 2N 7B@1062 2N 7B@1063 2N 0E 0E] 100/100/5 depot[] t1004 Release 0=7",
-            "None [7N 2N 7N 2N 7B@1063 2N 0E 0E] 100/100/1 depot[] t1005 Res Diamond-4 from 2; Release 2=7",
-            "NotEnoughDiamond [7N 2N 7N 2N 7B@1063 2N 0E 0E] 100/100/1 depot[] t1005",
-            "None [7N 2N 7N 2N 9N 2N 0E 0E] 100/100/1 depot[] t1007 BubbleEnd 4=9 popped",
-            "None [0E 2N 8N 2N 9N 2N 0E 0E] 100/100/1 depot[] t1008 Merge 0>2 =8");
+            "None [7B 2N 7B 2N 7B 2N 11B 0E] 100/100/9 depot[] t1003 Spawn 11 -1>6 bubble",
+            "None [7B 2N 7B 2N 7B 2N 11B 11B] 100/100/9 depot[] t1003 Spawn 11 -1>7 bubble",
+            "NotBubble [7B 2N 7B 2N 7B 2N 11B 11B] 100/100/9 depot[] t1003",
+            "CellOutOfBounds [7B 2N 7B 2N 7B 2N 11B 11B] 100/100/9 depot[] t1003",
+            "None [7N 2N 7B 2N 7B 2N 11B 11B] 100/100/5 depot[] t1004 Res Diamond-4 from 0; Release 0=7",
+            "None [7N 2N 7N 2N 7B 2N 11B 11B] 100/100/1 depot[] t1005 Res Diamond-4 from 2; Release 2=7",
+            "NotEnoughDiamond [7N 2N 7N 2N 7B 2N 11B 11B] 100/100/1 depot[] t1005",
+            "None [7N 2N 7N 2N 7B 2N 11N 11B] 100/100/0 depot[] t1007 Res Diamond-1 from 6; Release 6=11",
+            "NotEnoughDiamond [7N 2N 7N 2N 7B 2N 11N 11B] 100/100/0 depot[] t1007",
+            "None [0E 2N 8N 2N 7B 2N 11N 11B] 100/100/0 depot[] t1009 Merge 0>2 =8");
     }
 
     /// <summary>
-    /// 气泡到期按时间投影可见但不改状态；被拒绝的指令不保留时间结算；
-    /// 离线很久后先结算到期，所以戳破被拒（已不是气泡），收取的是替换出的金币棋子。
+    /// 戳破气泡免费，清空格子并得到配置的金币（1、7 各一局，0 时没有金币事件）。普通格、空格、越界和已经戳破的格子拒绝。
+    /// 气泡没有时限：一年后按时间投影和提交指令时都还在，照常戳破。
     /// </summary>
-    private static FixedCase BubbleExpire()
+    private static FixedCase BubblePopGold()
     {
-        var script = new Script(Rules(4, "1N 1N 0E 0E"));
-        script.Do(1001, MergeCommand.Drag(0, 1));
-        script.Project(1060);
-        script.Project(1061);
-        script.Show();
-        script.Do(2000, MergeCommand.Drag(2, 3));
-        script.Do(90000, MergeCommand.PopBubble(0));
-        script.Do(90000, MergeCommand.CollectResource(0));
-        return script.Case("bubble-expire",
-            "None [7B@1061 2N 0E 0E] 100/100/100 depot[] t1001 Merge 0>1 =2; Spawn 7 1>0 bubble 60s",
-            "project 1060 [7B@1061 2N 0E 0E] 100/100/100",
-            "project 1061 [9N 2N 0E 0E] 100/100/100",
-            "state [7B@1061 2N 0E 0E] 100/100/100 depot[] t1001",
-            "EmptySource [7B@1061 2N 0E 0E] 100/100/100 depot[] t1001",
-            "NotBubble [7B@1061 2N 0E 0E] 100/100/100 depot[] t1001",
-            "None [0E 2N 0E 0E] 100/103/100 depot[] t90000 BubbleEnd 0=9 expired; Collect 9 from 0; Res Gold+3 from 0");
+        Script Opened(int gold)
+        {
+            var script = new Script(Rules(4, "1N 1N 0E 0E", Settings(bubblePopGold: gold)));
+            script.Do(1001, MergeCommand.Drag(0, 1));
+            return script;
+        }
+        var one = Opened(1);
+        foreach (int cell in new[] { 1, 2, 4 })
+            one.Do(1002, MergeCommand.PopBubble(cell));
+        one.Project(1001 + YearSeconds);
+        one.Do(1001 + YearSeconds, MergeCommand.PopBubble(0));
+        one.Do(1001 + YearSeconds, MergeCommand.PopBubble(0));
+        var seven = Opened(7);
+        seven.Do(1002, MergeCommand.PopBubble(0));
+        var none = Opened(0);
+        none.Do(1002, MergeCommand.PopBubble(0));
+        return one.Case("bubble-pop-gold", [seven, none],
+            "None [7B 2N 0E 0E] 100/100/100 depot[] t1001 Merge 0>1 =2; Spawn 7 1>0 bubble",
+            "NotBubble [7B 2N 0E 0E] 100/100/100 depot[] t1001",
+            "NotBubble [7B 2N 0E 0E] 100/100/100 depot[] t1001",
+            "CellOutOfBounds [7B 2N 0E 0E] 100/100/100 depot[] t1001",
+            "project 31537001 [7B 2N 0E 0E] 100/100/100",
+            "None [0E 2N 0E 0E] 100/101/100 depot[] t31537001 Pop 0=7; Res Gold+1 from 0",
+            "NotBubble [0E 2N 0E 0E] 100/101/100 depot[] t31537001",
+            "None [7B 2N 0E 0E] 100/100/100 depot[] t1001 Merge 0>1 =2; Spawn 7 1>0 bubble",
+            "None [0E 2N 0E 0E] 100/107/100 depot[] t1002 Pop 0=7; Res Gold+7 from 0",
+            "None [7B 2N 0E 0E] 100/100/100 depot[] t1001 Merge 0>1 =2; Spawn 7 1>0 bubble",
+            "None [0E 2N 0E 0E] 100/100/100 depot[] t1002 Pop 0=7");
     }
+
+    private const long YearSeconds = 365 * 86400;
 
     /// <summary>资源棋子按收取值入账后移除，体力可以超过上限 100；普通棋子、半遮罩里的资源棋子、空格、越界拒绝。</summary>
     private static FixedCase CollectResource()
@@ -340,7 +353,7 @@ internal static class ProductionCases
     }
 
     /// <summary>
-    /// 离线跨度结算：体力（上限 10）、发射器充能、气泡到期一次结算到位；
+    /// 离线跨度结算：体力（上限 10）、发射器充能一次结算到位，气泡不受影响；
     /// 中间多结算几次（1100、3000）和直接结算到 6000 得到逐字节相同的状态。
     /// </summary>
     private static FixedCase OfflineSettle()
@@ -356,19 +369,19 @@ internal static class ProductionCases
         script.Note($"split settle equals direct {split.SaveState().SequenceEqual(script.Game.SaveState())}");
         return script.Case("offline-settle",
             "open [20N 1N 1N 0E 0E 0E 0E 0E 0E 0E 0E 0E] 10/100/100 depot[] t1000 a1000",
-            "None [20N 7B@1060 2N 0E 0E 0E 0E 0E 0E 0E 0E 0E] 10/100/100 depot[] t1000 a1000 Merge 1>2 =2; Spawn 7 2>1 bubble 60s",
-            "state [20N~1060 7B@1060 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 depot[] t1000 a1000",
-            "project 1059 [20N~1060 7B@1060 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 a1000",
-            "project 1060 [20N 9N 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 a1000",
-            "None [20N 9N 2N 0E 1N 1N 1N 1N 1N 1N 0E 0E] 10/100/100 depot[] t6000 a6000 BubbleEnd 1=9 expired; Move 3>7 1",
+            "None [20N 7B 2N 0E 0E 0E 0E 0E 0E 0E 0E 0E] 10/100/100 depot[] t1000 a1000 Merge 1>2 =2; Spawn 7 2>1 bubble",
+            "state [20N~1060 7B 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 depot[] t1000 a1000",
+            "project 1059 [20N~1060 7B 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 a1000",
+            "project 1060 [20N 7B 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 a1000",
+            "None [20N 7B 2N 0E 1N 1N 1N 1N 1N 1N 0E 0E] 10/100/100 depot[] t6000 a6000 Move 3>7 1",
             "split settle equals direct True");
     }
 
-    /// <summary>合成出一个气泡，再把发射器两层都用完：体力 4，发射器 1060 恢复第 1 层，气泡 1060 到期。</summary>
+    /// <summary>合成出一个气泡，再把发射器两层都用完：体力 4，发射器 1060 恢复第 1 层。</summary>
     private static Script OfflineScript()
     {
         var script = new Script(Rules(4, "20N 1N 1N 0E" + Empties(8),
-            Settings(staminaMax: 10, initialStamina: 10, bubbleExpirePieceId: 9)), anchor: true);
+            Settings(staminaMax: 10, initialStamina: 10)), anchor: true);
         script.Open();
         script.Do(1000, MergeCommand.Drag(1, 2));
         script.Setup(1000, MergeCommand.TapEmitter(0), 6);
@@ -376,7 +389,7 @@ internal static class ProductionCases
         return script;
     }
 
-    /// <summary>发射器状态和气泡计时随存档原样恢复，恢复后继续执行结果相同；次数越界、普通格带气泡计时、截断和多余字节都被拒绝。</summary>
+    /// <summary>发射器状态和气泡随存档原样恢复，恢复后继续执行结果相同；次数越界、截断和多余字节都被拒绝。</summary>
     private static FixedCase ProductionRoundTrip()
     {
         var script = OfflineScript();
@@ -388,29 +401,28 @@ internal static class ProductionCases
         script.Game.Submit(MergeCommand.TapEmitter(0), 8, 1060);
         script.Note($"continues the same {restored.SaveState().SequenceEqual(script.Game.SaveState())}");
 
-        // 存档布局：44 字节头；每格 = 棋子 4 + 状态 1 + 气泡到期 8 + 有无发射器状态 1；
-        // 第 0 格的发射器状态 = 层数 4 + 每层（次数 4 + 恢复时间 8）+ 掉落袋项数 4，所以第 1 格从 44 + 46 = 90 开始。
+        // 存档布局：44 字节头；每格 = 棋子 4 + 状态 1 + 有无发射器状态 1；第 0 格的发射器状态先是层数 4，
+        // 所以第一层的剩余次数从 44 + 6 + 4 = 54 开始。
         string Restore(Action<List<byte>> corrupt)
         {
             var bytes = saved.ToList();
             corrupt(bytes);
             return Restored(rules, bytes.ToArray());
         }
-        script.Note("emitter uses out of range " + Restore(bytes => bytes[62] = 9));
-        script.Note("bubble timer on normal cell " + Restore(bytes => bytes[94] = (byte)CellState.Normal));
+        script.Note("emitter uses out of range " + Restore(bytes => bytes[54] = 9));
         script.Note("truncated " + Restore(bytes => bytes.RemoveAt(bytes.Count - 1)));
         script.Note("trailing byte " + Restore(bytes => bytes.Add(0)));
         return script.Case("production-roundtrip",
             "open [20N 1N 1N 0E 0E 0E 0E 0E 0E 0E 0E 0E] 10/100/100 depot[] t1000 a1000",
-            "None [20N 7B@1060 2N 0E 0E 0E 0E 0E 0E 0E 0E 0E] 10/100/100 depot[] t1000 a1000 Merge 1>2 =2; Spawn 7 2>1 bubble 60s",
-            "state [20N~1060 7B@1060 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 depot[] t1000 a1000",
+            "None [20N 7B 2N 0E 0E 0E 0E 0E 0E 0E 0E 0E] 10/100/100 depot[] t1000 a1000 Merge 1>2 =2; Spawn 7 2>1 bubble",
+            "state [20N~1060 7B 2N 1N 1N 1N 1N 0E 1N 1N 0E 0E] 4/100/100 depot[] t1000 a1000",
             "same digest True", "continues the same True", "emitter uses out of range rejected",
-            "bubble timer on normal cell rejected", "truncated rejected", "trailing byte rejected");
+            "truncated rejected", "trailing byte rejected");
     }
 
     /// <summary>
     /// GM 生成：宿主不接受时拒绝；接受时在空格生成棋子或气泡、往临时奖励仓放棋子，
-    /// 生成的气泡和棋子与自然产生的一样可以释放、收取、领取、到期。参数不对（格子有棋子、棋子表里没有、秒数为负、越界）拒绝。
+    /// 生成的气泡和棋子与自然产生的一样可以释放、收取、领取。参数不对（格子有棋子、棋子表里没有、是否气泡为 -1 或 2、越界）拒绝。
     /// 不指定格子时落在行优先第一个空格，没有空格拒绝。
     /// </summary>
     private static FixedCase GmGenerate()
@@ -420,48 +432,46 @@ internal static class ProductionCases
         script.Do(1001, MergeCommand.GmPutPiece(1, 11, 0));
         script.Do(1001, MergeCommand.GmStoreReward(1));
         script.Do(1001, MergeCommand.GmPutPiece(1, 11, 0), gm: true);
-        script.Do(1002, MergeCommand.GmPutPiece(2, 11, 60), gm: true);
+        script.Do(1002, MergeCommand.GmPutPiece(2, 11, 1), gm: true);
         script.Do(1003, MergeCommand.GmStoreReward(1), gm: true);
         foreach (var command in new[]
                  {
                      MergeCommand.GmPutPiece(1, 11, 0), MergeCommand.GmPutPiece(3, 99, 0), MergeCommand.GmPutPiece(3, 11, -1),
-                     MergeCommand.GmPutPiece(4, 11, 0), MergeCommand.GmPutPiece(-2, 11, 0), MergeCommand.GmStoreReward(99)
+                     MergeCommand.GmPutPiece(3, 11, 2), MergeCommand.GmPutPiece(4, 11, 0), MergeCommand.GmPutPiece(-2, 11, 0), MergeCommand.GmStoreReward(99)
                  })
             script.Do(1003, command, gm: true);
         script.Do(1004, MergeCommand.ReleaseBubble(2));
         script.Do(1005, MergeCommand.CollectResource(2));
         script.Do(1006, MergeCommand.ClaimReward(1));
-        script.Do(1006, MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 5, 10), gm: true);
+        script.Do(1006, MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 5, 1), gm: true);
         script.Do(1006, MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 5, 0), gm: true);
-        script.Project(1016);
         return script.Case("gm-generate",
             "open [5N 0E 0E 0E] 100/100/100 depot[] t1000",
             "GmNotAllowed [5N 0E 0E 0E] 100/100/100 depot[] t1000",
             "GmNotAllowed [5N 0E 0E 0E] 100/100/100 depot[] t1000",
             "None [5N 11N 0E 0E] 100/100/100 depot[] t1001 Spawn 11 -1>1",
-            "None [5N 11N 11B@1062 0E] 100/100/100 depot[] t1002 Spawn 11 -1>2 bubble 60s",
-            "None [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003 Depot 1 x1 from -1",
-            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
-            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
-            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
-            "CellOutOfBounds [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
-            "CellOutOfBounds [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
-            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
-            "None [5N 11N 11N 0E] 100/100/100 depot[1] t1004 Release 2=11",
-            "None [5N 11N 0E 0E] 105/100/100 depot[1] t1005 Collect 11 from 2; Res Stamina+5 from 2",
-            "None [5N 11N 1N 0E] 105/100/100 depot[] t1006 Claim 1>2",
-            "None [5N 11N 1N 5B@1016] 105/100/100 depot[] t1006 Spawn 5 -1>3 bubble 10s",
-            "BoardFull [5N 11N 1N 5B@1016] 105/100/100 depot[] t1006",
-            "project 1016 [5N 11N 1N 9N] 105/100/100");
+            "None [5N 11N 11B 0E] 100/100/100 depot[] t1002 Spawn 11 -1>2 bubble",
+            "None [5N 11N 11B 0E] 100/100/100 depot[1] t1003 Depot 1 x1 from -1",
+            "GmInvalid [5N 11N 11B 0E] 100/100/100 depot[1] t1003",
+            "GmInvalid [5N 11N 11B 0E] 100/100/100 depot[1] t1003",
+            "GmInvalid [5N 11N 11B 0E] 100/100/100 depot[1] t1003",
+            "GmInvalid [5N 11N 11B 0E] 100/100/100 depot[1] t1003",
+            "CellOutOfBounds [5N 11N 11B 0E] 100/100/100 depot[1] t1003",
+            "CellOutOfBounds [5N 11N 11B 0E] 100/100/100 depot[1] t1003",
+            "GmInvalid [5N 11N 11B 0E] 100/100/100 depot[1] t1003",
+            "None [5N 11N 11N 0E] 100/100/99 depot[1] t1004 Res Diamond-1 from 2; Release 2=11",
+            "None [5N 11N 0E 0E] 105/100/99 depot[1] t1005 Collect 11 from 2; Res Stamina+5 from 2",
+            "None [5N 11N 1N 0E] 105/100/99 depot[] t1006 Claim 1>2",
+            "None [5N 11N 1N 5B] 105/100/99 depot[] t1006 Spawn 5 -1>3 bubble",
+            "BoardFull [5N 11N 1N 5B] 105/100/99 depot[] t1006");
     }
 
-    /// <summary>状态行：棋盘（可只列指定格，带气泡到期和发射器恢复时间）、资源、临时奖励仓和时间，可加体力计时起点。</summary>
+    /// <summary>状态行：棋盘（可只列指定格，带发射器恢复时间）、资源、临时奖励仓和时间，可加体力计时起点。</summary>
     private sealed class Script(MergeRules rules, int[]? cells = null, bool anchor = false) : CaseScript(rules)
     {
         protected override string State(IMergeQuery state, bool full)
         {
             string Token(int cell) => $"{state.Cells[cell]}{StateLetters[(int)state.States[cell]]}" +
-                (state.BubbleEndTime(cell) == 0 ? "" : $"@{state.BubbleEndTime(cell)}") +
                 (state.ChargeEndTime(cell) == 0 ? "" : $"~{state.ChargeEndTime(cell)}");
             string board = cells == null
                 ? $"[{string.Join(" ", Enumerable.Range(0, state.Cells.Count).Select(Token))}] "
@@ -474,7 +484,6 @@ internal static class ProductionCases
 
     private static string Empties(int count) => string.Concat(Enumerable.Repeat(" 0E", count));
 
-    /// <param name="settings">默认 <see cref="CaseFixture.Settings"/> 加气泡过期变资源棋子 9。</param>
     private static MergeRules Rules(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null)
     {
@@ -497,12 +506,12 @@ internal static class ProductionCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "production-case", "v1", 7)],
-            Settings = settings ?? Settings(bubbleExpirePieceId: 9),
+            Settings = settings ?? Settings(),
             Pieces =
             [
-                Product(1, 1, 1, 2), Product(2, 1, 2, 3, 0, new PieceDrop(7, 1, 60)),
-                Product(3, 1, 3, 0, 0, new PieceDrop(9, 1, 0)), Product(5, 2, 1, 0),
-                Product(7, 3, 1, 8, 4), Product(8, 3, 2, 0, 0, new PieceDrop(0, 5, 0)),
+                Product(1, 1, 1, 2), Product(2, 1, 2, 3, 0, new PieceDrop(7, 1, true)),
+                Product(3, 1, 3, 0, 0, new PieceDrop(9, 1, false)), Product(5, 2, 1, 0),
+                Product(7, 3, 1, 8, 4), Product(8, 3, 2, 0, 0, new PieceDrop(0, 5, false)),
                 Product(13, 7, 1, 14), Product(14, 7, 2, 0),
                 Resource(9, 4, RewardType.Gold, 3), Resource(11, 5, RewardType.Stamina, 5),
                 Resource(12, 6, RewardType.Diamond, 2),

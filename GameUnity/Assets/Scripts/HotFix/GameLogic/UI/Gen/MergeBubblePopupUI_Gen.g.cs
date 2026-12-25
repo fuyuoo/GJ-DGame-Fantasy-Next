@@ -19,6 +19,8 @@ namespace GameLogic
 		private RectTransform m_rectBubblePage;
 		private Button m_btnCloseBubble;
 		private Image m_imgBubbleTarget;
+		private Image m_imgBubbleGold;
+		private Text m_textBubbleGold;
 		private Toggle m_toggleBubbleSkip;
 		private GameObject m_goBubbleCheck;
 		private Button m_btnCancelBubble;
@@ -31,10 +33,12 @@ namespace GameLogic
 			m_rectBubblePage = m_bindComponent.GetComponent<RectTransform>(1);
 			m_btnCloseBubble = m_bindComponent.GetComponent<Button>(2);
 			m_imgBubbleTarget = m_bindComponent.GetComponent<Image>(3);
-			m_toggleBubbleSkip = m_bindComponent.GetComponent<Toggle>(4);
-			m_goBubbleCheck = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_btnCancelBubble = m_bindComponent.GetComponent<Button>(6);
-			m_btnConfirmBubble = m_bindComponent.GetComponent<Button>(7);
+			m_imgBubbleGold = m_bindComponent.GetComponent<Image>(4);
+			m_textBubbleGold = m_bindComponent.GetComponent<Text>(5);
+			m_toggleBubbleSkip = m_bindComponent.GetComponent<Toggle>(6);
+			m_goBubbleCheck = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_btnCancelBubble = m_bindComponent.GetComponent<Button>(8);
+			m_btnConfirmBubble = m_bindComponent.GetComponent<Button>(9);
 			m_btnCloseBubble.onClick.AddListener(OnClickCloseBubbleBtn);
 			m_toggleBubbleSkip.onValueChanged.AddListener(OnToggleBubbleSkipChange);
 			m_btnCancelBubble.onClick.AddListener(OnClickCancelBubbleBtn);
