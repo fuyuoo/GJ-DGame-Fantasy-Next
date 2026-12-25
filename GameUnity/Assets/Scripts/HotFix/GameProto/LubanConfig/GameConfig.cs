@@ -41,6 +41,7 @@ public sealed partial class GameConfig : Luban.BeanBase
         PartyUnlockDay = _buf.ReadInt();
         PartyTriggerLevel = _buf.ReadInt();
         PartyTargetLevel = _buf.ReadInt();
+        AlbumCapacity = _buf.ReadInt();
     }
 
     public static GameConfig DeserializeGameConfig(ByteBuf _buf)
@@ -128,6 +129,10 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// 升级派对目标等级：没留给在场订单、低于它的普通产品原位升到这一级，链不够高时到链顶
     /// </summary>
     public int PartyTargetLevel;
+    /// <summary>
+    /// 相册照片格数
+    /// </summary>
+    public int AlbumCapacity;
 
     public const int __ID__ = -2136581644;
     public override int GetTypeId() => __ID__;
@@ -160,6 +165,7 @@ public sealed partial class GameConfig : Luban.BeanBase
         other.PartyUnlockDay = PartyUnlockDay;
         other.PartyTriggerLevel = PartyTriggerLevel;
         other.PartyTargetLevel = PartyTargetLevel;
+        other.AlbumCapacity = AlbumCapacity;
     }
 
 
@@ -207,6 +213,7 @@ public sealed partial class GameConfig : Luban.BeanBase
         + "PartyUnlockDay:" + PartyUnlockDay + ","
         + "PartyTriggerLevel:" + PartyTriggerLevel + ","
         + "PartyTargetLevel:" + PartyTargetLevel + ","
+        + "AlbumCapacity:" + AlbumCapacity + ","
         + "}";
     }
 }

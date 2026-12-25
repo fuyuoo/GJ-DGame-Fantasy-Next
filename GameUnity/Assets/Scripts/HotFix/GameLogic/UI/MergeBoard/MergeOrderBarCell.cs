@@ -63,6 +63,9 @@ namespace GameLogic
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
 
+        /// <summary>这次可交付已经播过光效。</summary>
+        public bool Lit => m_lit;
+
         /// <summary>订单卡的交付按钮（绿勾），不可交付时停用。</summary>
         public RectTransform DeliverButton => (RectTransform)m_btnDeliver.transform;
 
@@ -160,9 +163,9 @@ namespace GameLogic
 
         /// <summary>
         /// 途中亮起的卡在整段结束后滑到前面：角色先回待机，<paramref name="delay"/> 秒后到位，抖一下、再笑一次；
-        /// 亮起时没露出来、没播过光效的这时补播。
+        /// 亮起时没露出来、没播过光效的这时补播，并调用 <paramref name="lit"/>。
         /// </summary>
-        public void PlayCameForward(float delay)
+        public void PlayCameForward(float delay, Action lit)
         {
             DOTween.Kill(m_rectCard);
             Shake(delay);
@@ -170,7 +173,10 @@ namespace GameLogic
             DOVirtual.DelayedCall(delay, () =>
             {
                 if (!m_lit)
+                {
                     PlayReadyLight();
+                    lit?.Invoke();
+                }
                 PlayRoleFeedback();
             }, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
         }

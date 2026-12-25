@@ -38,6 +38,8 @@ namespace GameLogic
         // 来源音效（spec #216）：今日进度显示值加一、进入可领取。
         private const int SOUND_PROGRESS = 1100057;
         private const int SOUND_CLAIMABLE = 1100058;
+        // 策划先行版 orderReady（#625）：有订单凑齐、亮起绿勾。
+        private const int SOUND_ORDER_READY = 1100398;
 
         private sealed class Card
         {
@@ -467,6 +469,8 @@ namespace GameLogic
             var smiles = new List<Card>();
             // 整段表现途中亮起、现在才排到前面的卡。
             var forward = new List<Card>();
+            // 提示音跟着光效走，几张一起亮只响一声。
+            bool chimes = false;
             foreach (var order in data.Orders)
             {
                 shown.Add(order.OrderId);
@@ -492,15 +496,23 @@ namespace GameLogic
                 // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。整段表现途中亮起的不抖，
                 // 没露出来的连光效也不播；它们等整段结束、滑到前面再抖一下、笑一次，没播过光效的补上（策划版 prepareOrders）。
                 if (became && !order.Focused)
+                {
                     card.Widget.PlayBecameDeliverable();
+                    chimes = true;
+                }
                 else if (became && InView(card, m_content.anchoredPosition.x))
+                {
                     card.Widget.PlayReadyLight();
+                    chimes = true;
+                }
                 else if (fresh && order.ComesForward)
                     forward.Add(card);
                 if (became || (fresh && order.DeliveryAccepted))
                     smiles.Add(card);
                 x += CARD_WIDTH + GAP;
             }
+            if (chimes)
+                MergeSounds.PlayUI(SOUND_ORDER_READY);
 
             var gone = new List<int>();
             foreach (var pair in m_cards)
@@ -530,10 +542,15 @@ namespace GameLogic
                 if (InView(card, contentTarget))
                     card.Widget.PlayRoleFeedback();
             }
+            // 到位才补播光效的卡，只让第一张带声。
+            bool late = false;
             foreach (var card in forward)
             {
-                if (InView(card, contentTarget))
-                    card.Widget.PlayCameForward(SHIFT_SECONDS);
+                if (!InView(card, contentTarget))
+                    continue;
+                bool chime = !late && !card.Widget.Lit;
+                late |= chime;
+                card.Widget.PlayCameForward(SHIFT_SECONDS, chime ? () => MergeSounds.PlayUI(SOUND_ORDER_READY) : null);
             }
         }
 

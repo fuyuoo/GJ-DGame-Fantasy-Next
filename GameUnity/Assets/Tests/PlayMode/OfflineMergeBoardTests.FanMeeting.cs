@@ -142,10 +142,13 @@ public sealed partial class OfflineMergeBoardTests
     private static void AssertInkOnCard(ScheduleRun run)
     {
         var plate = GameModule.ResourceModule.LoadAsset<Sprite>(run.Row.Photo);
-        var blank = StarPhotoComposer.ReadPlate(plate, 1254, 1254);
-        var signed = ((Texture2D)Find("m_rimgSelfie").GetComponent<RawImage>().texture).GetPixels32();
-        var clean = blank.GetPixels32();
+        var target = RenderTexture.GetTemporary(1254, 1254, 0, RenderTextureFormat.ARGB32);
+        Graphics.Blit(plate.texture, target);
+        Texture2D blank = ReadTarget(target), photo = ReadTarget(PaintedImage(Find("m_rimgSelfie")));
+        Color32[] clean = blank.GetPixels32(), signed = photo.GetPixels32();
         Object.Destroy(blank);
+        Object.Destroy(photo);
+        RenderTexture.ReleaseTemporary(target);
         GameModule.ResourceModule.UnloadAsset(plate);
         var card = run.Row.InkPrintAreas.Single();
         int inked = 0, blended = 0, outside = 0;
@@ -225,6 +228,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>在签名板上按设计坐标写一笔。</summary>
     internal static IEnumerator DrawStroke(params Vector2[] mark)
     {
+        yield return WaitForStarTap("m_rectSigning");
         var pointer = ScreenPointer.Press(InkScreenPoint(mark[0].x, mark[0].y), Find("m_rectSigning"), 21);
         for (int i = 1; i < mark.Length; i++)
         {

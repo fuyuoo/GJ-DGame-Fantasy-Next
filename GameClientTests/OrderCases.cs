@@ -21,6 +21,7 @@ internal static class OrderCases
         (nameof(OrderViewDataFollowsTheSessionRules), OrderViewDataFollowsTheSessionRules),
         (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState),
         (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
+        (nameof(OrdersReadyTogetherAreMarkedOnce), OrdersReadyTogetherAreMarkedOnce),
         (nameof(DeliverableCardsAreNotReplayedOnOpenOrRestore), DeliverableCardsAreNotReplayedOnOpenOrRestore),
         (nameof(DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery), DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery),
         (nameof(OrderDeliveryIsAcceptedOncePerValidDelivery), OrderDeliveryIsAcceptedOncePerValidDelivery),
@@ -583,6 +584,33 @@ internal static class OrderCases
         view.CompleteAll();
         Check.Equal(0, data.Orders.Count, "完成落地后订单卡离开");
         Check.Sequence([], view.BecameDeliverable, "交付后不标");
+    }
+
+    /// <summary>
+    /// 501 开局已凑齐；502、503 都要 12，放一件 12 时一起凑齐，各标一次。打开页面、之后的重算、跳到终态和快照恢复都不标。
+    /// 整段表现推迟反馈的见 <see cref="StageCases"/>；提示音跟着光效走，在 PlayMode 核对。
+    /// </summary>
+    private static void OrdersReadyTogetherAreMarkedOnce()
+    {
+        const int ready = 501, first = 502, second = 503;
+        var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
+            orders: [new(ready, [new(Plain, 1)], []), new(first, [new(Sellable, 1)], []), new(second, [new(Sellable, 1)], [])],
+            days: [new(1, [], [ready, first, second])]));
+        var view = board.View;
+        board.Logic.Tap(0);
+        Check.True(view.Data.Orders.Single(order => order.OrderId == ready).Deliverable, "501 开局已可交付");
+        Check.Sequence([], view.BecameDeliverable, "打开页面不标");
+
+        PutSellable(board);
+        Check.Sequence([first, second], view.BecameDeliverable, "一件 12 让两单一起凑齐");
+
+        view.CompleteAll();
+        board.Logic.Tap(0);
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        board.Session.Restore(board.Session.Game.Clone());
+        board.Logic.Refresh();
+        Check.Sequence([first, second], view.BecameDeliverable, "重算、跳到终态和恢复快照都不再标");
     }
 
     /// <summary>

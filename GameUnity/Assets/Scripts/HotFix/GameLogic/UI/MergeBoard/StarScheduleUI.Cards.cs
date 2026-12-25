@@ -1,18 +1,13 @@
-using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GameLogic
 {
-    // 第 1～4 天结算、相册网格和相册大图共用的相纸。相册取自策划版 game.css 的 .album-*，结算取自 index.html 里各天脚本的 result。
+    // 第 1～4 天结算和相册大图共用的相纸，以及相册页面用到的窗口节点；相册的背景和网格在 StarAlbumPage。
+    // 相册取自策划版 game.css 的 .album-*，结算的停放位置由 StarShowSettings 的动作参数得出。
     public partial class StarScheduleUI
     {
-        // 网格卡片与 900×1042 相纸的比。
-        private const float SLOT_SCALE = 375f / 900;
-        // 当天照片在网格里往右歪，其余往左。
-        private const float SLOT_TILT = 2.52f, SLOT_TILT_TODAY = -3.09f;
-
         /// <summary>相纸停好时的中心、缩放和倾斜。</summary>
         readonly struct CardPose
         {
@@ -26,118 +21,78 @@ namespace GameLogic
             }
         }
 
-        sealed class AlbumSlot
-        {
-            public Button Button;
-            public Image Lock, Sticker;
-            public Text Title, Day, StampText;
-            public RawImage Thumb;
-            public StarLights Sheet, Stamp;
-        }
-
-        AlbumSlot[] m_slots;
         StarLights m_stamp;
 
-        CardPose Pose => InAlbum ? new CardPose(1086, 937, .019f) : m_row.Template switch
-        {
-            MergeScheduleTemplate.Concert => new CardPose(930, 812, .04f),
-            MergeScheduleTemplate.Toast => new CardPose(938, 820, .055f),
-            MergeScheduleTemplate.Signing => new CardPose(957, 831, .058f),
-            _ => new CardPose(932, 810, .05f)
-        };
+        CardPose Pose => Framed ? PoseAt(float.MaxValue) : new CardPose(1086, 937, .019f);
 
-        void InitializeSlots()
+        // 相册的标题、收录数和返回按钮在相册页面里，窗口只留大图相纸、主按钮和保存提示。
+        // 演出和结算用 Prefab 上的样子，由 StyleCard 还原。
+        void StyleAlbum()
         {
-            AlbumSlot Slot(Button button, Image padlock, Text day, RawImage thumb, RectTransform sheet, RectTransform stamp,
-                Text stampText, Text title, Image sticker)
+            if (m_view == StarView.Show) return;
+            var edge = m_textStarAction.GetComponent<Outline>();
+            (m_textStarAction.color, edge.effectColor, edge.effectDistance) = (Color.white, StarLights.Rgb(0x5c3e9f), new Vector2(2.2f, -2.2f));
+            // 策划版的相册是网页文字，比演出画布上的字低一成字号；StarBaseline 按画布校正，这里放低补回来。
+            m_textStarAction.rectTransform.anchoredPosition = Vector2.down * 6.5f;
+            m_textStamp.rectTransform.anchoredPosition = Vector2.down * 5;
+            m_textPhotoTitle.rectTransform.anchoredPosition += Vector2.down * 5;
+            m_textPhotoNumber.rectTransform.anchoredPosition += Vector2.down * 5;
+            if (m_album == null)
             {
-                var slot = new AlbumSlot
+                m_album = CreateWidgetByType<StarAlbumPage>(m_rectAlbumPage);
+                m_album.Init(new StarAlbumHost
                 {
-                    Button = button, Lock = padlock, Day = day, Thumb = thumb, StampText = stampText, Title = title, Sticker = sticker,
-                    Sheet = sheet.gameObject.AddComponent<StarLights>(), Stamp = stamp.gameObject.AddComponent<StarLights>()
-                };
-                slot.Sheet.raycastTarget = slot.Stamp.raycastTarget = false;
-                slot.Stamp.Stamp(SLOT_SCALE);
-                button.targetGraphic = slot.Sheet;
-                return slot;
+                    Session = Session, Icons = m_assets, Prints = m_prints, Compose = GetPrint,
+                    Open = index => Print(Session.State.Photos[index], true), Back = () => Grid(false),
+                    // 从结算进来的要回到结算，当天那张留着。
+                    Kept = m_data.Album ? 0 : m_day
+                });
+                FitViewport();
             }
-            m_slots = new[]
-            {
-                Slot(m_btnAlbumSlot0, m_imgStarLock0, m_textAlbumDay0, m_rimgThumb0, m_rectAlbumSheet0, m_rectAlbumStamp0, m_textAlbumStamp0, m_textAlbumTitle0, m_imgAlbumSticker0),
-                Slot(m_btnAlbumSlot1, m_imgStarLock1, m_textAlbumDay1, m_rimgThumb1, m_rectAlbumSheet1, m_rectAlbumStamp1, m_textAlbumStamp1, m_textAlbumTitle1, m_imgAlbumSticker1),
-                Slot(m_btnAlbumSlot2, m_imgStarLock2, m_textAlbumDay2, m_rimgThumb2, m_rectAlbumSheet2, m_rectAlbumStamp2, m_textAlbumStamp2, m_textAlbumTitle2, m_imgAlbumSticker2),
-                Slot(m_btnAlbumSlot3, m_imgStarLock3, m_textAlbumDay3, m_rimgThumb3, m_rectAlbumSheet3, m_rectAlbumStamp3, m_textAlbumStamp3, m_textAlbumTitle3, m_imgAlbumSticker3),
-                Slot(m_btnAlbumSlot4, m_imgStarLock4, m_textAlbumDay4, m_rimgThumb4, m_rectAlbumSheet4, m_rectAlbumStamp4, m_textAlbumStamp4, m_textAlbumTitle4, m_imgAlbumSticker4),
-                Slot(m_btnAlbumSlot5, m_imgStarLock5, m_textAlbumDay5, m_rimgThumb5, m_rectAlbumSheet5, m_rectAlbumStamp5, m_textAlbumStamp5, m_textAlbumTitle5, m_imgAlbumSticker5)
-            };
+            m_rig.gameObject.SetActive(false);
+            m_imgStarFlash.color = Color.clear;
+            m_textSceneTitle.text = m_textSceneCaption.text = m_textSceneLine.text = m_textSceneNote.text = "";
+            // 只在素材缺失时写字，保存提示写在返回按钮下面。
+            Place(m_textSceneCaption, 540, 480, CAPTION_SIZE);
+            m_textSceneNote.rectTransform.anchoredPosition = Vector2.down * 1040;
+            bool grid = m_view == StarView.Grid;
+            var action = (RectTransform)m_btnStarAction.transform;
+            action.sizeDelta = grid ? new Vector2(636, 190) : new Vector2(675, 202);
+            action.localPosition = Vector3.down * (grid ? 937 : 672);
+        }
+
+        void DrawAlbum()
+        {
+            var pose = Pose;
+            m_imgPrint.rectTransform.anchoredPosition = Vector2.up * pose.Up;
+            m_imgPrint.rectTransform.localScale = Vector3.one * pose.Scale;
+            m_imgPrint.rectTransform.localRotation = Quaternion.Euler(0, 0, pose.Tilt);
+            PulseAction();
         }
 
         // 第 2、3 天的右下角有背包，印章放左下。
-        static void StampCard(StarLights plate, Text label, MergeScheduleConfig row, float scale)
+        internal static void StampCard(StarLights plate, Text label, MergeScheduleConfig row, float scale)
         {
             bool left = row.Template is MergeScheduleTemplate.Toast or MergeScheduleTemplate.Signing;
             plate.rectTransform.anchoredPosition = new Vector2(left ? -275.4f : 289, -265) * scale;
             label.text = G.R(row.StampTextId);
         }
 
-        // 结算的片名和编号按当天配色，相册里统一用 Prefab 上的颜色。
+        // 结算的片名、编号和印章按当天的配色和字号，相册里统一用 Prefab 上的。
         void InkCard()
         {
-            (int title, int number) = m_row.Template switch
+            var (title, titleSize, number, numberSize, stampSize) = m_row.Template switch
             {
-                MergeScheduleTemplate.Concert => (0x513058, 0x614977),
-                MergeScheduleTemplate.Toast => (0x433530, 0x386856),
-                MergeScheduleTemplate.Signing => (0x492c40, 0x834566),
-                _ => (0x43344a, 0x255860)
+                MergeScheduleTemplate.Concert => (0x513058, 61, 0x614977, 55, 43),
+                MergeScheduleTemplate.Toast => (0x433530, 57, 0x386856, 55, 45),
+                MergeScheduleTemplate.Signing => (0x492c40, 58, 0x834566, 54, 44),
+                _ => (0x43344a, 59, 0x255860, 55, 44)
             };
             m_textPhotoTitle.color = StarLights.Rgb(title);
             m_textPhotoNumber.color = StarLights.Rgb(number);
-        }
-
-        void ShowSlot(int index, int day, int capacity)
-        {
-            var slot = m_slots[index];
-            ShowThumb(slot.Thumb, null);
-            slot.Button.gameObject.SetActive(day <= capacity);
-            if (day > capacity) return;
-            int photo = PhotoIndex(index);
-            bool locked = photo < 0, today = !locked && day == Session.State.Day;
-            slot.Button.interactable = !locked;
-            slot.Button.transform.localRotation = Quaternion.Euler(0, 0, locked ? 0 : today ? SLOT_TILT_TODAY : SLOT_TILT);
-            slot.Lock.gameObject.SetActive(locked);
-            slot.Title.gameObject.SetActive(!locked);
-            slot.Stamp.gameObject.SetActive(!locked);
-            slot.Sticker.gameObject.SetActive(today);
-            slot.Day.GetComponent<Outline>().enabled = locked;
-            if (locked)
-            {
-                slot.Sheet.EmptySlot(SLOT_SCALE);
-                slot.Lock.sprite = m_assets.Get("ci_s_lock");
-                PlaceDay(Vector2.down * 100, 360, 40, Color.white);
-                // 未到的日子有日程就预告日程标题，否则显示第几天。
-                slot.Day.text = Session.Rules.Schedules.TryGetValue(day, out var schedule)
-                    ? G.R(TbMergeScheduleConfig.DataMap[schedule.Id].TitleTextId) : G.R(TEXT_DAY, day);
-                return;
-            }
-            var record = Session.State.Photos[photo];
-            var row = TbMergeScheduleConfig.DataMap[Session.Rules.Schedules[day].Id];
-            var image = CachedPrint(record);
-            if (image != null) ShowThumb(slot.Thumb, image);
-            else m_unprinted.Enqueue((record, row, slot.Thumb));
-            slot.Sheet.Paper(SLOT_SCALE, today);
-            StampCard(slot.Stamp, slot.StampText, row, SLOT_SCALE);
-            slot.Title.text = G.R(row.PhotoTitleTextId);
-            PlaceDay(new Vector2(248, -432) * SLOT_SCALE, 117, 23, StarLights.Rgb(0x255860));
-            // 最后一天领取后经营日不变，所以预览看照片是否待领取，不看经营日。
-            slot.Day.text = today && MergeGame.HasPendingPhoto(Session.State) ? G.R(TEXT_PREVIEW) : $"NO.{day:000}";
-
-            void PlaceDay(Vector2 position, float width, int size, Color color)
-            {
-                slot.Day.rectTransform.anchoredPosition = position;
-                slot.Day.rectTransform.sizeDelta = new Vector2(width, size * 1.8f);
-                slot.Day.fontSize = slot.Day.resizeTextMaxSize = size;
-                slot.Day.color = color;
-            }
+            StarFont.Size(m_textPhotoTitle, titleSize);
+            StarFont.Size(m_textPhotoNumber, numberSize);
+            StarFont.Size(m_textStamp, stampSize);
         }
     }
 }

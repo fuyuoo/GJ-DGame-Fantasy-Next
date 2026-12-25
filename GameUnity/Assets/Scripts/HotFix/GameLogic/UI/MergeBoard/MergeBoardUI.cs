@@ -294,6 +294,7 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<StarScheduleUI>(new StarScheduleData
             {
                 Board = m_viewLogic, Album = album, Origins = m_presenter.SetScheduleOrigins, Draft = m_starDraft,
+                BoardParts = new StarBoardParts { Backdrop = m_rimgOrderBackdrop, Floor = m_rectFloor, Avatar = (RectTransform)m_btnDay.transform },
                 Life = gameObject.GetCancellationTokenOnDestroy()
             });
         }

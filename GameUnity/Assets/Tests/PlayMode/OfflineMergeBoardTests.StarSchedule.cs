@@ -104,15 +104,26 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 按日程窗口按钮的屏幕中心按下再抬起；按下点须命中它。刚激活的按钮在画布首帧重建前还没有可射线命中的绘制深度，先等一帧。
+    /// 日程窗口开着时再等到镜头接受点击；跳过不受这个限制，照旧马上按。
     /// </summary>
     internal static IEnumerator PressStar(string name)
     {
         yield return WaitFor(() => Exists(name), name);
         yield return null;
+        yield return WaitForStarTap(name);
         var node = Find(name);
         Assert.That(node.GetComponent<Button>().IsInteractable(), Is.True, $"{name} 可点");
         ScreenPointer.Press(ScreenCenter(node), node).Release();
         yield return null;
+    }
+
+    private static bool StarTaps() => GameModule.UIModule.GetWindow<StarScheduleUI>() is not StarScheduleUI window || window.CanTap();
+
+    // 只用来等时机。能点的时刻由 StarScheduleCampaignIgnoresEarlyTaps 验证。
+    private static IEnumerator WaitForStarTap(string name)
+    {
+        if (name != "m_btnStarSkip" && !StarTaps())
+            yield return WaitFor(StarTaps, $"{name}：镜头接受点击");
     }
 
     /// <summary>有截图目录时等动画演到可看的一帧再取图；不取图时不等真实时间。</summary>
@@ -138,9 +149,11 @@ public sealed partial class OfflineMergeBoardTests
 
         public int Choice(int index) => Row.Choices[index];
 
-        /// <summary>这些按钮整体在安全区内，再取图。</summary>
+        /// <summary>这些按钮整体在安全区内，等镜头淡入完再取图。</summary>
         public IEnumerator Shot(string what, params string[] buttons)
         {
+            if (Shooting && Exists(nameof(StarScheduleUI)))
+                yield return WaitFor(() => FadeColor().a == 0, $"{what}：镜头淡入完", 2);
             foreach (var name in buttons)
                 AssertInSafeArea(Target, name);
             yield return CaptureSettled($"{Target.name}-{what}", target: Target);
@@ -163,9 +176,9 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 演出画面铺满整屏（外部 PR #469 的铺屏修复）：背景图和 <paramref name="opaque"/> 节点盖住目标纹理四边；
-    /// <paramref name="shade"/> 时遮光渐变实际绘制的网格也延到左右屏边（看顶点，不用背景图的大小替代）。人物入场有位移，先等它铺满。
+    /// <paramref name="shade"/> 时遮光渐变（画在 <paramref name="shader"/> 上）实际绘制的网格也延到左右屏边（看顶点，不用背景图的大小替代）。人物入场有位移，先等它铺满。
     /// </summary>
-    private static IEnumerator CoversScreen(ScheduleRun run, string view, bool shade, string opaque = null)
+    private static IEnumerator CoversScreen(ScheduleRun run, string view, bool shade, string opaque = null, string shader = "m_goAudience")
     {
         string name = $"{run.Target.name} {view}";
         int width = run.Target.width, height = run.Target.height;
@@ -179,7 +192,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Full("m_imgScene"), Is.True, $"{name}：背景 {ScreenRect(Find("m_imgScene"), camera)} 铺满整屏");
         if (!shade)
             yield break;
-        var layer = Find("m_goAudience").GetComponent<Graphic>();
+        var layer = Find(shader).GetComponent<Graphic>();
         var vertices = layer.canvasRenderer.GetMesh().vertices;
         bool Covers(float x)
         {
@@ -328,6 +341,9 @@ public sealed partial class OfflineMergeBoardTests
         (929, 819, .05f, 0x953f63), (929, 819, .05f, 0x953f63)
     };
 
+    // 前四天奖励数量摆放的高度，这样画出来的数字与策划版画面同高（#640 实测）。
+    private static readonly int[] s_countHeights = { 1658, 1662, 1658, 1660 };
+
     /// <summary>
     /// 结算画面，相纸的停放和编号颜色照策划版各天的 result。前四天的相纸带印章、贴纸，印章与相册一致，奖励不带名称（#600）；
     /// 第 5、6 天没有印章和贴纸，奖励下面有名称（用户 2026-12-24 定，#565、#566）。
@@ -348,7 +364,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertTilt(card, tilt, at);
         AssertPaper("m_rectSheet", at);
         if (!polaroid)
-            AssertStamp("m_textStamp", card, 1, day, TbMergeScheduleConfig.DataList.Single(row => row.Day == day), at);
+            AssertStamp("m_textStamp", card, 1, day, TbMergeScheduleConfig.DataList.Single(row => row.Day == day), at, s_resultStamps[day - 1]);
         var rewards = session.Rules.Days[day - 1].Rewards;
         for (int i = 0; i < 3; i++)
         {
@@ -357,7 +373,7 @@ public sealed partial class OfflineMergeBoardTests
                 continue;
             float x = 540 + (i - (rewards.Count - 1) / 2f) * (polaroid ? 320 : 295);
             AssertDesignPoint("m_imgPrize" + i, polaroid ? new Vector2(x - 48, 1621) : new Vector2(x - 71, 1655), at);
-            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, 1655), at);
+            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, s_countHeights[day - 1]), at);
             if (!polaroid)
                 continue;
             AssertDesignPoint("m_textPrizeName" + i, new Vector2(x, 1734), at);
@@ -416,7 +432,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>最后一天的奖励飞完后，不弹新一天弹窗，自动打开相册；点返回棋盘离开。</summary>
     internal static IEnumerator LeaveFinalAlbum()
     {
-        yield return WaitFor(() => Exists("m_btnAlbumSlot0"), "最后一天的奖励飞完后自动打开相册", 30);
+        yield return WaitFor(() => AlbumShows(), "最后一天的奖励飞完后自动打开相册", 30);
         Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "最后一天领取后没有新一天弹窗");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从相册返回棋盘");
@@ -441,7 +457,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return PressStar("m_btnDay");
         yield return PressStar("m_btnStarAlbum");
-        yield return WaitFor(() => Exists("m_btnAlbumSlot0"), "相册网格");
+        yield return WaitFor(() => AlbumShows(), "相册网格");
     }
 
     private static string[] Tones(ScheduleRun run) =>
@@ -450,6 +466,13 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>首演应援色（第 1 天）：后台 → 选色 → 点燃演出 → 跳过 → 取景 → 快门。</summary>
     [UnityTest]
     public IEnumerator StarScheduleConcertCheerColor() => Run(ScheduleDay(1, ConcertSteps, ConcertAlbum));
+
+    // 策划版第 1 天成片里星棒上几处 16 见方的平均颜色，三种应援色各一个（#640）。坐标以照片左上角为原点。
+    private static readonly (int X, int Y, string[] Tones)[] s_crystalTones =
+    {
+        (590, 1030, new[] { "FF93C9", "69E4FC", "FFCD69" }), (648, 800, new[] { "FF9ACE", "6CEAFE", "FFD876" }),
+        (700, 900, new[] { "FFC2E2", "A6F2FE", "FFE5A0" })
+    };
 
     // 整局那档另核对：快门前退出再进恢复取景，从取景回选色改色；成片退出后存档重载，从未领取的照片恢复同一张。
     private static IEnumerator ConcertSteps(ScheduleRun run)
@@ -460,8 +483,14 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台进入选色");
         yield return CoversScreen(run, "choose", false);
-        int color = run.Row.Choices.Count - 1;
-        yield return PressStar("m_btnTone" + color);
+        // 三种颜色各选一次，停在最后一种。
+        int color = 0;
+        for (; ; color++)
+        {
+            yield return PressStar("m_btnTone" + color);
+            if (color == run.Row.Choices.Count - 1)
+                break;
+        }
         yield return run.Shot("choose", Tones(run).Concat(new[] { "m_btnCrystal", "m_btnStarAction" }).ToArray());
         yield return PressStar("m_btnCrystal");
         yield return WaitFor(() => Exists("m_btnStarSkip"), "点燃后演出可跳过");
@@ -486,6 +515,15 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(run.Session.State.Photos.Last().Choice, Is.EqualTo(run.Choice(color)), "照片记下所选的应援色");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "成片");
         run.Print = SignedImage();
+        var photo = ReadTarget(PaintedImage(Find("m_rimgPhotograph")));
+        foreach (var (x, y, tones) in s_crystalTones)
+        {
+            var block = photo.GetPixels(x - 8, 1254 - y - 8, 16, 16);
+            var seen = block.Aggregate(Color.clear, (sum, pixel) => sum + pixel) / block.Length;
+            ColorUtility.TryParseHtmlString("#" + tones[color], out var expected);
+            Assert.That(Vector4.Distance(seen, expected), Is.LessThan(.03f), $"照片里的星棒是第 {color} 种颜色，({x}, {y})：{seen}");
+        }
+        UnityEngine.Object.Destroy(photo);
         if (!run.Full)
             yield break;
         yield return CloseSettlement();
@@ -494,36 +532,32 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "读档前后成片一致");
     }
 
-    // 相册：已领的第 1 天是同一张成片；未到的日子写明星日程表的标题。
+    // 相册：已领的第 1 天是同一张成片。空位在 StarAlbumScrollsThroughEighteen 核对。
     private static IEnumerator ConcertAlbum(ScheduleRun run)
     {
-        var rules = run.Session.Rules;
         yield return OpenAlbum();
-        AssertInSafeArea(run.Target, "m_btnStarExit");
-        for (int day = 2; day <= rules.Days.Count; day++)
-        {
-            Assert.That(Exists($"m_imgStarLock{day - 1}"), Is.True, $"第 {day} 天未到");
-            Assert.That(Shown($"m_textAlbumDay{day - 1}"),
-                Is.EqualTo(G.R(TbMergeScheduleConfig.DataMap[rules.Schedules[day].Id].TitleTextId)), $"第 {day} 天的预告");
-        }
-        // 翻页和没有日程的日子在 StarAlbumComposingIsInterruptible 用多于一页的受控天数核对。
-        Assert.That(Exists("m_btnStarNext"), Is.EqualTo(rules.Days.Count > StarScheduleUI.PageSize), "天数超过一页才能翻页");
-        yield return PressStar("m_btnAlbumSlot0");
+        AssertInSafeArea(run.Target, "m_btnStarAction");
+        yield return WaitFor(() => AlbumShows(1), "第 1 张照片");
+        Assert.That(AlbumImage(1), Is.EqualTo(run.Print), "缩略图是同一张成片");
+        yield return PressAlbum(1);
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "相册里第 1 天是同一张成片");
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
+        yield return PressStar("m_btnStarAction");
+        Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的图是同一张成片");
     }
 
     /// <summary>咖啡厅碰杯（第 2 天）：衣帽间 → 跳过直达碰杯 → 碰杯后自动快门。</summary>
     [UnityTest]
     public IEnumerator StarScheduleCafeToast() => Run(ScheduleDay(2, ToastSteps, ToastClaimed));
 
-    // 整局那档另核对：退出再进停在碰杯；结算退出后存档重载，从未领取的照片恢复同一张；网格里当天是预览。
+    // 整局那档另核对：退出再进停在碰杯；结算退出后存档重载，从未领取的照片恢复同一张；网格里有当天的照片。
     private static IEnumerator ToastSteps(ScheduleRun run)
     {
         yield return TalkCoversScreen(run, MergeShotStage.Chat, true, "m_imgCast");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnGlasses"), "跳过直达碰杯");
-        yield return CoversScreen(run, "toast", true);
+        // 碰杯顶部不压暗，见 StarScheduleCafeFollowsThePlanner。
+        yield return CoversScreen(run, "toast", false);
         if (run.Full)
         {
             yield return ReenterSchedule("碰杯前");
@@ -531,12 +565,25 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return Linger(1.25f);
         yield return run.Shot("choose", "m_btnGlasses", "m_btnStarAction");
-        var other = Find("m_btnStarAction").GetComponent<Button>();
+        var other = Find("m_btnStarAction");
         yield return PressStar("m_btnGlasses");
-        Assert.That(other.gameObject.activeInHierarchy, Is.False, "碰杯后同一帧关掉另一个入口");
-        other.onClick.Invoke();
-        yield return run.Shot("photo");
-        yield return WaitFor(() => MergeGame.HasPendingPhoto(run.Session.State), "杯响后快门");
+        Assert.That(Exists("m_btnGlasses"), Is.False, "碰杯后杯子点不了");
+        // 按钮淡出要 0.27 秒，期间连点不重来，也不多拍。
+        float start = Time.unscaledTime, frame = 0;
+        int taps = 0;
+        while (!MergeGame.HasPendingPhoto(run.Session.State))
+        {
+            if (other.activeInHierarchy)
+            {
+                other.GetComponent<Button>().onClick.Invoke();
+                taps++;
+            }
+            yield return null;
+            frame = Mathf.Max(frame, Time.unscaledDeltaTime);
+            Assert.That(Time.unscaledTime - start, Is.LessThan(.74f + 2 * frame), "杯响后快门，连点没有让碰杯重来");
+        }
+        Assert.That(taps, Is.GreaterThan(1), "按钮淡出时连点");
+        Assert.That(other.activeInHierarchy, Is.False, "快门前按钮已经淡出");
         Assert.That(run.Session.State.Photos.Count, Is.EqualTo(run.Day), "两个入口只拍一张");
         Assert.That(run.Session.State.Photos.Last().Choice, Is.EqualTo(run.Row.Choices.Single()));
         yield return WaitFor(() => Exists("m_btnStarAction") && Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "显影完成");
@@ -544,7 +591,7 @@ public sealed partial class OfflineMergeBoardTests
         if (!run.Full)
             yield break;
         yield return PressStar("m_btnStarAlt");
-        yield return WaitFor(() => Exists($"m_rimgThumb{run.Day - 1}"), "网格里当天是预览");
+        yield return WaitFor(() => AlbumShows(run.Day), "网格里有当天的照片");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "从网格回到结算");
         yield return CloseSettlement();
@@ -643,7 +690,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return DiaryPreview(2, 0, run.Session.Rules.Days[1].OrderIds.Count, true);
             yield return CaptureSettled($"{target.name}-preview-day2", target: target);
             yield return PressStar("m_btnStarAlbum");
-            yield return PressStar("m_btnAlbumSlot0");
+            yield return PressAlbum(1);
             yield return AssertLargeCard(1, false);
         }
         finally

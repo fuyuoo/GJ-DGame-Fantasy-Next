@@ -2310,6 +2310,7 @@ public sealed partial class OfflineMergeBoardTests
         IEnumerator PressSchedule(string name)
         {
             yield return null;
+            yield return WaitForStarTap(name);
             var button = Find(name);
             Assert.IsTrue(button.GetComponent<Button>().IsInteractable(), name);
             ScreenPointer.Press(ScreenCenter(button), button).Release();
@@ -2387,9 +2388,11 @@ public sealed partial class OfflineMergeBoardTests
                     yield return PressSchedule("m_btnShutter");
                     break;
                 case MergeCommandType.ClaimDayReward when scheduledClaim:
-                    yield return WaitFor(() => session.PendingCount == 0 && Exists("m_btnStarAction") &&
+                    // 按下快门后取景镜头还要淡出一会儿，这时的主按钮是取景的，等换到结算。
+                    yield return WaitFor(() => session.PendingCount == 0 && StarTaps() && Exists("m_btnStarAction") &&
                         Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "等待快门确认", 60);
                     yield return PressSchedule("m_btnStarAction");
+                    yield return WaitFor(() => committed.Count > 0, "停留结束后提交领取");
                     break;
                 case MergeCommandType.ClaimDayReward:
                     yield return WaitFor(ProgressClaimable, "订单动画结束后进度卡变为可领取", 30);

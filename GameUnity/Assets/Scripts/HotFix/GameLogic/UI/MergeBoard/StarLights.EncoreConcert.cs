@@ -107,13 +107,13 @@ namespace GameLogic
                     float age = m_encore.Age, lit = Ease(1.43f, 2.29f, age);
                     var dark = Rgb(0x080521, .76f - .39f * Ease(1.7f, 2.8f, age));
                     Veil(dark, dark, dark);
-                    Beams(v, .26f + .41f * Ease(1.32f, 2.16f, age));
+                    Beams(v, 7, .26f + .41f * Ease(1.32f, 2.16f, age));
                     // 三人背后的追光。
                     Aura(v, 540, 1188 - 224 * (1 + .08f * lit), 688 * (1 + .08f * lit), Alpha(Tone, .63f * lit), 32);
                     break;
                 case Stage.Chorus:
                     Veil(Rgb(0x160a3b, .36f), Rgb(0x160a3b, .36f), Rgb(0x160a3b, .36f));
-                    Beams(v, .63f);
+                    Beams(v, 7, .63f);
                     break;
                 default:
                     Veil(Rgb(0x0f103e, .62f), Rgb(0x281553, .62f), Rgb(0x140f38, .96f));
@@ -122,21 +122,24 @@ namespace GameLogic
             }
         }
 
-        Color Tone => m_encore.Tones[m_encore.Pick];
-        Color Light => m_encore.Lights[m_encore.Pick];
+        // 第 1、6 天选中的应援色。
+        Color Tone => m_look == Look.Concert ? m_concert.Tones[m_concert.Pick] : m_encore.Tones[m_encore.Pick];
+        Color Light => m_look == Look.Concert ? m_concert.Lights[m_concert.Pick] : m_encore.Lights[m_encore.Pick];
 
         // 设计宽度里的横坐标，屏幕更宽时向两侧散开。
         float Across(float x) => 540 + (x - 540) * (rectTransform.rect.width / 1080);
 
         // 中心亮、外圈很淡的辉光：到半径 0.28 处已减半，大片叠在人物上也不发灰。
-        static void Aura(VertexHelper v, float x, float y, float r, Color c, int sides)
+        // flat 是上下压扁的比例，画脚下的影子用。
+        static void Aura(VertexHelper v, float x, float y, float r, Color c, int sides, float flat = 1)
         {
             int n = v.currentVertCount;
             Color knee = Alpha(c, .48f * c.a), rim = Alpha(c, 0);
+            var circle = Circle(sides);
             Vertex(v, x, y, c);
             for (int i = 0; i <= sides; i++)
             {
-                float a = i * (2 * Mathf.PI / sides), dx = r * Mathf.Cos(a), dy = r * Mathf.Sin(a);
+                float dx = r * circle[i].x, dy = flat * r * circle[i].y;
                 Vertex(v, x + .28f * dx, y + .28f * dy, knee);
                 Vertex(v, x + dx, y + dy, rim);
                 if (i == 0) continue;
@@ -147,11 +150,11 @@ namespace GameLogic
             }
         }
 
-        void Beams(VertexHelper v, float alpha)
+        void Beams(VertexHelper v, int count, float alpha)
         {
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < count; i++)
             {
-                float x = Across(30 + 170 * i), y = 105 + 100 * Mathf.Cos(i);
+                float x = Across(30 + 1020f * i / (count - 1)), y = 105 + 100 * Mathf.Cos(i);
                 float end = Across(540 + 770 * Mathf.Sin(m_time * 2.1f + i * 2.8f));
                 var color = i % 3 == 0 ? Light : Tone;
                 // 沿光束先快后慢地淡出，转折在 0.65 处。
@@ -210,7 +213,7 @@ namespace GameLogic
             }
         }
 
-        // 前排观众挥动的荧光棒，后面垫一层散开的光点。
+        // 前排观众挥动的荧光棒，后面垫一层散开的光点。第 1 天每七根有一根淡紫的。
         void LightSticks(VertexHelper v, float amount)
         {
             for (int i = 0; i < 57; i++)
@@ -226,7 +229,7 @@ namespace GameLogic
                 float k = i / 97f, x = Across(Scatter(i + 100) * 1170 - 40), y = 1880 + k * 580 + 90 * Mathf.Sin(4 * i), r = 33 + 94 * k;
                 float lean = .44f * Mathf.Sin(4 * m_time + i * .11f) + .15f * Mathf.Cos(i), sin = Mathf.Sin(lean), cos = Mathf.Cos(lean);
                 float alpha = amount * (.65f + .34f * k);
-                var color = Alpha(i % 3 == 0 ? Light : Tone, alpha);
+                var color = Alpha(m_look == Look.Concert && i % 7 == 0 ? Rgb(0xf5cfff) : i % 3 == 0 ? Light : Tone, alpha);
                 Aura(v, x + r * .5f * sin, y - r * .5f * cos, .75f * r, Alpha(color, .88f * alpha), 8);
                 Stick(0, 1, .092f, color);
                 Stick(.11f, .91f, .047f, Rgb(0xfffbff, .68f * alpha));

@@ -295,21 +295,24 @@
     "ID": 40000001,
     "ArgNum": 0,
     "Content": [
-      "金币"
+      "金币",
+      "Coins"
     ]
   },
   {
     "ID": 40000002,
     "ArgNum": 0,
     "Content": [
-      "钻石"
+      "钻石",
+      "Diamonds"
     ]
   },
   {
     "ID": 40000003,
     "ArgNum": 0,
     "Content": [
-      "体力"
+      "体力",
+      "Stamina"
     ]
   },
   {
@@ -4782,7 +4785,7 @@
     "ID": 51000619,
     "ArgNum": 0,
     "Content": [
-      "登台前一分钟",
+      "上台前一分钟",
       "One minute to showtime"
     ]
   },
@@ -4827,22 +4830,6 @@
     ]
   },
   {
-    "ID": 51000625,
-    "ArgNum": 0,
-    "Content": [
-      "上张",
-      "Previous"
-    ]
-  },
-  {
-    "ID": 51000626,
-    "ArgNum": 0,
-    "Content": [
-      "下张",
-      "Next"
-    ]
-  },
-  {
     "ID": 51000627,
     "ArgNum": 0,
     "Content": [
@@ -4870,8 +4857,8 @@
     "ID": 51000631,
     "ArgNum": 0,
     "Content": [
-      "第 1 场",
-      "Show 1"
+      "第   1   场",
+      "Show   1"
     ]
   },
   {
@@ -4923,14 +4910,6 @@
     ]
   },
   {
-    "ID": 51000638,
-    "ArgNum": 0,
-    "Content": [
-      "彩排服已备齐",
-      "Rehearsal outfits ready"
-    ]
-  },
-  {
     "ID": 51000640,
     "ArgNum": 0,
     "Content": [
@@ -4939,27 +4918,11 @@
     ]
   },
   {
-    "ID": 51000641,
-    "ArgNum": 0,
-    "Content": [
-      "预览",
-      "Preview"
-    ]
-  },
-  {
     "ID": 51000642,
     "ArgNum": 0,
     "Content": [
       "出门散心",
       "Head out"
-    ]
-  },
-  {
-    "ID": 51000643,
-    "ArgNum": 0,
-    "Content": [
-      "穿搭准备好啦",
-      "Outfits ready"
     ]
   },
   {
@@ -5056,14 +5019,6 @@
     "Content": [
       "开始签售",
       "Start signing"
-    ]
-  },
-  {
-    "ID": 51000661,
-    "ArgNum": 0,
-    "Content": [
-      "签售准备就绪",
-      "Meet & greet ready"
     ]
   },
   {
@@ -5187,14 +5142,6 @@
     ]
   },
   {
-    "ID": 51000677,
-    "ArgNum": 0,
-    "Content": [
-      "保存签名照",
-      "Save signed photo"
-    ]
-  },
-  {
     "ID": 51000678,
     "ArgNum": 0,
     "Content": [
@@ -5272,14 +5219,6 @@
     "Content": [
       "点亮快闪店",
       "Open pop-up"
-    ]
-  },
-  {
-    "ID": 51000694,
-    "ArgNum": 0,
-    "Content": [
-      "新品准备就绪",
-      "Ready for launch"
     ]
   },
   {
@@ -5366,8 +5305,8 @@
     "ID": 51000705,
     "ArgNum": 1,
     "Content": [
-      "香氛系列  /  {0}",
-      "Fragrance line  /  {0}"
+      "香氛系列    /    {0}",
+      "Fragrance line    /    {0}"
     ]
   },
   {
@@ -5376,14 +5315,6 @@
     "Content": [
       "拍摄品牌照",
       "Shoot campaign"
-    ]
-  },
-  {
-    "ID": 51000707,
-    "ArgNum": 0,
-    "Content": [
-      "保存品牌照",
-      "Save campaign photo"
     ]
   },
   {
@@ -5712,14 +5643,6 @@
     "Content": [
       "前往见面会",
       "Join the meeting"
-    ]
-  },
-  {
-    "ID": 51000732,
-    "ArgNum": 0,
-    "Content": [
-      "粉丝在露台等你！",
-      "A fan is waiting on the terrace!"
     ]
   },
   {
@@ -7016,6 +6939,38 @@
     "Content": [
       "合成同款单品，完成顾客委托",
       "Merge matching items to finish requests"
+    ]
+  },
+  {
+    "ID": 51000950,
+    "ArgNum": 1,
+    "Content": [
+      "首演合影已入册   ·   {0}",
+      "Debut photo added to album   ·   {0}"
+    ]
+  },
+  {
+    "ID": 51000951,
+    "ArgNum": 0,
+    "Content": [
+      "生活照已入册",
+      "Day-off photo added to album"
+    ]
+  },
+  {
+    "ID": 51000952,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝合影已入册",
+      "Fan photo added to album"
+    ]
+  },
+  {
+    "ID": 51000953,
+    "ArgNum": 1,
+    "Content": [
+      "品牌照已入册   ·   {0}",
+      "Campaign photo added to album   ·   {0}"
     ]
   }
 ]

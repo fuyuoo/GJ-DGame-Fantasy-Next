@@ -146,7 +146,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => Exists("m_imgLook3"), "后台镜头显示订单的棋子");
             var looks = Enumerable.Range(0, 4).Select(index => Find($"m_imgLook{index}")).ToArray();
             Assert.That(looks.Select(look => look.GetComponent<Image>().sprite.name), Is.EqualTo(
-                new[] { chosen, pieces[2], pieces[3], pieces[4] }.Select(piece => TbMergePieceConfig.DataMap[piece].Icon)), "图标按当前需求");
+                new[] { pieces[2], pieces[3], pieces[4], chosen }.Select(piece => TbMergePieceConfig.DataMap[piece].Icon)), "图标按当前需求，第一单排在最后");
             Assert.That(looks.Average(look => ((RectTransform)look.transform).anchoredPosition.x), Is.EqualTo(0f).Within(1e-3f), "4 个图标左右对称");
             yield return CaptureSettled("schedule-looks");
         }

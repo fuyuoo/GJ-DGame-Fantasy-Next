@@ -1,0 +1,1302 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba57e0c909706a7428c99eccd8b87f23, type: 3}
+  m_Name: StarShowSettings
+  m_EditorClassIdentifier: 
+  m_openSeconds: 0.7
+  m_stillSeconds: 0.48
+  m_veil: {r: 1, g: 0.9607843, b: 0.85882354, a: 0.86}
+  m_veilFrom: 0.32
+  m_veilTo: 0.7
+  m_crossings:
+  - Template: 1
+    From: 0.05
+    To: 0.7
+    SceneY: 1226
+    SceneWidth: 5056
+    SceneFades: 0
+    BoardDrop: 1720
+    BarRise: 160
+  - Template: 2
+    From: 0.12
+    To: 0.68
+    SceneY: 674
+    SceneWidth: 3370
+    SceneFades: 1
+    BoardDrop: 1950
+    BarRise: 150
+  - Template: 3
+    From: 0.05
+    To: 0.71
+    SceneY: 1226
+    SceneWidth: 5056
+    SceneFades: 0
+    BoardDrop: 1720
+    BarRise: 160
+  - Template: 4
+    From: 0.06
+    To: 0.7
+    SceneY: 1226
+    SceneWidth: 5056
+    SceneFades: 0
+    BoardDrop: 1720
+    BarRise: 160
+  m_buttonAspect: 0.299
+  m_pulseSpeed: 4
+  m_settlements:
+  - Template: 1
+    Rise:
+      From: -0.07
+      To: 1.04
+    Develop:
+      From: 0.14
+      To: 0.8
+    Settle:
+      From: 1
+      To: 1.72
+    Stamp:
+      From: 0.93
+      To: 1.22
+    Sweep:
+      From: 0.58
+      To: 2.24
+    StartY: 2680
+    RiseY: 1140
+    Lift: 210
+    Width: 934
+    Shrink: 122
+    Tilt: 0.31
+    RiseTurn: -0.36
+    SettleTurn: 0.09
+    StampSwell: 0.28
+    SweepTones:
+    - {r: 1, g: 0.98039216, b: 0.6666667, a: 0}
+    - {r: 0.61960787, g: 0.9372549, b: 0.9882353, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9843137, a: 0.6}
+    - {r: 0.9843137, g: 0.91764706, b: 0.74509805, a: 0.26666668}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
+    Confetti: 108
+    ConfettiAt: 0.11
+    Sticker:
+      From: 1.1
+      To: 1.4200001
+    Flare:
+      From: 1.1700001
+      To: 1.62
+    GlitterAt: 0.19
+    RewardAt: 1.66
+    Stay: 1.11
+    Bar:
+      From: 0
+      To: 1.14
+    Fly:
+      From: 0.11
+      To: 0.99
+    White:
+      From: 0.93
+      To: 1.15
+    WhiteTone: {r: 1, g: 1, b: 0.98039216, a: 1}
+  - Template: 2
+    Rise:
+      From: -0.04
+      To: 0.91
+    Develop:
+      From: 0.13
+      To: 0.77
+    Settle:
+      From: 0.93
+      To: 1.54
+    Stamp:
+      From: 0.88
+      To: 1.12
+    Sweep:
+      From: 0.52
+      To: 2.21
+    StartY: 2644
+    RiseY: 1152
+    Lift: 214
+    Width: 933
+    Shrink: 113
+    Tilt: 0.39
+    RiseTurn: -0.43
+    SettleTurn: 0.095
+    StampSwell: 0.28
+    SweepTones:
+    - {r: 0.64705884, g: 0.98039216, b: 1, a: 0}
+    - {r: 0.5176471, g: 0.9647059, b: 1, a: 0.20784314}
+    - {r: 1, g: 0.98039216, b: 1, a: 0.5647059}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0.25882354}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
+    Confetti: 0
+    ConfettiAt: 0
+    Sticker:
+      From: 0.97
+      To: 1.29
+    Flare:
+      From: 1.0400001
+      To: 1.49
+    GlitterAt: 0.33
+    RewardAt: 1.56
+    Stay: 0
+    Bar:
+      From: 0
+      To: 1
+    Fly:
+      From: 0
+      To: 1
+    White:
+      From: 0
+      To: 1
+    WhiteTone: {r: 1, g: 1, b: 0.98039216, a: 1}
+  - Template: 3
+    Rise:
+      From: -0.03
+      To: 0.94
+    Develop:
+      From: 0.18
+      To: 0.82
+    Settle:
+      From: 0.96
+      To: 1.71
+    Stamp:
+      From: 0.91
+      To: 1.2
+    Sweep:
+      From: 0.75
+      To: 2.36
+    StartY: 2644
+    RiseY: 1160
+    Lift: 203
+    Width: 950
+    Shrink: 119
+    Tilt: 0.41
+    RiseTurn: -0.45
+    SettleTurn: 0.098
+    StampSwell: 0.28
+    SweepTones:
+    - {r: 1, g: 0.9882353, b: 0.5921569, a: 0}
+    - {r: 1, g: 0.8901961, b: 0.6745098, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9882353, a: 0.6}
+    - {r: 0.99607843, g: 0.7411765, b: 0.93333334, a: 0.26666668}
+    - {r: 1, g: 0.6862745, b: 0.93333334, a: 0}
+    Confetti: 0
+    ConfettiAt: 0
+    Sticker:
+      From: 1.04
+      To: 1.3599999
+    Flare:
+      From: 1.11
+      To: 1.56
+    GlitterAt: 0.19
+    RewardAt: 1.54
+    Stay: 0.955
+    Bar:
+      From: 0
+      To: 0.98
+    Fly:
+      From: 0
+      To: 0.76
+    White:
+      From: 0.76
+      To: 0.99
+    WhiteTone: {r: 1, g: 0.9647059, b: 0.92941177, a: 1}
+  - Template: 4
+    Rise:
+      From: -0.01
+      To: 1.02
+    Develop:
+      From: 0.22
+      To: 0.79
+    Settle:
+      From: 1.05
+      To: 1.73
+    Stamp:
+      From: 0.87
+      To: 1.25
+    Sweep:
+      From: 0.59
+      To: 2.26
+    StartY: 2670
+    RiseY: 1145
+    Lift: 213
+    Width: 935
+    Shrink: 125
+    Tilt: 0.4
+    RiseTurn: -0.44
+    SettleTurn: 0.09
+    StampSwell: 0.22
+    SweepTones:
+    - {r: 1, g: 0.98039216, b: 0.6666667, a: 0}
+    - {r: 0.61960787, g: 0.9372549, b: 0.9882353, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9843137, a: 0.6}
+    - {r: 0.9843137, g: 0.91764706, b: 0.74509805, a: 0.26666668}
+    - {r: 1, g: 0.98039216, b: 0.9372549, a: 0}
+    Confetti: 0
+    ConfettiAt: 0
+    Sticker:
+      From: 1.14
+      To: 1.46
+    Flare:
+      From: 1.21
+      To: 1.66
+    GlitterAt: 0.32
+    RewardAt: 1.68
+    Stay: 1.11
+    Bar:
+      From: 0
+      To: 1.13
+    Fly:
+      From: 0.11
+      To: 0.99
+    White:
+      From: 0.95
+      To: 1.18
+    WhiteTone: {r: 1, g: 1, b: 0.98039216, a: 1}
+  m_flyArc: {x: 84, y: 156}
+  m_flySwell: 0.44
+  m_flySize: 136
+  m_landSize: 145
+  m_sparkles: 8
+  m_concert:
+    Lamps: 502
+    Burst: 52
+    Bars: 43
+    Dust: 40
+    Sway: 15
+    SwaySpeed: 3
+    FirstLine:
+      From: 0.32
+      To: 0.7
+    SecondLine:
+      From: 1.77
+      To: 2.2
+    LineRise: 30
+    Recolor:
+      From: 0.01
+      To: 0.23
+    RecolorDelay: 0.45
+    ChooseAway:
+      From: 0.01
+      To: 0.33
+    Push:
+      From: 0.06
+      To: 1.43
+    BurstOut:
+      From: 0.01
+      To: 1.22
+    PushZoom: 0.52
+    PushDrop: 370
+    Blink:
+      From: 0.11
+      To: 0.35
+    BlinkDelay: 0.28
+    StageUp:
+      From: 1.32
+      To: 2.75
+    Glare:
+      From: 1.49
+      To: 2.47
+    Title:
+      From: 1.59
+      To: 2.24
+    TitleAway:
+      From: 2.95
+      To: 3.43
+    LeftIn:
+      From: 2.06
+      To: 2.52
+    LeadIn:
+      From: 1.55
+      To: 1.97
+    RightIn:
+      From: 2.23
+      To: 2.69
+    LeftSlide: 165
+    RightSlide: 174
+    EntranceRise: 60
+    EntranceGrow:
+      From: 1.65
+      To: 3.46
+    EntranceSwell: 0.043
+    SoloSpark:
+      From: 0
+      To: 1.18
+    SoloSparkMove: 69
+    BackstageMove: {x: 0, y: 0, z: 58}
+    SoloMove: {x: 87, y: 0, z: 118}
+    DuetMove: {x: -97, y: 45, z: 65}
+    LiveIn:
+      From: 0
+      To: 1.5
+    Settle:
+      From: 0
+      To: 0.61
+    LiveMove: {x: 0, y: 97, z: 218}
+    SettleMove: {x: 0, y: 41, z: 49}
+    Viewfinder:
+      From: -0.03
+      To: 0.23
+    ViewfinderShrink: 0.085
+    FarFansAt: 1.22
+    BurstAt: 1.51
+    FansAt: 0.82
+  m_picnic:
+    Talk:
+      From: 0
+      To: 0.48
+    Raise:
+      From: 0.01
+      To: 0.74
+    Leave:
+      From: 0
+      To: 0.27
+    Flash:
+      From: 0.38
+      To: 0.48
+    Recoil:
+      From: 0.46
+      To: 0.68
+    Shrink: 0.087
+    ChimeAt: 0.58
+    Pan:
+      From: -0.02
+      To: 1.78
+    PanMove: {x: 44, y: -141, z: 186}
+    TitleRise: 85
+    ChatPush:
+      From: 0
+      To: 4.1
+    ChatMove: {x: 16, y: 16, z: 34}
+    RaiseMove: {x: 410, y: 165}
+    ClinkMove: {x: 127, y: 140}
+    RecoilMove: {x: 15, y: 10}
+  m_autograph:
+    Yesterday:
+      From: 0.01
+      To: 0.26
+    YesterdayAway:
+      From: 1.49
+      To: 1.85
+    Open:
+      From: 0
+      To: 0.67
+    OpenZoom: 0.11
+    DemoAt: 0.65
+    Sparkles: 6
+    Push:
+      From: 0
+      To: 0.41
+    HeaderAway:
+      From: -0.01
+      To: 0.3
+    ButtonsAway:
+      From: 0
+      To: 0.34
+    PushZoom: 0.06
+    Settle:
+      From: -0.01
+      To: 0.6
+    SettleZoom: 0.0818
+    Flash:
+      From: -0.07
+      To: 0.15
+    Viewfinder:
+      From: -0.05
+      To: 0.15
+    FlashZoom: 0.0296
+    ViewfinderShrink: 0.07
+  m_bubbleDrop: 32
+  m_bubbleShrink: 0.03
+  m_bubbles:
+  - Template: 2
+    Stage: 22
+    At: {x: 540, y: 768}
+    Size: {x: 430, y: 88}
+    TextSize: 41
+    Tail: 0
+    Appear:
+      From: 0
+      To: 0.24
+    Vanish:
+      From: 0.94
+      To: 1.43
+  - Template: 2
+    Stage: 23
+    At: {x: 439, y: 451}
+    Size: {x: 778, y: 119}
+    TextSize: 46
+    Tail: -1
+    Appear:
+      From: 0.4
+      To: 0.77
+    Vanish:
+      From: 3.57
+      To: 3.93
+  - Template: 2
+    Stage: 23
+    At: {x: 688, y: 661}
+    Size: {x: 642, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 1.97
+      To: 2.34
+    Vanish:
+      From: 3.65
+      To: 3.95
+  - Template: 3
+    Stage: 32
+    At: {x: 640, y: 203}
+    Size: {x: 766, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 0.13
+      To: 0.57
+    Vanish:
+      From: 1.48
+      To: 1.79
+  - Template: 3
+    Stage: 32
+    At: {x: 650, y: 203}
+    Size: {x: 795, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 1.5
+      To: 1.92
+    Vanish:
+      From: 3.84
+      To: 4.25
+  - Template: 3
+    Stage: 32
+    At: {x: 381, y: 414}
+    Size: {x: 649, y: 119}
+    TextSize: 46
+    Tail: -1
+    Appear:
+      From: 2.75
+      To: 3.17
+    Vanish:
+      From: 3.84
+      To: 4.28
+  - Template: 3
+    Stage: 33
+    At: {x: 540, y: 326}
+    Size: {x: 844, y: 96}
+    TextSize: 40
+    Tail: 0
+    Appear:
+      From: 0
+      To: 0
+    Vanish:
+      From: 0
+      To: 0
+  - Template: 3
+    Stage: 34
+    At: {x: 540, y: 326}
+    Size: {x: 648, y: 96}
+    TextSize: 40
+    Tail: 0
+    Appear:
+      From: 0
+      To: 0
+    Vanish:
+      From: 0
+      To: 0
+  - Template: 4
+    Stage: 42
+    At: {x: 540, y: 369}
+    Size: {x: 467, y: 82}
+    TextSize: 39
+    Tail: 0
+    Appear:
+      From: 0.08
+      To: 0.43
+    Vanish:
+      From: 1.13
+      To: 1.58
+  - Template: 4
+    Stage: 42
+    At: {x: 424, y: 188}
+    Size: {x: 786, y: 119}
+    TextSize: 46
+    Tail: -1
+    Appear:
+      From: 1.26
+      To: 1.6
+    Vanish:
+      From: 3.35
+      To: 3.64
+  - Template: 4
+    Stage: 42
+    At: {x: 684, y: 384}
+    Size: {x: 684, y: 119}
+    TextSize: 46
+    Tail: 1
+    Appear:
+      From: 2.3
+      To: 2.65
+    Vanish:
+      From: 3.35
+      To: 3.64
+  m_album:
+    Template: 0
+    Stage: 11
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 26
+    DustTop: 0
+    DustHeight: 2400
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  m_shots:
+  - Template: 1
+    Stage: 1
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.85882354, a: 1}
+      Seconds: 0.31
+      Curve: 0
+    Out:
+      Color: {r: 0.09411765, g: 0.05490196, b: 0.1882353, a: 1}
+      Seconds: 0.37
+      Curve: 0
+    Text:
+      From: 0
+      To: 0.36
+    Hold: 0
+    Petals: 0
+    Dust: 19
+    DustTop: 86
+    DustHeight: 491
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 1
+    Stage: 3
+    In:
+      Color: {r: 0.09411765, g: 0.05490196, b: 0.1882353, a: 1}
+      Seconds: 0.4
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0.48
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 723
+    ButtonPulse: 0.019
+    TapAt: 0.49
+  - Template: 1
+    Stage: 4
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.9647059, b: 0.98039216, a: 1}
+      Seconds: 0.38
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 723
+    ButtonPulse: 0.019
+    TapAt: 0
+  - Template: 1
+    Stage: 6
+    In:
+      Color: {r: 1, g: 0.9647059, b: 0.98039216, a: 1}
+      Seconds: 0.2
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 1
+    Stage: 7
+    In:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 18
+    DustTop: 1100
+    DustHeight: 1260
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 1
+    Stage: 8
+    In:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 32
+    DustTop: 977
+    DustHeight: 1360
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 1
+    Stage: 9
+    In:
+      Color: {r: 1, g: 0.95686275, b: 1, a: 0.73}
+      Seconds: 0.13
+      Curve: 2
+    Out:
+      Color: {r: 1, g: 0.94509804, b: 0.9882353, a: 1}
+      Seconds: 0.32
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    Confetti: 161
+    ConfettiAt: -0.12
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 1
+    Stage: 10
+    In:
+      Color: {r: 1, g: 0.94509804, b: 0.9882353, a: 1}
+      Seconds: 0.28
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.25
+      Curve: 0
+    Text:
+      From: 0
+      To: 0.61
+    Hold: 0.21
+    Petals: 0
+    Dust: 19
+    DustTop: 0
+    DustHeight: 1540
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 661
+    ButtonPulse: 0.016
+    TapAt: 0.31
+  - Template: 1
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 33
+    DustTop: 0
+    DustHeight: 2400
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 701
+    ButtonPulse: 0.014
+    TapAt: 0
+  - Template: 2
+    Stage: 21
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 2
+    Stage: 22
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.85882354, a: 0.84}
+      Seconds: 0.38
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 15
+    Dust: 11
+    DustTop: 65
+    DustHeight: 2042
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 2
+    Stage: 23
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.972549, b: 0.89411765, a: 1}
+      Seconds: 0.23
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 15
+    Dust: 11
+    DustTop: 65
+    DustHeight: 2042
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 2
+    Stage: 24
+    In:
+      Color: {r: 1, g: 0.972549, b: 0.89411765, a: 1}
+      Seconds: 0.39
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 17
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 706
+    ButtonPulse: 0.017
+    TapAt: 0.44
+  - Template: 2
+    Stage: 25
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 17
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 706
+    ButtonPulse: 0.017
+    TapAt: 0
+  - Template: 2
+    Stage: 26
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.18
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0.1
+    Petals: 17
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 2
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 34
+    Dust: 19
+    DustTop: 0
+    DustHeight: 2200
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 711
+    ButtonPulse: 0.012
+    TapAt: 0
+  - Template: 3
+    Stage: 32
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.85882354, a: 1}
+      Seconds: 0.36
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.9529412, b: 0.89411765, a: 1}
+      Seconds: 0.33
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 13
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 3
+    Stage: 33
+    In:
+      Color: {r: 1, g: 0.9529412, b: 0.89411765, a: 1}
+      Seconds: 0.36
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 657
+    ButtonPulse: 0.015
+    TapAt: 0.65
+  - Template: 3
+    Stage: 34
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.95686275, b: 0.9254902, a: 1}
+      Seconds: 0.42
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0.44
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 684
+    ButtonPulse: 0.013
+    TapAt: 0
+  - Template: 3
+    Stage: 35
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 3
+    Stage: 36
+    In:
+      Color: {r: 1, g: 0.95686275, b: 0.9254902, a: 1}
+      Seconds: 0.44
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.21
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0.22
+    Petals: 14
+    Dust: 29
+    DustTop: 0
+    DustHeight: 2350
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 653
+    ButtonPulse: 0.016
+    TapAt: 0.41
+  - Template: 3
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 36
+    Dust: 25
+    DustTop: 0
+    DustHeight: 2300
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 717
+    ButtonPulse: 0.014
+    TapAt: 0
+  - Template: 4
+    Stage: 42
+    In:
+      Color: {r: 1, g: 0.9607843, b: 0.8666667, a: 1}
+      Seconds: 0.35
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.94509804, b: 0.8745098, a: 1}
+      Seconds: 0.34
+      Curve: 1
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 12
+    Dust: 13
+    DustTop: 0
+    DustHeight: 2210
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 0
+    ButtonPulse: 0
+    TapAt: 0
+  - Template: 4
+    Stage: 43
+    In:
+      Color: {r: 1, g: 0.94509804, b: 0.8745098, a: 1}
+      Seconds: 0.34
+      Curve: 1
+    Out:
+      Color: {r: 0.92941177, g: 1, b: 1, a: 1}
+      Seconds: 0.43
+      Curve: 1
+    Text:
+      From: 0
+      To: 0.7
+    Hold: 0.51
+    Petals: 0
+    Dust: 0
+    DustTop: 0
+    DustHeight: 0
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 735
+    ButtonPulse: 0.011
+    TapAt: 0.35
+  - Template: 4
+    Stage: 44
+    In:
+      Color: {r: 0.92941177, g: 1, b: 1, a: 1}
+      Seconds: 0.43
+      Curve: 1
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0.04
+      To: 0.39
+    Hold: 0
+    Petals: 10
+    Dust: 16
+    DustTop: 60
+    DustHeight: 1840
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 670
+    ButtonPulse: 0.014
+    TapAt: 0.34
+  - Template: 4
+    Stage: 45
+    In:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 0.9764706, b: 0.9254902, a: 1}
+      Seconds: 0.52
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 10
+    Dust: 16
+    DustTop: 60
+    DustHeight: 1840
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 670
+    ButtonPulse: 0.014
+    TapAt: 0
+  - Template: 4
+    Stage: 46
+    In:
+      Color: {r: 1, g: 0.9764706, b: 0.9254902, a: 1}
+      Seconds: 0.55
+      Curve: 0
+    Out:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.24
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0.21
+    Petals: 0
+    Dust: 36
+    DustTop: 90
+    DustHeight: 2300
+    Motes: 11
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 745
+    ButtonPulse: 0.013
+    TapAt: 0.26
+  - Template: 4
+    Stage: 11
+    In:
+      Color: {r: 1, g: 1, b: 1, a: 1}
+      Seconds: 0.5
+      Curve: 0
+    Out:
+      Color: {r: 0, g: 0, b: 0, a: 0}
+      Seconds: 0
+      Curve: 0
+    Text:
+      From: 0
+      To: 0
+    Hold: 0
+    Petals: 32
+    Dust: 32
+    DustTop: 0
+    DustHeight: 2400
+    Motes: 0
+    Confetti: 0
+    ConfettiAt: 0
+    ButtonWidth: 699
+    ButtonPulse: 0.013
+    TapAt: 0
+  m_launch:
+    Dark:
+      From: 0.07
+      To: 0.58
+    Lamp:
+      From: 0.04
+      To: 0.78
+    LampStep: 0.048
+    SkipUntil: 3.2
+    Open:
+      From: 0
+      To: 0.7
+    OpenZoom: 0.05
+    FittingAway:
+      From: 0
+      To: 0.49
+    Wipe:
+      From: 0
+      To: 0.29
+    Stroke:
+      From: 0
+      To: 0.47
+    Beat:
+      From: 0
+      To: 0.48
+    BottleAway:
+      From: 0
+      To: 0.28
+    Press:
+      From: 0
+      To: 0.11
+    Release:
+      From: 0.11
+      To: 0.38
+    PressDepth: 6
+    Fog:
+      From: 0.1
+      To: 1.34
+    Stars:
+      From: 0.2
+      To: 1.52
+    PuffCount: 94
+    DropCount: 475
+    StarCount: 22
+    Settle:
+      From: 0
+      To: 0.69
+    SettleZoom: 0.1026
+    Flash:
+      From: -0.07
+      To: 0.14
+    FlashZoom: 0.0286
+    ViewfinderShrink: 0.08

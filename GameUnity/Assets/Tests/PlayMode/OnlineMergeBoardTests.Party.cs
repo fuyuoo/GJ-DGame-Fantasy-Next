@@ -76,7 +76,9 @@ public sealed partial class OnlineMergeBoardTests
             var party = ArrangeParty(session);
             yield return WaitForIdle();
             yield return WaitForSynced(online);
-            yield return WaitFor(() => Lobby(session) is { isPlaying: true } && !PartySounds(), "棋盘音乐在响");
+            // 快进后几张订单卡同时凑齐，提示音加上合成的一声会占满界面音效的 4 个声道，派对的声音就播不出来：等它们播完，只剩棋盘音乐。
+            yield return WaitFor(() => Lobby(session) is { isPlaying: true } lobby &&
+                UnityEngine.Object.FindObjectsOfType<UnityEngine.AudioSource>().All(source => source == lobby || !source.isPlaying), "只有棋盘音乐在响");
             // 从这一批起暂扣：下一批就是触发派对的合成。
             online.HoldFirstConfirmation = true;
             online.CorruptHeldDigest = true;
@@ -84,7 +86,8 @@ public sealed partial class OnlineMergeBoardTests
             AssertPartyStarted(online, party);
             yield return WaitFor(() => online.HeldConfirmation != null && OnlineBoard().Party is { Count: > 0 }, "有棋子升级，确认还扣着");
             Assert.That(PartyGraphics(), Is.Not.Empty, "派对画面在播");
-            Assert.That(PartySounds() && !Lobby(session).isPlaying, Is.True, "派对的声音在播，棋盘音乐停着");
+            Assert.That(PartySounds(), Is.True, "派对的声音在播");
+            Assert.That(Lobby(session).isPlaying, Is.False, "棋盘音乐停着");
 
             int restores = online.Restores;
             bool playing = false;

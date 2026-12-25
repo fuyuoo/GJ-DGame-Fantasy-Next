@@ -24,7 +24,8 @@ namespace GameLogic
         StarLights.ShowFrame m_frame;
         // m_cuedTo：阶段内这一刻之前该响的都响过了，见 Cue。
         float m_hintStart, m_presetStart, m_presetDuration, m_cuedTo;
-        bool m_paper;
+        // 手写的第单数笔，和双数笔换着用两种笔触声。
+        bool m_oddStroke;
 
         private partial void OnClickStarPresetBtn() => SignForMe();
 
@@ -39,9 +40,9 @@ namespace GameLogic
             // 相册页面会换到别的日程，文字样式回到窗口原样。
             m_textSceneTitle.color = m_textSceneCaption.color = m_textSceneLine.color = Color.white;
             m_textSceneNote.color = show ? new Color(1, .9f, .7f) : Color.white;
-            m_textSceneNote.resizeTextMaxSize = show ? 41 : 48;
-            m_textSceneTitle.resizeTextMaxSize = 82;
-            m_textSceneCaption.resizeTextMaxSize = 43;
+            StarFont.Size(m_textSceneNote, show ? 41 : 48);
+            StarFont.Size(m_textSceneTitle, 82);
+            StarFont.Size(m_textSceneCaption, 43);
             StyleLine(55, false);
             if (!show) return;
             m_textSceneNote.text = G.R(TEXT_DAY, m_day);
@@ -154,7 +155,7 @@ namespace GameLogic
 
         void StyleLine(int size, bool bubble)
         {
-            m_textSceneLine.resizeTextMaxSize = size;
+            StarFont.Size(m_textSceneLine, size);
             m_textSceneLine.GetComponent<Outline>().enabled = !bubble;
             m_textSceneLine.rectTransform.sizeDelta = new Vector2(bubble ? 800 : 975, 99);
         }
@@ -164,8 +165,7 @@ namespace GameLogic
         {
             StyleLine(48, true);
             m_textSceneLine.text = text;
-            // preferredWidth 按字号算，不看自适应后的 48。
-            m_frame.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth * 48 / m_textSceneLine.fontSize + 159, 538, 942);
+            m_frame.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth + 159, 538, 942);
             FadeLine(y, 1);
         }
 
@@ -226,14 +226,6 @@ namespace GameLogic
             m_presetStart = m_seconds;
             m_presetDuration = shot.Duration;
             Sound(shot.Sound);
-        }
-
-        // 每次落笔两种纸声交替；一键签名还在描时落笔，描笔到此为止。
-        void PaperSound()
-        {
-            m_presetStart = -1;
-            m_paper = !m_paper;
-            Sound(m_paper ? Shot(Stage.Pen).Sound : SOUND_PAPER_B);
         }
 
         void RewriteCard()

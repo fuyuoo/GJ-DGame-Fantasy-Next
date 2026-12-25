@@ -323,9 +323,9 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator EncoreClaimed(ScheduleRun run)
     {
         yield return OpenAlbum();
-        yield return WaitFor(() => Exists("m_rimgThumb5"), "六张都已入册");
-        Assert.That(SignedImage("m_rimgThumb5"), Is.EqualTo(run.Print), "第 6 格是演唱会合影");
-        yield return PressStar("m_btnAlbumSlot5");
+        yield return WaitFor(() => AlbumShows(6), "六张都已入册");
+        Assert.That(AlbumImage(6), Is.EqualTo(run.Print), "第 6 格是演唱会合影");
+        yield return PressAlbum(6);
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo("NO.006"));
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是同一张");
         yield return AssertLargeCard(run.Day, true);

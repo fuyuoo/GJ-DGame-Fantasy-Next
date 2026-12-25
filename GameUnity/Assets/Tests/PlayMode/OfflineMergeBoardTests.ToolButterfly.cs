@@ -26,7 +26,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 双蝶补三件，一件给屏幕外的订单、两件给露在最前面的订单。每件命中前格子上还是原来的材料，命中后换新；星光到达后订单卡才加 1，
     /// 全部到达才亮起。途中亮起的卡不放大、按钮不跳，没露出来的不播光效；整段结束后两张都滑到最前，抖一下、角色再笑一次，不重播光效。
-    /// 信息栏按步换说明，播完恢复。
+    /// 提示音跟着光效走，各响一声。信息栏按步换说明，播完恢复。
     /// </summary>
     [UnityTest]
     public IEnumerator ToolPlayLightsTheOrderWhenTheStarArrives()
@@ -54,10 +54,41 @@ public sealed partial class OfflineMergeBoardTests
         return MergeRules.FromTables(tables);
     }
 
+    /// <summary>双蝶刚播完、屏幕外的订单还没滑到最前就切后台：没到点的提示音取消，不多响。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlayPausingCancelsTheLateOrderChime()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return OnToolSampleBoard("butterfly-orders", ButterflyOrderRules, (session, _) => PauseBeforeTheChime(session));
+        }
+    }
+
+    private static IEnumerator PauseBeforeTheChime(IMergeBoardSession session)
+    {
+        var board = IntroBoard();
+        yield return WaitForWarm();
+        using var log = new FeedbackLog();
+        var far = Find(Find("MergeOrder3"), "m_rectCard").transform;
+        Submit(session, MergeCommand.UseButterfly(MergeToolSampleData.Source, MergeToolSampleData.Target), "双蝶");
+        yield return WaitFor(() => board.Idle && DG.Tweening.DOTween.IsTweening(far), "双蝶播完，屏幕外的订单等着到位");
+        Assert.That(OrderChimes(log), Is.EqualTo(1), "只有露出来的那张响过");
+        SimulatePause(true);
+        SimulatePause(false);
+        yield return Linger(1);
+        Assert.That(OrderChimes(log), Is.EqualTo(1), "切后台不多响");
+    }
+
+    private static int OrderChimes(FeedbackLog log) => log.AllSounds.Count(sound => sound.SoundId == 1100398);
+
     private static IEnumerator LightOrders(IMergeBoardSession session)
     {
         var board = IntroBoard();
         yield return WaitForWarm();
+        using var log = new FeedbackLog();
         var before = session.State.Cells.ToArray();
         GameObject near = Find("MergeOrder0"), far = Find("MergeOrder3");
         Assert.That(OrderCardVisible(near) && !OrderCardVisible(far), Is.True, "一张露在最前面，一张在屏幕外");
@@ -104,6 +135,7 @@ public sealed partial class OfflineMergeBoardTests
             nearLight.Look();
             farLight.Look();
             Assert.That(farLight.Count, Is.Zero, $"{when}：没露出来的卡不播光效");
+            Assert.That(OrderChimes(log), Is.EqualTo(nearLight.Count), $"{when}：提示音和露出来那张的光效一起");
             foreach (var (from, text) in notes.Reverse())
             {
                 if (!Before(from) && !After(from))
@@ -141,6 +173,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             nearLight.Look();
             farLight.Look();
+            Assert.That(OrderChimes(log), Is.EqualTo(1 + farLight.Count), "屏幕外那张补播光效时才响第二声");
             bool arrived = Mathf.Abs(scroll.content.anchoredPosition.x) <= 1;
             foreach (var card in new[] { near, far })
             {

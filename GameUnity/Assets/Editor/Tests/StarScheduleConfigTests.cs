@@ -94,7 +94,7 @@ namespace DGame.Tests
             [(MergeScheduleTemplate.Signing, MergeShotStage.Sign)] = Columns.Image | Columns.Sound | Columns.Caption | Columns.Action,
             [(MergeScheduleTemplate.Signing, MergeShotStage.Pen)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action | Columns.Alt,
             [(MergeScheduleTemplate.Signing, MergeShotStage.Flower)] = Columns.Image | Columns.Sound | Columns.Caption,
-            [(MergeScheduleTemplate.Signing, MergeShotStage.Selfie)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action | Columns.Alt,
+            [(MergeScheduleTemplate.Signing, MergeShotStage.Selfie)] = Columns.Sound | Columns.Title | Columns.Caption | Columns.Action,
             [(MergeScheduleTemplate.Campaign, MergeShotStage.Shop)] = Columns.Image | Columns.Music | Columns.Sound,
             [(MergeScheduleTemplate.Campaign, MergeShotStage.Reveal)] = Columns.Image | Columns.Sound | Columns.Caption | Columns.LaterTitle | Columns.LaterCaption,
             [(MergeScheduleTemplate.Campaign, MergeShotStage.Fitting)] = Columns.Image | Columns.Sound | Columns.Title | Columns.Action,
@@ -131,7 +131,7 @@ namespace DGame.Tests
             MergeShotStage.Welcome, MergeShotStage.LightUp, MergeShotStage.Chorus
         };
 
-        // 首演和演唱会按选项给应援棒着色，品牌日按选项试色，都逐项取 Tones、Lights 与选色音效；演唱会的应援棒另取 Deeps。
+        // 首演和演唱会按选项给应援棒着色，品牌日按选项试色，都逐项取 Tones、Lights 与选色音效；首演和演唱会另取 Deeps，品牌日另取 SwatchGradients。
         private static readonly MergeScheduleTemplate[] PerChoicePalette =
             { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign, MergeScheduleTemplate.EncoreConcert };
 
@@ -145,6 +145,12 @@ namespace DGame.Tests
             var texts = new TbTextConfig(Binary("tbtextconfig")).dataList.Select(row => row.ID).ToHashSet();
             var sounds = new TbSoundConfig(Binary("tbsoundconfig")).dataList.Select(row => row.ID).ToHashSet();
             Assert.That(CheckRuns(schedules, shots, texts, sounds), Is.Empty);
+            // 图和音频按地址加载，表里写错文件名要到演出时才发现。
+            Assert.That(schedules.Select(row => row.BlurBackdrop).Where(name => !File.Exists(Path.Combine(Application.dataPath,
+                $"BundleAssets/UIRaw/Raw/StarSchedule/{name}/{name}.png"))), Is.Empty, "虚化背景图都在");
+            Assert.That(new TbSoundConfig(Binary("tbsoundconfig")).dataList.Select(row => row.Location)
+                .Where(name => name.StartsWith("Star") && !File.Exists(Path.Combine(Application.dataPath, $"BundleAssets/Audios/{name}.wav"))),
+                Is.Empty, "演出音频都在");
         }
 
         /// <summary>各模板每个阶段的必填列逐个清空，都报出表、行、主键、阶段与列，且只报这一处。</summary>
@@ -283,6 +289,36 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void StarScheduleConfigReportsDebutAndCampaignColorsShorterThanChoices()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[0].Deeps.RemoveAt(2);
+            schedules[3].SwatchGradients.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 1 行（Id=11） Deeps 有 2 项，应与 Choices 的 3 项等长",
+                "TbMergeScheduleConfig 第 4 行（Id=14） SwatchGradients 有 0 项，应与 Choices 的 3 项等长"
+            }));
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsMissingBackdrops()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[1].BlurBackdrop = "";
+            schedules[4].BackdropGradient.Middle = "";
+            schedules[4].AlbumTint = "";
+            schedules[5].BackdropGradient.Bottom = "ZZ";
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 2 行（Id=12） 没填 BlurBackdrop",
+                "TbMergeScheduleConfig 第 5 行（Id=15） 没填 BackdropGradient.Middle",
+                "TbMergeScheduleConfig 第 5 行（Id=15） 没填 AlbumTint",
+                "TbMergeScheduleConfig 第 6 行（Id=16） BackdropGradient.Bottom 不是颜色：ZZ"
+            }));
+        }
+
+        [Test]
         public void StarScheduleConfigReportsInkAreaWithoutPrintArea()
         {
             var (schedules, shots) = Controlled();
@@ -323,23 +359,36 @@ namespace DGame.Tests
             across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
             var down = new ScheduleInk.Stroke(0);
             down.Points.AddRange(new ScheduleInk.Point[] { new(200, 130), new(200, 240) });
-            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            var pixels = InkOnWhite(row, across, down);
+            Color32 red = Color.red, blue = Color.blue;
+            Color32 At(int x, int y) => pixels[(299 - y) * 440 + x];
+            int Column(Color32 color) => Enumerable.Range(0, 300).Count(y => At(100, y).Equals(color));
+            int Line(Color32 color) => Enumerable.Range(0, 440).Count(x => At(x, 200).Equals(color));
+            // 笔尖盖住圆心像素和两侧各半个粗细。
+            Assert.That(new[] { Column(red) + Column(blue), Column(blue) }, Is.EqualTo(new[] { (int)outerY + 1, (int)innerY + 1 }), "横笔");
+            Assert.That(new[] { Line(red) + Line(blue), Line(blue) }, Is.EqualTo(new[] { (int)outerX + 1, (int)innerX + 1 }), "竖笔");
+        }
+
+        // 在 440×300 的白底上画笔迹，读回像素，首行在下。
+        private static Color32[] InkOnWhite(MergeScheduleConfig row, params ScheduleInk.Stroke[] strokes)
+        {
+            var art = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/BundleAssets/Materials/StarPhoto.mat");
+            var brush = new Material(art);
+            var mesh = new Mesh();
+            var image = new RenderTexture(440, 300, 0, RenderTextureFormat.ARGB32);
+            var copy = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            var previous = RenderTexture.active;
             try
             {
-                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
-                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across, down }), row);
-                var pixels = photo.GetPixels32();
-                Color32 red = Color.red, blue = Color.blue;
-                Color32 At(int x, int y) => pixels[(299 - y) * 440 + x];
-                int Column(Color32 color) => Enumerable.Range(0, 300).Count(y => At(100, y).Equals(color));
-                int Line(Color32 color) => Enumerable.Range(0, 440).Count(x => At(x, 200).Equals(color));
-                // 笔尖盖住圆心像素和两侧各半个粗细。
-                Assert.That(new[] { Column(red) + Column(blue), Column(blue) }, Is.EqualTo(new[] { (int)outerY + 1, (int)innerY + 1 }), "横笔");
-                Assert.That(new[] { Line(red) + Line(blue), Line(blue) }, Is.EqualTo(new[] { (int)outerX + 1, (int)innerX + 1 }), "竖笔");
+                StarSigningPrint.Paint(brush, mesh, Texture2D.whiteTexture, image, ScheduleInk.Create(strokes), row);
+                RenderTexture.active = image;
+                copy.ReadPixels(new Rect(0, 0, 440, 300), 0, 0);
+                return copy.GetPixels32();
             }
             finally
             {
-                Object.DestroyImmediate(photo);
+                RenderTexture.active = previous;
+                foreach (var made in new Object[] { brush, mesh, image, copy }) Object.DestroyImmediate(made);
             }
         }
 
@@ -354,22 +403,25 @@ namespace DGame.Tests
             row.InkPrintWidths = new List<Vector2> { new(9, outer), new(3, inner) };
             var across = new ScheduleInk.Stroke(0);
             across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
-            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
-            try
+            var pixels = InkOnWhite(row, across);
+            var column = Enumerable.Range(0, 300).Select(y => pixels[y * 440 + 200]).ToArray();
+            // 白底盖红、再盖蓝：绿色少掉的是外层，红色少掉的是内层。
+            Assert.That(column.Sum(color => 1 - color.g / 255f), Is.EqualTo(outer).Within(.05f), "外层粗细");
+            Assert.That(column.Sum(color => 1 - color.r / 255f), Is.EqualTo(inner).Within(.05f), "内层粗细");
+            Assert.That(column.Any(color => color.g is > 0 and < 255), Is.True, "边缘有过渡色");
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsTooManyInkLayers()
+        {
+            var (schedules, shots) = Controlled();
+            while (schedules[2].InkPrintTones.Count <= StarSigningPrint.MAX_LAYERS)
             {
-                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
-                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across }), row);
-                var pixels = photo.GetPixels32();
-                var column = Enumerable.Range(0, 300).Select(y => pixels[y * 440 + 200]).ToArray();
-                // 白底盖红、再盖蓝：绿色少掉的是外层，红色少掉的是内层。
-                Assert.That(column.Sum(color => 1 - color.g / 255f), Is.EqualTo(outer).Within(.05f), "外层粗细");
-                Assert.That(column.Sum(color => 1 - color.r / 255f), Is.EqualTo(inner).Within(.05f), "内层粗细");
-                Assert.That(column.Any(color => color.g is > 0 and < 255), Is.True, "边缘有过渡色");
+                schedules[2].InkPrintTones.Add("FFFFFF");
+                schedules[2].InkPrintWidths.Add(Vector2.one);
             }
-            finally
-            {
-                Object.DestroyImmediate(photo);
-            }
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+                { "TbMergeScheduleConfig 第 3 行（Id=13） InkPrintTones 有 5 项，照片上的笔迹至多 4 层" }));
         }
 
         private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
@@ -389,8 +441,28 @@ namespace DGame.Tests
                 Column("NameTextIds", row.NameTextIds.Count, true);
                 Column("Tones", row.Tones.Count, perChoice);
                 Column("Lights", row.Lights.Count, perChoice);
-                Column("Deeps", row.Deeps.Count, row.Template == MergeScheduleTemplate.EncoreConcert);
+                Column("Deeps", row.Deeps.Count, row.Template is MergeScheduleTemplate.Concert or MergeScheduleTemplate.EncoreConcert);
+                Column("SwatchGradients", row.SwatchGradients.Count, row.Template == MergeScheduleTemplate.Campaign);
                 Column("Tunes", row.Tunes.Count, perChoice);
+                void Text(string name, string value)
+                {
+                    if (string.IsNullOrEmpty(value)) errors.Add($"{at} 没填 {name}");
+                }
+                void Tone(string name, string value)
+                {
+                    if (string.IsNullOrEmpty(value)) errors.Add($"{at} 没填 {name}");
+                    else if (!ColorUtility.TryParseHtmlString("#" + value, out _)) errors.Add($"{at} {name} 不是颜色：{value}");
+                }
+                void Gradient(string name, MergeGradient value)
+                {
+                    Tone(name + ".Top", value.Top);
+                    Tone(name + ".Middle", value.Middle);
+                    Tone(name + ".Bottom", value.Bottom);
+                }
+                Text("BlurBackdrop", row.BlurBackdrop);
+                Gradient("BackdropGradient", row.BackdropGradient);
+                Tone("AlbumTint", row.AlbumTint);
+                for (int n = 0; n < row.SwatchGradients.Count; n++) Gradient($"SwatchGradients[{n}]", row.SwatchGradients[n]);
                 void InkPair(string name, int count, string other, int others)
                 {
                     if (!row.RequiresInk || count > 0 && count == others) return;
@@ -399,6 +471,8 @@ namespace DGame.Tests
                 InkPair("InkAreas", row.InkAreas.Count, "InkPrintAreas", row.InkPrintAreas.Count);
                 InkPair("InkTones", row.InkTones.Count, "InkWidths", row.InkWidths.Count);
                 InkPair("InkPrintTones", row.InkPrintTones.Count, "InkPrintWidths", row.InkPrintWidths.Count);
+                if (row.InkPrintTones.Count > StarSigningPrint.MAX_LAYERS)
+                    errors.Add($"{at} InkPrintTones 有 {row.InkPrintTones.Count} 项，照片上的笔迹至多 {StarSigningPrint.MAX_LAYERS} 层");
 
                 var stages = shots.Where(shot => shot.ScheduleId == row.Id).Select(shot => shot.Stage).ToHashSet();
                 if (!stages.Contains(MergeShotStage.Result))
@@ -463,6 +537,8 @@ namespace DGame.Tests
             return (schedules, shots);
         }
 
+        private static MergeGradient Stops(string tone) => new() { Top = tone, Middle = tone, Bottom = tone };
+
         private static MergeScheduleConfig Schedule(int id, MergeScheduleTemplate template, int choices, bool palette, int inkAreas = 0)
         {
             var options = Enumerable.Range(1, choices).ToList();
@@ -472,7 +548,9 @@ namespace DGame.Tests
                 Id = id, Template = template, Choices = options,
                 NameTextIds = options.Select(option => 90000 + option).ToList(),
                 Tones = PerChoice(option => "FF000" + option), Lights = PerChoice(option => "00FF0" + option),
-                Deeps = template == MergeScheduleTemplate.EncoreConcert ? PerChoice(option => "0000F" + option) : new List<string>(),
+                Deeps = template is MergeScheduleTemplate.Concert or MergeScheduleTemplate.EncoreConcert ? PerChoice(option => "0000F" + option) : new List<string>(),
+                SwatchGradients = template == MergeScheduleTemplate.Campaign ? PerChoice(option => Stops("FFFFF" + option)) : new List<MergeGradient>(),
+                BlurBackdrop = "Blur" + id, BackdropGradient = Stops("10203040"), AlbumTint = "50607080",
                 Tunes = PerChoice(option => 80000 + option), RequiresInk = inkAreas > 0,
                 InkAreas = Enumerable.Repeat(new Vector4(0, 0, 400, 260), inkAreas).ToList(),
                 InkPrintAreas = Enumerable.Repeat(new Vector4(0, 0, 200, 130), inkAreas).ToList(),

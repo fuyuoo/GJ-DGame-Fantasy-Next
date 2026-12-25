@@ -8,17 +8,19 @@ using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
-    // 第 5、6 天的结算。坐标、时刻和颜色取自策划版 performance.js 的 result；前四天的结算和所有相册页面见 StarScheduleUI.Cards.cs。
+    // 第 5、6 天的结算。坐标、时刻和颜色取自策划版 performance.js 的 result；前四天的结算见 StarScheduleUI.Prints.cs，相册页面见 StarScheduleUI.Cards.cs。
     public partial class StarScheduleUI
     {
         // 从这一刻起标题和奖励淡入。
         private const float REWARD_AT = 1.02f;
 
-        // 还原相纸、奖励和次按钮原样的步骤，开窗时按 Prefab 记下。
+        // 还原相纸、奖励和两个按钮原样的步骤，开窗时按 Prefab 记下。
         readonly List<Action> m_cardRest = new();
         StarLights m_sheet, m_glint;
-        // 刚拍完进的结算才有闪光声、领奖声，第 5、6 天才有相纸升起；重进和从相册回来直接停好，不再响。
+        // 刚拍完进的结算才有相纸升起、闪光声和领奖声；重进和从相册回来直接停好，不再响。
         bool m_snapped;
+        // 相纸还在动，不能领取也不能进相册。
+        bool m_develop;
 
         bool Polaroid => OwnsFrame && Settling;
 
@@ -37,8 +39,9 @@ namespace GameLogic
             m_glint = m_rectGlint.gameObject.AddComponent<StarLights>();
             m_stamp = m_rectStamp.gameObject.AddComponent<StarLights>();
             m_sheet.raycastTarget = m_glint.raycastTarget = m_stamp.raycastTarget = false;
-            m_stamp.Stamp(1);
-            foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStarAlt,
+            m_stamp.Stamp(1, StarLights.StampFace.Album);
+            InitializePrints();
+            foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStamp, m_textStarAction, m_textStarAlt,
                          m_imgPrize0, m_imgPrize1, m_imgPrize2, m_textPrize0, m_textPrize1, m_textPrize2 })
             {
                 var rect = node.rectTransform;
@@ -47,13 +50,14 @@ namespace GameLogic
                 var label = node as Text;
                 int font = label ? label.resizeTextMaxSize : 0;
                 bool outlined = node.TryGetComponent<Outline>(out var outline) && outline.enabled;
+                var (edge, spread) = outline ? (outline.effectColor, outline.effectDistance) : default;
                 m_cardRest.Add(() =>
                 {
                     rect.anchoredPosition = position;
                     rect.sizeDelta = size;
                     node.color = color;
-                    if (label) label.resizeTextMaxSize = font;
-                    if (outline) outline.enabled = outlined;
+                    if (label) label.fontSize = label.resizeTextMaxSize = font;
+                    if (outline) (outline.enabled, outline.effectColor, outline.effectDistance) = (outlined, edge, spread);
                 });
             }
             // 次按钮由 PlaceAlt 挪动，相册页面用 Prefab 的位置。
@@ -71,12 +75,14 @@ namespace GameLogic
         {
             foreach (var rest in m_cardRest) rest();
             foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(1);
+            ResetPrint();
             bool polaroid = Polaroid;
             m_rectGlint.gameObject.SetActive(polaroid);
             m_stamp.gameObject.SetActive(!polaroid);
             if (!polaroid)
             {
-                m_sheet.Paper(m_stage == Stage.Fan ? YESTERDAY_SCALE : Pose.Scale, InAlbum && m_row.Day == Session.State.Day);
+                m_sheet.Paper(m_stage == Stage.Fan ? YESTERDAY_SCALE : Pose.Scale, InAlbum && m_row.Day == Session.State.Day,
+                    Framed ? StarLights.Rgb(ResultLook.Plate) : default);
                 if (!InAlbum) InkCard();
                 return;
             }
@@ -87,7 +93,7 @@ namespace GameLogic
         static void Caption(Text label, Vector2 position, int size, Color color)
         {
             label.rectTransform.anchoredPosition = position;
-            label.resizeTextMaxSize = size;
+            StarFont.Size(label, size);
             label.color = color;
             if (label.TryGetComponent<Outline>(out var outline)) outline.enabled = false;
         }
@@ -109,10 +115,21 @@ namespace GameLogic
             icon.rectTransform.anchoredPosition = new Vector2(x - 48, -421);
             icon.rectTransform.sizeDelta = Vector2.one * 135;
             Caption(count, new Vector2(x + 79, -424), 52, Color.white);
+            StarFont.Count(count, 52);
             Caption(name, new Vector2(x, -534), 35, Color.white);
             name.text = G.R(reward.Type == RewardType.Piece
                 ? TbMergePieceConfig.DataMap[reward.PieceId].NameTextId
                 : MergeIcons.Resource(reward.Type).NameTextId);
+        }
+
+        void SetRewardVisible(bool visible)
+        {
+            m_textSceneTitle.gameObject.SetActive(visible);
+            m_textSceneCaption.gameObject.SetActive(visible);
+            m_textSceneLine.gameObject.SetActive(visible);
+            m_btnStarAction.gameObject.SetActive(visible);
+            m_btnStarAlt.gameObject.SetActive(visible);
+            ShowPrizes(visible);
         }
 
         // 相纸从屏幕下方升起，照片显影，再缩小让出奖励；标题和奖励淡入，最后出现按钮。
@@ -138,11 +155,14 @@ namespace GameLogic
             }
             foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(ready);
             m_frame.Header = ready;
-            // preferredWidth 按字号算，不看自适应后的 44。
-            m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth * 44 / m_textStarAlt.fontSize;
+            m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth;
             m_sheet.Polaroid(m_clock, 1, false);
             m_glint.Polaroid(m_clock, ready, true);
-            if (m_snapped) Cue(1.55f, SOUND_REWARD);
+            if (m_snapped)
+            {
+                Cue(.45f, SOUND_GLITTER);
+                Cue(1.55f, SOUND_REWARD);
+            }
 
             void ShowButtons(bool open)
             {

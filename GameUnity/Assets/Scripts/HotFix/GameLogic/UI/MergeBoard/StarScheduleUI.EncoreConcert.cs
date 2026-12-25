@@ -201,7 +201,7 @@ namespace GameLogic
                 button.interactable = i == beat;
                 // 点过的拍点数字换成勾，见 StarLights.Beats。
                 PlaceOption(button, label, new Rect(235 + i * 305, 1875, 265, 276), 1877,
-                    $"<size=60>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(TEXT_MOVE + i)}", 44,
+                    $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(TEXT_MOVE + i)}", 44,
                     i == beat ? new Color32(101, 52, 82, 255) : Color.white);
             }
             if (m_encore.Open) Tell(ShotText(done ? m_current.LaterTitleTextId : m_current.NoteTextId), 1658);
@@ -265,8 +265,8 @@ namespace GameLogic
             label.supportRichText = true;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.verticalOverflow = VerticalWrapMode.Overflow;
-            label.lineSpacing = 1.5f;
-            label.fontSize = size;
+            label.lineSpacing = 1.38f;
+            StarFont.Size(label, size);
             label.color = color;
             label.text = text;
             label.GetComponent<Outline>().enabled = false;

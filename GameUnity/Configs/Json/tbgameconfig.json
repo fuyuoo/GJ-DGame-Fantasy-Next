@@ -47,6 +47,7 @@
     },
     "PartyUnlockDay": 4,
     "PartyTriggerLevel": 7,
-    "PartyTargetLevel": 3
+    "PartyTargetLevel": 3,
+    "AlbumCapacity": 18
   }
 ]

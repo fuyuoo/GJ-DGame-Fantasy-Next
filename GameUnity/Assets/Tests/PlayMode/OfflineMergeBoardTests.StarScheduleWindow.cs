@@ -18,7 +18,7 @@ public sealed partial class OfflineMergeBoardTests
     private const string MISSING_ART = "StarScheduleMissingArt";
 
     /// <summary>
-    /// 前六天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片有，从相册回到结算又没有。
+    /// 前六天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片用自己的返回按钮，也没有。
     /// 素材缺失、演出进行不下去时有，点它能离开。
     /// </summary>
     [UnityTest]
@@ -39,13 +39,13 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return PressStar("m_btnStarAlt");
         yield return WaitFor(() => Exists("m_goStarGrid"), "从结算进相册网格");
-        Assert.That(Exists("m_btnStarExit"), Is.True, "相册网格有返回按钮");
-        yield return PressStar("m_btnAlbumSlot0");
-        Assert.That(Exists("m_btnStarExit"), Is.True, "单张照片有返回按钮");
-        yield return PressStar("m_btnStarAlt");
+        Assert.That(Exists("m_btnStarExit"), Is.False, "相册网格没有“×”");
+        yield return PressAlbum(1);
+        Assert.That(Exists("m_btnStarExit"), Is.False, "单张照片没有“×”");
+        yield return PressStar("m_btnAlbumBack");
         yield return PressStar("m_btnStarAction");
         yield return WaitForSettlement();
-        Assert.That(Exists("m_btnStarExit"), Is.False, "回到结算又没有返回按钮");
+        Assert.That(Exists("m_btnStarExit"), Is.False, "回到结算也没有返回按钮");
         AssertSettlement(session);
     }
 
@@ -111,10 +111,12 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 missing.ExceptWith(TitleColors().Select(Hex));
                 places.RemoveAll(place => TitleAt(place.Y, place.Size));
+                AssertLabelSeats(false, $"第 {day} 天");
                 if (Exists("m_btnStarSkip"))
                     foreach (var text in new[] { "m_textSceneTitle", "m_textSceneCaption" })
                         Assert.That(FrameBox(text).Overlaps(FrameBox("m_rectSkipPlate")), Is.False, $"第 {day} 天 {text}“{Shown(text)}”不压跳过按钮");
-                if (skip || !Exists("m_btnStarSkip"))
+                // 转场演完才露出跳过，那一帧还没画出底框。
+                if (skip || FrameBox("m_rectSkipPlate") == default)
                     return;
                 skip = true;
                 AssertSkipButton($"第 {day} 天");
@@ -146,13 +148,111 @@ public sealed partial class OfflineMergeBoardTests
     private static readonly (float Y, int Size)[] ResultTitlePlaces =
         { (235, 106), (246, 90), (236, 88), (238, 84), (229, 82), (229, 82) };
 
+    /// <summary>主按钮和印章的文字离各自底板中心多高：演出和结算用 Prefab 上的 3 和 0，相册里都放低（#625 评审 R1）。</summary>
+    private static void AssertLabelSeats(bool album, string at)
+    {
+        foreach (var (name, show, low) in new[] { ("m_textStarAction", 3, -6.5f), ("m_textStamp", 0, -5) })
+            if (Exists(name))
+                Assert.That(((RectTransform)Find(name).transform).anchoredPosition.y, Is.EqualTo(album ? low : show).Within(1e-3f), $"{at}：{name} 的高度");
+    }
+
     private static bool TitleAt(float y, int size)
     {
         if (!Exists("m_textSceneTitle"))
             return false;
         var title = Find("m_textSceneTitle");
-        return title.GetComponent<Text>().resizeTextMaxSize == size &&
+        // 工程字体的汉字宽度只占字号的 85%，字号照此放大。
+        return title.GetComponent<Text>().resizeTextMaxSize == Mathf.RoundToInt(size / .85f) &&
                Mathf.Abs(1200 - Find("m_rectStarFrame").transform.InverseTransformPoint(title.transform.position).y - y) < .5f;
+    }
+
+    // 各天结算的文字在策划版里的字号：标题、奖励标题、奖励数量、片名、编号、印章（第 5、6 天没有印章）。
+    private static readonly (int Title, int Prize, int Count, int Photo, int Number, int Stamp)[] ResultTextSizes =
+        { (106, 48, 55, 61, 55, 43), (90, 46, 52, 57, 55, 45), (88, 49, 62, 58, 54, 44), (84, 48, 51, 59, 55, 44), (82, 48, 52, 62, 57, 0), (82, 48, 52, 62, 57, 0) };
+
+    // 画出来的一行字的宽度，设计坐标，按自适应以后的字号。文字刚换上时控件里还是上一行的排版，所以自己排一遍。
+    private static float DrawnWidth(Text label)
+    {
+        var glyphs = new TextGenerator();
+        glyphs.Populate(label.text, label.GetGenerationSettings(label.rectTransform.rect.size));
+        return glyphs.characters.Take(glyphs.characterCountVisible).Sum(glyph => glyph.charWidth) / label.pixelsPerUnit;
+    }
+
+    /// <summary>
+    /// 六天演出和结算的文字，画出来的宽度与策划版一致，误差 3% 内：策划版的微软雅黑一个汉字宽度等于字号，工程字体窄 15%（#629）。
+    /// 上下位置误差 3 像素内：策划版的字比摆放的中心高 9% 字号（#631，量自策划版画面）。
+    /// 演出途中的每一行都没有因为放不下而缩小；中文、英文都没有超出屏幕。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleTextMatchesThePlanner() => Run(TextWidthSteps());
+
+    private static IEnumerator TextWidthSteps()
+    {
+        yield return LoadLogin();
+        var report = new List<string>();
+        yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders),
+            session => PlayShows(session, day => AssertLinesFit(day, true), day => AssertResultWidths(day, report)));
+        if (Shooting)
+            File.WriteAllLines($"{SCREENSHOT_DIRECTORY}/star-text-widths.txt", report);
+        // 英文走一遍，结算里的奖励名称等文字都取得到。
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
+            yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders),
+                session => PlayShows(session, day => AssertLinesFit(day, false), day => AssertLinesFit(day, false)));
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    private static void AssertLinesFit(int day, bool full)
+    {
+        foreach (var label in Find(nameof(StarScheduleUI)).GetComponentsInChildren<Text>())
+        {
+            if (string.IsNullOrWhiteSpace(label.text))
+                continue;
+            string at = $"第 {day} 天 {label.name}“{label.text}”";
+            Assert.That(DrawnWidth(label), Is.LessThan(1080), $"{at}：不超出屏幕");
+            if (full && label.resizeTextForBestFit && Regex.IsMatch(label.text, @"^\p{IsCJKUnifiedIdeographs}+$"))
+                Assert.That(DrawnWidth(label), Is.EqualTo(.85f * label.text.Length * label.resizeTextMaxSize).Within(3).Percent, $"{at}：没有因为放不下而缩小");
+        }
+    }
+
+    private static void AssertResultWidths(int day, List<string> report)
+    {
+        AssertLinesFit(day, true);
+        var size = ResultTextSizes[day - 1];
+        void Check(string name, float expected)
+        {
+            var label = Find(name).GetComponent<Text>();
+            float width = DrawnWidth(label);
+            report.Add($"第 {day} 天\t{label.text}\t策划版 {expected:0}\t工程 {width:0}\t{width / expected - 1:+0.0%;-0.0%}");
+            Assert.That(width, Is.EqualTo(expected).Within(.03f * expected), $"第 {day} 天 {name}“{label.text}”的宽度");
+        }
+        // 只有汉字的行：一个字宽一个字号。
+        void Han(string name, int font)
+        {
+            Check(name, Shown(name).Length * font);
+            // 第 5、6 天的标题带向下的投影，量不出字的中心。
+            if (day >= 5 && name == "m_textSceneTitle")
+                return;
+            float up = Find(name).GetComponent<CanvasRenderer>().GetMesh().bounds.center.y;
+            Assert.That(up, Is.EqualTo(.09f * font).Within(3), $"第 {day} 天 {name}“{Shown(name)}”画出来比节点中心高多少");
+        }
+        Han("m_textSceneTitle", size.Title);
+        Han("m_textSceneLine", size.Prize);
+        Han("m_textPhotoTitle", size.Photo);
+        Han("m_textStarAction", 56);
+        Han("m_textStarAlt", 44);
+        if (size.Stamp > 0)
+            Han("m_textStamp", size.Stamp);
+        // 微软雅黑粗体的“×10”宽 2 个字号、“×1”和“×2”宽 1.38 个；编号在策划版是 Georgia 粗体，宽 3.88 个。
+        for (int i = 0; i < 3 && Exists("m_textPrize" + i); i++)
+            Check("m_textPrize" + i, size.Count * (Shown("m_textPrize" + i).Length == 3 ? 2 : 1.38f));
+        Check("m_textPhotoNumber", 3.88f * size.Number);
     }
 
     /// <summary>节点实际画出来的范围，1080×2400 设计坐标、左上原点。没有画东西时为空。</summary>
@@ -305,6 +405,7 @@ public sealed partial class OfflineMergeBoardTests
         float near = .5f * ((RectTransform)icons[0].transform).rect.width * icons[0].transform.lossyScale.x;
         var flights = new List<Flight>();
         TapStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "停留结束后领取");
         yield return TrackFlights(session, flights);
         for (int i = 0; i < rewards.Count; i++)
         {
@@ -341,12 +442,12 @@ public sealed partial class OfflineMergeBoardTests
         Submit(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule)), "拍照");
     }
 
-    // 结算自己的音效：前四天的闪光声，第 5、6 天的闪光声和领奖声；都随结算时间自动响，不是玩家点出来的。
+    // 结算自己的音效：闪光声和领奖声，都随结算时间自动响，不是玩家点出来的。
     private const int SOUND_CLAIMED = 1100061;
-    private static int[] SettlementSounds(int day) => day < 5 ? new[] { 1100207 } : new[] { 1100283, 1100284 };
+    private static readonly int[] s_settlementSounds = { 1100283, 1100284 };
 
     /// <summary>
-    /// 六天都从快门走到结算：闪光声（第 5、6 天还有领奖声）各响过；等它们播完再点领取，窗口关掉以后棋盘的领取音效仍在播（#562 评审 M1）。
+    /// 六天都从快门走到结算：闪光声和领奖声各响过；等它们播完再点领取，窗口关掉以后棋盘的领取音效仍在播（#562 评审 M1）。
     /// </summary>
     [UnityTest]
     public IEnumerator StarScheduleClaimSoundOutlivesTheWindow() => Run(ClaimSoundSteps());
@@ -369,7 +470,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return SkipForwardedPresentation();
             }
             var schedule = session.Rules.Schedules[day];
-            var own = SettlementSounds(day);
+            var own = s_settlementSounds;
             var heard = new HashSet<int>();
             void Listen() => heard.UnionWith(own.Where(PlayingClip));
             yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule))), Listen);
@@ -390,6 +491,24 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(cut, Is.Empty, "领取关窗后听不到领取音效的日子");
     }
 
+    /// <summary>第 1～4 天的棋盘都放当天的大厅曲（#626）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleBoardPlaysTheLobbyMusic() => Run(LobbyMusicSteps());
+
+    private static IEnumerator LobbyMusicSteps()
+    {
+        yield return LoadLogin();
+        for (int day = 1; day <= 4; day++)
+        {
+            int today = day;
+            yield return OnStarBoard(null, session => FastForwardTo(session, today, ForwardStop.DayStart), session =>
+            {
+                int lobby = TbMergeScheduleConfig.GetOrDefault(session.Rules.Schedules[today].Id).LobbyMusic;
+                return WaitFor(() => PlayingClip(lobby), $"第 {today} 天棋盘放大厅曲 {lobby}");
+            });
+        }
+    }
+
     /// <summary>重进待领取的结算、从相册回到结算，都不再响闪光声和领奖声；六天一致（#562 评审 c2）。</summary>
     [UnityTest]
     public IEnumerator StarScheduleReopenedSettlementIsQuiet() => Run(QuietSettlementSteps());
@@ -404,13 +523,13 @@ public sealed partial class OfflineMergeBoardTests
             {
                 FastForwardTo(session, today, ForwardStop.AllOrders);
                 TakePhoto(session);
-            }, _ => QuietSettlement(today));
+            }, session => QuietSettlement(session, today));
         }
     }
 
-    private static IEnumerator QuietSettlement(int day)
+    private static IEnumerator QuietSettlement(IMergeBoardSession session, int day)
     {
-        var own = SettlementSounds(day);
+        var own = s_settlementSounds;
         yield return Quiet("重进待领取的结算");
         yield return PressStar("m_btnStarAlt");
         yield return WaitFor(() => Exists("m_goStarGrid"), "从结算进相册");
@@ -422,6 +541,13 @@ public sealed partial class OfflineMergeBoardTests
         {
             void Listen() => Assert.That(own.Where(PlayingClip), Is.Empty, $"第 {day} 天{at}：又响了结算的音效");
             yield return WaitFor(() => Exists("m_rimgPhotograph"), at);
+            // 直接是完成的样子，不重播升起、显影和淡入。相纸的网格下一帧才有。
+            yield return null;
+            if (day <= 4)
+                AssertSettlement(session);
+            AssertLabelSeats(false, $"第 {day} 天{at}");
+            Assert.That((Find("m_rimgPhotograph").GetComponent<RawImage>().color.a, RendererAlpha("m_textSceneTitle"), Exists("m_btnStarAlt"), Exists("m_rectSweep")),
+                Is.EqualTo((1f, 1f, true, false)), $"第 {day} 天{at}：直接停好");
             for (float until = Time.realtimeSinceStartup + 1.9f; Time.realtimeSinceStartup < until;)
             {
                 yield return null;
@@ -431,7 +557,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>第 5、6 天从结算进相册看大图，保存后的提示和“返回相册”不重叠，按钮在 Prefab 的位置；回到结算又是结算的位置（#562 评审 c1）。</summary>
+    /// <summary>第 5、6 天从结算进相册看大图，保存后的提示不压“返回相册”；回到结算，“星光相册”又是结算的位置（#562 评审 c1）。</summary>
     [UnityTest]
     public IEnumerator StarScheduleSavedNoteClearsTheAlbumButton() => Run(SavedNoteSteps());
 
@@ -458,15 +584,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitForSettlement();
             AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2204), $"第 {day} 天结算");
             yield return PressStar("m_btnStarAlt");
-            yield return PressStar($"m_btnAlbumSlot{day - 2}");
+            yield return PressAlbum(day - 1);
             yield return PressStar("m_btnStarAction");
             Assert.That(Directory.GetFiles(export, "*.png"), Has.Length.EqualTo(1), "照片已保存");
             yield return CaptureSettled(target.name, target: target);
-            Rect note = FrameBox("m_textSceneNote"), back = FrameBox("m_textStarAlt");
+            Rect note = FrameBox("m_textSceneNote"), back = FrameBox("m_btnAlbumBack");
             Assert.That(note.height > 0 && back.height > 0, Is.True, "保存提示和返回相册都显示着");
             Assert.That(note.Overlaps(back), Is.False, $"第 {day} 天：保存提示 {note} 不压返回相册 {back}");
-            AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2260), $"第 {day} 天相册大图");
-            yield return PressStar("m_btnStarAlt");
+            yield return PressStar("m_btnAlbumBack");
             yield return PressStar("m_btnStarAction");
             yield return WaitForSettlement();
             AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2204), $"第 {day} 天回到结算");

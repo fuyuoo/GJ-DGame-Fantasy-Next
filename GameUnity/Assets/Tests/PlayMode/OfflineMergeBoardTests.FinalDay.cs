@@ -101,7 +101,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>领取之后的相册网格：六张收齐，主按钮是返回棋盘。</summary>
     private static IEnumerator AssertFinalAlbum(IMergeBoardSession session)
     {
-        yield return AssertAlbumGrid(session, false);
+        yield return AssertAlbumGrid(session);
         Assert.That(Shown("m_textStarAction"), Is.EqualTo(G.R(51000614)), "主按钮为返回棋盘");
     }
 
@@ -118,7 +118,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return PressStar(entry);
             yield return PressStar("m_btnStarAlbum");
-            yield return WaitFor(() => Exists("m_btnAlbumSlot0"), $"从 {entry} 打开相册");
+            yield return WaitFor(() => AlbumShows(), $"从 {entry} 打开相册");
             yield return AssertFinalAlbum(session);
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "返回棋盘");

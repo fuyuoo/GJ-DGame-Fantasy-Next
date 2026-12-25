@@ -375,6 +375,7 @@ internal static class StageCases
         Check.True(card is { Ready: true, Deliverable: true }, "最后一件放行后亮起");
         stage.Run.Complete();
         Check.Sequence([target], board.View.BecameDeliverable, "反馈只播一次");
+        Check.Equal(1, board.View.ComesForward.Count, "结束后滑到最前一次");
     }
 
     /// <summary>两张订单都要 3、场上只有一件：两张卡都亮着，发夹补的是后一张。放行只加它的数量，不播反馈。</summary>

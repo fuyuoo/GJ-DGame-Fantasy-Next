@@ -2,21 +2,31 @@ using System.Linq;
 using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
+using UnityEngine.UI;
 using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
+    // 第 3 天：对白 → 签名 → 合影取景。坐标取自策划版 index.html 里第 3 天的演出脚本，时刻在 StarShowSettings。
     public partial class StarScheduleUI
     {
         private const int TEXT_OUTSIDE_POCKET = 51000678;
+        private const int SOUND_CLOTH_B = 1100371;
+        private const int SOUND_GOLD_INK = 1100372;
+        // 转场里响起对白的提示音；对白快完时翻到签名页；一键签名描到爱心、描完。都从各自镜头开始算起。
+        private const float TALK_CHIME = .55f, PAGE_FLIP = 4.16f, HEART_CLOTH = 1.29f, INK_DONE = 2.04f;
         // 对白时左上角那张昨天的照片。
         private const float YESTERDAY_SCALE = .245f;
+
+        /// <summary>签名页的样子：没落笔，正在写或正在描，写好了。</summary>
+        enum Page { Blank, Marking, Signed }
 
         bool IsSigning => m_row.Template == MergeScheduleTemplate.Signing;
         ScheduleInk m_ink;
         StarSigningPad m_pad;
-        Texture2D m_preview;
+        RenderTexture m_preview;
         float m_hintExpires;
+        Page m_page;
 
         // 签名镜头的文字分两组：未落笔取签名镜头，落笔后取落笔镜头。
         MergeShotConfig SignShot(ScheduleInk ink) => Shot(ink == null ? Stage.Sign : Stage.Pen);
@@ -28,25 +38,23 @@ namespace GameLogic
             m_textSceneTitle.color = m_textSceneCaption.color = new Color(1, .98f, .88f);
             switch (m_stage)
             {
-                case Stage.Terrace:
-                    m_textSceneTitle.text = G.R(m_row.TitleTextId);
-                    m_textSceneCaption.text = G.R(m_row.PreparedTextId);
-                    break;
                 case Stage.Fan:
-                    m_flash = .16f;
-                    Place(m_textSceneTitle, 640, 251, 49);
-                    m_textSceneCaption.rectTransform.anchoredPosition = new Vector2(-115, 764);
+                    m_lines = m_show.BubblesOf(m_row.Template, Stage.Fan);
+                    SeatBubble(m_textSceneTitle, m_lines[0], ShotText(m_current.TitleTextId));
+                    SeatBubble(m_textSceneCaption, m_lines[1], ShotText(m_current.LaterTitleTextId));
+                    SeatBubble(m_textSceneLine, m_lines[2], ShotText(m_current.LaterCaptionTextId));
                     ShowYesterday();
                     break;
                 case Stage.Sign:
                 case Stage.Flower:
-                    OpenPad(Color.white, TEXT_OUTSIDE_POCKET);
-                    m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 874;
+                    OpenPad(StarLights.Rgb(0xfff9d2, .86f), TEXT_OUTSIDE_POCKET);
                     m_hintExpires = 0;
+                    // 顺着演出进来的，等画面淡入完再示范。
+                    m_hintStart = m_fadesIn ? m_show.Signing.DemoAt : 0;
                     if (m_stage == Stage.Flower)
                     {
                         m_pad.Show(ScheduleInk.Flower, 0);
-                        m_textSceneTitle.text = G.R(m_row.TitleTextId);
+                        ShowPage();
                     }
                     else
                     {
@@ -56,8 +64,9 @@ namespace GameLogic
                     break;
                 case Stage.Selfie:
                     if (!FrameSelfie()) return;
-                    m_btnStarAction.transform.localPosition = Vector3.down * 870;
-                    m_textSceneCaption.rectTransform.anchoredPosition = Vector2.down * 420;
+                    m_btnShutter.transform.localPosition = Vector3.up * (1200 - 1866);
+                    m_btnStarAction.transform.localPosition = Vector3.up * (1200 - 2105);
+                    Place(m_textSceneCaption, 540, 1654, 52);
                     break;
             }
         }
@@ -69,12 +78,21 @@ namespace GameLogic
             m_pad.Areas = StarSigningPrint.Areas(m_row.InkAreas);
             m_pad.Tones = m_row.InkTones.Select(tone => (Color32)StarPhotoComposer.Hue(tone)).ToArray();
             m_pad.Widths = m_row.InkWidths;
-            m_pad.Smooth = m_pad.LiftsPen = IsFanMeeting;
+            m_pad.Smooth = m_pad.LiftsPen = m_pad.OnPaper = IsFanMeeting;
             m_pad.Guide = guide;
             m_pad.OutsideText = outsideText;
             m_pad.Changed = IsFanMeeting ? CardSigned : SignatureChanged;
             m_pad.Hint = SigningHint;
-            m_pad.PenSound = IsFanMeeting ? PaperSound : () => Sound(Shot(Stage.Pen).Sound);
+            m_pad.PenSound = PenSound;
+            m_pad.CanWrite = CanTap;
+        }
+
+        // 每次落笔两种笔触声交替；第 5 天一键签名还在描时落笔，描笔到此为止。
+        void PenSound()
+        {
+            m_presetStart = -1;
+            m_oddStroke = !m_oddStroke;
+            Sound(m_oddStroke ?Shot(Stage.Pen).Sound : IsFanMeeting ? SOUND_PAPER_B : SOUND_CLOTH_B);
         }
 
         // 合影取景，和成片用同一张合成图。没有底片、签名日没有签名时进行不下去。
@@ -88,11 +106,11 @@ namespace GameLogic
             }
             if (IsEncore) m_data.Draft.RememberWings(m_row.Choices[m_choice], true);
             else m_data.Draft.RememberInk(m_row.Choices[m_choice], m_ink, true);
-            m_preview = StarPhotoComposer.Compose(plate, m_row, m_row.Choices[m_choice], m_ink);
+            m_preview = m_composer.Compose(plate, m_row, m_row.Choices[m_choice], m_ink);
             m_rimgSelfie.texture = m_preview;
             m_btnShutter.gameObject.SetActive(true);
             m_btnStarAction.gameObject.SetActive(true);
-            m_btnStarAlt.gameObject.SetActive(true);
+            m_btnStarAlt.gameObject.SetActive(m_current.AltTextId != 0);
             return true;
         }
 
@@ -119,26 +137,102 @@ namespace GameLogic
 
         void DrawSigning(float t, float q)
         {
+            var motion = m_show.Signing;
+            var frame = new StarLights.SigningFrame { Stage = m_stage.Value };
+            // 从点下一起合影或快门算起的秒数，没点时为负。
+            float left = Leaving ? m_style.Hold - m_leaveLeft : -1;
+            m_audience.Bubbles.Clear();
             switch (m_stage)
             {
-                case Stage.Terrace:
-                    FrameImage(m_imgScene, 540, 1200, 4860 + 240 * q);
-                    break;
+                case Stage.Terrace: Cue(TALK_CHIME, Shot(Stage.Fan).Sound); break;
                 case Stage.Fan:
                     FrameImage(m_imgCast, 540 - 7*q, 1222 + 57*q, 1228 + 37*q);
-                    if (t > 1.55f && m_imgPrint.gameObject.activeSelf) m_imgPrint.gameObject.SetActive(false);
-                    m_textSceneTitle.color = new Color(.31f, .12f, .19f, Mathf.SmoothStep(0,1,t/.25f));
-                    m_textSceneCaption.color = new Color(.31f, .12f, .19f, Mathf.SmoothStep(0,1,(t-2.74f)/.24f));
-                    m_textSceneTitle.text = ShotText(t < 1.49f ? m_current.TitleTextId : m_current.LaterTitleTextId);
-                    m_textSceneCaption.text = t > 2.74f ? ShotText(m_current.LaterCaptionTextId) : "";
+                    m_cardFade.alpha = motion.Yesterday.Smooth(t) * (1 - motion.YesterdayAway.Smooth(t));
+                    Speak(m_textSceneTitle, m_lines[0], t);
+                    Speak(m_textSceneCaption, m_lines[1], t);
+                    Speak(m_textSceneLine, m_lines[2], t);
+                    Cue(PAGE_FLIP, Shot(Stage.Sign).Sound);
                     break;
-                case Stage.Sign: RestoreHint(); break;
-                case Stage.Flower: m_pad.Reveal(q); break;
+                case Stage.Sign:
+                case Stage.Flower: DrawPage(t, q, left, ref frame); break;
                 case Stage.Selfie:
-                    m_rimgSelfie.rectTransform.localScale = Vector3.one * (1.08f - .08f*q);
+                    float width = 1 + motion.SettleZoom * (1 - motion.Settle.Smooth(t)) + motion.FlashZoom * (Leaving ? motion.Flash.Smooth(left) : 0);
+                    m_rimgSelfie.rectTransform.localScale = Vector3.one * (.98f * width);
+                    frame.Viewfinder = 1 - motion.ViewfinderShrink * (Leaving ? motion.Viewfinder.Smooth(left) : 0);
+                    var shade = m_row.BackdropGradient;
+                    (frame.Top, frame.Middle, frame.Bottom) =
+                        (StarPhotoComposer.Hue(shade.Top), StarPhotoComposer.Hue(shade.Middle), StarPhotoComposer.Hue(shade.Bottom));
+                    m_rig.Signing(frame, m_clock, false);
                     break;
             }
+            m_rig.gameObject.SetActive(m_stage == Stage.Selfie);
+            m_audience.Signing(frame, m_clock, true);
         }
+
+        // 镜头推拉时口袋上的虚线框、笔迹和落笔范围跟着原画一起缩放；标题和按钮留在原位。
+        void DrawPage(float t, float q, float left, ref StarLights.SigningFrame frame)
+        {
+            var motion = m_show.Signing;
+            float zoom = 1 + (m_fadesIn ? motion.OpenZoom * (1 - motion.Open.Smooth(t)) : 0) + (Leaving ? motion.PushZoom * motion.Push.Smooth(left) : 0);
+            var scene = m_imgScene.rectTransform;
+            scene.localScale = Vector3.one * zoom;
+            zoom *= scene.sizeDelta.x / 1080;
+            m_rectSigning.localScale = new Vector3(zoom, zoom, 1);
+
+            var page = PageNow;
+            if (page != m_page)
+            {
+                // 落笔就收掉提示；轻点作废时提示留着，示范从头来。
+                if (page == Page.Marking) m_hintExpires = 0;
+                else if (page == Page.Blank) m_hintStart = t;
+                ShowPage();
+            }
+            RestoreHint();
+            if (m_stage == Stage.Flower)
+            {
+                m_pad.Reveal(q);
+                Cue(HEART_CLOTH, SOUND_CLOTH_B);
+                Cue(INK_DONE, SOUND_GOLD_INK);
+            }
+            else if (page == Page.Blank) m_pad.Demo(t - m_hintStart, m_clock);
+            else if (page == Page.Signed) frame.Sparkles = motion.Sparkles;
+            if (m_pad.Nib is { } nib) frame.Nib = new Vector2(540, 1200) + (nib - new Vector2(540, 1200)) * zoom;
+
+            float header = Leaving ? 1 - motion.HeaderAway.Smooth(left) : 1, buttons = Leaving ? 1 - motion.ButtonsAway.Smooth(left) : 1;
+            m_title.Fade = header;
+            ShowBubble(m_textSceneCaption, m_lines[0], 0, header);
+            m_actionFade.alpha = buttons;
+            // 点下一起合影，重签立刻收掉。
+            if (Leaving) m_btnStarAlt.gameObject.SetActive(false);
+            if (m_btnStarAlt.gameObject.activeSelf) ShowPill(2208, 358, 98, 2, StarLights.Rgb(0x502535, .69f), StarLights.Rgb(0xfff6cd, .796f), 1);
+            else m_audience.Alt = null;
+        }
+
+        Page PageNow => m_stage == Stage.Flower || m_pad.Writing ? Page.Marking : m_ink == null ? Page.Blank : Page.Signed;
+
+        // 标题、说明框和按钮按签名页现在的样子摆。
+        void ShowPage()
+        {
+            m_page = PageNow;
+            bool signed = m_page == Page.Signed, written = signed || m_pad.Writing;
+            m_lines = m_show.BubblesOf(m_row.Template, signed ? Stage.Pen : Stage.Sign);
+            m_textSceneTitle.text = signed ? ShotText(Shot(Stage.Pen).TitleTextId) : G.R(m_row.TitleTextId);
+            m_seated.Remove(m_textSceneCaption);
+            SeatBubble(m_textSceneCaption, m_lines[0], m_hintExpires == 0 ? PageCaption : m_textSceneCaption.text);
+            // 描笔时没有按钮。
+            m_btnStarAction.gameObject.SetActive(m_stage != Stage.Flower);
+            m_btnStarAction.transform.localPosition = Vector3.up * (1200 - (written ? 2030 : 2078));
+            m_textStarAction.text = ShotText(Shot(written ? Stage.Pen : Stage.Sign).ActionTextId);
+            m_btnStarAlt.gameObject.SetActive(written);
+            m_textStarAlt.text = ShotText(Shot(Stage.Pen).AltTextId);
+            var alt = (RectTransform)m_btnStarAlt.transform;
+            alt.anchoredPosition = Vector2.up * (1200 - 2206);
+            alt.sizeDelta = new Vector2(370, 117);
+            Caption(m_textStarAlt, m_textStarAlt.rectTransform.anchoredPosition, 41, Color.white);
+            StyleShot();
+        }
+
+        string PageCaption => ShotText(Shot(m_page switch { Page.Blank => Stage.Sign, Page.Marking => Stage.Flower, _ => Stage.Pen }).CaptionTextId);
 
         void SigningHint(int text)
         {
@@ -150,58 +244,50 @@ namespace GameLogic
         {
             if (m_hintExpires == 0 || m_clock < m_hintExpires) return;
             m_hintExpires = 0;
-            m_textSceneCaption.text = ShotText(SignShot(m_ink).CaptionTextId);
+            m_textSceneCaption.text = IsSigning ? PageCaption : ShotText(SignShot(m_ink).CaptionTextId);
         }
 
         void SignatureChanged(ScheduleInk ink)
         {
             m_ink = ink;
             m_data.Draft.RememberInk(m_row.Choices[m_choice], ink, false);
-            var shot = SignShot(ink);
-            m_textSceneTitle.text = ink == null ? G.R(m_row.TitleTextId) : ShotText(shot.TitleTextId);
-            m_textSceneCaption.text = ShotText(shot.CaptionTextId);
-            m_btnStarAction.gameObject.SetActive(true);
-            m_btnStarAction.transform.localPosition = Vector3.down * 856;
-            m_textStarAction.text = ShotText(shot.ActionTextId);
-            m_btnStarAlt.gameObject.SetActive(ink != null);
-            m_textStarAlt.text = ShotText(shot.AltTextId);
+            ShowPage();
         }
 
         void SignOrPose()
         {
             if (m_pad.Writing) { SigningHint(StarSigningPad.TEXT_LIFT_PEN); return; }
-            if (m_ink != null) Enter(Stage.Selfie);
+            if (m_ink != null) LeaveTo(Stage.Selfie);
             else if (IsFanMeeting) SignForMe();
             else Enter(Stage.Flower);
         }
 
         void FinishFlower()
         {
+            // 掉帧时描完的声音可能还没响。
+            Cue(INK_DONE, SOUND_GOLD_INK);
             m_ink = ScheduleInk.Flower;
             Enter(Stage.Sign);
-            Sound(1100207);
         }
 
         void ResetSignature()
         {
             if (m_pad != null && m_pad.Writing) { SigningHint(StarSigningPad.TEXT_LIFT_PEN); return; }
-            if (IsFanMeeting)
+            // 第 5 天签名页是重写，从取景回来则保留原笔迹。
+            if (IsFanMeeting && m_stage == Stage.Sign) RewriteCard();
+            else
             {
-                // 签名页是重写，从取景回来则保留原笔迹。
-                if (m_stage == Stage.Sign) RewriteCard();
-                else Enter(Stage.Sign);
-                Sound(SOUND_RETRY);
-                return;
+                if (IsSigning) m_ink = null;
+                Enter(Stage.Sign);
             }
-            m_ink = null;
-            Enter(Stage.Sign);
+            Sound(SOUND_RETRY);
         }
 
         void ReleaseSelfie()
         {
             if (m_preview == null) return;
             m_rimgSelfie.texture = null;
-            UnityEngine.Object.Destroy(m_preview);
+            m_composer.Release(m_preview);
             m_preview = null;
         }
     }

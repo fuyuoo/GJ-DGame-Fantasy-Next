@@ -374,11 +374,10 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(session.State.Photos[2].Ink.Copy(), Is.EqualTo(ink), "第 3 天的笔迹字节与签名时一致");
         yield return PressStar("m_btnDay");
         yield return PressStar("m_btnStarAlbum");
-        yield return WaitFor(() => Exists("m_rimgThumb3"), "相册四张照片");
-        Assert.That(Enumerable.Range(0, 4).All(i => Exists("m_rimgThumb" + i)), Is.True, "前四格都有照片");
-        yield return PressStar("m_btnAlbumSlot2");
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4), "相册四张照片");
+        yield return PressAlbum(3);
         Assert.That(SignedImage(), Is.EqualTo(original), "相册第 3 张是签名合影");
-        yield return PressStar("m_btnStarAlt");
+        yield return PressStar("m_btnAlbumBack");
         yield return PressStar("m_btnStarAction");
 
         AssertServerReplays(online, session, opening);
@@ -491,9 +490,9 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(session.State.Photos[5].Choice, Is.EqualTo(color), "第 6 天的颜色不变");
         yield return PressStar("m_btnDay");
         yield return PressStar("m_btnStarAlbum");
-        yield return WaitFor(() => Enumerable.Range(0, 6).All(i => Exists("m_rimgThumb" + i)), "相册六张照片");
-        Assert.That(SignedImage("m_rimgThumb4"), Is.EqualTo(signed), "第 5 张是签名合影");
-        Assert.That(SignedImage("m_rimgThumb5"), Is.EqualTo(concert), "第 6 张是所选颜色的合影");
+        yield return WaitFor(() => AlbumShows(1, 2, 3, 4, 5, 6), "相册六张照片");
+        Assert.That(AlbumImage(5), Is.EqualTo(signed), "第 5 张是签名合影");
+        Assert.That(AlbumImage(6), Is.EqualTo(concert), "第 6 张是所选颜色的合影");
         yield return PressStar("m_btnStarAction");
         AssertServerReplays(online, session, opening);
 

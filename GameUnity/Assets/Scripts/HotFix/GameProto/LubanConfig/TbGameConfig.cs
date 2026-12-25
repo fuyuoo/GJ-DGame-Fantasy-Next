@@ -117,6 +117,10 @@ public partial class TbGameConfig
     /// 升级派对目标等级：没留给在场订单、低于它的普通产品原位升到这一级，链不够高时到链顶
     /// </summary>
      public static int PartyTargetLevel => Instance._data.PartyTargetLevel;
+    /// <summary>
+    /// 相册照片格数
+    /// </summary>
+     public static int AlbumCapacity => Instance._data.AlbumCapacity;
     
     public void ResolveRef(Tables tables)
     {

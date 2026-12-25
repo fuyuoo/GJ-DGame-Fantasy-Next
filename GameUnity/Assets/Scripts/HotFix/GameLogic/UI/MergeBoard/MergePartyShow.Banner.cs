@@ -164,7 +164,7 @@ namespace GameLogic
             m_title.Opacity = m_canvasGroupPartyTitle.alpha * m_canvasGroupPartyBanner.alpha;
             float show = m_settings.Info(t);
             m_canvasGroupPartyInfo.alpha = show;
-            m_first.Fade = m_counter.Fade = show * m_canvasGroupPartyBanner.alpha;
+            m_first.GroupFade = m_counter.GroupFade = show * m_canvasGroupPartyBanner.alpha;
             ((RectTransform)m_canvasGroupPartyInfo.transform).anchoredPosition = new Vector2(0, -30 * (1 - show));
             ShowProgress(t);
 

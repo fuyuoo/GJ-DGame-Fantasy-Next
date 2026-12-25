@@ -37,30 +37,43 @@ namespace GameLogic
         static readonly float[] s_blur = { 2, 6, 10 };
         static readonly Color s_shadow = StarLights.Rgb(0x1d0a33, .035f);
 
+        // 描边是同一行字印一圈，边上的一点大约被半圈盖住，平均叠这么多层。
+        const float OVERLAP = SIDES / 2f;
+
         Style m_style;
+        float m_fade = 1, m_groupFade = 1;
         readonly List<UIVertex> m_glyphs = new();
 
-        internal void Show(in Style style)
-        {
-            m_style = style;
-            enabled = true;
-            graphic.SetVerticesDirty();
-        }
-
-        // 描边是同一行字印一圈，一个像素上平均叠这么多层。
-        const float OVERLAP = 8f;
-
-        float m_fade = 1;
-
         /// <summary>
-        /// 上级 <c>CanvasGroup</c> 渐隐到的不透明度。描边叠了很多层，每层都按它变淡时整体会比别的内容消失得慢，这里按层数把每层再调淡。
+        /// 前四天镜头里标题的淡入进度，换样式时回到 1。描边是一圈圈叠出来的，直接调文字的不透明度会让描边先变实，所以描边按叠加次数折算。
         /// </summary>
         internal float Fade
         {
             set
             {
-                if (Mathf.Approximately(value, m_fade)) return;
+                if (Mathf.Approximately(m_fade, value)) return;
                 m_fade = value;
+                graphic.SetVerticesDirty();
+            }
+        }
+
+        internal void Show(in Style style)
+        {
+            m_style = style;
+            m_fade = 1;
+            enabled = true;
+            graphic.SetVerticesDirty();
+        }
+
+        /// <summary>
+        /// 上级 <c>CanvasGroup</c> 渐隐到的不透明度。描边叠了很多层，每层都按它变淡时整体会比别的内容消失得慢，这里按层数把每层再调淡。
+        /// </summary>
+        internal float GroupFade
+        {
+            set
+            {
+                if (Mathf.Approximately(value, m_groupFade)) return;
+                m_groupFade = value;
                 graphic.SetVerticesDirty();
             }
         }
@@ -77,11 +90,11 @@ namespace GameLogic
             }
             mesh.Clear();
             var text = (Text)graphic;
-            float size = text.resizeTextMaxSize, stroke = m_style.Stroke * size * .5f;
+            float size = StarFont.Planned(text), stroke = m_style.Stroke * size * .5f;
             if (m_style.Shadow)
                 foreach (float blur in s_blur) Around(mesh, stroke + blur, SHADOW_DROP, s_shadow);
             var edge = m_style.Edge;
-            if (m_fade is > 0 and < 1) edge.a *= (1 - Mathf.Pow(1 - m_fade, 1 / OVERLAP)) / m_fade;
+            if (m_groupFade is > 0 and < 1) edge.a *= (1 - Mathf.Pow(1 - m_groupFade, 1 / OVERLAP)) / m_groupFade;
             Around(mesh, stroke, 0, edge);
             float center = text.rectTransform.rect.center.y;
             for (int i = 0; i + 3 < m_glyphs.Count; i += 4) Fill(mesh, i, center, SPAN * size);
@@ -90,6 +103,7 @@ namespace GameLogic
         // 整行文字沿半径 radius 的圆周印一圈。
         void Around(VertexHelper mesh, float radius, float drop, Color color)
         {
+            if (m_fade < 1) color.a *= 1 - Mathf.Pow(1 - m_fade, 1 / OVERLAP);
             for (int side = 0; side < SIDES; side++)
             {
                 float angle = side * (2 * Mathf.PI / SIDES);
@@ -123,7 +137,9 @@ namespace GameLogic
             void Shade(UIVertex vertex)
             {
                 float up = (vertex.position.y - center) / span;
-                Add(mesh, vertex, Color.Lerp(m_style.Middle, up > 0 ? m_style.Top : m_style.Bottom, Mathf.Abs(up)));
+                var color = Color.Lerp(m_style.Middle, up > 0 ? m_style.Top : m_style.Bottom, Mathf.Abs(up));
+                color.a *= m_fade;
+                Add(mesh, vertex, color);
             }
             if (top <= center || bottom >= center)
             {
