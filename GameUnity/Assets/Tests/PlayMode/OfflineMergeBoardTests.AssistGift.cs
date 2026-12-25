@@ -197,10 +197,12 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    private static MergeBoardUI GiftBoard() => (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
+    // 打开着的棋盘页，联机或 GM 离线。
+    private static MergeBoardUI GiftBoard() =>
+        (MergeBoardUI)(GameModule.UIModule.GetWindow<MergeBoardUI>() ?? GameModule.UIModule.GetWindow<GmMergeBoardUI>());
 
     /// <summary>用订单不要的可出售棋子填到只剩 <paramref name="count"/> 个空格；空格不够时从后往前处置产品，没有可处置的就照常玩一步。</summary>
-    private static void LeaveEmpty(IMergeBoardSession session, int count)
+    internal static void LeaveEmpty(IMergeBoardSession session, int count)
     {
         var rules = session.Rules;
         var needed = rules.Orders.Values.SelectMany(order => order.Requirements).Select(need => need.PieceId).ToHashSet();
@@ -221,7 +223,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     // 待领时画面和声音已经备好，再领取。
-    private static IEnumerator ReadyGift(IMergeBoardSession session)
+    internal static IEnumerator ReadyGift(IMergeBoardSession session)
     {
         yield return WaitForIdle();
         yield return CloseAssistPopup();
@@ -240,7 +242,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.AssistBoxes, Is.EqualTo(boxes + 1), "领到一盒");
     }
 
-    private static IEnumerator PlayGift(IMergeBoardSession session, RenderTexture target)
+    /// <summary>点礼盒领取，逐帧核对整段发奖直到播完。领取前要能落到棋盘和入仓的各不止一件。</summary>
+    internal static IEnumerator PlayGift(IMergeBoardSession session, RenderTexture target)
     {
         var board = GiftBoard();
         var show = board.AssistGift;

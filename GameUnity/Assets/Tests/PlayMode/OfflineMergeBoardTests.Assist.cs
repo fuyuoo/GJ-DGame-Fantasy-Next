@@ -118,7 +118,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>摆好第一张在场订单要的棋子，点它的交付按钮。</summary>
-    private static IEnumerator DeliverFirstOrder(IMergeBoardSession session)
+    internal static IEnumerator DeliverFirstOrder(IMergeBoardSession session)
     {
         int index = MergeOrders.Active(session.Rules, session.State)[0];
         var order = CurrentOrder(session, session.Rules.Days[session.State.Day - 1].OrderIds[index]);
@@ -424,5 +424,5 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(rect.Overlaps(ScreenRect(part.gameObject, camera)), Is.False, $"{screen}：{button} 不压订单的 {part.name}");
     }
 
-    private static string AssistCount() => Find("m_textAssistCount").GetComponent<Text>().text;
+    internal static string AssistCount() => Find("m_textAssistCount").GetComponent<Text>().text;
 }

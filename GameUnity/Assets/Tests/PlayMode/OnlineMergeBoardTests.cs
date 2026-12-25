@@ -2576,6 +2576,8 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(server.AllDaysCompleted, Is.EqualTo(local.AllDaysCompleted), because);
         Assert.That(server.FirstEmissionUsed, Is.EqualTo(local.FirstEmissionUsed), because);
         Assert.That(server.Photos, Is.EqualTo(local.Photos), because);
+        Assert.That((server.AssistStars, server.AssistBoxes, server.AssistBoxesToday),
+            Is.EqualTo((local.AssistStars, local.AssistBoxes, local.AssistBoxesToday)), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,
                 server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,
