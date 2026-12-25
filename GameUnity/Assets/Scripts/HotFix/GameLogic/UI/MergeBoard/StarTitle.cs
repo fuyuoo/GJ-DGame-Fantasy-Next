@@ -114,12 +114,16 @@ namespace GameLogic
             float top = a.position.y, bottom = d.position.y;
             void Block(UIVertex left, UIVertex right, UIVertex lowRight, UIVertex lowLeft)
             {
-                foreach (var vertex in new[] { left, right, lowRight, lowLeft })
-                {
-                    float up = (vertex.position.y - center) / span;
-                    Add(mesh, vertex, Color.Lerp(m_style.Middle, up > 0 ? m_style.Top : m_style.Bottom, Mathf.Abs(up)));
-                }
+                Shade(left);
+                Shade(right);
+                Shade(lowRight);
+                Shade(lowLeft);
                 Close(mesh);
+            }
+            void Shade(UIVertex vertex)
+            {
+                float up = (vertex.position.y - center) / span;
+                Add(mesh, vertex, Color.Lerp(m_style.Middle, up > 0 ? m_style.Top : m_style.Bottom, Mathf.Abs(up)));
             }
             if (top <= center || bottom >= center)
             {

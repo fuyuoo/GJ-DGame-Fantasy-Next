@@ -181,7 +181,7 @@ namespace GameLogic
             }
             Fill(new Vector2(x + width / 2, y + height / 2), y, y + height, top, bottom);
             if (line > 0)
-                Stroke(line, edge, true);
+                Stroke(line, edge);
         }
 
         /// <summary>带奶白描边的五角星。</summary>
@@ -195,7 +195,7 @@ namespace GameLogic
                 m_outline.Add(new Vector2(Mathf.Cos(turn) * length, Mathf.Sin(turn) * length));
             }
             Fill(Vector2.zero, -1, 1, fill, fill);
-            Stroke(0.075f, edge, true);
+            Stroke(0.075f, edge);
             Pop(old);
         }
 
@@ -293,7 +293,7 @@ namespace GameLogic
             for (int i = 0; i < count; i++)
             {
                 var point = m_outline[i];
-                var normal = Normal(i, true) * soft;
+                var normal = Normal(i) * soft;
                 var tint = At(point.y);
                 Solid(point.x - normal.x, point.y - normal.y, tint);
                 tint.a = 0;
@@ -304,7 +304,7 @@ namespace GameLogic
             }
         }
 
-        private void Stroke(float width, Color color, bool closed)
+        private void Stroke(float width, Color color)
         {
             int count = m_outline.Count, first = m_vertices.Count;
             float soft = FEATHER / Zoom, outer = (width + soft) / 2, inner = Mathf.Max(0, (width - soft) / 2);
@@ -312,26 +312,24 @@ namespace GameLogic
             clear.a = 0;
             for (int i = 0; i < count; i++)
             {
-                Vector2 point = m_outline[i], normal = Normal(i, closed);
+                Vector2 point = m_outline[i], normal = Normal(i);
                 Solid(point.x + normal.x * outer, point.y + normal.y * outer, clear);
                 Solid(point.x + normal.x * inner, point.y + normal.y * inner, tint);
                 Solid(point.x - normal.x * inner, point.y - normal.y * inner, tint);
                 Solid(point.x - normal.x * outer, point.y - normal.y * outer, clear);
-                if (i == count - 1 && !closed)
-                    return;
                 int now = first + i * 4, next = first + (i + 1) % count * 4;
                 for (int k = 0; k < 3; k++)
                     Quad(now + k, now + k + 1, next + k + 1, next + k);
             }
         }
 
-        // 轮廓在这一点的外法线，拐角处按夹角加长，最多两倍。
-        private Vector2 Normal(int index, bool closed)
+        // 闭合轮廓在这一点的外法线，拐角处按夹角加长，最多两倍。
+        private Vector2 Normal(int index)
         {
             int count = m_outline.Count;
             var point = m_outline[index];
-            var before = point - m_outline[closed ? (index + count - 1) % count : Mathf.Max(0, index - 1)];
-            var after = m_outline[closed ? (index + 1) % count : Mathf.Min(count - 1, index + 1)] - point;
+            var before = point - m_outline[(index + count - 1) % count];
+            var after = m_outline[(index + 1) % count] - point;
             Vector2 a = new Vector2(before.y, -before.x).normalized, b = new Vector2(after.y, -after.x).normalized;
             var sum = a + b;
             float square = sum.sqrMagnitude;
