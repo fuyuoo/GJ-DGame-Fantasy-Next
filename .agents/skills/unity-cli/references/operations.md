@@ -59,7 +59,7 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 异步测试使用调用方的总体期限；CLI 请求超时不能当作后台测试已结束。总体期限到期后报告 blocked/结果未知，记录最后状态与耗时，保留现场；不自动取消测试、删除状态文件或换入口重放。无需为此新增执行脚本。
 
-`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--filter-type testname`（MCP `test_run` 的 `filter`）按用例全名子串匹配，不支持 `A|B`；要跑多个类就分开调用，或按程序集跑（联机入口 `Run-UnityOnline.ps1 -TestFilter "A|B"` 在脚本里逐段调用）。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询；`--format json` 输出是每个用例一行的 JSON，先落文件再逐行解析。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
+`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--filter-type testname`（MCP `test_run` 的 `filter`）按用例全名子串匹配，`"A|B"` 任一段命中即选中，一次跑完；有零匹配的段时一条都不跑，报错列出全部写错的段（PlayMode 是启动后 `test status` 变成 `error`，`--mode all` 不查）。`[Explicit]` 用例只有加 `--include-explicit true` 才选得中。用例清单缓存到下一次域重载：数据驱动用例（`TestCaseSource`）的数据增减后先触发一次[域重载](#域重载)，否则跑的还是旧清单。单跑 PlayMode 直接用 `workflow.py playmode`（见[验证选择](../../../README.md#验证选择)）。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询；`--format json` 输出是每个用例一行的 JSON，先落文件再逐行解析。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
 
 同步 EditMode 失败时，`test status` 可能返回 `no_tests` 或旧结果。若 MCP 只返回失败用例名，核对工程和测试空闲后，按需用项目 CLI 同步 `test run --mode editor --filter <失败用例> --format json` 复测并读取本次失败详情。只有异步轮次才从 `test status --detail failures` 取证。超时先查真实状态，不自动重放。
 
@@ -127,7 +127,7 @@ Android 包在 MuMu 模拟器上验收（#288、#289）：
 
 ## 可选 Workflow
 
-离线检查与组合验证参阅 [项目验证矩阵](../../../README.md)。Workflow 只有[合并门槛](../../../../docs/agents/matt-workflow.md#合并门槛) `verify --profile gate` 经项目 CLI 调 Unity 编译与测试，日常操作直接用 MCP / CLI；Luban 生产导表走 [luban-dev](../../luban-dev/SKILL.md) 的审批流程。
+离线检查与组合验证参阅 [项目验证矩阵](../../../README.md)。Workflow 只有[合并门槛](../../../../docs/agents/matt-workflow.md#合并门槛) `verify --profile gate` 和单跑 PlayMode 的 `playmode` 经项目 CLI 调 Unity 编译与测试，其余操作直接用 MCP / CLI；Luban 生产导表走 [luban-dev](../../luban-dev/SKILL.md) 的审批流程。
 
 ## 安装与验收
 
