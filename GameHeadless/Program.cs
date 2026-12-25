@@ -50,7 +50,7 @@ try
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
             .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
-            .. PlannerParityCases.Run()],
+            .. PartyCases.Run(), .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -405,7 +405,8 @@ static string PlaythroughText(PlaythroughReport report) =>
     $"脚本试玩 {report.Scenario} · 种子 {report.Seed} · 指令 {report.Steps.Length} · 结束于第 {report.End.Day} 天" +
     string.Concat(report.Days.Select(day =>
         $"\n  第 {day.Day} 天：操作 {day.Operations}，拒绝 {day.Rejected}，体力消耗 {day.StaminaSpent}，合成 {day.Merges}，" +
-        $"产出 {day.Spawns}，交付 {day.Deliveries}，逻辑时间 {day.Seconds} 秒，解开遮罩格 [{string.Join(", ", day.UnlockedCells)}]"));
+        $"产出 {day.Spawns}，交付 {day.Deliveries}，逻辑时间 {day.Seconds} 秒，解开遮罩格 [{string.Join(", ", day.UnlockedCells)}]，" +
+        $"升级派对等级 [{string.Join(", ", day.PartyLevels)}]"));
 
 static string EventsText(ReplayEvent[] events) =>
     $"[{string.Join("; ", events.Select(item => RuleCases.EventText(new MergeEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value))))}]";

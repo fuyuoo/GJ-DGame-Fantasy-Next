@@ -83,6 +83,7 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         Check("体力", $"{expected.Stamina}", $"{state.Stamina}");
         Check("金币", $"{expected.Gold}", $"{state.Gold}");
         Check("钻石", $"{expected.Diamond}", $"{state.Diamond}");
+        Check("已触发派对的等级", List(expected.Extra?.PartyLevels ?? []), List(state.PartyLevels));
 
         var orderIds = rules.Days[state.Day - 1].OrderIds;
         var active = MergeOrders.Active(rules, state);
@@ -135,13 +136,15 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         // 可变需求单定下的棋子就是数据里的第一项需求。
         var orders = before.Orders.Select(order =>
             (order.State == PlannerOrderState.done, rules.Orders[order.Id].FirstNeedChoices.Count == 0 ? 0 : order.Need[0][0])).ToArray();
-        return MergeGame.Restore(rules, CaseFixture.WithOrders(game.SaveState(), game.State, before.Day, orders));
+        var saved = CaseFixture.WithOrders(game.SaveState(), game.State, before.Day, orders);
+        return MergeGame.Restore(rules, CaseFixture.WithPartyLevels(saved, game.State, before.Extra?.PartyLevels ?? []));
     }
 
     private MergeRules Rules(PlannerScene scene, MergeInitialCell[] initial)
     {
         var days = scene.Days ?? Days;
         var before = scene.Before;
+        var party = scene.Plan.Party ?? new PlannerParty(CaseFixture.PartyLockedDay, 7, 3);
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, Width, initial.Length / Width, "planner-parity", "v1", scene.Seed)],
@@ -149,7 +152,8 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
                 emitterStaminaCost: Settings.EmitterStaminaCost, autoEmitterStaminaCost: Settings.AutoEmitterStaminaCost,
                 initialStamina: before.Stamina, initialGold: before.Gold, initialDiamond: before.Diamond,
                 backpackInitialSlots: Settings.BackpackSlots, backpackMaxSlots: Settings.BackpackSlots,
-                activeOrderLimit: scene.Plan.OrderLimit, orderGoldPerLevelOne: scene.Plan.OrderGoldPerLevelOne),
+                activeOrderLimit: scene.Plan.OrderLimit, orderGoldPerLevelOne: scene.Plan.OrderGoldPerLevelOne,
+                partyUnlockDay: party.UnlockDay, partyTriggerLevel: party.Trigger, partyTargetLevel: party.Target),
             Pieces = Pieces.Select(piece => new MergePiece(id: piece.Id, kind: piece.Kind, resourceType: piece.Resource?.Type,
                 level: piece.Level, chainId: piece.Chain, mergeResultId: piece.Next, resourceValue: piece.Resource?.Value ?? 0,
                 bubbleReleasePrice: piece.BubblePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
@@ -205,11 +209,17 @@ internal sealed record PlannerRandom(int Seed, long Sequence, int Bound, int[] V
 internal sealed record PlannerScene(string Name, int Seed, long Sequence, long Time, PlannerPlan Plan, PlannerState Before,
     JsonElement Operation, bool Accepted, JsonElement[] Events, PlannerState After, PlannerDay[]? Days = null);
 
-internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne);
+/// <param name="Party">null 为这组局面不涉及升级派对，按不开放摆。</param>
+internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerParty? Party = null);
+
+internal sealed record PlannerParty(int UnlockDay, int Trigger, int Target);
+
+/// <summary>局面模块的 <c>extra</c> 另外导出的状态。</summary>
+internal sealed record PlannerExtra(int[] PartyLevels);
 
 /// <param name="Board">每行一串格子，写法同固定用例：棋子 ID 加状态字母（<see cref="CaseFixture.StateLetters"/>）。</param>
 internal sealed record PlannerState(int Day, int Stamina, int Gold, int Diamond, string[] Board, int[] Bag, int[] Depot,
-    PlannerOrderView[] Orders, PlannerReserve Reserve)
+    PlannerOrderView[] Orders, PlannerReserve Reserve, PlannerExtra? Extra = null)
 {
     /// <summary>按格子下标排列的格子。</summary>
     public string[] Tokens => string.Join(' ', Board).Split(' ');

@@ -236,9 +236,46 @@ namespace GameLogic
                 if (shot.ScheduleId == schedule.Id && shot.Stage == MergeShotStage.Result)
                 {
                     m_lobby = SoundConfigMgr.Instance.Play(shot.Music, DGame.AudioType.Music, false, false);
-                    if (m_lobby != null) m_lobby.IsLoop = true;
+                    if (m_lobby == null) return;
+                    m_lobby.IsLoop = true;
+                    if (m_musicHolds > 0) m_lobby.Pause();
                     return;
                 }
+        }
+
+        private int m_musicHolds;
+
+        /// <summary>
+        /// 暂停棋盘音乐，直到返回值被 Dispose；可以重叠持有，全部放开才从停下的地方接着播，重复 Dispose 无效。
+        /// 整段表现在 <see cref="MergeAsyncStage.PlayAsync"/> 里 <c>using var music = board.PauseMusic();</c>，
+        /// 播完、抛异常、Token 取消都会放开。期间换天换上的音乐同样停着；关页后再放开无作用。
+        /// </summary>
+        internal IDisposable PauseMusic()
+        {
+            m_musicHolds++;
+            m_lobby?.Pause();
+            return new MusicHold(this);
+        }
+
+        // 队列在前一段放开之后、同一次调用里才开始下一段：晚一帧恢复，接连播放时中间不会响一下。
+        private async UniTaskVoid ReleaseMusic()
+        {
+            m_musicHolds--;
+            await UniTask.Yield();
+            if (m_musicHolds == 0) m_lobby?.UnPause();
+        }
+
+        private sealed class MusicHold : IDisposable
+        {
+            private MergeBoardUI m_board;
+
+            public MusicHold(MergeBoardUI board) => m_board = board;
+
+            public void Dispose()
+            {
+                m_board?.ReleaseMusic().Forget();
+                m_board = null;
+            }
         }
 
         private void ShowSchedule(bool album)
@@ -432,6 +469,8 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
             m_lobby?.Stop();
+            // 声道停下后会给别处用，关页后才放开的持有不能再碰它。
+            m_lobby = null;
             ReleaseOrderBackdrop();
             m_viewLogic?.Dispose();
             ReleaseDiaryPortrait();
@@ -526,13 +565,13 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 信息栏的标题、说明和按钮组显隐；引导有短句时只显示短句，选中棋子时可能只换掉说明。随引导出现和收起，不必等整体重算。
+        /// 信息栏的标题、说明和按钮组显隐；引导或升级派对有短句时只显示短句，引导还可能只换掉选中棋子的说明。随短句出现和收起，不必等整体重算。
         /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
-            m_guideNote = m_viewLogic.GuideNote;
+            m_shownNote = InfoNote;
             m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
-            bool noted = m_guideNote != null;
+            bool noted = m_shownNote != null;
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
             // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
             m_goActions.SetActive(!noted && (data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
@@ -544,7 +583,7 @@ namespace GameLogic
             m_textFeedback.gameObject.SetActive(!noted);
             m_textFeedback.text = m_guideSelectedNote ?? data.Description;
             m_textGuideNote.gameObject.SetActive(noted);
-            m_textGuideNote.text = m_guideNote;
+            m_textGuideNote.text = m_shownNote;
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
@@ -568,12 +607,12 @@ namespace GameLogic
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
 
         /// <summary>
-        /// 按指令或事件给出整段表现（<see cref="MergeAsyncStage"/>），目前没有指令用它；
-        /// 道具（#579）、应援（#588）、升级派对（#595）接在这里，测试换成受控的一段。
+        /// 测试换上的受控整段表现（<see cref="MergeAsyncStage"/>），优先于正式的；给空时按正式的来。
         /// </summary>
         internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
 
-        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit);
+        // 正式的整段表现接在这里：升级派对（#595）；道具（#579）、应援（#588）待接。
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit) ?? PartyStageOf(commit);
 
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。

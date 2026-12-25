@@ -20,8 +20,8 @@ namespace GameLogic
         // 订单栏在不在滑动，和这个结果是哪一帧的；重排或引导滑动它之后作废，见 RailSliding。
         private bool m_railSliding;
         private int m_railFrame = -1;
-        // 信息栏里引导的短句，和选中棋子时换成的说明；没有时为空。
-        private string m_guideNote, m_guideSelectedNote;
+        // 信息栏正在显示的短句，和选中棋子时换成的说明；没有时为空。
+        private string m_shownNote, m_guideSelectedNote;
 
         /// <summary>启用棋盘引导并记下玩家做过的事；性能记录的临时棋盘不启用。</summary>
         protected virtual bool Guided => true;
@@ -67,7 +67,7 @@ namespace GameLogic
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
                 m_orderBar.OpenWholeCard(m_guideLine?.OrderToOpen);
             }
-            if (m_viewLogic.GuideNote != m_guideNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)
+            if (InfoNote != m_shownNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)
                 ShowInfoBar(m_viewData);
             if (m_guide == null)
                 return;

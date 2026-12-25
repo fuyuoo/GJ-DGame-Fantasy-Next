@@ -68,6 +68,8 @@ namespace DGame.SharedGameplay
         IReadOnlyList<int> ShelfRemaining { get; }
         /// <summary>货架每格的首购折扣（万分比），0 为不打折；买过一次后清零。</summary>
         IReadOnlyList<int> ShelfFirstDiscounts { get; }
+        /// <summary>已经触发过升级派对的等级，按触发先后，跨天保留。</summary>
+        IReadOnlyList<int> PartyLevels { get; }
         /// <summary>发射器每一层次数都用完时，最早恢复的那一层的恢复时间（Unix 秒）；还有可用次数或不是发射器为 0。</summary>
         long ChargeEndTime(int cell);
     }
@@ -147,7 +149,7 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r15";
+        public const string RuleVersion = "r16";
         public const string CommandVersion = "p13";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
@@ -273,6 +275,10 @@ namespace DGame.SharedGameplay
                 if (!valid)
                     throw new InvalidDataException($"The saved shelf slot {slot} is invalid.");
             }
+            int maxLevel = rules.Pieces.Values.Max(piece => piece.Level);
+            if (state.PartyLevels.Distinct().Count() != state.PartyLevels.Count ||
+                state.PartyLevels.Exists(level => level < rules.Settings.PartyTriggerLevel || level > maxLevel))
+                throw new InvalidDataException("The saved party levels are invalid.");
 
             return new MergeGame(rules, state);
         }
@@ -814,6 +820,7 @@ namespace DGame.SharedGameplay
                 Merge(state, source, target, result, events);
                 UnmaskLastOpeningTarget(state, target, result, events);
                 DropAfterMerge(state, target, Rules.Pieces[result], events, ref random);
+                StartParty(state, target, Rules.Pieces[result], events);
                 return MergeRejection.None;
             }
 
@@ -936,6 +943,41 @@ namespace DGame.SharedGameplay
 
             state.Put(cell, drop.PieceId, drop.IsBubble ? CellState.Bubble : CellState.Normal);
             events.Add(new MergeEvent(MergeEventKind.PieceSpawned, target, cell, drop.PieceId, drop.IsBubble ? 1 : 0));
+        }
+
+        /// <summary>
+        /// 升级派对（spec #595）：开放日起，拖动合成的结果达到触发等级、且这个等级还没触发过时触发一次，没有可升级的棋子也记为已触发。
+        /// 在解遮罩和合成后掉落之后执行：普通格上没留给在场订单、低于目标等级的普通产品，按格子下标升序原位换成同链目标等级，
+        /// 链不够高时换成链顶。升级不算合成：不解遮罩、不掉落，也不再触发派对。
+        /// </summary>
+        private void StartParty(MergeState state, int source, MergePiece result, List<MergeEvent> events)
+        {
+            var settings = Rules.Settings;
+            if (state.Day < settings.PartyUnlockDay || result.Level < settings.PartyTriggerLevel ||
+                state.PartyLevels.Contains(result.Level))
+                return;
+
+            state.PartyLevels.Add(result.Level);
+            var reserved = MergeOrders.Reserve(Rules, state).Cells;
+            var upgrades = new List<MergeEvent>();
+            for (int cell = 0; cell < state.Pieces.Length; cell++)
+            {
+                if (state.States[cell] != CellState.Normal || reserved.Contains(cell))
+                    continue;
+                var piece = PieceAt(state, cell);
+                if (piece.Kind != PieceKind.Product)
+                    continue;
+                var upgraded = piece;
+                while (upgraded.Level < settings.PartyTargetLevel && upgraded.MergeResultId != 0)
+                    upgraded = Rules.Pieces[upgraded.MergeResultId];
+                if (upgraded.Level <= piece.Level)
+                    continue;
+
+                state.Put(cell, upgraded.Id, CellState.Normal);
+                upgrades.Add(new MergeEvent(MergeEventKind.PartyPieceUpgraded, source, cell, upgraded.Id, piece.Id));
+            }
+            events.Add(new MergeEvent(MergeEventKind.PartyStarted, source, -1, result.Id, upgrades.Count));
+            events.AddRange(upgrades);
         }
 
         /// <summary>格上的棋子；只在准入通过（格上有棋子）后调用。</summary>

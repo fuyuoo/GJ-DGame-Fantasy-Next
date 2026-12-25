@@ -132,12 +132,19 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<OpeningMerge> OpeningMerges { get; }
         /// <summary>null 为没有这条规则。</summary>
         public FirstEmission FirstEmission { get; }
+        /// <summary>升级派对开放日：经营日不小于它才触发。</summary>
+        public int PartyUnlockDay { get; }
+        /// <summary>升级派对触发等级：拖动合成的结果不小于它，每个等级触发一次，所有链共用。</summary>
+        public int PartyTriggerLevel { get; }
+        /// <summary>升级派对目标等级：低于它的普通产品升到这一级，链不够高时到链顶。</summary>
+        public int PartyTargetLevel { get; }
 
         public MergeSettings(int staminaMax, int staminaRecoverSeconds, int emitterStaminaCost,
             int autoEmitterStaminaCost, int initialStamina, int initialGold, int initialDiamond,
             IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice,
             int backpackInitialSlots, int backpackMaxSlots, int commandTimeToleranceSeconds, int activeOrderLimit,
-            int orderGoldPerLevelOne, int bubblePopGold, IReadOnlyList<OpeningMerge> openingMerges, FirstEmission firstEmission)
+            int orderGoldPerLevelOne, int bubblePopGold, IReadOnlyList<OpeningMerge> openingMerges, FirstEmission firstEmission,
+            int partyUnlockDay, int partyTriggerLevel, int partyTargetLevel)
         {
             StaminaMax = staminaMax;
             StaminaRecoverSeconds = staminaRecoverSeconds;
@@ -156,6 +163,9 @@ namespace DGame.SharedGameplay
             BubblePopGold = bubblePopGold;
             OpeningMerges = openingMerges;
             FirstEmission = firstEmission;
+            PartyUnlockDay = partyUnlockDay;
+            PartyTriggerLevel = partyTriggerLevel;
+            PartyTargetLevel = partyTargetLevel;
         }
     }
 
@@ -655,6 +665,9 @@ namespace DGame.SharedGameplay
                 Require(settings.ActiveOrderLimit >= 1, SettingsTable, "." + nameof(settings.ActiveOrderLimit));
                 Require(settings.OrderGoldPerLevelOne >= 0, SettingsTable, "." + nameof(settings.OrderGoldPerLevelOne));
                 Require(settings.BubblePopGold >= 0, SettingsTable, "." + nameof(settings.BubblePopGold));
+                Require(settings.PartyUnlockDay >= 1, SettingsTable, "." + nameof(settings.PartyUnlockDay));
+                Require(settings.PartyTriggerLevel >= 1, SettingsTable, "." + nameof(settings.PartyTriggerLevel));
+                Require(settings.PartyTargetLevel >= 1, SettingsTable, "." + nameof(settings.PartyTargetLevel));
                 Require(settings.OpeningMerges != null, SettingsTable, "." + nameof(settings.OpeningMerges));
                 for (int i = 0; i < (settings.OpeningMerges?.Count ?? 0); i++)
                 {
@@ -1001,7 +1014,7 @@ namespace DGame.SharedGameplay
                 settings.AutoEmitterStaminaCost, settings.InitialStamina, settings.InitialGold, settings.InitialDiamond,
                 settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
                 settings.CommandTimeToleranceSeconds, settings.ActiveOrderLimit, settings.OrderGoldPerLevelOne,
-                settings.BubblePopGold);
+                settings.BubblePopGold, settings.PartyUnlockDay, settings.PartyTriggerLevel, settings.PartyTargetLevel);
             WriteList(settings.SkipChargePrices);
             writer.Write(settings.OpeningMerges.Count);
             foreach (var merge in settings.OpeningMerges)

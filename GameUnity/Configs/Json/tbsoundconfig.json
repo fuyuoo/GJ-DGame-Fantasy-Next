@@ -1460,5 +1460,22 @@
     "MaxDistance": 500,
     "Priority": 128,
     "MaxPlayCount": 0
+  },
+  {
+    "ID": 1100330,
+    "Location": "MergeParty_stage",
+    "PlayMode": 0,
+    "VolumeMin": 0.88,
+    "VolumeMax": 0.88,
+    "PitchMin": 1,
+    "PitchMax": 1,
+    "FadeInTime": 0,
+    "FadeOutTime": 0,
+    "EndPauseTime": 0,
+    "SpatialBlend": 0,
+    "MinDistance": 1,
+    "MaxDistance": 500,
+    "Priority": 128,
+    "MaxPlayCount": 0
   }
 ]

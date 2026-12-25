@@ -33,7 +33,10 @@ namespace GameLogic
             bubblePopGold: row.BubblePopGold,
             openingMerges: row.OpeningMerges.ConvertAll(merge =>
                 new OpeningMerge(merge.SourceX, merge.SourceY, merge.TargetX, merge.TargetY, merge.PieceId)),
-            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId));
+            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId),
+            partyUnlockDay: row.PartyUnlockDay,
+            partyTriggerLevel: row.PartyTriggerLevel,
+            partyTargetLevel: row.PartyTargetLevel);
 
         public static MergePiece Piece(MergePieceConfig row) => new(
             id: row.Id,

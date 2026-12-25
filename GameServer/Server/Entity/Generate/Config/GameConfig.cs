@@ -38,6 +38,9 @@ public sealed partial class GameConfig : Luban.BeanBase
         BubblePopGold = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); OpeningMerges = new System.Collections.Generic.List<MergeOpeningMerge>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeOpeningMerge _e0;  _e0 = global::GameProto.MergeOpeningMerge.DeserializeMergeOpeningMerge(_buf); OpeningMerges.Add(_e0);}}
         FirstEmission = global::GameProto.MergeFirstEmission.DeserializeMergeFirstEmission(_buf);
+        PartyUnlockDay = _buf.ReadInt();
+        PartyTriggerLevel = _buf.ReadInt();
+        PartyTargetLevel = _buf.ReadInt();
     }
 
     public static GameConfig DeserializeGameConfig(ByteBuf _buf)
@@ -113,6 +116,18 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// 首件固定：经营日,发射器,棋子；当天第一次点该发射器固定产出这个棋子
     /// </summary>
     public MergeFirstEmission FirstEmission;
+    /// <summary>
+    /// 升级派对开放日：经营日不小于它，亲手合出高级棋子才触发
+    /// </summary>
+    public int PartyUnlockDay;
+    /// <summary>
+    /// 升级派对触发等级：合成结果不小于它，且这个等级还没触发过时触发，所有链共用
+    /// </summary>
+    public int PartyTriggerLevel;
+    /// <summary>
+    /// 升级派对目标等级：没留给在场订单、低于它的普通产品原位升到这一级，链不够高时到链顶
+    /// </summary>
+    public int PartyTargetLevel;
 
     public const int __ID__ = -2136581644;
     public override int GetTypeId() => __ID__;
@@ -142,6 +157,9 @@ public sealed partial class GameConfig : Luban.BeanBase
         other.BubblePopGold = BubblePopGold;
         other.OpeningMerges = OpeningMerges == null ? null : new System.Collections.Generic.List<MergeOpeningMerge>(); if (OpeningMerges != null) foreach (var _e in OpeningMerges) { other.OpeningMerges.Add(_e == null ? null : (MergeOpeningMerge)_e.DeepCopyObject()); }
         other.FirstEmission = FirstEmission == null ? null : (MergeFirstEmission)FirstEmission.DeepCopyObject();
+        other.PartyUnlockDay = PartyUnlockDay;
+        other.PartyTriggerLevel = PartyTriggerLevel;
+        other.PartyTargetLevel = PartyTargetLevel;
     }
 
 
@@ -186,6 +204,9 @@ public sealed partial class GameConfig : Luban.BeanBase
         + "BubblePopGold:" + BubblePopGold + ","
         + "OpeningMerges:" + Luban.StringUtil.CollectionToString(OpeningMerges) + ","
         + "FirstEmission:" + FirstEmission + ","
+        + "PartyUnlockDay:" + PartyUnlockDay + ","
+        + "PartyTriggerLevel:" + PartyTriggerLevel + ","
+        + "PartyTargetLevel:" + PartyTargetLevel + ","
         + "}";
     }
 }
