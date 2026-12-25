@@ -85,7 +85,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Hidden(null, bag, null, "造型机到背包上");
         yield return PutBack();
         yield return Demo("dryer", 51000915, NoteOf(51000925), DEMO_STYLER, DEMO_LANDING, s_demoSwept, area: true, shot: false);
-        yield return Click(Find("m_btnSkipTool"));
+        yield return ClickNode("m_btnSkipTool");
 
         string upgraded = NoteOf(51000860, GUIDE_TOOL_NEED_ID), material = NoteOf(51000926, GUIDE_TOOL_MATERIAL_ID, GUIDE_TOOL_NEED_ID);
         yield return Demo("butterfly", 51000910, material, DEMO_BUTTERFLY, DEMO_MATERIAL, Array.Empty<int>());
@@ -97,7 +97,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Hidden(null, bag, null, "发夹到背包上");
         yield return PutBack();
         yield return Demo("butterfly", 51000910, material, DEMO_BUTTERFLY, DEMO_MATERIAL, Array.Empty<int>(), shot: false);
-        yield return Click(Find("m_btnSkipTool"));
+        yield return ClickNode("m_btnSkipTool");
 
         string matches = G.R(51000927, new MergeBoardTexts().PieceName(DEMO_MATCH_ID), s_demoMatches.Length);
         yield return HandSlides();
