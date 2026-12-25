@@ -40,7 +40,7 @@ namespace GameLogic
         private EmptyGraph m_wholeHit;
         private Button m_wholeButton;
         // 显示参数要不要应援星标，和星星是不是已经从这张卡飞走。
-        private bool m_assistStar, m_starLaunched;
+        private bool m_assistStar, m_starLaunched, m_starHidden;
         private ParticleSystem[] m_readyParticles;
         // 这次可交付播过光效。
         private bool m_lit;
@@ -314,6 +314,16 @@ namespace GameLogic
         {
             m_assistStar = shown;
             m_goOrderAssistStar.SetActive(shown && !m_starLaunched);
+        }
+
+        /// <summary>星标占着位置但看不见，位置照样有效；只改渲染器的不透明度。</summary>
+        public void HideAssistStar(bool hidden)
+        {
+            if (hidden == m_starHidden)
+                return;
+            m_starHidden = hidden;
+            foreach (var graphic in m_goOrderAssistStar.GetComponentsInChildren<Graphic>(true))
+                graphic.canvasRenderer.SetAlpha(hidden ? 0f : 1f);
         }
 
         /// <summary>星标飞走：收起它，给出图标的世界坐标；没有星标时返回 false。</summary>

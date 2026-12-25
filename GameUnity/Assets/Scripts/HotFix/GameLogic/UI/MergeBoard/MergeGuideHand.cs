@@ -150,9 +150,9 @@ namespace GameLogic
             return -1;
         }
 
-        /// <summary>这句让手指指向 <paramref name="target"/>：没有话说，或这句没有自己的手指、教的正是它（点衣箱的 G9、G10，取奖励的 G12）。</summary>
+        /// <summary>这句让手指指向 <paramref name="target"/>：没有话说，或这句没有自己的手指、教的正是它（点衣箱的 G9、G10，取奖励的 G12）；道具教学一律不让。</summary>
         private static bool LeavesTo(MergeGuideLine said, MergeGuideTarget target) =>
-            said == null || said.Hand == null && said.Focus.Count == 1 &&
+            said == null || said.Hand == null && said.Tool == 0 && said.Focus.Count == 1 &&
             said.Focus[0].Kind == target.Kind && said.Focus[0].Id == target.Id;
     }
 }

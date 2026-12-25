@@ -3,7 +3,8 @@ using System.Collections.Generic;
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘引导的记录与撤回：操作一生效就记进本机记录，没确认的操作被快照丢弃时，把它们记下的事撤回来。不引用 Unity。
+    /// 棋盘引导的记录与撤回：操作一生效就记进本机记录，没确认的操作被快照丢弃时，把它们记下的事撤回来。
+    /// 不由操作记下的事（跳过、看完）直接写 <see cref="MergeGuideRecords"/>，不撤回。不引用 Unity。
     /// </summary>
     internal sealed class MergeGuideHistory
     {
@@ -46,6 +47,13 @@ namespace GameLogic
                     m_records.Unmark(fact);
             }
             m_unsynced.Clear();
+        }
+
+        /// <summary>忘掉全部记录；之前的操作之后再被丢弃，也不会撤回清空后新记下的事。</summary>
+        public void Clear()
+        {
+            m_unsynced.Clear();
+            m_records.Clear();
         }
     }
 }

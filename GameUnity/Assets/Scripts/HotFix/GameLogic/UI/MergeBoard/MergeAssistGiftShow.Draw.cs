@@ -30,24 +30,45 @@ namespace GameLogic
 
         private void Draw(float t)
         {
-            m_under.Begin();
-            m_over.Begin();
-            m_trail.Begin();
-            m_spark.Begin();
+            BeginLayers();
             Vector2 home = ToStage(m_scene.Home.TransformPoint(m_scene.Home.rect.center));
             DrawReveal(t, home);
             for (int i = 0; i < m_launched; i++)
             {
                 var gift = m_plan.Gifts[i];
                 if (i >= m_landed)
-                    DrawFlight(i, gift, home, t);
+                    DrawFlight(m_icons[i], gift, home, TargetOf(gift), t);
                 else if (gift.Cell >= 0)
                     DrawLanding(gift, t - gift.Land);
             }
+            DrawTakes();
+            EndLayers();
+        }
+
+        private void BeginLayers()
+        {
+            m_under.Begin();
+            m_over.Begin();
+            m_trail.Begin();
+            m_spark.Begin();
+        }
+
+        private void EndLayers()
+        {
             m_under.End();
             m_over.End();
             m_trail.End();
             m_spark.End();
+        }
+
+        private void Veil(Color night)
+        {
+            if (night.a <= 0)
+                return;
+            // 舞台随棋盘缩放，遮罩按整页铺满。
+            var page = ((RectTransform)rectTransform.parent).rect;
+            float reach = Mathf.Max(page.width, page.height) / m_rectGiftStage.localScale.x + CENTER_Y;
+            m_under.Slope(CENTER_X - reach, CENTER_X + reach, CENTER_Y - reach, CENTER_Y + reach, night, night);
         }
 
         private void DrawReveal(float t, Vector2 home)
@@ -56,13 +77,7 @@ namespace GameLogic
             var night = s_night;
             float unveil = Mathf.Max(0, times.Open - m_settings.VeilLead);
             night.a = (1 - Smooth(unveil, unveil + m_settings.VeilSeconds, t)) * m_settings.GiftVeil;
-            if (night.a > 0)
-            {
-                // 舞台随棋盘缩放，遮罩按整页铺满。
-                var page = ((RectTransform)rectTransform.parent).rect;
-                float reach = Mathf.Max(page.width, page.height) / m_rectGiftStage.localScale.x + CENTER_Y;
-                m_under.Slope(CENTER_X - reach, CENTER_X + reach, CENTER_Y - reach, CENTER_Y + reach, night, night);
-            }
+            Veil(night);
 
             float enter = Spring(Step(0, m_settings.GiftEnterSeconds, t));
             float open = Smooth(times.Open, times.Open + m_settings.LidSeconds, t);
@@ -159,16 +174,14 @@ namespace GameLogic
         }
 
         // 沿抛物线飞向目标，后面拖着光带。
-        private void DrawFlight(int index, in MergeAssistGiftPlan.Gift gift, Vector2 from, float t)
+        private void DrawFlight(Image icon, in MergeAssistGiftPlan.Gift gift, Vector2 from, Vector2 to, float t)
         {
-            var to = TargetOf(gift);
             float q = Step(gift.Launch, gift.Land, t);
             float rise = gift.Cell < 0 ? m_settings.FlightDepotRise : Mathf.Min(m_settings.FlightRise, (to.y - from.y) * 0.19f);
             Vector2 now = Arc(from, to, rise, q), before = Arc(from, to, rise, Mathf.Max(0, q - 0.38f));
             Trail(m_trail, before.x, before.y, now.x, now.y, 1);
             m_trail.Glow(now.x, now.y, 114, s_flight, 0.85f);
             float size = PIECE * Mathf.Lerp(FLY_FROM, 1, OutQuad(Step(0, 0.36f, q))) + m_settings.FlightGrow * Mathf.Sin(q * Mathf.PI);
-            var icon = m_icons[index];
             var rect = icon.rectTransform;
             rect.anchoredPosition = new Vector2(now.x, -now.y);
             rect.localScale = Vector3.one * (size / rect.rect.width);
@@ -182,12 +195,20 @@ namespace GameLogic
         {
             var item = m_scene.Cell(gift.Cell).Item;
             float grow = gift.Tool ? m_settings.ToolLandGrow : m_settings.LandGrow;
-            item.localScale = Vector3.one * (1 + grow * Mathf.Sin(Mathf.PI * Step(0, m_settings.LandSeconds, age)));
-            var at = TargetOf(gift);
+            item.localScale = Vector3.one * LandScale(grow, age);
+            DrawLandEffects(gift, TargetOf(gift), age);
+        }
+
+        // 落地后棋子放大一下。
+        private float LandScale(float grow, float age) => 1 + grow * Mathf.Sin(Mathf.PI * Step(0, m_settings.LandSeconds, age));
+
+        // 落地的光圈，道具另有闪光。
+        private void DrawLandEffects(in MergeAssistGiftPlan.Gift gift, Vector2 at, float age)
+        {
             float ring = m_settings.LandRingSeconds;
             if (age < ring)
                 m_trail.Ring(at.x, at.y, 124 + 62 * OutCubic(Step(0, ring, age)), 1 - Smooth(ring / 6, ring, age));
-            if (gift.Tool && age < m_plan.Times.ToolSettle)
+            if (gift.Tool && age < m_settings.ToolSettleSeconds)
                 DrawToolFlash(at.x, at.y, age);
         }
 

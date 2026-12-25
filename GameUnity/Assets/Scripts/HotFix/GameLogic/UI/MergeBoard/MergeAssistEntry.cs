@@ -98,6 +98,18 @@ namespace GameLogic
         /// <summary>平时的礼盒图：发奖画面里的礼盒回到它的位置和大小。藏起来时位置照样有效。</summary>
         internal RectTransform Gift => m_imgAssistGift.rectTransform;
 
+        /// <summary>引导高亮用的节点：平时的触区。没到待领、没有藏起来时才显示着。</summary>
+        internal RectTransform GuideNode => (RectTransform)m_btnAssistIdle.transform;
+
+        /// <summary>应援解锁演出的时刻，按此刻的动效参数。</summary>
+        internal MergeAssistRevealTimes RevealTimes() => m_settings.RevealTimes;
+
+        /// <summary>从临时奖励仓取出一件的时长，按此刻的动效参数；发奖画面还没载入时也取得到。</summary>
+        internal MergeDepotTakeTimes TakeTimes => m_settings.TakeTimes;
+
+        /// <summary>演出开始时订单栏滑回最前用多久。</summary>
+        internal float RailSeconds => m_settings.RailSeconds;
+
         /// <summary>发奖期间让出位置，礼盒由发奖画面画。</summary>
         internal void Cover(MergeAssistCover cover)
         {

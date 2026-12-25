@@ -218,6 +218,14 @@ namespace GameLogic
             m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
         }
 
+        /// <summary>立即回到最前，停下正在进行的滑动和惯性（策划版 scrollOrders(0)）。</summary>
+        public void ReturnToFront()
+        {
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            m_content.anchoredPosition = new Vector2(0f, m_content.anchoredPosition.y);
+        }
+
         /// <summary>
         /// 这几张订单卡没有一张完整露出时，滑到最近的一张；已有一张完整露出时停在原处（策划版 focusButterflyOrders）。
         /// 刚变为可交付的订单正让订单栏滑回最前时不打断它。返回滑完后内容节点的位置。
@@ -346,6 +354,14 @@ namespace GameLogic
             return x >= view.rect.xMin && x <= view.rect.xMax && card.Widget.TryGetAssistStar(out position);
         }
 
+        /// <summary>同 <see cref="AssistStarAt"/>，卡片在视口外也给出；应援解锁演出按星标自己的位置判断离没离屏。</summary>
+        public bool AssistStarSpot(int index, out Vector3 position)
+        {
+            position = default;
+            return m_last != null && index < m_last.Orders.Count && m_cards.TryGetValue(m_last.Orders[index].OrderId, out var card) &&
+                card.Widget.TryGetAssistStar(out position);
+        }
+
         /// <summary>
         /// 来源 RewardDepot ShowIncoming：奖励棋子快到临时奖励仓时，仓里没有显示的棋子就让入口以空仓外观提前出现
         /// （入口可见、栈顶图标与数量隐藏，按正常布局排位）；仓里已有显示的棋子时外观不变。
@@ -461,7 +477,8 @@ namespace GameLogic
                 scrollToFront |= fresh && order.ComesForward && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
-                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges) || card.Shown.AssistStar != order.AssistStar)
+                    !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges) || card.Shown.AssistStar != order.AssistStar ||
+                    card.Shown.AssistStarHidden != order.AssistStarHidden)
                     Show(card, order);
                 card.Widget.ShowDeliverable(order.Deliverable, order.Focused);
                 Place(card.Cell, ref card.X, x, !created);
@@ -622,6 +639,7 @@ namespace GameLogic
         {
             card.Shown = order;
             card.Widget.ShowAssistStar(order.AssistStar);
+            card.Widget.HideAssistStar(order.AssistStarHidden);
             var requirements = card.Widget.Requirements;
             for (int i = 0; i < requirements.Count; i++)
             {

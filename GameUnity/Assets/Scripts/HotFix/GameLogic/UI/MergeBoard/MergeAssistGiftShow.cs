@@ -48,7 +48,11 @@ namespace GameLogic
         // 策划版画布：每格 148，第 0 格中心在 (96, 900)。
         private const float CELL = 148f, FIRST_X = 96f, FIRST_Y = 900f;
         private const float FAR_DISTANCE = 1700f;
-        private static readonly int[] s_sounds = { SOUND_CLAIM, SOUND_OPEN, SOUND_LAUNCH, SOUND_TOOL_LAND, SOUND_CHEER };
+        // 发奖的和应援解锁演出的，后者另有两处与发奖共用。
+        private static readonly int[] s_sounds =
+        {
+            SOUND_CLAIM, SOUND_OPEN, SOUND_LAUNCH, SOUND_TOOL_LAND, SOUND_CHEER, MergeAssistRevealPlan.SOUND_STAR, MergeAssistRevealPlan.SOUND_CHIME
+        };
 
         private readonly List<Image> m_icons = new();
         private readonly Dictionary<int, AudioClip> m_clips = new();
@@ -212,11 +216,21 @@ namespace GameLogic
             m_playing.Clear();
         }
 
-        private void PlaySound(int sound)
+        private AudioSourceAgent PlaySound(int sound)
         {
             var agent = MergeSounds.Play(sound, DGame.AudioType.Sound);
+            // 取出棋子的声音不分段播，播完的在这里清出去。
+            m_playing.RemoveAll(item => item.Agent == null || item.Agent.IsFree || item.Agent.AudioSource.clip != item.Clip);
             if (m_clips.TryGetValue(sound, out var clip))
                 m_playing.Add((agent, clip));
+            return agent;
+        }
+
+        // volume 是策划版的绝对音量，按音效表的音量折算。
+        private void PlaySound(int sound, float volume)
+        {
+            if (PlaySound(sound) is { } agent)
+                agent.Volume *= volume / SoundConfigMgr.Instance.GetOrDefault(sound).VolumeMax;
         }
 
         private void PrepareIcon()

@@ -40,6 +40,11 @@ MonoBehaviour:
   m_popupFrom: 0.9
   m_popupFadeFrom: 0.4
   m_popupEase: 3
+  m_lookTapSeconds: 1.15
+  m_lookTapDistance: 10.8
+  m_lookTapScale: 0.92
+  m_lookGlowSeconds: 1.25
+  m_lookGlowFrom: 0.15
   m_giftVeil: 0.6
   m_giftEnterSeconds: 0.34
   m_giftWidth: 386
@@ -83,3 +88,26 @@ MonoBehaviour:
   m_toolSparkSeconds: 0.65
   m_toolGlintDelay: 0.06
   m_toolGlintSeconds: 0.49
+  m_takeFlightSeconds: 0.36
+  m_takeToolLandGrow: 0.19
+  m_takeLaunchVolume: 0.26
+  m_takeToolLandVolume: 0.66
+  m_unlockFirstStar: 1.16
+  m_unlockStarInterval: 0.19
+  m_unlockStarFlight: 0.55
+  m_unlockStarBurst: 0.61
+  m_unlockTurnFrom: 1.93
+  m_unlockTurnTo: 2.5
+  m_unlockCaptionSwap: 2.2
+  m_unlockFadeFrom: 3.25
+  m_unlockFadeTo: 3.7
+  m_unlockDockFrom: 3.35
+  m_unlockDockTo: 3.98
+  m_unlockEntryShown: 3.94
+  m_unlockStarSound: 1.1
+  m_unlockGiftSound: 2.33
+  m_unlockGlitterVolume: 0.42
+  m_unlockStarVolume: 0.4
+  m_unlockGiftVolume: 0.35
+  m_unlockOrderVolume: 0.38
+  m_unlockChimeVolume: 0.4

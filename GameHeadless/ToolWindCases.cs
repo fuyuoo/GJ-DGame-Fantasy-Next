@@ -170,6 +170,23 @@ internal static class ToolWindCases
             Note($"{plan.Effect} at {target}: ({area.Left},{area.Top})-({area.Right},{area.Bottom}) swept {plan.Wind.SweptCells.Count}");
         }
 
+        /// <summary>记一行预览的全部内容，并核对存档和摘要都没变。轮与轮之间用竖线隔开。</summary>
+        public void Preview(MergeCommand command)
+        {
+            byte[] saved = Game.SaveState();
+            string digest = Game.ComputeStateDigest(1);
+            var plan = ToolCases.Plan(Game, command);
+            bool same = Game.SaveState().SequenceEqual(saved) && Game.ComputeStateDigest(1) == digest;
+            string rounds = string.Join(" | ", plan.Rounds.Select(pairs =>
+                string.Join(" ", pairs.Select(pair => $"{pair.Source}>{pair.Target}={pair.Result}"))));
+            string wind = plan.Wind is not { } settled ? "none"
+                : $"({settled.Area.Left},{settled.Area.Top})-({settled.Area.Right},{settled.Area.Bottom}) " +
+                $"swept[{string.Join(",", settled.SweptCells)}] spent[{string.Join(",", settled.SpentCells)}] " +
+                $"products[{string.Join(",", settled.Products)}] value {settled.ProductValue}";
+            string fills = string.Join(" ", plan.Fills.Select(fill => $"{fill.Source}>{fill.Target}={fill.PieceId}#{fill.OrderId}"));
+            Note($"{plan.Effect} {plan.Rejection} rounds[{rounds}] wind {wind} fills[{fills}] {(same ? "unchanged" : "changed")}");
+        }
+
         /// <summary>先预览再执行，比对两者。</summary>
         public void Use(MergeCommand command)
         {

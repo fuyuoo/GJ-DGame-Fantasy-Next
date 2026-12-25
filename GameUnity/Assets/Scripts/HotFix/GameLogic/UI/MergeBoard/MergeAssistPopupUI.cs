@@ -17,11 +17,14 @@ namespace GameLogic
         public Action<MergeAssistPopupView> Changed;
         /// <summary>提交领取，返回是否被接受；被拒的提示由棋盘页给出。</summary>
         public Func<bool> Claim;
+        /// <summary>解锁弹窗点了“看看吧”，关窗之后调用。</summary>
+        public Action Look;
     }
 
     /// <summary>
     /// 应援弹窗，照策划版 <c>panels.js</c> 的 openSupport 与 <c>game.css</c> 的 support 样式：插画、说明、进度条、奖励预览和主按钮。
     /// 主按钮可领取时提交领取，被接受才关窗；其余时候是“知道了”，只关窗。点礼物图标展开或收起奖励预览。
+    /// 第 3 天开工的解锁弹窗也是它：标题、说明不同，主按钮是“看看吧”，点了开始应援教学；没点就关掉由界面逻辑当作跳过。
     /// 打开时面板弹出，关闭没有动画；开关不播音效，点主按钮和礼物图标播点击音。点弹窗外、关闭按钮和返回键都只关窗。
     /// 切后台不关；快照恢复与关闭棋盘页时由棋盘页关掉。节点引用来自生成的 <c>MergeAssistPopupUI_Gen.g.cs</c>。
     /// </summary>
@@ -30,6 +33,8 @@ namespace GameLogic
         private const int TEXT_TITLE = 51000820;
         private const int TEXT_CLAIM = 51000003;
         private const int TEXT_OK = 51000845;
+        private const int TEXT_UNLOCK_TITLE = 51000890;
+        private const int TEXT_LOOK = 51000892;
         // 说明里变色的几个字比其余大一成，两边各让开一点（策划版 .support-intro em）；让开的距离用小字号的空格撑出来。
         private const float EMPHASIS_SCALE = 1.1f;
         private const float EMPHASIS_SPACE = 0.4f;
@@ -61,11 +66,27 @@ namespace GameLogic
             m_tools = m_tfAssistToolIcons.GetComponentsInChildren<Image>(true);
             m_materials = m_tfAssistMaterialIcons.GetComponentsInChildren<Image>(true);
             m_canvasGroupAssistPreview.gameObject.SetActive(false);
-            m_textAssistTitle.text = G.R(TEXT_TITLE);
             m_data = (MergeAssistPopupData)UserData;
             m_data.Changed = Show;
             Show(m_data.View);
             Pop(m_canvasGroupAssistPanel, m_settings.PopupSeconds);
+            if (m_data.View.Unlock)
+                InviteToLook();
+        }
+
+        // 解锁时手指一直轻点“看看吧”，按钮背后一直发光，照策划版 guide-tap 与 fan-glint；窗口销毁时随之停下。
+        private void InviteToLook()
+        {
+            var hand = m_imgAssistHand.rectTransform;
+            float tap = m_settings.LookTapSeconds * 0.5f;
+            var pressed = hand.anchoredPosition;
+            hand.anchoredPosition = pressed + new Vector2(m_settings.LookTapDistance, -m_settings.LookTapDistance);
+            hand.DOAnchorPos(pressed, tap).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetLink(gameObject);
+            hand.DOScale(m_settings.LookTapScale, tap).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetLink(gameObject);
+            var glow = m_imgAssistMainGlow.color;
+            m_imgAssistMainGlow.color = new Color(glow.r, glow.g, glow.b, m_settings.LookGlowFrom);
+            m_imgAssistMainGlow.DOFade(1f, m_settings.LookGlowSeconds * 0.5f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo)
+                .SetLink(gameObject);
         }
 
         protected override void OnDestroy()
@@ -88,7 +109,10 @@ namespace GameLogic
             float full = ((RectTransform)m_rectAssistProgress.parent).rect.width;
             m_rectAssistProgress.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
                 full * Mathf.Clamp01((float)view.Stars / view.Target));
-            m_textAssistMain.text = G.R(view.Ready ? TEXT_CLAIM : TEXT_OK);
+            m_textAssistTitle.text = G.R(view.Unlock ? TEXT_UNLOCK_TITLE : TEXT_TITLE);
+            m_textAssistMain.text = G.R(view.Unlock ? TEXT_LOOK : view.Ready ? TEXT_CLAIM : TEXT_OK);
+            m_imgAssistHand.gameObject.SetActive(view.Unlock);
+            m_imgAssistMainGlow.gameObject.SetActive(view.Unlock);
             ShowRewards(view);
         }
 
@@ -149,7 +173,13 @@ namespace GameLogic
         private partial void OnClickAssistMainBtn()
         {
             MergeSounds.PlayUI(MergeSounds.BuyClick);
-            if (!m_data.View.Ready || m_data.Claim())
+            if (m_data.View.Unlock)
+            {
+                // 先关窗：开始演出会整体重算，开着时内容会换成平时的一瞬间。
+                Close();
+                m_data.Look();
+            }
+            else if (!m_data.View.Ready || m_data.Claim())
                 Close();
         }
 

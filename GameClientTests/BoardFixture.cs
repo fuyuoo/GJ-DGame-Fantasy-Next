@@ -31,11 +31,12 @@ internal sealed class Board
     /// <param name="details">详情页的生产来源链与说明；默认是 <see cref="ControlledRules.Details"/>。</param>
     /// <param name="saved">登录时核对上次没同步完的操作的结果。</param>
     /// <param name="guide">棋盘引导；默认不启用，只有引导自己的用例打开。</param>
+    /// <param name="assistGuide">应援教学；默认不启用，只有它自己的用例打开。</param>
     public Board(MergeRules rules, long openingTime = Fixture.OpeningTime, FakePieceDetails? details = null,
-        MergeSavedProgress? saved = null, MergeGuideWatch? guide = null)
+        MergeSavedProgress? saved = null, MergeGuideWatch? guide = null, MergeAssistGuide? assistGuide = null)
     {
         Session = new FakeSession(rules, openingTime) { SavedProgress = saved };
-        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details(), guide);
+        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details(), guide, assistGuide);
         Session.Logic = Logic;
         Logic.Refresh();
     }

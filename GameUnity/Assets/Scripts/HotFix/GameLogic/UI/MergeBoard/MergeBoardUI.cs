@@ -103,7 +103,7 @@ namespace GameLogic
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig(),
-                CreateGuideWatch(session));
+                CreateGuideWatch(session), CreateAssistGuide());
             // 链卡同步取订单底图，先缓存两种。
             m_icons.Get(MergeOrderBar.ORDER_PARTIAL);
             m_icons.Get(MergeOrderBar.ORDER_READY);
@@ -360,6 +360,8 @@ namespace GameLogic
 
         private partial void OnClickSkipChargeBtn() => m_viewLogic.SkipCharge();
 
+        private partial void OnClickSkipToolBtn() => m_viewLogic.SkipToolGuide();
+
         private partial void OnClickSellBtn() => m_viewLogic.Sell();
 
         private partial void OnClickDeleteBtn() => m_viewLogic.Delete();
@@ -424,13 +426,16 @@ namespace GameLogic
             {
                 m_guideWatch.Enabled = m_guideSave.GuideOn;
                 WatchPointer();
-                if (m_guideWatch.HandsOpen)
+                if (m_guideWatch.NeedsOrderBar)
                     WatchOrderBar();
             }
+            m_viewLogic.DepotTakes.Advance(Time.deltaTime);
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
             UpdateGuide(Time.unscaledDeltaTime);
+            ShowAssistGuide();
             m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
+            ShowTakes();
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
@@ -446,7 +451,12 @@ namespace GameLogic
         {
             AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => m_viewLogic.Refresh());
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
-                (session, commit) => m_viewLogic.OnCommitted(session, commit));
+                (session, commit) =>
+                {
+                    if (session == m_viewLogic.Session)
+                        MarkTakeOrigin(commit);
+                    m_viewLogic.OnCommitted(session, commit);
+                });
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged,
                 session => m_viewLogic.OnBoardChanged(session));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
@@ -564,6 +574,7 @@ namespace GameLogic
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
             ShowAssist(data);
+            ShowAssistGuide();
             RefreshDiaryPreview(data);
             m_intro.Keep();
 
@@ -596,6 +607,14 @@ namespace GameLogic
             m_textFeedback.text = m_guideSelectedNote ?? data.Description;
             m_textGuideNote.gameObject.SetActive(noted);
             m_textGuideNote.text = m_shownNote;
+            // 教道具时短句给“跳过”让位，整条信息栏排到引导的压暗之上（策划版 toolStrip）。
+            bool skips = m_viewLogic.CanSkipToolGuide;
+            m_btnSkipTool.gameObject.SetActive(skips);
+            m_canvasInfoBar.overrideSorting = skips;
+            if (!skips)
+                return;
+            m_canvasInfoBar.sortingOrder = SortingOrder + 1;
+            m_textSkipTool.text = G.R(TEXT_SKIP);
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
@@ -735,6 +754,7 @@ namespace GameLogic
         {
             CompleteDiaryAnimations();
             m_assist.CompleteAnimations();
+            m_giftShow?.CutTakes();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)
@@ -867,7 +887,8 @@ namespace GameLogic
     public sealed class GmMergeBoardUI : MergeBoardUI
     {
         public override string AssetLocation => nameof(MergeBoardUI);
-        public override bool CanEscClose => true;
+        // 应援教学期间返回键是跳过教学。
+        public override bool CanEscClose => !TeachesAssist;
     }
 
     /// <summary>棋盘页文本来源的正式实现：文本模块与棋子表。</summary>

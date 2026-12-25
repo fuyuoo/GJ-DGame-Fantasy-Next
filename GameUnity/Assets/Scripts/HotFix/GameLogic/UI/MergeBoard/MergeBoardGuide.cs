@@ -23,10 +23,15 @@ namespace GameLogic
         private MergeGuideLine m_line;
         // 说话的那句的 Key；没有对话时为空，同一句再来按新的一句重新开始（策划版 drawFocus）。
         private string m_spokenKey;
+        // 说话的那句在教的道具，没有为 0；接着教同一件时画面不重新渐显，说明与示范之间不闪回普通棋盘（策划版 drawFocus）。
+        private int m_spokenTool;
+        private bool m_steady;
         private float m_age;
         private float m_handAge;
         private bool m_folded;
         private bool m_lifted;
+        // 对话下行在 Prefab 里的位置。
+        private Vector2 m_textHome;
 
         /// <summary>正在照着画的这句，没有时为空；测试照它说的操作。</summary>
         internal MergeGuideLine Line => m_line;
@@ -34,7 +39,7 @@ namespace GameLogic
         /// <summary>这一帧画出了手指。</summary>
         internal bool HandShown => m_imgGuideHand.gameObject.activeSelf;
 
-        /// <summary>这一帧画出的高亮框，相邻两格已合成一个；没有高亮时为空。</summary>
+        /// <summary>这一帧画出的高亮框，有箭头的相邻两格已合成一个；没有高亮时为空。</summary>
         internal IReadOnlyList<MergeGuideBox> Boxes => m_boxes;
 
         /// <summary>动效参数，棋盘页滑订单栏时现读。</summary>
@@ -60,6 +65,7 @@ namespace GameLogic
             m_focus = m_rectGuideFocus.GetComponent<MergeBoardGuideFocus>();
             m_actor = new MergeBoardGuideActor(m_imgGuideActor.rectTransform, m_imgGuideActor.material,
                 gameObject.GetCancellationTokenOnDestroy());
+            m_textHome = m_textGuideText.rectTransform.anchoredPosition;
             m_canvasGroupGuide.gameObject.SetActive(false);
             m_imgGuideHand.gameObject.SetActive(false);
         }
@@ -81,15 +87,21 @@ namespace GameLogic
             if (string.IsNullOrEmpty(line?.Text))
             {
                 m_spokenKey = null;
+                m_spokenTool = 0;
                 return;
             }
 
             m_textGuideName.text = G.R(TEXT_NAME);
             m_textGuideLead.text = line.Lead;
             m_textGuideText.text = line.Text;
+            m_textGuideNext.gameObject.SetActive(line.NextMark);
+            m_textGuideText.rectTransform.anchoredPosition = m_textHome +
+                (string.IsNullOrEmpty(line.Lead) ? Vector2.up * MergeBoardGuideLayout.SINGLE_LINE_RAISE : Vector2.zero);
             if (line.Key == m_spokenKey)
                 return;
             m_spokenKey = line.Key;
+            m_steady = line.Aiming || line.Tool != 0 && line.Tool == m_spokenTool;
+            m_spokenTool = line.Tool;
             m_age = 0f;
             m_folded = false;
             m_actor.Speak(line.Cheer);
@@ -125,15 +137,17 @@ namespace GameLogic
             }
 
             m_age += deltaSeconds;
-            m_canvasGroupGuide.alpha = Mathf.SmoothStep(0f, 1f, m_age / m_settings.FadeSeconds);
+            m_canvasGroupGuide.alpha = m_steady ? 1f : Mathf.SmoothStep(0f, 1f, m_age / m_settings.FadeSeconds);
             MergeGuideBox from = m_boxes[0], to = m_boxes[^1];
-            if (m_boxes.Count == 2 && MergeBoardGuideLayout.Joined(from, to))
+            // 没有箭头的两个目标（发夹和它的材料）紧挨着也各画各的框。
+            if (m_boxes.Count == 2 && m_line.Arrow && MergeBoardGuideLayout.Joined(from, to))
             {
                 m_boxes.Clear();
                 m_boxes.Add(MergeBoardGuideLayout.Union(from, to));
             }
             float pulse = m_settings.Pulse(m_age);
-            bool dragging = lifted >= 0;
+            // 拖着在教的道具时高亮就是落点，压暗和对话都照平时。
+            bool dragging = lifted >= 0 && !m_line.Aiming;
             m_focus.Draw(m_boxes, dragging ? m_settings.VeilDragAlpha : m_settings.Veil(m_age), pulse * m_settings.PulseWidth);
             if (m_line.Arrow && !dragging)
                 m_focus.Arrow(from, to, pulse * m_settings.ArrowSway, m_age * m_settings.DashSpeed);
@@ -146,17 +160,25 @@ namespace GameLogic
             float top = (Screen.height - Screen.safeArea.yMax) * height / Screen.height;
             float bottom = height - Screen.safeArea.yMin * height / Screen.height;
             float y = MergeBoardGuideLayout.DialogueTop(m_boxes, MergeBoardGuideLayout.PrefersBelow(m_line.Focus), top, bottom);
-            ((RectTransform)m_btnGuideDialogue.transform).anchoredPosition = new Vector2(0f, -(y + m_settings.RiseLeft(m_age)));
+            if (m_line.KeepClearRows.Count > 0 && Measure(new MergeGuideTarget(MergeGuideTargetKind.Cell)) is { } corner)
+                y = MergeBoardGuideLayout.KeepClear(y, m_boxes[0], corner, m_line.KeepClearRows);
+            float scale = 1f;
+            if (m_line.DialogueLeft)
+                (y, scale) = MergeBoardGuideLayout.DialogueLeftOf(m_boxes[0], top);
+            m_btnGuideDialogue.transform.localScale = new Vector3(scale, scale, 1f);
+            // 跟着落点换句时不再上升，免得每移一格跳一下。
+            float rise = m_line.Aiming ? 0f : m_settings.RiseLeft(m_age);
+            ((RectTransform)m_btnGuideDialogue.transform).anchoredPosition = new Vector2(0f, -(y + rise));
         }
 
         // 收集高亮框。目标没有完整露出，或拿起的不是要合的两格时，整层不画。
         private bool Collect(int lifted)
         {
             m_boxes.Clear();
-            // 只有两格教学才有要拖的东西。
-            if (lifted >= 0 && !m_line.Arrow)
+            // 只有两格教学才有要拖的东西；教道具时拿起在教的那件会换成跟着落点的一句，拿起别的都收起。
+            if (lifted >= 0 && !m_line.Aiming && (!m_line.Arrow || m_line.Tool != 0))
                 return false;
-            bool holding = lifted < 0;
+            bool holding = lifted < 0 || m_line.Aiming;
             // 每帧都来，按下标遍历：对接口 foreach 会分配枚举器。
             for (int i = 0; i < m_line.Focus.Count; i++)
             {
@@ -172,11 +194,13 @@ namespace GameLogic
         private void ShowHand(float deltaSeconds, int lifted)
         {
             var box = lifted < 0 && m_line?.Hand is { } target ? Measure(target) : null;
+            if (box is { } to && m_line.HandFrom is { } start)
+                box = Measure(start) is { } from ? MergeBoardGuideLayout.Between(from, to, m_settings.Slide(m_handAge)) : null;
             m_imgGuideHand.gameObject.SetActive(box != null);
             if (box == null)
                 return;
 
-            var pose = MergeBoardGuideLayout.Hand(m_line.Hand.Value.Kind, box.Value, m_spokenKey == null, m_design.rect.height);
+            var pose = MergeBoardGuideLayout.Hand(m_line.Hand.Value.Kind, box.Value, m_spokenKey == null, m_line.HandHints, m_design.rect.height);
             float up = 1f - m_settings.Tap(m_handAge);
             m_handAge += deltaSeconds;
             var hand = m_imgGuideHand.rectTransform;
@@ -186,7 +210,14 @@ namespace GameLogic
             hand.localScale = Vector3.one * Mathf.Lerp(m_settings.TapScale, 1f, up);
         }
 
-        private MergeGuideBox? Measure(MergeGuideTarget target) => Measure(m_design, m_nodeOf(target), target.Kind);
+        private MergeGuideBox? Measure(MergeGuideTarget target)
+        {
+            if (target.Kind != MergeGuideTargetKind.Area)
+                return Measure(m_design, m_nodeOf(target), target.Kind);
+            return Measure(new MergeGuideTarget(MergeGuideTargetKind.Cell, target.Id)) is { } first &&
+                   Measure(new MergeGuideTarget(MergeGuideTargetKind.Cell, target.Last)) is { } last
+                ? MergeBoardGuideLayout.Union(first, last) : null;
+        }
 
         /// <summary>
         /// 目标节点在设计区域里的高亮框；节点不在界面上或左右没有完整露出（订单栏里滑到一半、被屏幕边截掉）时为空。

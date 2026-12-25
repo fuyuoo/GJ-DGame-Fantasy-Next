@@ -41,6 +41,12 @@ namespace GameLogic
         [SerializeField] private float m_popupFrom = 0.9f;
         [SerializeField] private float m_popupFadeFrom = 0.4f;
         [SerializeField] private Ease m_popupEase = Ease.OutSine;
+        [Header("解锁弹窗的“看看吧”：手指一次轻点、按钮一次发光")]
+        [SerializeField] private float m_lookTapSeconds = 1.15f;
+        [SerializeField] private float m_lookTapDistance = 10.8f;
+        [SerializeField] private float m_lookTapScale = 0.92f;
+        [SerializeField] private float m_lookGlowSeconds = 1.25f;
+        [SerializeField] private float m_lookGlowFrom = 0.15f;
         [Header("领取后开盒：打开、归位、起飞的时刻和间隔在应援配置表")]
         [SerializeField] private float m_giftVeil = 0.6f;
         [SerializeField] private float m_giftEnterSeconds = 0.34f;
@@ -91,7 +97,51 @@ namespace GameLogic
         [SerializeField] private float m_toolSparkSeconds = 0.65f;
         [SerializeField] private float m_toolGlintDelay = 0.06f;
         [SerializeField] private float m_toolGlintSeconds = 0.49f;
+        [Header("从临时奖励仓取出：其余与上面三组共用；音量是绝对值，按音效表折算")]
+        [SerializeField] private float m_takeFlightSeconds = 0.36f;
+        [SerializeField] private float m_takeToolLandGrow = 0.19f;
+        [SerializeField] private float m_takeLaunchVolume = 0.26f;
+        [SerializeField] private float m_takeToolLandVolume = 0.66f;
+        [Header("应援解锁演出：都从点“看看吧”算起，全长在棋盘引导配置表")]
+        [SerializeField] private float m_unlockFirstStar = 1.16f;
+        [SerializeField] private float m_unlockStarInterval = 0.19f;
+        [SerializeField] private float m_unlockStarFlight = 0.55f;
+        [SerializeField] private float m_unlockStarBurst = 0.61f;
+        [SerializeField] private float m_unlockTurnFrom = 1.93f;
+        [SerializeField] private float m_unlockTurnTo = 2.5f;
+        [SerializeField] private float m_unlockCaptionSwap = 2.2f;
+        [SerializeField] private float m_unlockFadeFrom = 3.25f;
+        [SerializeField] private float m_unlockFadeTo = 3.7f;
+        [SerializeField] private float m_unlockDockFrom = 3.35f;
+        [SerializeField] private float m_unlockDockTo = 3.98f;
+        [SerializeField] private float m_unlockEntryShown = 3.94f;
+        [SerializeField] private float m_unlockStarSound = 1.1f;
+        [SerializeField] private float m_unlockGiftSound = 2.33f;
+        [Header("应援教学的音量：演出三处（开始、星星出发、转成礼盒）、第二句、第三句；绝对值，按音效表折算")]
+        [SerializeField] private float m_unlockGlitterVolume = 0.42f;
+        [SerializeField] private float m_unlockStarVolume = 0.4f;
+        [SerializeField] private float m_unlockGiftVolume = 0.35f;
+        [SerializeField] private float m_unlockOrderVolume = 0.38f;
+        [SerializeField] private float m_unlockChimeVolume = 0.4f;
 
+        internal MergeAssistRevealTimes RevealTimes => new()
+        {
+            FirstStar = m_unlockFirstStar, StarInterval = m_unlockStarInterval, StarFlight = m_unlockStarFlight, StarBurst = m_unlockStarBurst,
+            TurnFrom = m_unlockTurnFrom, TurnTo = m_unlockTurnTo, CaptionSwap = m_unlockCaptionSwap, FadeFrom = m_unlockFadeFrom,
+            FadeTo = m_unlockFadeTo, DockFrom = m_unlockDockFrom, DockTo = m_unlockDockTo, EntryShown = m_unlockEntryShown,
+            StarSound = m_unlockStarSound, GiftSound = m_unlockGiftSound,
+            GlitterVolume = m_unlockGlitterVolume, StarVolume = m_unlockStarVolume, GiftVolume = m_unlockGiftVolume,
+            OrderVolume = m_unlockOrderVolume, ChimeVolume = m_unlockChimeVolume
+        };
+
+        internal MergeDepotTakeTimes TakeTimes => new()
+        {
+            Flight = m_takeFlightSeconds, Settle = m_settleSeconds, ToolSettle = m_toolSettleSeconds
+        };
+
+        public float TakeToolLandGrow => m_takeToolLandGrow;
+        public float TakeLaunchVolume => m_takeLaunchVolume;
+        public float TakeToolLandVolume => m_takeToolLandVolume;
         public float GiftVeil => m_giftVeil;
         public float GiftEnterSeconds => m_giftEnterSeconds;
         public float GiftWidth => m_giftWidth;
@@ -163,5 +213,10 @@ namespace GameLogic
         public float PopupFrom => m_popupFrom;
         public float PopupFadeFrom => m_popupFadeFrom;
         public Ease PopupEase => m_popupEase;
+        public float LookTapSeconds => m_lookTapSeconds;
+        public float LookTapDistance => m_lookTapDistance;
+        public float LookTapScale => m_lookTapScale;
+        public float LookGlowSeconds => m_lookGlowSeconds;
+        public float LookGlowFrom => m_lookGlowFrom;
     }
 }

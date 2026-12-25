@@ -27,6 +27,14 @@
       602,
       603
     ],
-    "MakeupPouchId": 604
+    "MakeupPouchId": 604,
+    "ToolNoticeSeconds": 2.4,
+    "ToolDemoSeconds": 9,
+    "MagnetDemoDistance": 2.6,
+    "StylerDemoReadyWeight": 10000,
+    "StylerDemoValueWeight": 100,
+    "StylerDemoDistanceCap": 3,
+    "AssistRevealSeconds": 4.05,
+    "AssistTapDelaySeconds": 0.2
   }
 ]

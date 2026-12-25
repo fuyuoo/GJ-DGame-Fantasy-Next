@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
@@ -166,6 +167,190 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 从临时奖励仓连取一件道具和一件普通棋子：各从仓的位置起飞、按配置的时长落地，落地前格子是空的；图标落地后放大一下再复原。
+    /// 起飞各一声，只有道具落地有提示音。名称写到道具的闪光播完，画面随后收起，期间棋盘空闲。各件在飞和在闪光时切后台都当场收起。
+    /// 排期与引导让开由 GameClientTests 的同名用例验证。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DepotTakeFliesLikeAGift()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (session, _) => Claims(session), DayStartWithRoom(4));
+        }
+
+        static IEnumerator Claims(IMergeBoardSession session)
+        {
+            int tool = session.Rules.Assist.FixedTools[0];
+            var times = GiftBoard().Assist.TakeTimes;
+            string Name(int piece) => new MergeBoardTexts().PieceName(piece);
+            int Take()
+            {
+                int piece = session.State.RewardDepot[^1];
+                var cells = session.State.Cells.ToArray();
+                Submit(session, MergeCommand.ClaimReward(piece), "取出");
+                return Enumerable.Range(0, cells.Length).Single(cell => cells[cell] != session.State.Cells[cell]);
+            }
+
+            yield return Store();
+            using var log = new FeedbackLog();
+            int Sounds(int id) => log.AllSounds.Count(sound => sound.SoundId == id);
+            // 订单栏滑开一点再取：从滑开时仓的位置起飞，订单栏立即回到最前。
+            var content = (RectTransform)Find("m_rectOrderContent").transform;
+            content.anchoredPosition = new Vector2(-40f, content.anchoredPosition.y);
+            var depot = ScreenCenter(Find(Find("MergeRewardDepot"), "m_imgDepotTop"));
+            float start = Time.time;
+            var takes = new List<(int Cell, int Piece, float Launch)> { (Take(), tool, start) };
+            Assert.That(content.anchoredPosition.x, Is.Zero, "取出后订单栏回到最前");
+            bool first = true, grown = false;
+            while (true)
+            {
+                yield return null;
+                if (Time.time - start > times.Flight + times.ToolSettle - 1e-3f)
+                    break;
+                if (first)
+                {
+                    first = false;
+                    var icon = Flying().Single();
+                    var target = CellCenter(takes[0].Cell);
+                    float progress = (Time.time - start) / times.Flight;
+                    // 横向匀速：从取出那一刻仓的位置出发。
+                    Assert.That(ScreenCenter(icon).x, Is.EqualTo(Mathf.Lerp(depot.x, target.x, progress)).Within(2f), "从仓的位置起飞");
+                    Assert.That(Shown("m_textGuideNote"), Is.EqualTo(Name(tool)), "从起飞起写名称");
+                    yield return Capture("depot-take-fly");
+                    takes.Add((Take(), SPARE_ID, Time.time));
+                    continue;
+                }
+                int landed = 0;
+                foreach (var (cell, piece, launch) in takes)
+                {
+                    float own = Time.time - launch;
+                    landed += own >= times.Flight ? 1 : 0;
+                    if (Mathf.Abs(own - times.Flight) > 1e-3f)
+                        Assert.That(IconName(cell), Is.EqualTo(own > times.Flight ? TbMergePieceConfig.DataMap[piece].Icon : null), $"{own:0.000} 秒：落点格");
+                }
+                grown |= landed > 0 && CellNode(takes[0].Cell, "m_imgPiece").transform.localScale.x > 1.05f;
+                Assert.That(Shown("m_textGuideNote"), Is.EqualTo(Name(SPARE_ID)), "写最近取出的，直到道具的闪光播完");
+                if (landed == takes.Count)
+                    Assert.That(GiftBoard().Idle, Is.True, "落地效果不锁棋盘");
+            }
+            Assert.That(grown, Is.True, "道具落地放大");
+            Assert.That((Sounds(1100025), Sounds(1100029)), Is.EqualTo((2, 1)), "起飞两声，只有道具有提示音");
+            yield return WaitFor(() => GiftGraphics().Length == 0, "播完收起", 1);
+            Assert.That(CellNode(takes[0].Cell, "m_imgPiece").transform.localScale.x, Is.EqualTo(1f).Within(1e-3f), "复原");
+            Assert.That(Exists("m_textGuideNote") && Shown("m_textGuideNote") == Name(SPARE_ID), Is.False, "名称收起");
+
+            // 一件在闪光、一件在飞时切后台。
+            yield return Store();
+            Take();
+            yield return WaitForIdle();
+            yield return null;
+            yield return Capture("depot-take-flash");
+            int last = Take();
+            yield return null;
+            SimulatePause(true);
+            SimulatePause(false);
+            Assert.That(GiftGraphics(), Is.Empty, "切后台当场收起");
+            Assert.That(GiftSounds(), Is.Empty, "声音停下");
+            Assert.That(IconName(last), Is.EqualTo(TbMergePieceConfig.DataMap[SPARE_ID].Icon), "直接显示结果");
+            for (float until = Time.time + 1; Time.time < until;)
+            {
+                yield return null;
+                Assert.That(GiftGraphics(), Is.Empty, "不再重播");
+            }
+            AssertBoard(session.State);
+
+            IEnumerator Store()
+            {
+                Submit(session, MergeCommand.GmStoreReward(SPARE_ID), "临时奖励仓放一件普通棋子");
+                Submit(session, MergeCommand.GmStoreReward(tool), "再放一件道具");
+                yield return WaitForIdle();
+                yield return WaitFor(() => GiftBoard().AssistGift is { Prepared: true }, "仓里有棋子时画面备好");
+            }
+        }
+    }
+
+    // 正在飞的棋子图。
+    private static GameObject[] Flying() => UnityEngine.Object.FindObjectsOfType<Image>().Where(image => image.name.StartsWith("m_imgGiftFly"))
+        .Select(image => image.gameObject).ToArray();
+
+    // 取图的时刻（第一次点仓后的秒数），与策划版取图脚本相同。
+    private static readonly float[] s_takeShots = { 0.05f, 0.1f, 0.15f, 0.2f, 0.25f, 0.3f, 0.35f, 0.4f, 0.45f, 0.5f, 0.55f, 0.65f, 0.8f, 1f };
+
+    /// <summary>
+    /// 三档屏幕：订单栏滑开一点，连点临时奖励仓三次（隔 0.1 秒），先是道具，再是两件普通棋子。三件同时在飞，各在自己点击之后
+    /// 0.36 秒落地，点的是真实按钮。滑开时仓从滑开的位置让第一件起飞由 <see cref="DepotTakeFliesLikeAGift"/> 核对。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DepotTakesFlyTogether()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return OnEveryScreen("depot-take", target => AssistScreen(target, ForwardStop.DayStart, Taps, DayStartWithRoom(3)), () => { });
+        }
+
+        static IEnumerator Taps(IMergeBoardSession session, RenderTexture target)
+        {
+            foreach (int piece in new[] { SPARE_ID, SPARE_ID, session.Rules.Assist.FixedTools[0] })
+                Submit(session, MergeCommand.GmStoreReward(piece), "临时奖励仓放一件");
+            yield return WaitForIdle();
+            yield return WaitFor(() => GiftBoard().AssistGift is { Prepared: true }, "仓里有棋子时画面备好");
+            var content = (RectTransform)Find("m_rectOrderContent").transform;
+            content.anchoredPosition = new Vector2(-40f, content.anchoredPosition.y);
+            var empties = Enumerable.Range(0, session.State.Cells.Count).Where(cell => session.State.States[cell] == CellState.Empty).ToArray();
+            Assert.That(empties, Has.Length.EqualTo(3), $"{target.name}：正好三个空格");
+            if (Shooting)
+                File.WriteAllText($"{SCREENSHOT_DIRECTORY}/{target.name}.json", $"{{\"day\":{session.State.Day},\"cells\":[{string.Join(",", session.State.Cells)}]," +
+                    $"\"states\":[{string.Join(",", session.State.States.Select(item => (int)item))}],\"depot\":[{string.Join(",", session.State.RewardDepot)}]}}");
+            using var record = AssistRecord.Begin(target, "take");
+            if (record != null)
+                yield return new WaitForSecondsRealtime(0.5f);
+            try
+            {
+                // 录像要和声音对得上，按真实时间走。
+                Time.captureDeltaTime = record == null ? 1f / 60 : 0f;
+                float start = Time.time, flight = GiftBoard().Assist.TakeTimes.Flight;
+                var launched = new List<float>();
+                int most = 0, shot = 0;
+                while (Time.time - start < 1.3f)
+                {
+                    float age = Time.time - start;
+                    if (launched.Count < 3 && age >= launched.Count * 0.1f - 1e-3f)
+                    {
+                        var depot = Find("m_btnDepot");
+                        ScreenPointer.Press(ScreenCenter(depot), depot).Release();
+                        launched.Add(Time.time);
+                        record?.Mark("take", lastFrame: false);
+                    }
+                    for (int i = 0; i < launched.Count; i++)
+                    {
+                        if (Mathf.Abs(Time.time - launched[i] - flight) > 1e-3f)
+                            Assert.That(IconName(empties[i]) != null, Is.EqualTo(Time.time - launched[i] > flight), $"{target.name}，{age:0.000} 秒：第 {i + 1} 件");
+                    }
+                    most = Mathf.Max(most, Flying().Length);
+                    if (Shooting && shot < s_takeShots.Length && age >= s_takeShots[shot] - 1e-3f)
+                        yield return CaptureTarget(target, $"{target.name}-{s_takeShots[shot++]:0.00}");
+                    else
+                        yield return null;
+                }
+                Assert.That(most, Is.EqualTo(3), $"{target.name}：三件同时在飞");
+                Assert.That(GiftGraphics(), Is.Empty, $"{target.name}：播完收起");
+            }
+            finally
+            {
+                Time.captureDeltaTime = 0;
+            }
+            AssertBoard(session.State);
+        }
+    }
+
     /// <summary>领取时订单栏自动滑回最前，露出临时奖励仓；整盘锁定不挡它。</summary>
     [UnityTest]
     public IEnumerator AssistGiftSlidesTheOrderBarBack()
@@ -221,6 +406,13 @@ public sealed partial class OfflineMergeBoardTests
                 : sells ? MergeCommand.Sell(cell) : MergeCommand.Delete(cell), "腾空格");
         }
     }
+
+    // 开棋盘前快进到应援解锁那天、腾出 count 格：一步接一步，不等表现，所以不能在棋盘开着时做。
+    private static Action<IMergeBoardSession> DayStartWithRoom(int count) => session =>
+    {
+        FastForwardTo(session, session.Rules.Assist.UnlockDay, ForwardStop.DayStart);
+        LeaveEmpty(session, count);
+    };
 
     // 待领时画面和声音已经备好，再领取。
     internal static IEnumerator ReadyGift(IMergeBoardSession session)
@@ -355,9 +547,11 @@ public sealed partial class OfflineMergeBoardTests
         .Select(graphic => graphic.name).ToArray();
 
     // 还在播的发奖声音。
-    private static string[] GiftSounds()
+    private static string[] GiftSounds() => PlayingSounds(1100061, 1100207, 1100025, 1100029);
+
+    private static string[] PlayingSounds(params int[] ids)
     {
-        var clips = new[] { 1100061, 1100207, 1100025, 1100029 }.Select(id => TbSoundConfig.GetOrDefault(id).Location.Split('.')[0]).ToArray();
+        var clips = ids.Select(id => TbSoundConfig.GetOrDefault(id).Location.Split('.')[0]).ToArray();
         return UnityEngine.Object.FindObjectsOfType<AudioSource>().Where(source => source.isPlaying && source.clip != null && clips.Contains(source.clip.name))
             .Select(source => source.clip.name).ToArray();
     }

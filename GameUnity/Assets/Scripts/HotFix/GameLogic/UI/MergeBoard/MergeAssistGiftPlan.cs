@@ -53,6 +53,9 @@ namespace GameLogic
                 Launch = launch;
                 Land = land;
             }
+
+            /// <summary>落地效果播完的时刻；道具带闪光，更久。</summary>
+            public float End(float settle, float toolSettle) => Land + (Tool ? toolSettle : settle);
         }
 
         public MergeAssistGiftTimes Times { get; }
@@ -78,8 +81,9 @@ namespace GameLogic
                 bool tool = cell >= 0 && rules.Pieces[piece].Kind == PieceKind.Tool;
                 float launch = times.Launch + gifts.Count * times.Interval;
                 float land = launch + times.Flight + times.FlightFar * Math.Clamp((targetY(cell) - fromY) / times.FarDistance, 0f, 1f);
-                gifts.Add(new Gift(i, cell, piece, tool, launch, land));
-                End = Math.Max(End, land + (tool ? times.ToolSettle : times.Settle));
+                var gift = new Gift(i, cell, piece, tool, launch, land);
+                gifts.Add(gift);
+                End = Math.Max(End, gift.End(times.Settle, times.ToolSettle));
                 if (cell < 0)
                     Stored++;
             }

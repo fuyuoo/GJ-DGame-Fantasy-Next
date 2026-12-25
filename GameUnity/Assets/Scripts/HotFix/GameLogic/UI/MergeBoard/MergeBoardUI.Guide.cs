@@ -29,6 +29,9 @@ namespace GameLogic
         /// <summary>引导画面；还没有显示过引导时为空。</summary>
         internal MergeBoardGuide Guide => m_guide;
 
+        /// <summary>GM 重看引导：清掉这个棋盘的引导记录，下一帧按没有记录显示。</summary>
+        internal void ReplayGuide() => m_guideWatch?.Replay();
+
         private MergeGuideWatch CreateGuideWatch(IMergeBoardSession session)
         {
             if (!Guided)
@@ -46,7 +49,10 @@ namespace GameLogic
                 MakeupPouchId = config.MakeupPouchId, FirstOrderTipSeconds = config.FirstOrderTipSeconds,
                 NewBagTipSeconds = config.NewBagTipSeconds, BoardFullIdleSeconds = config.BoardFullIdleSeconds,
                 HandLastDay = config.HandLastDay, EmitterHandWaitSeconds = config.EmitterHandWaitSeconds,
-                DepotHandIdleSeconds = config.DepotHandIdleSeconds
+                DepotHandIdleSeconds = config.DepotHandIdleSeconds, ToolNoticeSeconds = config.ToolNoticeSeconds,
+                ToolDemoSeconds = config.ToolDemoSeconds, MagnetDemoDistance = config.MagnetDemoDistance,
+                StylerDemoReadyWeight = config.StylerDemoReadyWeight, StylerDemoValueWeight = config.StylerDemoValueWeight,
+                StylerDemoDistanceCap = config.StylerDemoDistanceCap
             }, records, new MergeBoardTexts()) { Enabled = m_guideSave.GuideOn };
         }
 
@@ -65,9 +71,11 @@ namespace GameLogic
             if (m_viewLogic.GuideLine != m_guideLine)
             {
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
+                m_grid.ShowDemo(m_guideLine);
                 m_orderBar.OpenWholeCard(m_guideLine?.OrderToOpen);
             }
-            if (InfoNote != m_shownNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)
+            if (InfoNote != m_shownNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote ||
+                m_viewLogic.CanSkipToolGuide != m_btnSkipTool.gameObject.activeSelf)
                 ShowInfoBar(m_viewData);
             if (m_guide == null)
                 return;
@@ -149,8 +157,9 @@ namespace GameLogic
             MergeGuideTargetKind.Cell => target.Id < m_grid.CellCount ? m_grid.Cell(target.Id).rectTransform : null,
             MergeGuideTargetKind.Bag => (RectTransform)m_btnBag.transform,
             MergeGuideTargetKind.Schedule => (RectTransform)m_btnStarEntry.transform,
-            // 订单栏滑到位、玩家没按着它时才高亮（策划版 focusBoxes）。
-            _ => m_railPressed || RailSliding ? null : m_orderBar.GuideNode(target)
+            MergeGuideTargetKind.AssistEntry => m_assist.GuideNode,
+            // 订单栏滑到位、玩家没按着它时才高亮（策划版 focusBoxes）；应援教学时订单栏拖不动，按着照样高亮。
+            _ => m_railPressed && !TeachesAssist || RailSliding ? null : m_orderBar.GuideNode(target)
         };
     }
 }

@@ -67,12 +67,46 @@ namespace GameLogic
             m_view.StopAttract(immediate);
         }
 
+        /// <summary>最近一次 <see cref="Collect"/> 找到了可合成的一对，与是否在播无关。</summary>
+        public bool HasPairs => Pairs.Count > 0;
+
         /// <summary>
-        /// 一次检查：按同一个投影找出全部一对（两格任一方向会合成，无向，有订单标记的格子不参与），
-        /// 按（小格下标，大格下标）升序排列；任一枚在半遮罩格或是发射器的是优先组合，有优先组合时只播优先组合。
-        /// 在要播的那一级里取游标所指的一对通知界面播放，游标加一；没有可播的一对时游标归零，并停掉还在播的一对。
+        /// 现在轮到的一对，两次播放之间也有，没有时为空：在播的，没有在播时是下一次检查会播的。按最近一次 <see cref="Collect"/> 的结果，
+        /// 在播的一对已经不成立时不算。
+        /// </summary>
+        public (int First, int Second)? Turn =>
+            m_playing is { } playing && (m_priority.Contains(playing) || m_normal.Contains(playing)) ? playing
+            : HasPairs ? Pairs[m_cursor % Pairs.Count] : null;
+
+        // 要播的那一级。
+        private List<(int First, int Second)> Pairs => m_priority.Count > 0 ? m_priority : m_normal;
+
+        /// <summary>
+        /// 一次检查：重新找出全部一对，在要播的那一级里取游标所指的一对通知界面播放，游标加一；
+        /// 没有可播的一对时游标归零，并停掉还在播的一对。
         /// </summary>
         public void Check(IMergeQuery now, MergeRules rules, IReadOnlyList<MergeOrderBadge> badges)
+        {
+            Collect(now, rules, badges);
+            var pairs = Pairs;
+            if (pairs.Count == 0)
+            {
+                m_cursor = 0;
+                Stop(false);
+                return;
+            }
+
+            int index = m_cursor % pairs.Count;
+            m_cursor = index + 1;
+            m_playing = pairs[index];
+            m_view.PlayAttract(pairs[index].First, pairs[index].Second);
+        }
+
+        /// <summary>
+        /// 按同一个投影找出全部一对（两格任一方向会合成，无向，有订单标记的格子不参与），
+        /// 按（小格下标，大格下标）升序排列；任一枚在半遮罩格或是发射器的是优先组合，有优先组合时只播优先组合。只找，不影响播放。
+        /// </summary>
+        public void Collect(IMergeQuery now, MergeRules rules, IReadOnlyList<MergeOrderBadge> badges)
         {
             m_priority.Clear();
             m_normal.Clear();
@@ -90,20 +124,11 @@ namespace GameLogic
                     (priority ? m_priority : m_normal).Add((first, second));
                 }
             }
-
-            var pairs = m_priority.Count > 0 ? m_priority : m_normal;
-            if (pairs.Count == 0)
-            {
-                m_cursor = 0;
-                Stop(false);
-                return;
-            }
-
-            int index = m_cursor % pairs.Count;
-            m_cursor = index + 1;
-            m_playing = pairs[index];
-            m_view.PlayAttract(pairs[index].First, pairs[index].Second);
         }
+
+        /// <summary>两格任一方向会合成。</summary>
+        public bool Merges(IMergeQuery now, int first, int second) =>
+            m_merges(now, first, second) || m_merges(now, second, first);
 
         /// <summary>一次检查，只播引导正在教的这一对（顺序不限）；它现在不能合成（如格子在播表现）时停播。不动游标。</summary>
         public void PlayOnly(IMergeQuery now, int from, int to)
@@ -129,9 +154,6 @@ namespace GameLogic
         // 两格都有棋子且没有订单标记（底板或绿勾），任一方向会合成。
         private bool IsPair(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges, int first, int second) =>
             Attractable(now, badges, first) && Attractable(now, badges, second) && Merges(now, first, second);
-
-        private bool Merges(IMergeQuery now, int first, int second) =>
-            m_merges(now, first, second) || m_merges(now, second, first);
 
         /// <summary>
         /// 把参与的格子按棋子的链和等级分组：只有同链同级才可能合成，不同组的不用逐对问。

@@ -308,7 +308,8 @@ internal static class ToolButterflyCases
     }
 
     /// <param name="orders">每张订单要的棋子，各一件。</param>
-    private static MergeRules Rules(int width, string cells, int[][] orders, MergeToolSettings? tools = null, int activeOrderLimit = 5,
+    /// <summary><see cref="ToolPreviewCases"/> 共用。</summary>
+    public static MergeRules Rules(int width, string cells, int[][] orders, MergeToolSettings? tools = null, int activeOrderLimit = 5,
         int partyUnlockDay = PartyLockedDay)
     {
         var initial = InitialCells(width, cells);
