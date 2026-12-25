@@ -77,7 +77,7 @@ namespace GameLogic
         public int ProgressTotal;
         /// <summary>进度弹窗的显示参数（弹窗开着时随每次整体重算刷新）。</summary>
         public MergeProgressPopupViewData ProgressPopup { get; } = new();
-        /// <summary>每格的订单底板；订单栏变化时单独比较。</summary>
+        /// <summary>每格的订单标记（底板或绿勾）；订单栏变化时单独比较。</summary>
         public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
 
         /// <summary>这一格现在画出来的订单标记：拿起中的原格（<paramref name="lifted"/>，没有时为 -1）底和勾都不画，其余照数据。</summary>
@@ -319,6 +319,11 @@ namespace GameLogic
         /// 打开页面时、跳到终态（含快照恢复）后仍可交付的不标，不补播。
         /// </summary>
         public bool BecameDeliverable;
+        /// <summary>
+        /// 刚变为可交付并排到前面，只在这一次重算为真，订单栏据此滑回最前。整段表现途中放行凑齐的订单
+        /// （<see cref="IMergeStageRun.ReleaseOrder"/>）先标 <see cref="BecameDeliverable"/>，结束后重新排序时才标这一项。
+        /// </summary>
+        public bool ComesForward;
         /// <summary>
         /// 交付刚被本地接受：这张卡在这次重算里第一次锁定（完成动画排队或在播），只在这一次重算为真，订单栏据此让顾客角色从头再笑一次。
         /// 被拒绝、重复点击、打开页面和跳到终态都不标。

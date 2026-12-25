@@ -277,6 +277,87 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 三档屏幕：发夹指着订单栏时认的是手指下面露出来的那张卡。右端只露出一部分的卡认得到，订单栏滑动后按新位置认，
+    /// 左端只剩一部分的卡也认得到，两张卡之间的空隙不算；在空隙松手不提交、不提示，在半露的卡上松手补的就是那一单。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ToolDragFindsTheOrderCardUnderTheFinger() => Run(OrderCardScreens());
+
+    private static IEnumerator OrderCardScreens()
+    {
+        yield return LoadLogin();
+        yield return OnEveryScreen("tool-order-card", target => OnPointerBoard(session => OrderCardSteps(session, target), ArrangeOrderCardBoard));
+    }
+
+    private static IEnumerator OrderCardSteps(IMergeBoardSession session, RenderTexture target)
+    {
+        yield return WaitForPlacement();
+        var scroll = Find("m_rectOrderScroll").GetComponent<ScrollRect>();
+        var camera = scroll.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var view = ScreenRect(scroll.viewport.gameObject, camera);
+        var before = session.State;
+        Rect Card(int order) => ScreenRect(Find(Find($"MergeOrder{order}"), "m_rectCard"), camera);
+
+        var pointer = ScreenPointer.Press(CellCenter(BUTTERFLY), Find($"MergeCell{BUTTERFLY}"));
+        int cut = Enumerable.Range(0, s_cardOrders.Length).First(order => Card(order).xMax > view.xMax + 1);
+        Assert.That(Card(cut).xMin, Is.LessThan(view.xMax - 1), $"{target.name}：右端有一张只露出一部分");
+        yield return Aim(new Vector2((Card(cut).xMin + view.xMax) / 2, Card(cut).center.y), cut, "右端半露");
+        yield return CaptureTarget(target, $"{target.name}-right");
+        yield return Aim(Card(0).center, 0, "完整露出");
+        Assert.That(Card(1).xMin, Is.GreaterThan(Card(0).xMax + 1), $"{target.name}：两张卡之间有空隙");
+        yield return Aim(new Vector2((Card(0).xMax + Card(1).xMin) / 2, Card(0).center.y), -1, "空隙");
+        pointer.Release();
+        yield return WaitSettled();
+        Assert.That(session.State, Is.SameAs(before), $"{target.name}：空隙松手不提交");
+        Assert.That(GameModule.UIModule.GetWindow<TipsUI>(), Is.Null, $"{target.name}：空隙松手不提示");
+
+        // 滑到第一张只剩右半边。
+        float width = scroll.content.rect.width;
+        Assert.That(width, Is.GreaterThan(scroll.viewport.rect.width), "订单栏能滑动");
+        scroll.content.anchoredPosition += Vector2.left * (Card(0).center.x - view.xMin) / Card(0).width * ((RectTransform)Find(Find("MergeOrder0"), "m_rectCard").transform).rect.width;
+        yield return null;
+        Assert.That(Card(0).xMin < view.xMin - 1 && Card(0).xMax > view.xMin + 1, Is.True, $"{target.name}：第一张只剩一部分");
+        pointer = ScreenPointer.Press(CellCenter(BUTTERFLY), Find($"MergeCell{BUTTERFLY}"));
+        yield return Aim(Card(1).center, 1, "滑动后");
+        yield return Aim(new Vector2((view.xMin + Card(0).xMax) / 2, Card(0).center.y), 0, "左端半露");
+        yield return CaptureTarget(target, $"{target.name}-left");
+        pointer.Release();
+        Assert.That(session.State.Cells[s_cardOrders[0].Cell], Is.EqualTo(s_cardOrders[0].Piece), $"{target.name}：补的是半露的那一单");
+        yield return WaitForIdle();
+        AssertBoard(session.State);
+
+        // 指到 at 时认的订单；-1 为不算落点。
+        IEnumerator Aim(Vector2 at, int order, string what)
+        {
+            pointer.MoveTo(at);
+            // 信息栏每帧刷新。
+            yield return null;
+            var lit = Enumerable.Range(0, before.Cells.Count).Where(TileShown);
+            Assert.That(lit, order < 0 ? Is.Empty : Is.EqualTo(new[] { s_cardOrders[order].Cell }), $"{target.name} {what}：高亮的材料");
+            if (order >= 0)
+                Assert.That(Shown("m_textGuideNote"), Is.EqualTo(G.R(51000860, G.R(TbMergePieceConfig.DataMap[s_cardOrders[order].Piece].NameTextId))),
+                    $"{target.name} {what}：提示");
+        }
+    }
+
+    // 每张订单要的棋子各不同链，材料各一件：高亮哪一件就是指着哪一单。
+    private static readonly (int Piece, int Material, int Cell)[] s_cardOrders =
+        { (304, 301, 30), (504, 502, 32), (904, 902, 38), (1003, 1001, 40) };
+
+    private static void ArrangeOrderCardBoard(MergeRules production, MergeRuleSources tables)
+    {
+        ArrangeCells(production, tables, index =>
+        {
+            int piece = index == BUTTERFLY ? BUTTERFLY_PIECE : s_cardOrders.FirstOrDefault(order => order.Cell == index).Material;
+            return (piece, piece == 0 ? CellState.Empty : CellState.Normal);
+        });
+        tables.Tools = MergeToolSampleData.Tools;
+        tables.Orders = s_cardOrders.Select((order, i) =>
+            new MergeOrder(i + 1, new[] { new PieceCount(order.Piece, 1) }, Array.Empty<RewardEntry>())).ToArray();
+        tables.Days = new[] { new MergeDay(1, production.Days[0].Rewards, tables.Orders.Select(order => order.Id).ToArray()) };
+    }
+
     // 中断表现和手势的两种途径，都走真实入口。
     private static (string What, Action Interrupt)[] Interruptions(IMergeBoardSession session) => new (string, Action)[]
     {

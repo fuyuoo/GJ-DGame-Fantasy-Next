@@ -45,15 +45,19 @@ namespace GameLogic
             }
         }
 
-        /// <summary>在一点迸发：柔光、两圈光环和向外飞的星、短线、纸片。<paramref name="big"/> 是撞击用的大号，<paramref name="speed"/> 是动画速度。</summary>
-        internal void Burst(float x, float y, Color32 color, bool big, int seed, float speed = 1)
+        /// <summary>在一点迸发：柔光、两圈光环和向外飞的星、短线、纸片。<paramref name="big"/> 是撞击用的大号，<paramref name="speed"/> 是动画速度；
+        /// 粒子的光环线宽不会变细，要变细的由调用方自己画，<paramref name="rings"/> 给 false。</summary>
+        internal void Burst(float x, float y, Color32 color, bool big, int seed, float speed = 1, bool rings = true)
         {
             float scale = big ? 1.95f : 1f, unit = scale * CELL, seconds = BURST_SECONDS / speed;
             var center = new Vector2(x, y);
             Emit(m_glow, center, default, 2 * 1.34f * unit, 0, color, seconds);
             Emit(m_flash, center, default, 2 * 0.8f * unit, 0, s_white, seconds / 3.5f);
-            Emit(m_ring, center, default, 2 * 0.92f * unit / RING_FILL, 0, color, seconds * 0.6f);
-            Emit(m_innerRing, center, default, 2 * 0.89f * unit / RING_FILL, 0, s_white, seconds * 0.6f);
+            if (rings)
+            {
+                Emit(m_ring, center, default, 2 * 0.92f * unit / RING_FILL, 0, color, seconds * 0.6f);
+                Emit(m_innerRing, center, default, 2 * 0.89f * unit / RING_FILL, 0, s_white, seconds * 0.6f);
+            }
             int count = big ? 26 : 10;
             for (int i = 0; i < count; i++)
             {

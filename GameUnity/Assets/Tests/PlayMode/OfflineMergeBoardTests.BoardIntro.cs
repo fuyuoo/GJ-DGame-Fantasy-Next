@@ -154,6 +154,35 @@ public sealed partial class OfflineMergeBoardTests
         board.FinishIntro();
     }
 
+    /// <summary>绿勾跟着棋子入场：藏起来时不可见，弹出中与棋子同样大，播完回到原大小。</summary>
+    [UnityTest]
+    public IEnumerator IntroScalesTheOrderTickWithThePiece() => Run(OnPointerBoard(IntroTickSteps, ArrangeBadgeBoard));
+
+    private static IEnumerator IntroTickSteps(IMergeBoardSession session)
+    {
+        var board = IntroBoard();
+        yield return WaitForPlacement();
+        var tick = OrderTick(BADGE_HALF);
+        Assert.That(tick.activeInHierarchy, Is.True, "只齐一件的画勾");
+        // 弹出会过冲，按棋盘的缩放换算成倍数。
+        float Scale() => tick.transform.lossyScale.x / Find("m_gridBoard").transform.lossyScale.x;
+        board.HideForIntro();
+        yield return null;
+        Assert.That(Scale(), Is.Zero, "藏起来时看不见");
+        var done = board.PlayIntro();
+        bool popping = false;
+        while (done.Status == UniTaskStatus.Pending)
+        {
+            float piece = board.Intro.PieceNode(BADGE_HALF).localScale.x;
+            Assert.That(Scale(), Is.EqualTo(piece).Within(1e-3f), "与棋子同样大");
+            popping |= piece > 0f && piece < 1f;
+            yield return null;
+        }
+        Assert.That(popping, Is.True, "取到了弹出的中间态");
+        Assert.That(Scale(), Is.EqualTo(1f).Within(1e-3f), "播完回到原大小");
+        Assert.That(tick.activeInHierarchy, Is.True, "播完仍有勾");
+    }
+
     /// <summary>
     /// 藏起来期间经真实入口切后台与快照恢复，仍是起点；随后播放照常，播完终态各节点的缩放与位置与入场前相等（含顶栏），入场补间为 0，
     /// 棋盘页恢复空闲，“入场完成”信号完成。

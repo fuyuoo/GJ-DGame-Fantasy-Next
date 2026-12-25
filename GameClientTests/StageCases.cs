@@ -13,7 +13,8 @@ internal static class StageCases
         (nameof(QueueStagePlaysEventsInItsOwnOrder), QueueStagePlaysEventsInItsOwnOrder),
         (nameof(QueueStageLocksTheWholeBoard), QueueStageLocksTheWholeBoard),
         (nameof(QueueStageReleasesTheLockOnEveryExit), QueueStageReleasesTheLockOnEveryExit),
-        (nameof(QueueStageDelaysDeliverableFeedback), QueueStageDelaysDeliverableFeedback)
+        (nameof(QueueStageDelaysDeliverableFeedback), QueueStageDelaysDeliverableFeedback),
+        (nameof(StageReleasesOneOrderAtATime), StageReleasesOneOrderAtATime)
     ];
 
     private static void QueueStagePlaysEventsInItsOwnOrder()
@@ -271,6 +272,164 @@ internal static class StageCases
             Check.Equal(MergeOrderBadge.Ready, data.OrderBadges[put], "结束后的订单底板");
             Check.Sequence(skipped ? [] : [waiting], view.BecameDeliverable, skipped ? "跳到终态不补播" : "结束后反馈只播一次");
         }
+    }
+
+    private static void StageReleasesOneOrderAtATime()
+    {
+        ReleasesOnlyTheTargetOrder();
+        LightsAfterTheLastFillOfTheOrder();
+        ReleasesAnOrderThatIsAlreadyDeliverable();
+        ReleasesByQuantityWithoutFills();
+    }
+
+    /// <summary>
+    /// 双蝶给 201 补两件 3；202 也要 3，203 开局已凑齐、排在前面。每放行一件只有 201 加 1，第二件时亮起并播一次反馈；
+    /// 202 和排序到结束才更新，201 不重播。锁着时亮起的 201 也不能交付。只放行一件就跳到终态的，直接显示最新状态、不补播。
+    /// </summary>
+    private static void ReleasesOnlyTheTargetOrder()
+    {
+        const int target = 201, same = 202, ready = 203, piece = 3;
+        (string What, int Releases, Action<Board, TimelineStage> Exit)[] exits =
+        [
+            ("正常结束", 2, (_, stage) => stage.Run.Complete()),
+            ("跳到终态", 1, (board, _) =>
+            {
+                board.Logic.SkipToLatest();
+                board.Logic.Refresh();
+            }),
+            ("亮起后跳到终态", 2, (board, _) =>
+            {
+                board.Logic.SkipToLatest();
+                board.Logic.Refresh();
+            }),
+            ("快照恢复", 1, (board, _) => board.Session.Restore(board.Session.Game.Clone())),
+            ("关页", 1, (board, _) => board.Logic.Dispose())
+        ];
+        foreach (var (what, releases, exit) in exits)
+        {
+            var board = Day("82N 82N 2N 2N 9N 0E", new(target, [new(piece, 2)], []), new(same, [new(piece, 1)], []),
+                new(ready, [new(SingleLevel, 1)], []));
+            var view = board.View;
+            var stage = UseButterfly(board, 1);
+            AssertOrders(board, $"{what}：放行前", (ready, 1, true), (target, 0, false), (same, 0, false));
+
+            stage.Run.ReleaseOrder(target, piece);
+            AssertOrders(board, $"{what}：放行一件", (ready, 1, true), (target, 1, false), (same, 0, false));
+            Check.Sequence([], view.BecameDeliverable, $"{what}：没凑齐，没有反馈");
+            if (releases == 2)
+            {
+                stage.Run.ReleaseOrder(target, piece);
+                AssertOrders(board, $"{what}：放行两件", (ready, 1, true), (target, 2, true), (same, 0, false));
+                Check.Sequence([target], view.BecameDeliverable, $"{what}：凑齐时播一次反馈");
+                Check.Sequence([], view.ComesForward, $"{what}：订单栏不滑回最前");
+                stage.Run.ReleaseOrder(target, piece);
+                stage.Run.ReleaseOrder(999, piece);
+                board.Logic.Refresh();
+                AssertOrders(board, $"{what}：多余的放行", (ready, 1, true), (target, 2, true), (same, 0, false));
+                int submitted = board.Session.Submitted.Count;
+                board.Logic.DeliverOrder(0);
+                Check.Equal(submitted, board.Session.Submitted.Count, $"{what}：锁着时不能交付");
+            }
+
+            view.Stage = null;
+            exit(board, stage);
+            int renders = view.Renders;
+            stage.Run.ReleaseOrder(target, piece);
+            Check.Equal(renders, view.Renders, $"{what}：之后的放行被忽略");
+            if (what == "关页")
+                continue;
+            board.Logic.Refresh();
+            AssertOrders(board, $"{what}：结束后重算并排序", (target, 2, true), (same, 2, true), (ready, 1, true));
+            Check.Sequence(what == "正常结束" ? [target, same] : releases == 2 ? [target] : [], view.BecameDeliverable,
+                $"{what}：放行时播过的不重播，跳到终态不补播");
+            Check.Sequence(what == "正常结束" ? [target, same] : [], view.ComesForward, $"{what}：重新排序时才滑回最前，跳到终态不滑");
+            board.Logic.DeliverOrder(0);
+            Check.Equal(MergeCommand.DeliverOrder(target), board.Session.Submitted[^1].Command, $"{what}：解锁后能交付");
+        }
+    }
+
+    /// <summary>
+    /// 场上的一件 3 留给 201，双蝶给 202 补 84 和 3。202 的卡上 3 本来就显示 1，放行 84 后数量已够，仍等 3 也放行才亮。
+    /// </summary>
+    private static void LightsAfterTheLastFillOfTheOrder()
+    {
+        const int keeper = 201, target = 202, low = DeepLow + 1, high = 3;
+        var board = Day("82N 82N 2N 83N 3N 0E", new(keeper, [new(high, 1)], []), new(target, [new(high, 1), new(low, 1)], []));
+        var stage = UseButterfly(board, 1);
+        Check.Sequence([(target, low), (target, high)], stage.Run.Events.Where(item => item.Kind == MergeEventKind.ButterflyFilled)
+            .Select(item => (item.Value, item.Piece)), "补的两件");
+
+        stage.Run.ReleaseOrder(target, low);
+        var card = board.View.Data.Orders.Single(order => order.OrderId == target);
+        Check.Sequence([1, 1], card.Owned, "数量已够");
+        Check.True(!card.Ready && board.View.BecameDeliverable.Count == 0, "还有一件没放行，不亮");
+        stage.Run.ReleaseOrder(target, high);
+        card = board.View.Data.Orders.Single(order => order.OrderId == target);
+        Check.Sequence([2, 1], card.Owned, "两件都放行");
+        Check.True(card is { Ready: true, Deliverable: true }, "最后一件放行后亮起");
+        stage.Run.Complete();
+        Check.Sequence([target], board.View.BecameDeliverable, "反馈只播一次");
+    }
+
+    /// <summary>两张订单都要 3、场上只有一件：两张卡都亮着，发夹补的是后一张。放行只加它的数量，不播反馈。</summary>
+    private static void ReleasesAnOrderThatIsAlreadyDeliverable()
+    {
+        const int keeper = 201, target = 202, piece = 3;
+        var board = Day("82N 2N 3N", new(keeper, [new(piece, 1)], []), new(target, [new(piece, 1)], []));
+        var stage = UseButterfly(board, 0);
+        AssertOrders(board, "放行前", (keeper, 1, true), (target, 1, true));
+        stage.Run.ReleaseOrder(target, piece);
+        AssertOrders(board, "放行后", (keeper, 1, true), (target, 2, true));
+        stage.Run.Complete();
+        AssertOrders(board, "结束后", (keeper, 2, true), (target, 2, true));
+        Check.True(board.View.BecameDeliverable.Count == 0 && board.View.ComesForward.Count == 0, "使用前已可交付，不重播反馈、不滑");
+    }
+
+    /// <summary>
+    /// 指令里没有蝴蝶补件时按数量放行，不超过最新逻辑状态；没有推迟反馈的整段表现放行无效。
+    /// 跳到终态后，下一段照常停在提交前，结束时反馈播一次。
+    /// </summary>
+    private static void ReleasesByQuantityWithoutFills()
+    {
+        const int order = 201;
+        var board = Day("0E 0E 0E", new MergeOrder(order, [new(Sellable, 2)], []));
+        var stage = Put(board, 0, new TimelineStage { DelaysDeliverable = true }, Sellable);
+        stage.Run.ReleaseOrder(order, Sellable);
+        stage.Run.ReleaseOrder(order, Sellable);
+        AssertOrders(board, "只有一件，放行两次", (order, 1, false));
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+
+        stage = Put(board, 1, new TimelineStage { DelaysDeliverable = true }, Sellable);
+        AssertOrders(board, "下一段没有放行", (order, 1, false));
+        stage.Run.Complete();
+        AssertOrders(board, "下一段结束", (order, 2, true));
+        Check.Sequence([order], board.View.BecameDeliverable, "没有放行时结束后播一次");
+
+        stage = Put(board, 2, new TimelineStage(), Sellable);
+        int renders = board.View.Renders;
+        stage.Run.ReleaseOrder(order, Sellable);
+        Check.Equal(renders, board.View.Renders, "没有推迟反馈的整段表现放行无效");
+    }
+
+    /// <summary>3 列棋盘，第 1 天是这几张订单。</summary>
+    private static Board Day(string cells, params MergeOrder[] orders) =>
+        new(Build(3, cells, orders: orders, days: [new(1, [], orders.Select(order => order.Id).ToArray())]));
+
+    /// <summary>格 0 的发夹用在 <paramref name="target"/> 上，由锁整盘、推迟反馈的一段表现播放。</summary>
+    private static TimelineStage UseButterfly(Board board, int target)
+    {
+        var stage = new TimelineStage { LocksBoard = true, DelaysDeliverable = true };
+        board.View.Stage = stage;
+        Check.True(board.Session.TrySubmit(MergeCommand.UseButterfly(0, target), out _), "发夹生效");
+        return stage;
+    }
+
+    /// <summary>订单栏从前到后：订单 ID、第一个需求项的已有数量、是否亮绿勾且可交付。</summary>
+    private static void AssertOrders(Board board, string what, params (int Id, int Owned, bool Ready)[] expected)
+    {
+        Check.Sequence(expected, board.View.Data.Orders.Select(order => (order.OrderId, order.Owned[0], order.Ready)), what);
+        Check.True(board.View.Data.Orders.All(order => order.Ready == order.Deliverable), $"{what}：绿勾与可交付一致");
     }
 
     /// <summary>在 <paramref name="cell"/> 放一件棋子，由 <paramref name="stage"/> 播放。</summary>

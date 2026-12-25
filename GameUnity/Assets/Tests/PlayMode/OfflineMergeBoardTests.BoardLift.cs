@@ -17,8 +17,8 @@ public sealed partial class OfflineMergeBoardTests
     // 受控棋盘（7 列）：q 的订单已凑齐，两枚 p 的订单还差一枚（一共要三枚，照样垫底），w 没有订单要，其余为空格。
     private const int LIFT_Q = 22, LIFT_P = 24, LIFT_P2 = 26, LIFT_W = 36, LIFT_EMPTY = 30, LIFT_EMPTY2 = 32, LIFT_EMPTY3 = 40,
         LIFT_EMPTY4 = 44;
-    // 留给订单的格子只有这一种底板；一共要两件只齐一件的画绿勾，不垫底。
-    private const string BADGE_READY = MergeOrderBar.ORDER_READY;
+    // 订单标记的图：留给订单的格子垫底板；一共要两件只齐一件的画绿勾，不垫底。
+    private const string BADGE_READY = "MelodyOrderSatisfied", BADGE_TICK = "MelodyOrderCheck";
 
     /// <summary>
     /// 整单已齐、三枚只齐两枚都垫底：只按下、没到起拖阈值时不变，拿起后原格隐藏；拿着时别处放入棋子
@@ -64,7 +64,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 每种结束方式都先确认拿起时原格底板已隐藏，结束后每格底板与棋子最终所在的格子一致；没有产生指令的结束方式当帧恢复，
+    /// 每种结束方式都先确认拿起时原格的底板或绿勾已隐藏，结束后每格标记与棋子最终所在的格子一致；没有产生指令的结束方式当帧恢复，
     /// 不等棋子收拢完。逐步收集不符，最后一起断言。
     /// </summary>
     [UnityTest]
@@ -97,14 +97,10 @@ public sealed partial class OfflineMergeBoardTests
             return pointer;
         }
 
-        // 新格子的底板图异步加载：等到一致或超时再记结果。
         IEnumerator Settled(string what)
         {
             yield return WaitSettled();
             yield return WaitForIdle();
-            float deadline = Time.realtimeSinceStartup + 1;
-            while (Describe(ShownBadges()) != Describe(Expected()) && Time.realtimeSinceStartup < deadline)
-                yield return null;
             Check(what);
         }
 
@@ -158,13 +154,14 @@ public sealed partial class OfflineMergeBoardTests
         pointer.Release();
         yield return Settled("戳破确认后迟到的抬手");
 
-        // 合成：两枚 p 合成的 r 也是订单要的。
+        // 合成：订单要两枚 r，两枚 p 合出第一枚，画勾。
         Lift(LIFT_EMPTY, CellCenter(LIFT_P2), "合成").Release();
         badges.Remove(LIFT_EMPTY);
+        badges[LIFT_P2] = BADGE_TICK;
         yield return Settled("合成");
         Assert.That(session.State.Cells[LIFT_EMPTY], Is.Zero, "已合成");
 
-        // 背包只有一格：第一枚入包，第二枚被拒。
+        // 背包只有一格：第一枚入包，第二枚（带勾）被拒，勾随拿起隐藏、收拢时跟着棋子。
         var bag = ScreenCenter(Find("m_btnBag"));
         Lift(LIFT_P, bag, "入包成功").Release();
         badges.Remove(LIFT_P);
@@ -175,15 +172,20 @@ public sealed partial class OfflineMergeBoardTests
         yield return Settled("入包被拒");
         Assert.That(session.State.Backpack, Has.Count.EqualTo(1), "满包被拒");
 
-        Assert.That(failures, Is.Empty, "拿起时隐藏原格底板，结束后每格底板与最终棋子一致");
+        Assert.That(failures, Is.Empty, "拿起时隐藏原格标记，结束后每格标记与最终棋子一致");
     }
 
-    /// <summary>整个棋盘上正在显示的订单底板：格子与底板图片名，按格子下标。</summary>
-    private static (int, string)[] ShownBadges() => Enumerable.Range(0, Find("m_gridBoard").transform.childCount)
-        .Where(cell => Exists(Find($"MergeCell{cell}"), "m_imgOrderBadge"))
-        .Select(cell => (Cell: cell, Image: CellNode(cell, "m_imgOrderBadge").GetComponent<Image>()))
-        .Where(badge => badge.Image.isActiveAndEnabled)
-        .Select(badge => (badge.Cell, badge.Image.sprite.name)).ToArray();
+    /// <summary>整个棋盘上正在显示的订单标记：格子与底板或绿勾的图片名，按格子下标。绿勾跟着棋子走，挂在飞行层时也算原格的。</summary>
+    private static (int, string)[] ShownBadges()
+    {
+        var intro = IntroBoard().Intro;
+        return Enumerable.Range(0, Find("m_gridBoard").transform.childCount)
+            .SelectMany(cell => new[] { intro.BadgeNode(cell).gameObject, OrderTick(cell) }.Select(node => (Cell: cell, Node: node)))
+            .Where(badge => badge.Node.activeInHierarchy)
+            .Select(badge => (badge.Cell, badge.Node.GetComponent<Image>().sprite.name)).ToArray();
+    }
+
+    private static GameObject OrderTick(int cell) => Find(IntroBoard().Intro.PieceNode(cell).gameObject, "m_goOrderTick");
 
     private static string Describe((int Cell, string Badge)[] badges) =>
         string.Join("、", badges.OrderBy(badge => badge.Cell).Select(badge => $"{badge.Cell}:{badge.Badge}"));
@@ -192,9 +194,9 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Describe(ShownBadges()), Is.EqualTo(Describe(expected)), what);
 
     private static IEnumerator WaitForBadges(params (int, string)[] expected) =>
-        WaitFor(() => Describe(ShownBadges()) == Describe(expected), $"订单底板为 {Describe(expected)}", 3);
+        WaitFor(() => Describe(ShownBadges()) == Describe(expected), $"订单标记为 {Describe(expected)}", 3);
 
-    /// <summary>BoardLift 的受控棋盘、单格背包与订单：1 个 q；3 个 p；3 个 r（p 的合成结果），只有一枚 r 时照样垫底。</summary>
+    /// <summary>BoardLift 的受控棋盘、单格背包与订单：1 个 q；3 个 p；2 个 r（p 的合成结果），只有一枚 r 时画勾。</summary>
     private static void ArrangeLiftBoard(MergeRules production, MergeRuleSources tables)
     {
         Assert.That(production.Width, Is.EqualTo(7), "受控棋盘按 7 列摆");
@@ -218,7 +220,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             new MergeOrder(id, new[] { new PieceCount(q, 1) }, reward),
             new MergeOrder(id + 1, new[] { new PieceCount(p.Id, 3) }, reward),
-            new MergeOrder(id + 2, new[] { new PieceCount(p.MergeResultId, 3) }, reward)
+            new MergeOrder(id + 2, new[] { new PieceCount(p.MergeResultId, 2) }, reward)
         };
         tables.Days = new[] { new MergeDay(1, reward, new[] { id, id + 1, id + 2 }) };
     }

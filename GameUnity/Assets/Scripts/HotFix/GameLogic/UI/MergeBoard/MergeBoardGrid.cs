@@ -36,6 +36,7 @@ namespace GameLogic
         private readonly Sprite m_maskCorner;
         // 格子特效的模板，各格用到时从它克隆；随窗口销毁。
         private readonly MergeCellEffects m_effects;
+        private readonly MergeToolIdleMotion m_idle;
         private readonly List<MergeBoardCell> m_cells = new();
         // 每格上次显示的内容、充能比例和订单底板；格子新建后为空，第一次必定显示。
         private MergeCellView?[] m_shownCells;
@@ -94,6 +95,7 @@ namespace GameLogic
             m_viewLogic = viewLogic;
             m_pointer = new MergeBoardPointer(viewLogic);
             m_effects = owner.CreateWidgetByPath<MergeCellEffects>(owner.transform, nameof(MergeCellEffects), false);
+            m_idle = new MergeToolIdleMotion(viewLogic.Session.Rules.Tools, m_effects, icons);
         }
 
         /// <summary>第 <paramref name="index"/> 格。</summary>
@@ -105,9 +107,12 @@ namespace GameLogic
         /// <summary>拿起后跟手的棋子所在的格子，没有为 -1；不跟手的手势（<see cref="MergeBoardViewLogic.Floats"/>）也是 -1。</summary>
         public int LiftedCell => m_pointer.Lifted && m_floating ? m_pointer.Cell : -1;
 
-        /// <summary>每帧推进拿起棋子的跟手平滑、造型机的叠放计时，以及瞄准或道具示范的画面（不受时间缩放影响）。</summary>
+        /// <summary>
+        /// 每帧推进道具棋子的待机动效，以及拿起棋子的跟手平滑、造型机的叠放计时、瞄准或道具示范的画面（待机动效以外不受时间缩放影响）。
+        /// </summary>
         public void Tick(float unscaledDeltaTime)
         {
+            m_idle.Tick(Time.time);
             if (LiftedCell >= 0)
             {
                 m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
@@ -295,6 +300,7 @@ namespace GameLogic
                 var cell = m_owner.CreateWidgetByPath<MergeBoardCell>(m_gridBoard.transform, nameof(MergeBoardCell));
                 cell.gameObject.name = $"MergeCell{i}";
                 cell.UseEffects(m_effects);
+                cell.UseIdle(m_idle);
                 cell.SetMaskArtwork(i, width, count, m_maskPatterns, m_maskCorner);
                 m_cells.Add(cell);
 
@@ -628,7 +634,11 @@ namespace GameLogic
                 : DropZone.Board;
         }
 
-        /// <summary>停掉选中框的呼吸。</summary>
-        public void Dispose() => DOTween.Kill(m_tfChooseFrame);
+        /// <summary>停掉选中框的呼吸和道具棋子的待机动效。</summary>
+        public void Dispose()
+        {
+            DOTween.Kill(m_tfChooseFrame);
+            m_idle.Dispose();
+        }
     }
 }

@@ -17,7 +17,7 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeOrderBar
     {
-        // 棋盘格与详情页共用的订单状态底板。
+        // 合成链详情页的订单状态底板。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
         // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 373（托盘宽 341、间距 32）。
@@ -28,6 +28,8 @@ namespace GameLogic
         private const float CARD_WIDTH = 341f;
         // 奖励条右缘伸出托盘的宽度：卡片可见范围是托盘加它，内容总宽和进入视口的判定都按可见范围算。
         private const float CARD_OVERHANG = 17f;
+        // 滑到完整露出时托盘离屏幕边的距离：策划版按卡宽 360 居中算。
+        private const float REVEAL_MARGIN = 9.5f;
         private const float SHIFT_SECONDS = 0.25f;
         private const float ENTER_SECONDS = 0.3f;
         private const float ENTER_STAGGER_SECONDS = 0.08f;
@@ -58,6 +60,8 @@ namespace GameLogic
         private readonly Action<int, int> m_openRequirement;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
+        // 临时提到压暗层之上的订单卡，见 Raise。
+        private readonly List<Canvas> m_raised = new();
         private readonly MergeOrderBarCell m_progress;
         // 进度卡上次显示的状态与已完成数：变化时才刷新，并按它判断是否播音效。
         private MergeProgressCard m_progressCard = MergeProgressCard.Hidden;
@@ -74,6 +78,8 @@ namespace GameLogic
         private float m_firstCardX;
         // 滑向引导目标的补间，还没滑过时为空；播完或被中断后再停它无效。
         private Tween m_slide;
+        // 有订单刚变为可交付时，列表滑回最前的补间。
+        private Tween m_toFront;
         private bool m_rendered;
         // 上一次显示的数据，“将到”时按它重新排位。
         private MergeBoardViewData m_last;
@@ -218,6 +224,75 @@ namespace GameLogic
             DOTween.Kill(m_content);
             m_scroll.StopMovement();
             m_content.anchoredPosition = new Vector2(0f, m_content.anchoredPosition.y);
+        }
+
+        /// <summary>
+        /// 这几张订单卡没有一张完整露出时，滑到最近的一张；已有一张完整露出时停在原处（策划版 focusButterflyOrders）。
+        /// 刚变为可交付的订单正让订单栏滑回最前时不打断它。返回滑完后内容节点的位置。
+        /// </summary>
+        public float Reveal(IReadOnlyList<int> orderIds, float seconds, Ease ease)
+        {
+            if (m_toFront.IsActive())
+                return 0f;
+
+            // 惯性和引导的滑动停下，免得露出的卡又滑走。
+            DOTween.Kill(m_content);
+            m_scroll.StopMovement();
+            var cards = m_cards.Where(pair => orderIds.Contains(pair.Key)).Select(pair => pair.Value.X).OrderBy(x => x);
+            if (MergeOrderReveal.Target(cards, m_content.anchoredPosition.x, m_content.rect.width, m_scroll.viewport.rect.width, CARD_WIDTH,
+                    REVEAL_MARGIN) is not { } to)
+                return m_content.anchoredPosition.x;
+            m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
+            return to;
+        }
+
+        /// <summary>订单卡上这种需求棋子的图标中心，世界坐标；订单或需求不在栏里时为空。</summary>
+        public Vector3? RequirementOf(int orderId, int pieceId)
+        {
+            if (!m_cards.TryGetValue(orderId, out var card) || card.Shown == null)
+                return null;
+            for (int i = 0; i < card.Shown.Requirements.Count; i++)
+            {
+                if (card.Shown.Requirements[i].PieceId != pieceId)
+                    continue;
+                var rect = card.Widget.Requirements[i].rectTransform;
+                return rect.TransformPoint(rect.rect.center);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 把这几张订单卡从 <paramref name="sortingOrder"/> 起各排一层，盖过棋盘页的压暗层，直到 <see cref="Lower"/>。期间卡片不接点击。
+        /// 越靠近视口中间的越在上面：屏幕外的卡亮起时，光不会盖在露出的卡上。返回再往上一层的次序。
+        /// </summary>
+        /// <param name="content">内容节点停下时的位置，见 <see cref="Reveal"/>。</param>
+        public int Raise(IReadOnlyList<int> orderIds, int sortingOrder, float content)
+        {
+            Lower();
+            float middle = (m_scroll.viewport.rect.width - CARD_WIDTH) / 2 - content;
+            foreach (var card in m_cards.Where(pair => orderIds.Contains(pair.Key)).Select(pair => pair.Value)
+                         .OrderByDescending(card => Mathf.Abs(card.X - middle)))
+            {
+                var channels = card.Cell.GetComponentInParent<Canvas>().rootCanvas.additionalShaderChannels;
+                var canvas = card.Cell.gameObject.AddComponent<Canvas>();
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = sortingOrder++;
+                canvas.additionalShaderChannels = channels;
+                m_raised.Add(canvas);
+            }
+            return sortingOrder;
+        }
+
+        /// <summary>提起的订单卡放回原来的层次；没有提起时不变。</summary>
+        public void Lower()
+        {
+            foreach (var canvas in m_raised)
+            {
+                // 立刻去掉：接连用两次时，同一帧里又要给同一张卡加上。
+                if (canvas != null)
+                    UnityEngine.Object.DestroyImmediate(canvas);
+            }
+            m_raised.Clear();
         }
 
         /// <summary>只有订单 <paramref name="orderId"/> 整张卡都能点开详情，为空时都只有需求图标能点。</summary>
@@ -397,7 +472,7 @@ namespace GameLogic
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order, data.OrderDayHasSchedule);
                 bool became = fresh && order.BecameDeliverable;
-                scrollToFront |= became && m_rendered;
+                scrollToFront |= fresh && order.ComesForward && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
                     !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges) || card.Shown.AssistStar != order.AssistStar ||
@@ -436,7 +511,7 @@ namespace GameLogic
             if (scrollToFront)
             {
                 DOTween.Kill(m_content);
-                m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
+                m_toFront = m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
             }
             m_rendered = true;
             float contentTarget = scrollToFront ? 0f : m_content.anchoredPosition.x;

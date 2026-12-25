@@ -24,6 +24,9 @@ namespace GameLogic
 		private GameObject m_goCanMerge;
 		private GameObject m_goMergeBurst;
 		private GameObject m_itemEmitterBadge;
+		private GameObject m_itemToolIdle;
+		private RectTransform m_rectIdlePaint;
+		private RectTransform m_rectIdleWings;
 
 		protected override void ScriptGenerator()
 		{
@@ -37,6 +40,9 @@ namespace GameLogic
 			m_goCanMerge = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
 			m_goMergeBurst = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
 			m_itemEmitterBadge = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
+			m_itemToolIdle = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
+			m_rectIdlePaint = m_bindComponent.GetComponent<RectTransform>(10);
+			m_rectIdleWings = m_bindComponent.GetComponent<RectTransform>(11);
 		}
 
 		#endregion

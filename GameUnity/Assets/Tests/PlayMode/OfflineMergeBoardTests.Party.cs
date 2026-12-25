@@ -283,6 +283,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(spares.Append(upgraded).Select(cell => session.State.Cells[cell]), Is.All.EqualTo(503), "逻辑已经升级");
         float mergedShown = -1, upgradedShown = -1;
         bool mergedReady = false, upgradedReady = false;
+        int shots = 0;
         while (!board.Idle)
         {
             for (int index = 0; index < 2; index++)
@@ -300,6 +301,8 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(badges.Any(badge => spares.Contains(badge.Item1)), Is.False, "多出来的同款不垫底");
             mergedReady |= mergedShown >= 0 && badges.Contains((PARTY_AT, BADGE_READY));
             upgradedReady |= upgradedShown >= 0 && badges.Contains((upgraded, BADGE_READY));
+            if (Shooting && shots < (mergedReady ? 1 : 0) + (upgradedReady ? 1 : 0))
+                yield return Capture($"order-badge-party-{++shots}");
             yield return null;
         }
         Assert.That(mergedReady && upgradedReady, Is.True, "派对中，合成与升级出来的棋子显示后底板就是已凑齐");

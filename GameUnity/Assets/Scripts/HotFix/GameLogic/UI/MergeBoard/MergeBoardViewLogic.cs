@@ -194,6 +194,8 @@ namespace GameLogic
         private HashSet<int> m_barOrders;
         // 各订单最近一次按逻辑状态算出的已有数量和是否凑齐，整段表现推迟可交付反馈期间照它显示。
         private readonly Dictionary<int, (IReadOnlyList<int> Owned, bool Complete)> m_orderProgress = new();
+        // 推迟期间因放行而凑齐的订单（见 ReleaseOrder）：卡上已经亮起，排序仍按没凑齐算；不再推迟时清空。
+        private readonly HashSet<int> m_releasedOrders = new();
         // 订单保留的格子各自的标记，只对这一个逻辑状态成立；状态随指令整个换掉，时间结算不改棋子和订单。
         private readonly List<(int Cell, MergeOrderBadge Badge)> m_badges = new();
         private IMergeQuery m_badgeState;
@@ -259,7 +261,7 @@ namespace GameLogic
                 m_shown.Land(after, item, m_session.Rules, unsettled);
                 if (item.Kind == MergeEventKind.RewardStored)
                     m_detail.Land(after);
-            }, m_shown.Show, Refresh);
+            }, m_shown.Show, Refresh, ReleaseOrder);
         }
 
         public IMergeBoardSession Session => m_session;
@@ -751,6 +753,7 @@ namespace GameLogic
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
         /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，排序随之不变，结束后的重算才标“刚变为可交付”；
+        /// 逐件放行的订单（<see cref="ReleaseOrder"/>）先更新数量，凑齐时先标，排序仍不变。
         /// 只有棋盘格的订单底板照策划版不推迟，见 <see cref="ShowOrderBadges"/>。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
@@ -791,6 +794,7 @@ namespace GameLogic
                 bool locked = m_queue.IsOrderLocked(index);
                 // 正在播放完成动画的订单留在原来的位置，不能再点。
                 bool deliverable = complete && !locked;
+                bool became = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id);
                 if (deliverable || locked)
                     m_nextDeliverableOrders.Add(order.Id);
                 if (locked)
@@ -806,7 +810,10 @@ namespace GameLogic
                     AssistStar = locked ? m_starOrders.Contains(order.Id) : earnsStar,
                     Entering = m_barOrders != null && !m_barOrders.Contains(order.Id),
                     Deliverable = deliverable,
-                    BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
+                    BecameDeliverable = became,
+                    // 途中放行凑齐的，等不再推迟、重新排序时才算。
+                    ComesForward = !m_queue.DelaysDeliverable &&
+                        (became || deliverable && m_ordersRegistered && m_releasedOrders.Contains(order.Id)),
                     DeliveryAccepted = locked && m_ordersRegistered && !m_lockedOrders.Contains(order.Id),
                     Ready = complete || locked
                 });
@@ -818,6 +825,8 @@ namespace GameLogic
             m_barOrders = bar;
             m_ordersRegistered = true;
 
+            if (!m_queue.DelaysDeliverable)
+                m_releasedOrders.Clear();
             SortOrders(data.Orders, orderIds);
             for (int i = 0; TeachesAssist && i < data.Orders.Count; i++)
                 data.Orders[i].AssistStarHidden = m_assistGuide.HidesStar(i);
@@ -888,6 +897,39 @@ namespace GameLogic
             }
         }
 
+        /// <summary>
+        /// 整段表现放行一件（见 <see cref="IMergeStageRun.ReleaseOrder"/>）：只改这张订单被推迟的进度，再整体重算。
+        /// <paramref name="last"/> 为假时还有补给它的件没放行，数量够了也先不算凑齐（卡上的数量含给别的订单留着的）。
+        /// </summary>
+        private void ReleaseOrder(int orderId, int piece, bool last)
+        {
+            var state = m_session.State;
+            var order = m_data.Orders.Find(item => item.OrderId == orderId);
+            if (order == null || state.Day != m_shown.Day)
+                return;
+
+            var needs = order.Requirements;
+            var latest = MergeGame.OrderProgress(m_session.Rules, state, orderId);
+            m_orderProgress.TryGetValue(orderId, out var shown);
+            var owned = new int[needs.Count];
+            bool complete = last && latest.Deliverable;
+            for (int i = 0; i < owned.Length; i++)
+            {
+                owned[i] = shown.Owned?[i] ?? 0;
+                if (needs[i].PieceId == piece && owned[i] < latest.Owned[i])
+                    owned[i]++;
+                // 两个需求项是同一种棋子时，数量合起来算。
+                int needed = 0;
+                foreach (var need in needs)
+                    needed += need.PieceId == needs[i].PieceId ? need.Count : 0;
+                complete &= owned[i] >= needed;
+            }
+            if (complete && !shown.Complete)
+                m_releasedOrders.Add(orderId);
+            m_orderProgress[orderId] = (owned, shown.Complete || complete);
+            Refresh();
+        }
+
         /// <summary>扣掉礼盒还没飞到棋盘的件：落一件，订单的已有数量才加一件，凑齐时标“刚变为可交付”（策划版 <c>visualReady</c>）。</summary>
         private (IReadOnlyList<int> Owned, bool Complete) WithoutFlyingGifts(IReadOnlyList<PieceCount> needs, MergeOrderProgress progress)
         {
@@ -916,10 +958,11 @@ namespace GameLogic
             m_orderRefresh++;
             foreach (var order in orders)
             {
+                bool sorted = order.Ready && !m_releasedOrders.Contains(order.OrderId);
                 if (!m_orderReady.TryGetValue(order.OrderId, out var seen))
-                    m_orderReady[order.OrderId] = (order.Ready, m_orderRefresh, false);
-                else if (seen.Ready != order.Ready)
-                    m_orderReady[order.OrderId] = (order.Ready, m_orderRefresh, order.Ready);
+                    m_orderReady[order.OrderId] = (sorted, m_orderRefresh, false);
+                else if (seen.Ready != sorted)
+                    m_orderReady[order.OrderId] = (sorted, m_orderRefresh, sorted);
             }
 
             int last = m_shown.LastDone < 0 ? 0 : orderIds[m_shown.LastDone];
