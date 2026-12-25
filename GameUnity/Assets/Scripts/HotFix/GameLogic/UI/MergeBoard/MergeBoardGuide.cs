@@ -94,6 +94,7 @@ namespace GameLogic
             m_textGuideName.text = G.R(TEXT_NAME);
             m_textGuideLead.text = line.Lead;
             m_textGuideText.text = line.Text;
+            m_textGuideNext.gameObject.SetActive(line.NextMark);
             m_textGuideText.rectTransform.anchoredPosition = m_textHome +
                 (string.IsNullOrEmpty(line.Lead) ? Vector2.up * MergeBoardGuideLayout.SINGLE_LINE_RAISE : Vector2.zero);
             if (line.Key == m_spokenKey)

@@ -1,5 +1,6 @@
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
+using UnityEngine;
 
 namespace GameLogic
 {
@@ -19,6 +20,9 @@ namespace GameLogic
         {
             if (m_guideWatch == null)
                 return null;
+            // “跳过”在窗口右下角，不随棋盘摆放，自己让开底部安全区。
+            ((RectTransform)m_btnAssistSkip.transform).anchoredPosition += Vector2.up * (Screen.safeArea.yMin * rectTransform.rect.height / Screen.height);
+            m_textAssistSkip.text = G.R(TEXT_SKIP);
             var config = BoardGuideConfigMgr.Instance.Config;
             return new MergeAssistGuide(new MergeAssistGuideParameters
             {
@@ -39,6 +43,8 @@ namespace GameLogic
             {
                 m_assistStage = guide.Stage;
                 m_rectBottomPart.gameObject.SetActive(!guide.Playing);
+                m_goAssistGuideInput.SetActive(guide.Playing);
+                m_btnAssistGift.gameObject.SetActive(guide.Stage == MergeAssistGuideStage.Gift);
                 if (guide.Stage == MergeAssistGuideStage.Popup)
                     PrepareGiftShow().Forget();
                 else if (guide.Stage == MergeAssistGuideStage.Reveal)
@@ -48,6 +54,8 @@ namespace GameLogic
             }
             if (guide.HidesEntry != m_assistEntryHidden)
                 m_assist.Cover((m_assistEntryHidden = guide.HidesEntry) ? MergeAssistCover.All : MergeAssistCover.None);
+            if (guide.Stage == MergeAssistGuideStage.Gift)
+                m_btnAssistGift.transform.position = m_assist.GuideNode.position;
             if (!guide.Playing || m_giftShow is not { Prepared: true })
                 return;
 
@@ -63,5 +71,12 @@ namespace GameLogic
             else
                 m_giftShow.DrawFirstStar(guide.Age, guide.Stage == MergeAssistGuideStage.Order);
         }
+
+        // 教学自己的遮挡：铺满窗口的“继续”挡住棋盘和顶栏，上面只有礼盒（第三句）和“跳过”。
+        private partial void OnClickAssistNextBtn() => m_viewLogic.NextAssistLine();
+
+        private partial void OnClickAssistGiftBtn() => m_viewLogic.TapAssistGuideGift();
+
+        private partial void OnClickAssistSkipBtn() => m_viewLogic.SkipAssistGuide();
     }
 }

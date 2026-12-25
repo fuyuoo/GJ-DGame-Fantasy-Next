@@ -70,6 +70,23 @@ namespace GameLogic
             m_data.Changed = Show;
             Show(m_data.View);
             Pop(m_canvasGroupAssistPanel, m_settings.PopupSeconds);
+            if (m_data.View.Unlock)
+                InviteToLook();
+        }
+
+        // 解锁时手指一直轻点“看看吧”，按钮背后一直发光，照策划版 guide-tap 与 fan-glint；窗口销毁时随之停下。
+        private void InviteToLook()
+        {
+            var hand = m_imgAssistHand.rectTransform;
+            float tap = m_settings.LookTapSeconds * 0.5f;
+            var pressed = hand.anchoredPosition;
+            hand.anchoredPosition = pressed + new Vector2(m_settings.LookTapDistance, -m_settings.LookTapDistance);
+            hand.DOAnchorPos(pressed, tap).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetLink(gameObject);
+            hand.DOScale(m_settings.LookTapScale, tap).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetLink(gameObject);
+            var glow = m_imgAssistMainGlow.color;
+            m_imgAssistMainGlow.color = new Color(glow.r, glow.g, glow.b, m_settings.LookGlowFrom);
+            m_imgAssistMainGlow.DOFade(1f, m_settings.LookGlowSeconds * 0.5f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo)
+                .SetLink(gameObject);
         }
 
         protected override void OnDestroy()
@@ -94,6 +111,8 @@ namespace GameLogic
                 full * Mathf.Clamp01((float)view.Stars / view.Target));
             m_textAssistTitle.text = G.R(view.Unlock ? TEXT_UNLOCK_TITLE : TEXT_TITLE);
             m_textAssistMain.text = G.R(view.Unlock ? TEXT_LOOK : view.Ready ? TEXT_CLAIM : TEXT_OK);
+            m_imgAssistHand.gameObject.SetActive(view.Unlock);
+            m_imgAssistMainGlow.gameObject.SetActive(view.Unlock);
             ShowRewards(view);
         }
 

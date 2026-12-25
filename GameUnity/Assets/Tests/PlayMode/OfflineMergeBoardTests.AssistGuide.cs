@@ -40,6 +40,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return new WaitForSecondsRealtime(0.4f);
         Assert.That(Shown("m_textAssistTitle"), Is.EqualTo(G.R(51000890)), $"{name}：标题");
         Assert.That(Shown("m_textAssistMain"), Is.EqualTo(G.R(51000892)), $"{name}：按钮");
+        Assert.That(Exists("m_imgAssistHand"), Is.True, $"{name}：按钮上有手指");
         yield return CaptureTarget(target, $"{name}-popup");
 
         using var log = new FeedbackLog();
@@ -47,23 +48,34 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_canvasGroupAssistPanel"), Is.False, $"{name}：弹窗关掉");
         Assert.That(Exists("m_btnAssistIdle"), Is.False, $"{name}：入口先藏起来");
         Assert.That(Exists("m_btnBag") || Exists("m_textGuideNote"), Is.False, $"{name}：底部收起");
-        float start = Time.unscaledTime;
+        AssertSkipOnTop();
+        // 教学按真实时间走，取图会拖慢：记下每张实际拍在第几秒，策划版照同样的时刻拍。
+        float start = Time.unscaledTime - Time.unscaledDeltaTime;
+        var ages = new System.Collections.Generic.List<string>();
         foreach (float shot in Shooting ? s_unlockShots : System.Array.Empty<float>())
         {
             yield return WaitFor(() => Time.unscaledTime - start >= shot, "取图时刻");
+            ages.Add($"\"{shot:0.00}\":{Time.unscaledTime - start:0.000}");
             yield return CaptureTarget(target, $"{name}-{shot:0.00}");
         }
+        if (Shooting)
+            System.IO.File.WriteAllText($"{SCREENSHOT_DIRECTORY}/{name}.json", $"{{\"at\":{{{string.Join(",", ages)}}},\"cells\":[{string.Join(",", session.State.Cells)}]," +
+                $"\"states\":[{string.Join(",", session.State.States.Select(item => (int)item))}],\"depot\":[{string.Join(",", session.State.RewardDepot)}]}}");
         yield return WaitSays(SAY_ENTRY, $"{name} 第一句");
         Assert.That(Exists("m_btnAssistIdle"), Is.True, $"{name}：入口出现");
         yield return CheckSaid(target, "1-entry", G.R(SAY_ENTRY), 1, Find("m_btnAssistIdle"));
+        AssertMarks(hand: true, next: false);
 
         var before = session.State;
-        foreach (string button in new[] { "m_btnShop", "m_btnStaminaAdd", "m_btnDay", "m_btnBoardGm" })
-            Assert.That(TopmostAt(Find(button)), Is.Not.EqualTo(button), $"{name}：{button} 被挡住");
+        foreach (string button in new[] { "m_btnShop", "m_btnStaminaAdd", "m_btnDay", "m_btnBoardGm", "m_btnAssistIdle" })
+            Assert.That(TopmostAt(Find(button)), Is.EqualTo("m_btnAssistNext"), $"{name}：{button} 被挡住");
         yield return ClickNode("m_btnAssistNext");
         yield return CheckSaid(target, "2-order", G.R(SAY_STAR), 1, OrderCards().First().gameObject);
+        AssertMarks(hand: false, next: true);
         yield return ClickNode("m_btnAssistNext");
         yield return CheckSaid(target, "3-gift", G.R(SAY_GIFT), 1, Find("m_btnAssistIdle"));
+        AssertMarks(hand: true, next: false);
+        Assert.That(TopmostAt(Find("m_btnAssistIdle")), Is.EqualTo("m_btnAssistGift"), $"{name}：礼盒点得到");
         yield return ClickNode("m_btnAssistNext");
         Assert.That(Says(SAY_GIFT), Is.True, $"{name}：第三句点别处没有反应");
         Assert.That(session.State, Is.SameAs(before), $"{name}：教学期间没有提交指令");
@@ -76,6 +88,75 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForIdle();
         Assert.That(GiftGraphics(), Is.Empty, $"{name}：画面收起");
         Assert.That(Exists("m_btnBag"), Is.True, $"{name}：底部回来");
+
+        void AssertMarks(bool hand, bool next)
+        {
+            Assert.That((Exists("m_imgGuideHand"), Exists("m_textGuideNext")), Is.EqualTo((hand, next)), $"{name}：手指和“▼”");
+            AssertSkipOnTop();
+        }
+
+        void AssertSkipOnTop()
+        {
+            var skip = Find("m_btnAssistSkip");
+            Assert.That(TopmostAt(skip), Is.EqualTo("m_btnAssistSkip"), $"{name}：“跳过”点得到");
+            Assert.That(Contains(new Rect(0, 0, target.width, target.height),
+                ScreenRect(skip, skip.GetComponentInParent<UnityEngine.UI.GraphicRaycaster>().eventCamera)), Is.True, $"{name}：“跳过”在画面内");
+        }
+    }
+
+    /// <summary>演出的真实画面：各订单卡的星标、礼盒入口和三处声音都在排定的时刻出现，前后差不超过两帧；离屏的卡照样出现星标。</summary>
+    [UnityTest]
+    public IEnumerator AssistGuideStarsLandOnTheCards()
+    {
+        return Run(Steps());
+
+        static IEnumerator Steps()
+        {
+            yield return LoadLogin();
+            yield return AssistScreen(null, ForwardStop.DayStart, (_, _) => Lands());
+        }
+
+        static IEnumerator Lands()
+        {
+            yield return OpenAssistGuide();
+            using var log = new FeedbackLog();
+            yield return ClickNode("m_btnAssistMain");
+            float start = Time.time - Time.deltaTime, longest = Time.deltaTime;
+            var times = GiftBoard().Assist.RevealTimes();
+            var stars = OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x)
+                .Select(card => Find(card.gameObject, "m_imgOrderAssistStar").GetComponent<CanvasRenderer>()).ToArray();
+            Assert.That(stars.Length, Is.GreaterThan(1), "不止一张订单卡");
+            var shown = new float[stars.Length];
+            float entry = 0f;
+            var sounds = new System.Collections.Generic.List<(int Id, float At)>();
+            int heard = 0;
+            while (!Says(SAY_ENTRY))
+            {
+                float at = Time.time - start;
+                Assert.That(at, Is.LessThan(8f), "演出按时结束");
+                longest = Mathf.Max(longest, Time.deltaTime);
+                for (int i = 0; i < stars.Length; i++)
+                {
+                    bool visible = stars[i].GetAlpha() > 0.5f;
+                    if (visible && shown[i] == 0f)
+                        shown[i] = at;
+                    Assert.That(visible, Is.EqualTo(shown[i] > 0f), $"第 {i} 张的星标出现后不再收起");
+                }
+                if (entry == 0f && Exists("m_btnAssistIdle"))
+                    entry = at;
+                for (; heard < log.AllSounds.Count; heard++)
+                    sounds.Add((log.AllSounds[heard].SoundId, at));
+                yield return null;
+            }
+            float slack = 2 * longest + 1e-3f;
+            for (int i = 0; i < stars.Length; i++)
+                Assert.That(shown[i], Is.EqualTo(times.FirstStar + i * times.StarInterval).Within(slack), $"第 {i} 张的星标");
+            Assert.That(entry, Is.EqualTo(times.EntryShown).Within(slack), "入口");
+            foreach (var (id, due) in new[] { (1100207, 0f), (1100057, times.StarSound), (1100061, times.GiftSound) })
+                Assert.That(sounds.Single(sound => sound.Id == id).At, Is.EqualTo(due).Within(slack), $"声音 {id}");
+            yield return ClickNode("m_btnAssistSkip");
+            Assert.That(stars.All(star => star.GetAlpha() > 0.99f), Is.True, "跳过后星标都在");
+        }
     }
 
     /// <summary>演出中跳过、返回键跳过、切后台：画面和声音收起，入口、星标和底部回来；跳过后不再弹，切后台后从弹窗重来。</summary>

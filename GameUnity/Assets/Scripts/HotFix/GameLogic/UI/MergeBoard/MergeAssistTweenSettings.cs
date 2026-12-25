@@ -41,6 +41,12 @@ namespace GameLogic
         [SerializeField] private float m_popupFrom = 0.9f;
         [SerializeField] private float m_popupFadeFrom = 0.4f;
         [SerializeField] private Ease m_popupEase = Ease.OutSine;
+        [Header("解锁弹窗的“看看吧”：手指一次轻点、按钮一次发光")]
+        [SerializeField] private float m_lookTapSeconds = 1.15f;
+        [SerializeField] private float m_lookTapDistance = 10.8f;
+        [SerializeField] private float m_lookTapScale = 0.92f;
+        [SerializeField] private float m_lookGlowSeconds = 1.25f;
+        [SerializeField] private float m_lookGlowFrom = 0.15f;
         [Header("领取后开盒：打开、归位、起飞的时刻和间隔在应援配置表")]
         [SerializeField] private float m_giftVeil = 0.6f;
         [SerializeField] private float m_giftEnterSeconds = 0.34f;
@@ -199,5 +205,10 @@ namespace GameLogic
         public float PopupFrom => m_popupFrom;
         public float PopupFadeFrom => m_popupFadeFrom;
         public Ease PopupEase => m_popupEase;
+        public float LookTapSeconds => m_lookTapSeconds;
+        public float LookTapDistance => m_lookTapDistance;
+        public float LookTapScale => m_lookTapScale;
+        public float LookGlowSeconds => m_lookGlowSeconds;
+        public float LookGlowFrom => m_lookGlowFrom;
     }
 }

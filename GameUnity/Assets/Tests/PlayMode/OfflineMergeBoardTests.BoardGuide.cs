@@ -130,7 +130,9 @@ public sealed partial class OfflineMergeBoardTests
         var camera = dialogue.GetComponentInParent<GraphicRaycaster>().eventCamera;
         Assert.That(camera.targetTexture, Is.SameAs(screen), $"{what}：界面画在这一档的纹理上");
         var area = ScreenRect(dialogue, camera);
-        Assert.That(area.width, Is.EqualTo(screen.width).Within(1f), $"{what}：对话框与这一档同宽");
+        // 摆在高亮左边的对话整组缩小，从画面左缘排到离高亮 20 设计像素处。
+        float scale = guide.Line.DialogueLeft ? (guide.Boxes[0].Left - 20f) / 1080f : 1f;
+        Assert.That(area.width, Is.EqualTo(screen.width * scale).Within(1f), $"{what}：对话框的宽");
         float unit = area.width / 1080f;
         var parts = s_guideDialogueParts.Select(part =>
             new Rect(area.x + part.x * unit, area.yMax - part.yMax * unit, part.width * unit, part.height * unit)).ToArray();
