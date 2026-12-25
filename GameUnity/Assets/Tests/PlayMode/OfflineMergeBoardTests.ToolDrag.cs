@@ -107,8 +107,6 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.LocalizationModule.SetLanguage(language);
         }
 
-        static bool TileShown(int cell) => Exists(Find($"MergeCell{cell}"), "m_goToolTile") && CellNode(cell, "m_goToolTile").activeSelf;
-
         Rect ScreenRectOf(string name) => ScreenRect(Find(name), Find("m_gridBoard").GetComponentInParent<GraphicRaycaster>().eventCamera);
 
         static Rect Union(Rect a, Rect b) => Rect.MinMaxRect(Mathf.Min(a.xMin, b.xMin), Mathf.Min(a.yMin, b.yMin),
@@ -121,23 +119,84 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    // 这一格垫着高亮底。
+    private static bool TileShown(int cell) => Exists(Find($"MergeCell{cell}"), "m_goToolTile") && CellNode(cell, "m_goToolTile").activeSelf;
+
+    // 中断表现和手势的两种途径，都走真实入口。
+    private static (string What, Action Interrupt)[] Interruptions(IMergeBoardSession session) => new (string, Action)[]
+    {
+        ("切后台", () =>
+        {
+            SimulatePause(true);
+            SimulatePause(false);
+        }),
+        ("快照恢复", () => GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session))
+    };
+
     /// <summary>
-    /// 龙卷用掉后：棋子拿不起来，背包、商城打不开，棋盘还没到最终结果；播完后解锁并显示结果。
-    /// 接着用双磁铁，播放中切后台：当场解锁、显示结果。没有同款的磁铁退回原格。
+    /// 拿着合为一体的两台造型机时切后台、恢复快照：当场变回两台、各在原格，高亮和范围框收起；迟到的移动和松手什么也不发生，
+    /// 之后照常能拿起来用。
     /// </summary>
+    [UnityTest]
+    public IEnumerator ToolDragReturnsWhenInterrupted() => Run(OnPointerBoard(ToolDragInterruptSteps, ArrangeToolBoard));
+
+    private static IEnumerator ToolDragInterruptSteps(IMergeBoardSession session)
+    {
+        var before = session.State;
+        foreach (var (what, interrupt) in Interruptions(session))
+        {
+            var pointer = ScreenPointer.Press(CellCenter(TOOL_STYLER), Find($"MergeCell{TOOL_STYLER}"));
+            pointer.MoveTo(CellCenter(TOOL_OTHER_STYLER));
+            yield return WaitFor(() => Exists("m_imgTwinPiece"), $"{what}：停够后合为一体", 3);
+            pointer.MoveTo(CellCenter(TOOL_AREA_CENTER));
+            Assert.That(Exists("m_rectToolArea") && TileShown(TOOL_AREA_CENTER) && PieceAlpha(TOOL_OTHER_STYLER) == 0, Is.True, $"{what}：之前在瞄准");
+
+            interrupt();
+            AssertReturned($"{what}当场");
+            pointer.MoveTo(CellCenter(TOOL_PIECE));
+            pointer.Release();
+            yield return null;
+            AssertReturned($"{what}后迟到的松手");
+            AssertBoard(session.State);
+        }
+        DropTool(TOOL_STYLER, TOOL_AREA_CENTER);
+        Assert.That(session.State, Is.Not.SameAs(before), "之后照常能用");
+        yield return WaitForIdle();
+
+        void AssertReturned(string what)
+        {
+            Assert.That(Settling() || Exists("m_imgTwinPiece"), Is.False, $"{what}：棋子回到格子，变回一台");
+            Assert.That(Exists("m_rectToolArea") || Enumerable.Range(0, before.Cells.Count).Any(TileShown), Is.False, $"{what}：瞄准的画面收起");
+            Assert.That(PieceAlpha(TOOL_OTHER_STYLER), Is.EqualTo(1), $"{what}：另一台重新显示");
+            Assert.That(Exists("m_textGuideNote"), Is.False, $"{what}：提示收起");
+            Assert.That(session.State, Is.SameAs(before), $"{what}：没有提交");
+            Assert.That(IntroBoard().Idle, Is.True, $"{what}：没有表现在播");
+        }
+
+        static float PieceAlpha(int cell) => CellNode(cell, "m_rectItem").GetComponent<CanvasGroup>().alpha;
+    }
+
+    /// <summary>磁铁拖到空格没有同款：不提交，退回原格。</summary>
+    [UnityTest]
+    public IEnumerator ToolDragReturnsTheMagnetWithoutAMatch() => Run(OnPointerBoard(MagnetWithoutAMatchSteps, ArrangeToolBoard));
+
+    private static IEnumerator MagnetWithoutAMatchSteps(IMergeBoardSession session)
+    {
+        int empty = Enumerable.Range(0, session.State.Cells.Count).First(cell => session.State.States[cell] == CellState.Empty);
+        var before = session.State;
+        yield return Drag(TOOL_MAGNET, empty);
+        Assert.That(session.State, Is.SameAs(before), "没有效果时不提交");
+        AssertBoard(session.State);
+    }
+
+    /// <summary>龙卷用掉后：棋子拿不起来，背包、商城打不开，棋盘还没到最终结果；播完后解锁并显示结果。</summary>
     [UnityTest]
     public IEnumerator ToolPlayLocksTheBoardUntilItEnds() => Run(OnPointerBoard(ToolPlaySteps, ArrangeToolBoard));
 
     private static IEnumerator ToolPlaySteps(IMergeBoardSession session)
     {
         var board = IntroBoard();
-        // 空格没有同款，磁铁回到原格。
-        int empty = Enumerable.Range(0, session.State.Cells.Count).First(cell => session.State.States[cell] == CellState.Empty);
         var before = session.State;
-        yield return Drag(TOOL_MAGNET, empty);
-        Assert.That(session.State, Is.SameAs(before), "没有效果时不提交");
-        AssertBoard(session.State);
-
         DropTool(TOOL_MAGNET, TOOL_OTHER_STYLER);
         Assert.That(session.State, Is.Not.SameAs(before), "松手提交");
         Assert.That(board.Idle || BoardShows(session.State), Is.False, "整盘锁定，还没显示最终结果");
@@ -155,25 +214,45 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => board.Idle, "播完解锁", 10);
         Assert.That(session.State, Is.SameAs(played), "锁定期间没有别的操作");
         AssertBoard(session.State);
+    }
 
-        // GM 放回一枚磁铁，和剩下的一枚叠放。
-        int put = Enumerable.Range(0, played.Cells.Count).First(cell => played.States[cell] == CellState.Empty);
-        Submit(session, MergeCommand.GmPutPiece(put, MergeToolSampleData.Magnet, 0), "GM 放磁铁");
-        yield return WaitForIdle();
-        DropTool(put, TOOL_OTHER_MAGNET);
-        Assert.That(board.Idle, Is.False, "双磁铁在播");
-        Assert.That(session.State.Cells, Has.None.EqualTo(MergeToolSampleData.Magnet), "两枚都用掉");
-        SimulatePause(true);
-        SimulatePause(false);
-        Assert.That(board.Idle, Is.True, "切后台当场解锁");
-        AssertBoard(session.State);
+    /// <summary>双磁铁播放中切后台、恢复快照：当场解锁、显示结果，信息栏恢复，没有残留。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlayTwinMagnetReleasesWhenInterrupted() => Run(OnPointerBoard(TwinMagnetInterruptSteps, ArrangeToolBoard));
 
-        static void DropTool(int source, int target)
+    private static IEnumerator TwinMagnetInterruptSteps(IMergeBoardSession session)
+    {
+        var board = IntroBoard();
+        int source = TOOL_MAGNET, target = TOOL_OTHER_MAGNET;
+        foreach (var (what, interrupt) in Interruptions(session))
         {
-            var drag = ScreenPointer.Press(CellCenter(source), Find($"MergeCell{source}"));
-            drag.MoveTo(CellCenter(target));
-            drag.Release();
+            DropTool(source, target);
+            Assert.That(board.Idle || BoardShows(session.State), Is.False, $"{what}：双磁铁在播，还没显示最终结果");
+            Assert.That(session.State.Cells, Has.None.EqualTo(MergeToolSampleData.Magnet), $"{what}：两枚都用掉");
+            yield return WaitFor(() => board.ToolShow.Load.Particles > 0, $"{what}：吸合开始", 3);
+            Assert.That(Exists("m_textGuideNote"), Is.True, $"{what}：之前信息栏写着道具说明");
+            interrupt();
+            Assert.That(board.Idle, Is.True, $"{what}：当场解锁");
+            AssertBoard(session.State);
+            Assert.That(Exists("m_textGuideNote"), Is.False, $"{what}：信息栏恢复");
+            yield return WaitFor(() => !WindSounds().Any(), $"{what}：短促的命中声放完", 2);
+            AssertNoWindLeft(what);
+
+            // 全盘已经吸完，GM 再放两枚磁铁和一对同款，供下一种途径用。
+            var empty = Enumerable.Range(0, session.State.Cells.Count).Where(cell => session.State.States[cell] == CellState.Empty).Take(4).ToArray();
+            (source, target) = (empty[0], empty[1]);
+            foreach (int cell in empty)
+                Submit(session, MergeCommand.GmPutPiece(cell, cell == source || cell == target ? MergeToolSampleData.Magnet : MAGNET_FILLER, 0), "GM 放棋子");
+            yield return WaitForIdle();
         }
+    }
+
+    // 按下、拖到 target 格中心、松手，不等表现。
+    private static void DropTool(int source, int target)
+    {
+        var drag = ScreenPointer.Press(CellCenter(source), Find($"MergeCell{source}"));
+        drag.MoveTo(CellCenter(target));
+        drag.Release();
     }
 
     /// <summary>样片的棋盘与那天的订单，两台造型机在样片的两格，两枚磁铁在另外两个空格。</summary>
@@ -185,6 +264,6 @@ public sealed partial class OfflineMergeBoardTests
                 : MergeToolSampleData.Board[index] < 0 ? MergeToolSampleData.Dryer : MergeToolSampleData.Board[index];
             return (piece, piece == 0 ? CellState.Empty : CellState.Normal);
         });
-        tables.Days = new[] { new MergeDay(1, production.Days[0].Rewards, production.Days[MergeToolSampleData.Day - 1].OrderIds) };
+        ArrangeSampleDay(tables);
     }
 }

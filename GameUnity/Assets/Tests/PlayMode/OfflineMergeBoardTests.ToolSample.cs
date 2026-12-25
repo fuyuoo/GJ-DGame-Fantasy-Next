@@ -149,7 +149,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>正式规则，开局就是样片的棋盘，第 1 天的订单换成策划版取样那天的。</summary>
+    /// <summary>开局就是样片的棋盘，道具规则和第 1 天的订单用策划版取样时的，其余照正式规则。</summary>
     private static MergeRules ToolSampleRules(MergeRules production, int source, int target, int fill = 0)
     {
         var tables = ControlledTables(production, "tool-sample");
@@ -163,8 +163,16 @@ public sealed partial class OfflineMergeBoardTests
             };
             return (piece, piece == 0 ? CellState.Empty : CellState.Normal);
         });
-        tables.Days = new[] { new MergeDay(1, production.Days[0].Rewards, production.Days[MergeToolSampleData.Day - 1].OrderIds) };
+        ArrangeSampleDay(tables);
         return MergeRules.FromTables(tables);
+    }
+
+    /// <summary>道具规则和第 1 天的订单换成策划版取样时的，不随正式表调数变化。</summary>
+    private static void ArrangeSampleDay(MergeRuleSources tables)
+    {
+        tables.Tools = MergeToolSampleData.Tools;
+        tables.Orders = MergeToolSampleData.Orders;
+        tables.Days = new[] { new MergeDay(1, new[] { new RewardEntry(RewardType.Diamond, 0, 1) }, tables.Orders.Select(order => order.Id).ToArray()) };
     }
 
     /// <summary>用掉道具并等整段播完；<paramref name="onFrame"/> 在表现期间每帧调用。</summary>

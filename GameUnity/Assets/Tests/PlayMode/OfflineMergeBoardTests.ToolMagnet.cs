@@ -135,6 +135,7 @@ public sealed partial class OfflineMergeBoardTests
             MergeToolSampleData.Target => (MergeToolSampleData.Dryer, CellState.Normal),
             _ => (WIND_FILLER, CellState.HalfMask)
         });
+        tables.Tools = MergeToolSampleData.Tools;
         int order = production.Orders.Keys.Max() + 1;
         tables.Orders = new[] { new MergeOrder(order, new[] { new PieceCount(WIND_WANTED, WIND_WANTED_COUNT) }, Array.Empty<RewardEntry>()) };
         tables.Days = new[] { new MergeDay(1, new[] { new RewardEntry(RewardType.Diamond, 0, 1) }, new[] { order }) };
@@ -147,7 +148,7 @@ public sealed partial class OfflineMergeBoardTests
         Submit(session, MergeCommand.UseMagnet(MergeToolSampleData.Source, MergeToolSampleData.Target), "磁力龙卷");
         int depot = session.State.RewardDepot.Count;
         Assert.That(depot, Is.GreaterThan(0), "有放不下的产物");
-        string goods = G.R(51000817, G.R(51000814), 7);
+        string goods = G.R(51000817, G.R(51000814), WIND_WANTED_COUNT);
         bool blasted = false;
         while (!board.Idle)
         {

@@ -13,9 +13,16 @@ internal static class MergeToolSampleData
 {
     public const int Columns = 7;
     public const int Rows = 9;
-    public const int Day = 3;
     public const int Dryer = 1601;
     public const int Magnet = 1603;
+
+    /// <summary>取样时的道具规则（spec #579 的数值）。用例都用这一份，正式表调数不影响它们。</summary>
+    public static MergeToolSettings Tools => new(Dryer, Magnet, windRadius: 1, twinWindColumns: 3, twinWindRows: 4, sweepMaxLevel: 5,
+        valueNumerator: 3, valueDenominator: 2);
+
+    /// <summary>取样那天的五张订单，每张一件。编号用正式表里的，订单卡才有角色。</summary>
+    public static MergeOrder[] Orders => new[] { (30031, 302), (30032, 902), (1010, 305), (1009, 904), (1008, 306) }
+        .Select(order => new MergeOrder(order.Item1, new[] { new PieceCount(order.Item2, 1) }, Array.Empty<RewardEntry>())).ToArray();
 
     /// <summary>两件道具所在的格子：把后一件拖到前一件上。</summary>
     public const int Target = 31;
