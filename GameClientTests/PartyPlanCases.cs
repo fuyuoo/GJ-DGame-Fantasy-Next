@@ -1,3 +1,4 @@
+using DGame.SharedGameplay;
 using GameLogic;
 
 /// <summary>
@@ -13,7 +14,8 @@ internal static class PartyPlanCases
     [
         (nameof(PartyPlanMatchesThePlannerArrivals), PartyPlanMatchesThePlannerArrivals),
         (nameof(PartyPlanCountsAPieceOnceItHasSwapped), PartyPlanCountsAPieceOnceItHasSwapped),
-        (nameof(PartyPlanFollowsTheConfiguredTimes), PartyPlanFollowsTheConfiguredTimes)
+        (nameof(PartyPlanFollowsTheConfiguredTimes), PartyPlanFollowsTheConfiguredTimes),
+        (nameof(PartyBoardShowsEachStepBeforeTheUpgrades), PartyBoardShowsEachStepBeforeTheUpgrades)
     ];
 
     private static MergePartyPlan Plan(MergePartyTimes times, int source, params int[] cells) =>
@@ -61,5 +63,37 @@ internal static class PartyPlanCases
             Check.True(Math.Abs(plan.Responses[0].Arrival - (start + wave * ratio)) < 0.001f,
                 $"开始 {start}、时长 {wave}：到达 {plan.Responses[0].Arrival}");
         }
+    }
+
+    /// <summary>
+    /// 合成后解开相邻的 1、又掉落一个 1 到腾空的源格，派对把两个都升级：每条事件落地后，棋盘显示那一步的样子，
+    /// 不提前露出掉落，也不提前露出升级结果。
+    /// </summary>
+    private static void PartyBoardShowsEachStepBeforeTheUpgrades()
+    {
+        const int source = 0, target = 1, masked = 2, low = 1, before = 64, after = 65, upgraded = 3;
+        MergeEvent[] events =
+        [
+            new(MergeEventKind.PiecesMerged, source, target, after, 0),
+            new(MergeEventKind.CellStateChanged, target, masked, low, (int)CellState.Normal),
+            new(MergeEventKind.PieceSpawned, target, source, low, 0),
+            new(MergeEventKind.PartyStarted, target, -1, after, 2),
+            new(MergeEventKind.PartyPieceUpgraded, target, source, upgraded, low),
+            new(MergeEventKind.PartyPieceUpgraded, target, masked, upgraded, low)
+        ];
+        var cells = new Dictionary<int, int> { [source] = before, [target] = before };
+        void Land(int index)
+        {
+            foreach (var cell in MergePartyPlan.BoardAfter(events, index))
+                cells[cell.Cell] = cell.Piece;
+        }
+
+        Land(0);
+        Check.True(cells[source] == 0 && cells[target] == after, "合成落地：源格空着，不露出掉落");
+        Check.True(!cells.ContainsKey(masked), "合成落地不动还没解开的格子");
+        Land(1);
+        Check.True(cells[masked] == low && cells[source] == 0, "解开后显示升级前的棋子");
+        Land(2);
+        Check.Equal(low, cells[source], "掉落落地后显示升级前的棋子");
     }
 }

@@ -13,7 +13,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// 升级派对样片（spec #595、票 #597）：固定棋盘上把 30 格拖到 31 格合出 7 级，升级 12 件；棋盘与策划版录制脚本一致。
-/// 画面和声音都来自正式部件 <see cref="MergePartyShow"/>，这里只有固定棋盘、录制和临时静音棋盘音乐。
+/// 画面和声音都来自正式部件 <see cref="MergePartyShow"/>，这里只有固定棋盘和录制；行为断言在 <c>OfflineMergeBoardTests.Party.cs</c>。
 /// 目录 <see cref="PARTY_CAPTURE"/> 存在时按 1080×2400 录画面、声音和逐帧时刻，不存在时只跑断言。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
@@ -41,7 +41,6 @@ public sealed partial class OfflineMergeBoardTests
         IEnumerator Steps()
         {
             yield return LoadLogin();
-            float music = GameModule.AudioModule.MusicVolume;
             try
             {
                 cameras = Camera.allCameras;
@@ -52,7 +51,6 @@ public sealed partial class OfflineMergeBoardTests
             }
             finally
             {
-                GameModule.AudioModule.MusicVolume = music;
                 foreach (var camera in cameras.Where(camera => camera != null))
                     camera.targetTexture = null;
                 if (target != null)
@@ -82,7 +80,6 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator PartySampleSteps(IMergeBoardSession session, RenderTexture target)
     {
         var board = IntroBoard();
-        board.StageSource = board.PartyStageOf;
         using var log = target == null ? null : new PartyLog(board, target);
         if (log != null)
             yield return log.Wait(1.5f);
@@ -102,16 +99,14 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(board.Idle, Is.False, "派对期间整盘锁定");
 
         var config = MergePartyShowConfigMgr.Instance.Config;
-        float music = GameModule.AudioModule.MusicVolume;
-        bool muted = false, swappedNear = false;
+        bool started = false, swappedNear = false;
         while (!board.Idle)
         {
             Assert.That(Time.time - merged, Is.LessThan(config.StartDelaySeconds + config.TotalSeconds + 1), "派对按时结束");
             var party = board.Party;
-            if (!muted && party is { Age: >= 0 })
+            if (!started && party is { Age: >= 0 })
             {
-                muted = true;
-                GameModule.AudioModule.MusicVolume = 0;
+                started = true;
                 Assert.That(Time.time - merged, Is.InRange(config.StartDelaySeconds - 0.01f, config.StartDelaySeconds + 0.1f), "合成后按配置的延迟起播");
             }
             if (!swappedNear && party is { Count: > 0 })
@@ -123,7 +118,6 @@ public sealed partial class OfflineMergeBoardTests
             log?.Frame();
             yield return null;
         }
-        GameModule.AudioModule.MusicVolume = music;
         log?.Mark("end");
         Assert.That(swappedNear, Is.True, "有棋子升级");
         Assert.That(session.State.Cells[PARTY_NEAR], Is.EqualTo(703));
@@ -156,7 +150,6 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator PartyHiddenSteps(IMergeBoardSession session)
     {
         var board = IntroBoard();
-        board.StageSource = board.PartyStageOf;
         int cards = OrderCards().Length;
         Assert.That(cards, Is.GreaterThan(0), "有订单卡");
         var frameEnd = new WaitForEndOfFrame();

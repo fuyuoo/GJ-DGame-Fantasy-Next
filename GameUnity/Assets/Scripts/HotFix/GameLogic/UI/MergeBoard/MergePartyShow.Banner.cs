@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 using static GameLogic.MergePartyEase;
 
 namespace GameLogic
@@ -64,13 +65,32 @@ namespace GameLogic
             m_textPartyRibbon.text = G.R(TEXT_RIBBON);
             m_textPartyUnit.text = G.R(TEXT_UNIT);
             m_textPartyFirst.text = G.R(TEXT_FIRST, m_scene.Name, m_scene.Level);
-            m_textPartyFirst.GetComponent<StarTitle>().Show(s_firstStyle);
-            m_textPartyCount.GetComponent<StarTitle>().Show(s_countStyle);
+            m_first.Show(s_firstStyle);
+            m_counter.Show(s_countStyle);
             m_riseLine = G.R(TEXT_RISE, m_scene.TargetLevel);
             // 策划版写死 ±295，名字更长时再往外让。
             float half = Mathf.Min(m_textPartyFirst.preferredWidth, m_textPartyFirst.rectTransform.rect.width) / 2;
             m_captionSide = Mathf.Max(295, half + 28);
         }
+
+        // 整段会用到的字先放进动态字体图集：图集重建会让全部文字重新排版，不能落在起播和换图那几帧。
+        private void WarmTexts()
+        {
+            Warm(m_textPartyTitle, m_textPartyTitle.text);
+            Warm(m_textPartyRibbon, m_textPartyRibbon.text);
+            Warm(m_textPartyUnit, m_textPartyUnit.text);
+            Warm(m_textPartyFirst, m_textPartyFirst.text);
+            Warm(m_textPartyLine, m_riseLine);
+            Warm(m_textPartyLine, G.R(TEXT_WAVE));
+            Warm(m_textPartyState, G.R(TEXT_UPGRADING));
+            Warm(m_textPartyState, G.R(TEXT_UPGRADED));
+            Warm(m_textPartyCount, "0123456789");
+            foreach (var piece in m_pieces)
+                piece.WarmText();
+        }
+
+        internal static void Warm(Text text, string content) =>
+            text.cachedTextGenerator.Populate(content, text.GetGenerationSettings(text.rectTransform.rect.size));
 
         private void DrawBanner(float t, float focus, float bank)
         {
@@ -141,6 +161,7 @@ namespace GameLogic
             m_title.Opacity = m_canvasGroupPartyTitle.alpha * m_canvasGroupPartyBanner.alpha;
             float show = Smooth(0.35f, 0.62f, t);
             m_canvasGroupPartyInfo.alpha = show;
+            m_first.Fade = m_counter.Fade = show * m_canvasGroupPartyBanner.alpha;
             ((RectTransform)m_canvasGroupPartyInfo.transform).anchoredPosition = new Vector2(0, -30 * (1 - show));
             ShowProgress(t);
 

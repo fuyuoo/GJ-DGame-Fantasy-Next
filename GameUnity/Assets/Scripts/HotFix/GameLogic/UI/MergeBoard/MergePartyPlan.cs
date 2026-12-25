@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DGame.SharedGameplay;
 
 namespace GameLogic
 {
@@ -112,6 +113,19 @@ namespace GameLogic
             while (count < Responses.Count && age >= Responses[count].Arrival + Times.SwapDelay)
                 count++;
             return count;
+        }
+
+        /// <summary>
+        /// 派对之前的一条事件（合成、解遮罩、掉落）落地后，它涉及的格子在中间棋盘上的样子，交给 <see cref="IMergeStageRun.Play"/>：
+        /// 合成后源格空着，等掉落飞来；解开或掉落的棋子还要升级时，先显示升级前的。
+        /// </summary>
+        public static MergeStageCell[] BoardAfter(IReadOnlyList<MergeEvent> events, int index)
+        {
+            var item = events[index];
+            if (item.Kind == MergeEventKind.PiecesMerged)
+                return new[] { MergeStageCell.Empty(item.Source), new MergeStageCell(item.Target, item.Piece) };
+            return events.Where(other => other.Kind == MergeEventKind.PartyPieceUpgraded && other.Target == item.Target)
+                .Select(other => new MergeStageCell(other.Target, other.UpgradedFrom)).ToArray();
         }
 
         private static (float X, float Y) Center(int cell, int columns) =>

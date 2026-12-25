@@ -41,6 +41,9 @@ namespace GameLogic
         private MergePartyPaint m_wave, m_under, m_over, m_sky;
         private MergePartyPaint m_bannerBack, m_bannerFront, m_bannerTop, m_bannerEdge;
         private MergePartyTitle m_title;
+        private StarTitle m_first, m_counter;
+        // 派对音乐，第一次开派对时载入，留到关页。
+        private AudioClip m_sound;
         private MergePartyScene m_scene;
         private MergePartyPlan m_plan;
         private bool[] m_lifted, m_landed;
@@ -63,7 +66,16 @@ namespace GameLogic
             m_bannerTop = m_rectPartyBannerTop.GetComponent<MergePartyPaint>();
             m_bannerEdge = m_rectPartyBannerEdge.GetComponent<MergePartyPaint>();
             m_title = m_textPartyTitle.GetComponent<MergePartyTitle>();
+            m_first = m_textPartyFirst.GetComponent<StarTitle>();
+            m_counter = m_textPartyCount.GetComponent<StarTitle>();
             m_itemPartyPiece.SetActive(false);
+        }
+
+        protected override void OnDestroy()
+        {
+            if (m_sound != null)
+                GameModule.ResourceModule.UnloadAsset(m_sound);
+            m_sound = null;
         }
 
         /// <summary>把舞台对齐到棋盘：第一格、最后一列第一格的位置定出格距。在起播前调用。</summary>
@@ -79,10 +91,9 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 从派对的第 <paramref name="age"/> 秒播到结束。取消时抛 <see cref="OperationCanceledException"/>，画面和声音都已收起；
-        /// 没落地的棋子由调用方处理。
+        /// 起播前的准备，画面一直隐藏：填内容、放好文字、画一遍第一帧、解码音乐，分几帧做完，起播那一帧就不再停顿。
         /// </summary>
-        internal async UniTask Play(MergePartyScene scene, float age, CancellationToken token)
+        internal async UniTask Prepare(MergePartyScene scene, CancellationToken token)
         {
             m_scene = scene;
             m_plan = scene.Plan;
@@ -99,6 +110,25 @@ namespace GameLogic
                 m_pieces[i].Init(from, to, level, response.Item.Cell % 2 == 0 ? -1 : 1);
             }
             ShowScene();
+            await UniTask.Yield(token);
+            WarmTexts();
+            await UniTask.Yield(token);
+            Draw(0);
+            await UniTask.Yield(token);
+            if (m_sound == null)
+                m_sound = await GameModule.ResourceModule.LoadAssetAsync<AudioClip>(SoundConfigMgr.Instance.GetOrDefault(SOUND_PARTY).Location, token);
+            // 音频设为后台解码，这里只等它完成。
+            if (m_sound != null && m_sound.LoadAudioData())
+                await UniTask.WaitWhile(() => m_sound.loadState == AudioDataLoadState.Loading, cancellationToken: token);
+            token.ThrowIfCancellationRequested();
+        }
+
+        /// <summary>
+        /// 从派对的第 <paramref name="age"/> 秒播到结束，先 <see cref="Prepare"/>。取消时抛 <see cref="OperationCanceledException"/>，
+        /// 画面和声音都已收起；没落地的棋子由调用方处理。
+        /// </summary>
+        internal async UniTask Play(float age, CancellationToken token)
+        {
             gameObject.SetActive(true);
             rectTransform.SetAsLastSibling();
             var sound = SoundConfigMgr.Instance.Play(SOUND_PARTY, DGame.AudioType.UISound, false);

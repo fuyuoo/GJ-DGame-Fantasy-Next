@@ -21,6 +21,8 @@ namespace GameLogic
             gameObject.SetActive(false);
         }
 
+        internal void WarmText() => MergePartyShow.Warm(m_textPartyLevel, m_textPartyLevel.text);
+
         /// <summary>声波到达 <paramref name="age"/> 秒时的样子；还没到或已播完时隐藏。</summary>
         internal void Pose(MergePartyPlan.Response response, float age, float swapDelay)
         {

@@ -25,8 +25,8 @@ namespace GameLogic
         /// <summary>信息栏的短句：派对的件数优先于引导。</summary>
         private string InfoNote => m_partyNote ?? m_viewLogic.GuideNote;
 
-        /// <summary>指令触发了升级派对时给出整段表现，否则为空。给 <see cref="StageSource"/> 用。</summary>
-        internal IMergeStage PartyStageOf(MergeCommitted commit) =>
+        // 指令触发了升级派对时给出整段表现，否则为空。
+        private IMergeStage PartyStageOf(MergeCommitted commit) =>
             Array.Exists(commit.Events, item => item.Kind == MergeEventKind.PartyStarted) ? new MergePartyStage(PlayParty) : null;
 
         /// <summary>
@@ -41,7 +41,7 @@ namespace GameLogic
             int party = run.Events.TakeWhile(item => item.Kind != MergeEventKind.PartyStarted).Count();
             var upgrades = run.Events.Skip(party + 1).TakeWhile(item => item.Kind == MergeEventKind.PartyPieceUpgraded).ToArray();
             ShowCount(0);
-            PlayBefore(run, 0, party, upgrades);
+            PlayBefore(run, 0, party);
             var rules = m_viewLogic.Session.Rules;
             var result = run.Events[party];
             var scene = new MergePartyScene
@@ -58,16 +58,16 @@ namespace GameLogic
             };
             try
             {
-                // 合成动画播着时异步载入画面，派对开始那一帧不再加载；创建后先隐藏，由 Play 显示。
+                // 合成动画播着时载入并备好画面和声音，派对开始那一帧不再加载；创建后先隐藏，由 Play 显示。
                 m_party ??= await CreateWidgetByPathAsync<MergePartyShow>(m_rectDesign, nameof(MergePartyShow), false);
                 run.Token.ThrowIfCancellationRequested();
                 m_party.Align(m_grid.Cell(0).rectTransform, m_grid.Cell(rules.Width - 1).rectTransform, rules.Width);
-                foreach (var item in upgrades)
-                    PieceIcon(item.Piece);
+                await m_party.Prepare(scene, run.Token);
                 float wait = start + times.StartDelay - Time.time;
                 if (wait > 0)
                     await UniTask.Delay(TimeSpan.FromSeconds(wait), cancellationToken: run.Token);
-                await m_party.Play(scene, Mathf.Max(0, Time.time - start - times.StartDelay), run.Token);
+                using var music = PauseMusic();
+                await m_party.Play(Mathf.Max(0, Time.time - start - times.StartDelay), run.Token);
             }
             finally
             {
@@ -75,14 +75,11 @@ namespace GameLogic
             }
         }
 
-        // 逐条播，前一条播完再播下一条。落地后还要升级的格子先显示升级前的棋子。
-        private static void PlayBefore(IMergeStageRun run, int index, int end, MergeEvent[] upgrades)
+        // 逐条播，前一条播完再播下一条。
+        private static void PlayBefore(IMergeStageRun run, int index, int end)
         {
-            if (index >= end)
-                return;
-            var cells = MergePresentationQueue.ChangedCells(run.Events[index]);
-            run.Play(index, () => PlayBefore(run, index + 1, end, upgrades), upgrades.Where(item => cells.Contains(item.Target))
-                .Select(item => new MergeStageCell(item.Target, item.UpgradedFrom)).ToArray());
+            if (index < end)
+                run.Play(index, () => PlayBefore(run, index + 1, end), MergePartyPlan.BoardAfter(run.Events, index));
         }
 
         private Sprite PieceIcon(int pieceId) => m_icons.Get(MergeIcons.Piece(pieceId));
