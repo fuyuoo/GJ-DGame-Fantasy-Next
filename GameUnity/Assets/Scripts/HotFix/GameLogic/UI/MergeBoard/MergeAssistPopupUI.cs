@@ -30,12 +30,17 @@ namespace GameLogic
         private const int TEXT_TITLE = 51000820;
         private const int TEXT_CLAIM = 51000003;
         private const int TEXT_OK = 51000845;
-        // 说明里变色的几个字比其余大一成（策划版 .support-intro em）。
+        // 说明里变色的几个字比其余大一成，两边各让开一点（策划版 .support-intro em）；让开的距离用小字号的空格撑出来。
         private const float EMPHASIS_SCALE = 1.1f;
+        private const float EMPHASIS_SPACE = 0.4f;
         // 奖励预览两组内容的横向间距按 flex 的 space-evenly：三处空隙相等。
         private const float TOOL_GAP = 2.7f;
+        // 只有一件道具时图标略大。
+        private const float SINGLE_TOOL_SCALE = 1.09f;
         private const float MATERIAL_STEP = 67f;
         private const float LABEL_GAP = 6.5f;
+        // 第三个材料图标往下错开，竖线跟着变长。
+        private const float THIRD_MATERIAL_DROP = 21.6f;
 
         private MergeAssistPopupData m_data;
         private MergeAssistTweenSettings m_settings;
@@ -76,7 +81,9 @@ namespace GameLogic
         {
             m_data.View = view;
             int emphasis = Mathf.RoundToInt(m_textAssistIntro.fontSize * EMPHASIS_SCALE);
-            m_textAssistIntro.text = view.Intro.Replace("<color=", $"<size={emphasis}><color=").Replace("</color>", "</color></size>");
+            string space = $"<size={Mathf.RoundToInt(m_textAssistIntro.fontSize * EMPHASIS_SPACE)}> </size>";
+            m_textAssistIntro.text = view.Intro.Replace("<color=", $"{space}<size={emphasis}><color=")
+                .Replace("</color>", $"</color></size>{space}");
             m_textAssistProgress.text = $"{view.Stars}/{view.Target}";
             float full = ((RectTransform)m_rectAssistProgress.parent).rect.width;
             m_rectAssistProgress.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
@@ -92,6 +99,7 @@ namespace GameLogic
             m_textAssistTools.text = view.ToolLabel;
             m_textAssistMaterials.text = view.MaterialLabel;
 
+            m_tfAssistToolIcons.localScale = Vector3.one * (tools == 1 ? SINGLE_TOOL_SCALE : 1f);
             float toolWidth = m_tools[0].rectTransform.rect.width;
             for (int i = 0; i < tools; i++)
                 m_tools[i].rectTransform.anchoredPosition = new Vector2((i - (tools - 1) * 0.5f) * (toolWidth + TOOL_GAP),
@@ -99,6 +107,8 @@ namespace GameLogic
             float left = Mathf.Max(tools * (toolWidth + TOOL_GAP) - TOOL_GAP, LabelWidth(m_textAssistTools));
 
             var icon = m_materials[0].rectTransform;
+            m_imgAssistPreviewLine.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,
+                icon.rect.height + (materials > 2 ? THIRD_MATERIAL_DROP : 0f));
             float iconLeft = icon.anchoredPosition.x - icon.rect.width * 0.5f;
             float start = materials == 0 ? iconLeft : iconLeft + (materials - 1) * MATERIAL_STEP + icon.rect.width + LABEL_GAP;
             var label = m_textAssistMaterials.rectTransform;

@@ -28,16 +28,19 @@ public sealed partial class OfflineMergeBoardTests
         yield return OnEveryScreen(prefix, target => AssistScreen(target, stop, steps), () => { });
     }
 
-    /// <param name="day">开局的经营日，默认是应援解锁那天。</param>
+    /// <param name="arrange">开棋盘前摆好的局面，不传时快进到应援解锁那天的 <paramref name="stop"/>。</param>
     private static IEnumerator AssistScreen(RenderTexture target, ForwardStop stop, Func<IMergeBoardSession, RenderTexture, IEnumerator> steps,
-        int? day = null)
+        Action<IMergeBoardSession> arrange = null)
     {
         var previous = s_sessionField.GetValue(null);
         string saves = Path.Combine(Application.temporaryCachePath, $"assist-{Guid.NewGuid():N}");
         try
         {
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
-            FastForwardTo(session, day ?? session.Rules.Assist.UnlockDay, stop);
+            if (arrange == null)
+                FastForwardTo(session, session.Rules.Assist.UnlockDay, stop);
+            else
+                arrange(session);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -152,7 +155,7 @@ public sealed partial class OfflineMergeBoardTests
         var rules = session.Rules;
         yield return ClickPointer("m_btnAssistIdle");
         yield return CaptureSettled($"{name}-need2", target: target);
-        AssertAssistClear(name, "m_btnCloseAssist", "m_btnAssistMain", "m_btnAssistRewards");
+        AssertAssistPopup(name);
         yield return ClickPointer("m_btnAssistMain");
         Assert.That(Exists(nameof(MergeAssistPopupUI)), Is.False, "知道了：关窗");
         yield return ClickPointer("m_btnAssistIdle");
@@ -187,7 +190,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureSettled($"{name}-first", target: target);
         Assert.That(panel.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f), "弹到原大小");
         Assert.That(panel.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f).Within(1e-3f), "完全显示");
-        AssertAssistClear(name, "m_btnCloseAssist", "m_btnAssistMain", "m_btnAssistRewards");
+        AssertAssistPopup(name);
 
         yield return ClickPointer("m_btnAssistRewards");
         yield return CaptureSettled($"{name}-first-rewards", target: target);
@@ -237,25 +240,30 @@ public sealed partial class OfflineMergeBoardTests
         static IEnumerator Held()
         {
             yield return LoadLogin();
-            foreach (var (day, state) in new[] { (5, "limited"), (6, "held") })
+            foreach (string state in new[] { "limited", "held" })
                 yield return OnEveryScreen("assist-popup", target => AssistScreen(target, ForwardStop.DayStart,
-                    (session, screen) => HeldSteps(session, screen, state), day), () => { });
+                    (session, screen) => HeldSteps(session, screen, state), state == "limited" ? ReachTheLimit : SetTheOrders), () => { });
+        }
+
+        // 前几天已经攒满首盒，第 5 天领掉就到了当日上限。
+        static void ReachTheLimit(IMergeBoardSession session)
+        {
+            FastForwardTo(session, 5);
+            Submit(session, MergeCommand.ClaimAssistBox(), "领首盒");
+            Submit(session, MergeCommand.GmAddAssistStars(1), "加一颗星");
+        }
+
+        // 第 4 天领掉首盒，到第 6 天又攒满；第 6 天只剩一单、它要的棋子已经摆好。
+        static void SetTheOrders(IMergeBoardSession session)
+        {
+            FastForwardTo(session, 4);
+            Submit(session, MergeCommand.ClaimAssistBox(), "领首盒");
+            FastForwardTo(session, 6, ForwardStop.LastOrder);
+            Assert.That(session.State.AssistStars, Is.EqualTo(session.Rules.Assist.LaterTarget), "满星");
         }
 
         static IEnumerator HeldSteps(IMergeBoardSession session, RenderTexture target, string state)
         {
-            var rules = session.Rules;
-            // 前几天已经攒满首盒；第 5 天领掉就到了当日上限，第 6 天把在场订单全部备齐。
-            Submit(session, MergeCommand.ClaimAssistBox(), "领首盒");
-            if (state == "limited")
-                Submit(session, MergeCommand.GmAddAssistStars(1), "加一颗星");
-            else
-            {
-                Submit(session, MergeCommand.GmAddAssistStars(rules.Assist.LaterTarget), "加到满星");
-                for (int i = 0; i < 100 && MergeOrders.Reserve(rules, session.Project()).Missing.Count > 0; i++)
-                    Submit(session, MergeCommand.GmStoreReward(MergeOrders.Reserve(rules, session.Project()).Missing[0].PieceId), "补一件缺件");
-            }
-            yield return WaitForIdle();
             yield return ClickPointer("m_btnAssistIdle");
             Assert.That(Find("m_textAssistIntro").GetComponent<Text>().text,
                 Is.EqualTo(G.R(state == "limited" ? MergeAssistPopupView.TEXT_CLAIMED_TODAY : MergeAssistPopupView.TEXT_ORDERS_SET)));
@@ -305,6 +313,19 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
+    /// <summary>弹窗的三个按钮整个在画面里，中心最上层就是它自己。</summary>
+    private static void AssertAssistPopup(string screen)
+    {
+        foreach (string button in new[] { "m_btnCloseAssist", "m_btnAssistMain", "m_btnAssistRewards" })
+        {
+            var node = Find(button);
+            var camera = node.GetComponentInParent<GraphicRaycaster>().eventCamera;
+            var rect = ScreenRect(node, camera);
+            Assert.That(Contains(new Rect(0, 0, camera.pixelWidth, camera.pixelHeight), rect), Is.True, $"{screen}：{button} {rect} 在画面内");
+            Assert.That(RaycastTop(rect.center).transform.IsChildOf(node.transform), Is.True, $"{screen}：{button} 可命中");
+        }
+    }
+
     /// <summary>奖励预览的图标和文字都在气泡里，左右两组不重叠。</summary>
     private static void AssertAssistPreview(string screen)
     {
@@ -324,6 +345,12 @@ public sealed partial class OfflineMergeBoardTests
                 // 文字框比文字宽，按实际宽度算。
                 float width = rect.width * Mathf.Min(1f, label.preferredWidth / label.rectTransform.rect.width);
                 rect = new Rect(label.alignment == TextAnchor.MiddleLeft ? rect.xMin : rect.center.x - width / 2, rect.yMin, width, rect.height);
+            }
+            else
+            {
+                // 棋子图四周留有至少 7% 的透明边。
+                rect.xMin += rect.width * 0.07f;
+                rect.xMax -= rect.width * 0.07f;
             }
             Assert.That(rect.xMin >= area.xMin && rect.xMax <= area.xMax, Is.True, $"{screen}：{graphic.name} {rect} 在气泡 {area} 里");
             ref var group = ref tool ? ref left : ref right;
