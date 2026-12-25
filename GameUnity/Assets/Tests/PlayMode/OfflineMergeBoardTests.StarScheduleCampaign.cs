@@ -153,15 +153,24 @@ public sealed partial class OfflineMergeBoardTests
         if (full && !Shooting)
             yield return HalfShown(() => 1 - ActionAlpha(), start, .14f, "喷洒后按钮淡出");
         yield return film.Shoot("mist", start, .2f, .3f, .5f);
+        int most = 0;
+        void CountMist()
+        {
+            if (Exists("m_rimgMist"))
+                most = Mathf.Max(most, Find("m_rimgMist").GetComponent<CanvasRenderer>().GetMesh().vertexCount);
+        }
         if (full)
         {
-            yield return WaitFor(() => Time.unscaledTime - start >= .7f, "星光散开");
+            yield return EachFrame(WaitFor(() => Time.unscaledTime - start >= .7f, "星光散开"), CountMist);
             Assert.That(Exists("m_btnStarAction"), Is.False, "按钮已经收掉");
-            Assert.That(SparkCount("m_goAudience", 0xfffae0), Is.GreaterThan(12), "星光从喷口散开");
+            // 每颗星光的光晕四个顶点。
+            Assert.That(SparkCount("m_rimgMist", 0xfffae0), Is.GreaterThan(4 * 12), "星光从喷口散开");
         }
         yield return film.Shoot("mist", start, .8f, 1.1f, 1.4f);
 
-        yield return WaitFor(() => Exists("m_btnShutter"), "取景");
+        yield return EachFrame(WaitFor(() => Exists("m_btnShutter"), "取景"), CountMist);
+        if (full)
+            Assert.That(most, Is.InRange(1000, 2500), "喷雾任一帧的顶点数");
         start = Time.unscaledTime;
         yield return film.Shoot("cam", start, .1f, .2f, .35f, .5f, .8f);
         if (full)
@@ -242,7 +251,7 @@ public sealed partial class OfflineMergeBoardTests
             for (float until = Time.unscaledTime + .8f; Time.unscaledTime < until;)
             {
                 yield return new WaitForEndOfFrame();
-                float edge = Exists("m_rimgLip") ? ((RectTransform)Find("m_rimgLip").transform).anchorMax.x * 887 : 425;
+                float edge = Exists("m_rimgLip") ? LipEdge() : 425;
                 if (frames.Count > 0 && Mathf.Approximately(frames[^1].Edge, edge) && Time.unscaledTime < until - .1f)
                     continue;
                 var copy = RenderTexture.GetTemporary(target.width, target.height, 0);
@@ -260,14 +269,22 @@ public sealed partial class OfflineMergeBoardTests
         }
 
         static int Apart(Color32 a, Color32 b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);
+        static bool Partly((float Edge, Color32 Left, Color32 Right) frame) => frame.Edge is > 425 and < 555;
+        static bool Halfway((float Edge, Color32 Left, Color32 Right) frame) => frame.Edge is > 490 and < 555;
         List<(float Edge, Color32 Left, Color32 Right)> berry = new(), rose = new();
-        yield return Wipe(1, berry);
-        yield return Wipe(2, rose);
+        // 抹到一半只有几帧，机器一卡就会跳过去：没采到就换回上一种颜色再点一次，最多五次。
+        for (int i = 0; i < 5 && (!berry.Any(Partly) || !rose.Any(Halfway)); i++)
+        {
+            berry.Clear();
+            rose.Clear();
+            yield return Wipe(1, berry);
+            yield return Wipe(2, rose);
+        }
         Assert.That(berry[^1].Edge, Is.EqualTo(590).Within(.5f), "抹到最右边");
         Assert.That(Apart(berry[^1].Left, rose[^1].Left), Is.GreaterThan(30), "两种颜色看得出不同");
         // 闪星跟着抹到的位置走，会盖住左边那一点，左边只看颜色已经变了。
-        var half = rose.First(frame => frame.Edge is > 490 and < 555);
-        var bare = berry.First(frame => frame.Edge is > 425 and < 555);
+        var half = rose.First(Halfway);
+        var bare = berry.First(Partly);
         Assert.That(Apart(half.Left, berry[^1].Left), Is.GreaterThan(30), "抹到一半，左边已经是新颜色");
         Assert.That(Apart(half.Right, bare.Right), Is.LessThan(12), "抹到一半，右边是没涂的原唇，不留上一种颜色");
         Assert.That(Apart(half.Right, berry[^1].Right), Is.GreaterThan(30), "上一种颜色已经收掉");

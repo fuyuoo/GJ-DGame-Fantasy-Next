@@ -103,6 +103,7 @@ namespace GameLogic
             m_rig = m_goLightRig.AddComponent<StarLights>();
             m_audience = m_goAudience.AddComponent<StarLights>();
             m_rig.raycastTarget = m_audience.raycastTarget = false;
+            m_mist = m_rimgMist.gameObject.AddComponent<StarMist>();
             var plate = m_rectSkipPlate.gameObject.AddComponent<StarLights>();
             plate.raycastTarget = false;
             plate.Skip();
@@ -159,7 +160,7 @@ namespace GameLogic
             // 碰杯时垫的是虚化背景，按原比例盖满，不拉伸。
             m_imgStarCover.rectTransform.sizeDelta = new Vector2(1080, 2400) * Mathf.Max(m_windowSize.x / 1080f, m_windowSize.y / 2400f);
             m_imgStarFlash.rectTransform.sizeDelta = m_viewSize;
-            m_rig.rectTransform.sizeDelta = m_audience.rectTransform.sizeDelta = m_viewSize;
+            m_rig.rectTransform.sizeDelta = m_audience.rectTransform.sizeDelta = m_rimgMist.rectTransform.sizeDelta = m_viewSize;
             m_album?.Fit(m_viewSize, scale);
         }
 
@@ -387,6 +388,7 @@ namespace GameLogic
             m_rectSigning.gameObject.SetActive(stage is Stage.Sign or Stage.Flower);
             m_rimgSelfie.gameObject.SetActive(stage is Stage.Selfie or Stage.Campaign);
             m_btnPump.gameObject.SetActive(stage == Stage.Bottle);
+            m_rimgMist.gameObject.SetActive(stage == Stage.Mist);
             m_rimgMirror.gameObject.SetActive(stage == Stage.Fitting);
             if (IsConcert) PrepareConcert();
             if (IsCampaign) PrepareCampaign();

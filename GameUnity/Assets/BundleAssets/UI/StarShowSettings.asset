@@ -1288,6 +1288,8 @@ MonoBehaviour:
     Stars:
       From: 0.2
       To: 1.52
+    PuffCount: 94
+    DropCount: 475
     StarCount: 22
     Settle:
       From: 0

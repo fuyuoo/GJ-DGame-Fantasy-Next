@@ -20,6 +20,7 @@ namespace GameLogic
         int m_lipShade;
         Color[] m_shadeTops, m_shadeMiddles, m_shadeBottoms;
         float m_colorTime = -1;
+        StarMist m_mist;
 
         private partial void OnClickPumpBtn() => Spray();
 
@@ -170,6 +171,7 @@ namespace GameLogic
                     if (frame.Panel <= 0) m_btnStarAction.gameObject.SetActive(false);
                     float pressed = style.Press.Smooth(t) * (1 - style.Release.Smooth(t));
                     m_imgScene.rectTransform.anchoredPosition = m_sceneOrigin + Vector2.down * (style.PressDepth * pressed);
+                    m_mist.Show(style, t, m_clock);
                     Cue(MIST_AT, SOUND_MIST);
                     break;
                 case Stage.Campaign:

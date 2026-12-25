@@ -31,8 +31,8 @@ namespace GameLogic
         }
 
         internal const float SHADE_GAP = 288, SHADE_Y = 1742, SHUTTER_Y = 1761, PHOTO_Y = 1010;
-        // 喷口和喷头光圈的中心。
-        static readonly Vector2 s_nozzle = new(443, 993), s_pump = new(498, 987);
+        // 喷头光圈的中心。
+        static readonly Vector2 s_pump = new(498, 987);
 
         CampaignFrame m_campaign;
 
@@ -120,7 +120,6 @@ namespace GameLogic
             Floating(v);
             if (m_campaign.Panel > 0) PumpHalo(v);
             Spark(v, 712, 1281, .95f, .57f + .39f * Mathf.Cos(4 * m_time), m_time, WIDE_WAIST);
-            if (m_campaign.Stage == Stage.Mist) Spray(v, m_campaign.Age);
         }
 
         // 喷头两圈往外散的光。
@@ -136,51 +135,7 @@ namespace GameLogic
             }
         }
 
-        // 香雾从喷口往左上散开，最后铺满全屏。位置和大小由序号定，每次喷都一样。策划版是滤色叠加，这里颜色都调浅一些，叠在青绿的墙上才一样白。
-        void Spray(VertexHelper v, float t)
-        {
-            Color cool = Rgb(0xdcfcff), warm = Rgb(0xffebe2);
-            float flash = .85f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / .43f));
-            if (flash > 0) Aura(v, s_nozzle.x, s_nozzle.y, 190, Rgb(0xe6fffd, flash), 32);
-            for (int i = 0; i < 94; i++)
-            {
-                float u = Mathf.Clamp01((t - .4f * Strew(i + 3)) / 1.42f);
-                if (u <= 0) continue;
-                float z = 1 - (1 - u) * (1 - u), slant = -.99f + (Strew(i + 62) - .5f) * 1.64f;
-                float x = s_nozzle.x + z * (790 * slant + (Strew(i + 811) - .5f) * 1680 * u + 920 * u * u);
-                float y = s_nozzle.y - 640 * z + u * u * 1850 * (Strew(i + 101) - .36f);
-                Aura(v, x, y, 58 + 558 * u, Alpha(i % 4 == 0 ? warm : cool, Mathf.Min(.22f, .7f * u) * (.68f + .32f * Strew(i))), 24);
-            }
-            for (int i = 0; i < 475; i++)
-            {
-                float u = (t - .41f * Strew(i + 105)) / 1.25f;
-                if (u is < 0 or > 1) continue;
-                float z = 1 - Mathf.Pow(1 - u, 3), angle = 1.05f * Strew(i + 80) - .08f, reach = 140 + 1020 * Strew(i + 200);
-                float x = s_nozzle.x - z * Mathf.Cos(angle) * reach + u * u * 820 * (.52f + Strew(i + 441));
-                float y = s_nozzle.y - z * Mathf.Sin(angle) * reach + u * u * (Strew(i + 330) - .48f) * 730;
-                Aura(v, x, y, 2.3f * (5 * Strew(i + 140) + 1.6f), Rgb(i % 3 == 0 ? 0xfff1db : 0xe4ffff, .96f * Mathf.Min(1, 2 - 2 * u)), 6);
-            }
-            var style = m_campaign.Style;
-            for (int i = 1; i <= style.StarCount; i++)
-            {
-                float z = style.Stars.Linear(t + .19f * Strew(i));
-                if (z is <= 0 or >= 1) continue;
-                WhiteSpark(v, Mathf.Lerp(s_nozzle.x, 1080 * Strew(i + 37), z), Mathf.Lerp(s_nozzle.y, 2060 * Strew(i + 110), z),
-                    .58f + .92f * Strew(i), Mathf.Sin(Mathf.PI * z), m_time + i);
-            }
-            // 最后盖上的奶白是镜头的淡出，在 StarShowSettings。
-            var fog = Rgb(0xedffff, .72f * style.Fog.Smooth(t));
-            Shade(v, 0, 2400, fog, fog);
-        }
-
-        // 与 Scatter 同一条式子，用双精度算才和策划版落在同样的位置：序号大时单精度的正弦差得很远。
-        static float Strew(int i)
-        {
-            double wave = System.Math.Sin(i * 345.618 + 15) * 4528.14;
-            return (float)(wave - System.Math.Floor(wave));
-        }
-
-        // 香雾里的星光和抹唇色的闪星比别处的白，角短一些。
+        // 抹唇色的闪星比别处的白，角短一些；香雾里的星光同样，见 StarMist。
         static void WhiteSpark(VertexHelper v, float x, float y, float size, float alpha, float angle)
         {
             Aura(v, x, y, 28 * size, Rgb(0xfffae0, .6f * alpha), 16);
