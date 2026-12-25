@@ -4,7 +4,7 @@ using static ControlledRules;
 
 /// <summary>
 /// 合成吸引选哪一对（spec #495、票 #497）：累计满一个检查间隔检查一次，两个方向都问界面逻辑已有的“会合成”判定，
-/// 无向去重，显示订单底板和被表现队列锁住的格子不参与，优先组合独占，按（小格下标，大格下标）升序用游标轮播。
+/// 无向去重，有订单标记和被表现队列锁住的格子不参与，优先组合独占，按（小格下标，大格下标）升序用游标轮播。
 /// 用例只经界面逻辑和假界面断言“被要求播哪一对”；检查间隔是受控值，棋盘里没有自动发射器、货架没有解锁。
 /// 棋子：1→2→3（合成出 2 掉一个带气泡的资源 11）、5→6、7→8；64→65 是阶段发射器；2 与 5、7 各自一条链。
 /// </summary>
@@ -78,7 +78,7 @@ internal static class BoardAttractCases
         Check.Sequence([(0, 1)], frames.View.Attracts, $"累计满 {Interval} 秒播放");
     }
 
-    /// <summary>气泡、三种遮罩、显示订单底板的格（需要与可交付各一例）、被表现队列锁住的格都不成对；表现播完解锁后重新参与。</summary>
+    /// <summary>气泡、三种遮罩、留给订单的格（没凑齐与可交付各一例）、被表现队列锁住的格都不成对；表现播完解锁后重新参与。</summary>
     private static void BoardAttractSkipsBubblesMasksOrderNeededAndLockedCells()
     {
         // 每种情形旁边放一对能播的 7 7，只有它被要求播放。

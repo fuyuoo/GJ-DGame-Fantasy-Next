@@ -75,7 +75,7 @@ namespace GameLogic
         public int ProgressTotal;
         /// <summary>进度弹窗的显示参数（弹窗开着时随每次整体重算刷新）。</summary>
         public MergeProgressPopupViewData ProgressPopup { get; } = new();
-        /// <summary>每格的订单底板；订单栏变化时单独比较。</summary>
+        /// <summary>每格的订单标记（底板或绿勾）；订单栏变化时单独比较。</summary>
         public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
 
         /// <summary>这一格现在画出来的订单标记：拿起中的原格（<paramref name="lifted"/>，没有时为 -1）底和勾都不画，其余照数据。</summary>
