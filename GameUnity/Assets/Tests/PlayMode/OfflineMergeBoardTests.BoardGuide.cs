@@ -57,9 +57,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return CheckGuide(target, "order", GuideLine("order", 51000511, 51000512, orderTarget).WithHand(orderTarget), 1, card);
         var depotTarget = new MergeGuideTarget(MergeGuideTargetKind.Depot);
         yield return CheckGuide(target, "depot", GuideLine("depot", 51000506, 51000505, depotTarget).WithHand(depotTarget), 1, Find("m_btnDepot"));
+        // 四角用句子自带的手指，比等久了才出现的大。
         foreach (int corner in new[] { 0, 6, session.State.Cells.Count - 7, session.State.Cells.Count - 1 })
-            yield return CheckGuide(target, null, GuideLine($"corner{corner}", 51000520, 51000521, GuideCell(corner)).WithHand(GuideCell(corner)),
-                1, CellAt(corner));
+        {
+            var line = GuideLine($"corner{corner}", 51000520, 51000521, GuideCell(corner));
+            line.Hand = GuideCell(corner);
+            yield return CheckGuide(target, null, line, 1, CellAt(corner));
+        }
         IntroBoard().ShowGuide(null);
         yield return null;
         Assert.That(Exists("m_canvasGroupGuide") || Exists("m_imgGuideHand"), Is.False, "没有引导时画面收起");

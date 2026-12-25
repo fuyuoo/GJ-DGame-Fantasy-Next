@@ -191,12 +191,14 @@ namespace GameLogic
         /// </summary>
         /// <param name="box">手指目标的高亮框。</param>
         /// <param name="alone">没有对话，只有手指提示。</param>
+        /// <param name="hints">等久了才出现的手指提示（<see cref="MergeGuideLine.HandHints"/>）。</param>
         /// <param name="bottom">画面下沿。</param>
-        public static MergeGuideHandPose Hand(MergeGuideTargetKind kind, MergeGuideBox box, bool alone, float bottom)
+        public static MergeGuideHandPose Hand(MergeGuideTargetKind kind, MergeGuideBox box, bool alone, bool hints, float bottom)
         {
             var (dx, dy, width) = kind switch
             {
-                MergeGuideTargetKind.Cell => (14f, 12f, 96f),
+                // 策划版只有发射器提示用小手指（emitterHint），其余是默认大小。
+                MergeGuideTargetKind.Cell => (14f, 12f, hints ? 96f : 129.6f),
                 MergeGuideTargetKind.Order => (27f, 132f, 129.6f),
                 MergeGuideTargetKind.AssistEntry => (16f, 58f, 96f),
                 MergeGuideTargetKind.Depot when alone => (12f, 16f, 112f),

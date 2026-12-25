@@ -199,7 +199,7 @@ namespace GameLogic
             if (box == null)
                 return;
 
-            var pose = MergeBoardGuideLayout.Hand(m_line.Hand.Value.Kind, box.Value, m_spokenKey == null, m_design.rect.height);
+            var pose = MergeBoardGuideLayout.Hand(m_line.Hand.Value.Kind, box.Value, m_spokenKey == null, m_line.HandHints, m_design.rect.height);
             float up = 1f - m_settings.Tap(m_handAge);
             m_handAge += deltaSeconds;
             var hand = m_imgGuideHand.rectTransform;

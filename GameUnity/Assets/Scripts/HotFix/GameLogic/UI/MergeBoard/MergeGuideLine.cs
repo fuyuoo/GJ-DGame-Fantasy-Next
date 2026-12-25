@@ -88,12 +88,15 @@ namespace GameLogic
         public bool DialogueLeft;
         /// <summary>气泡里带“▼”，提示点任意处继续。</summary>
         public bool NextMark;
+        /// <summary>手指是等久了才出现的提示，指着棋子时比句子自带的小。</summary>
+        public bool HandHints;
 
-        /// <summary>同一句，加上手指；身份不变。</summary>
+        /// <summary>同一句，加上等久了才出现的手指；身份不变。</summary>
         public MergeGuideLine WithHand(MergeGuideTarget hand)
         {
             var line = (MergeGuideLine)MemberwiseClone();
             line.Hand = hand;
+            line.HandHints = true;
             return line;
         }
     }
