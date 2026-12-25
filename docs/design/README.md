@@ -64,5 +64,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 策划先行版 S5 · 粉丝应援礼盒 | [粉丝应援](系统/粉丝应援/设计.md) | [#588](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/588) | 已验收 |
 | 策划先行版 S6 · 升级派对 | [棋盘与生产](系统/棋盘与生产/设计.md#升级派对) | [#595](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/595) | 已验收 |
 | 策划先行版 S7 · 蝴蝶发夹 | [道具棋子](系统/道具棋子/设计.md#规划607) | [#607](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/607) | 规划 |
-| 策划先行版 S8 · 应援教学、道具教学与常驻提示 | [新手引导](系统/新手引导/设计.md#规划615) | [#615](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/615) | 规划 |
+| 策划先行版 S8 · 应援教学、道具教学与常驻提示 | [新手引导](系统/新手引导/设计.md) | [#615](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/615) | 规划（实现完成，画面与整局验收 [#623](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/623) 未完成） |
 | 策划先行版 · 第 1～4 天演出、结算与相册对齐 | [明星日程](系统/明星日程/设计.md#规划625) | [#625](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/625) | 规划 |
