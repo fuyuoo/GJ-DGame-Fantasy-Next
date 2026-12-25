@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.UI;
-using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
@@ -14,15 +13,11 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Sweep, Comets, Flare, Picnic, Signing, ButtonSparks }
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp, Sweep, Comets, Flare, Picnic, Signing, Campaign, ButtonSparks }
 
         private Look m_look;
-        private Color[] m_palette;
         private bool m_front;
-        // 相册网格与相册照片也按结算镜头绘制。
-        private Stage m_stage;
         private float m_time;
-        private int m_index;
 
         /// <summary>次按钮的圆角底框，中心在画面中线。</summary>
         internal struct Pill
@@ -34,7 +29,6 @@ namespace GameLogic
         /// <summary>前四天次按钮的底框，没有为空。随当前画法一起重画。</summary>
         internal Pill? Alt;
 
-        static float Seed(int i) => Mathf.Repeat(Mathf.Sin(i * 17.31f) * 9297, 1);
         static Color Alpha(Color c, float a) { c.a = Mathf.Clamp01(a); return c; }
 
         static void Vertex(VertexHelper v, float x, float y, Color c) =>
@@ -75,65 +69,21 @@ namespace GameLogic
 
         float m_progress;
 
-        float m_first;
-        public void Sunlight(Stage stage, float clock, float first)
+        /// <summary>第 2～4 天的结算和相册页面。演出镜头各有自己的画法。</summary>
+        public void Sunlight(float clock)
         {
-            m_first = first;
             m_look = Look.Daylight;
-            m_stage = stage;
             m_time = clock;
             SetVerticesDirty();
         }
-
-        /// <summary>快闪店镜头里从片名换成对白的时刻。</summary>
-        internal const float REVEAL_TALK = 1.26f;
 
         void Cafe(VertexHelper v)
         {
             var sun = new Color(1, .82f, .53f, .4f);
             var shade = new Color(.17f, .09f, .11f, .76f);
             Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
-            if (m_stage is Stage.Campaign or Stage.Fitting or Stage.Bottle or Stage.Shop)
-                Shade(v, 0, 880, shade, Alpha(shade, 0));
-            if (m_stage is Stage.Result or Stage.Campaign or Stage.Fitting or Stage.Bottle)
-                Shade(v, 1350, 2400, Alpha(shade, 0), shade);
+            Shade(v, 1350, 2400, Alpha(shade, 0), shade);
             Floating(v);
-            if (m_stage == Stage.Reveal)
-            {
-                void Bubble(float x, float y, float half, int side, float opacity)
-                {
-                    var cream = new Color(1, .98f, .91f, opacity);
-                    Band(v, x, y - 60, x, y + 60, half, half, cream, cream);
-                    Glow(v, x - half, y, 60, cream, true, 32);
-                    Glow(v, x + half, y, 60, cream, true, 32);
-                    Band(v, x + side * 196, y + 59, x + side * 196, y + 88, 22, 0, cream, cream);
-                }
-                if (m_elapsed >= REVEAL_TALK)
-                {
-                    Bubble(430, 218, 290, -1, 1);
-                    if (m_elapsed >= 2.3f) Bubble(655, 415, 295, 1, 1);
-                }
-                else Bubble(540, 395, 154, 1, m_first);
-            }
-            if (m_stage == Stage.Campaign)
-            {
-                Glow(v, 540, 1791, 72, Color.white, true, 48);
-                Glow(v, 540, 1791, 66, shade, true, 48);
-                Glow(v, 540, 1791, 55, Color.white, true, 48);
-                for (int dir = -1; dir <= 1; dir += 2)
-                {
-                    float y = 1011 + 473 * dir;
-                    for (int side = -1; side <= 1; side += 2)
-                    {
-                        float x = 540 + side * 469;
-                        Band(v, x - side * 38, y, x - side * 38, y - 8 * dir, 42, 42, Color.white, Color.white);
-                        Band(v, x, y, x, y - 83 * dir, 4, 4, Color.white, Color.white);
-                    }
-                }
-            }
-            if (m_stage == Stage.Fitting) ShadeSwatches(v);
-            if (m_stage == Stage.Bottle) PumpHalo(v);
-            if (m_stage == Stage.Mist) Perfume(v);
         }
 
         protected override void OnPopulateMesh(VertexHelper v)
@@ -157,6 +107,7 @@ namespace GameLogic
                 case Look.Stamp: StampPlate(v); break;
                 case Look.Picnic: Picnic(v); break;
                 case Look.Signing: Signing(v); break;
+                case Look.Campaign: Campaign(v); break;
                 case Look.ButtonSparks: ButtonSparks(v); break;
                 case Look.Sweep: Shine(v); break;
                 case Look.Comets: CometTrail(v); break;

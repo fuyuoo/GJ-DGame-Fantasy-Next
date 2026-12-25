@@ -5305,8 +5305,8 @@
     "ID": 51000705,
     "ArgNum": 1,
     "Content": [
-      "香氛系列   /   {0}",
-      "Fragrance line   /   {0}"
+      "香氛系列    /    {0}",
+      "Fragrance line    /    {0}"
     ]
   },
   {

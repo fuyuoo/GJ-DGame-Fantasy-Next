@@ -11,7 +11,7 @@ namespace GameLogic
     {
         private const int TITLE_SIZE = 79, CAPTION_SIZE = 46;
 
-        // 第二行只有碰杯时的“干杯！”和第 3 天合影的台词照标题描边。
+        // 第二行只有碰杯时的“干杯！”、第 3 天合影的台词和第 4 天试香的说明照标题描边。
         StarTitle m_title, m_toast;
 
         void InitializeTitles()
@@ -37,7 +37,7 @@ namespace GameLogic
             (MergeScheduleTemplate.Signing, Stage.Result) => (236, 88),
             (MergeScheduleTemplate.Campaign, Stage.Reveal) => (232, 117),
             (MergeScheduleTemplate.Campaign, Stage.Fitting) => (166, 67),
-            (MergeScheduleTemplate.Campaign, Stage.Bottle) => (337, 108),
+            (MergeScheduleTemplate.Campaign, Stage.Bottle or Stage.Mist) => (337, 108),
             (MergeScheduleTemplate.Campaign, Stage.Campaign) => (217, 97),
             (MergeScheduleTemplate.Campaign, Stage.Result) => (238, 84),
             _ => (275, TITLE_SIZE)
@@ -54,13 +54,12 @@ namespace GameLogic
         // 框里的文字没有描边；相册页面用窗口原来的描边。
         void StyleTitles()
         {
-            bool bubble = m_stage == Stage.Reveal;
             bool toast = m_stage is Stage.Toast or Stage.Clink or Stage.Cheers, selfie = IsSigning && m_stage == Stage.Selfie;
-            // 快闪店先出片名，再开始对白。
-            bool line = bubble && m_seconds >= StarLights.REVEAL_TALK || m_seated.Contains(m_textSceneTitle);
+            bool perfume = m_stage is Stage.Bottle or Stage.Mist;
+            bool line = m_seated.Contains(m_textSceneTitle);
             Apply(m_title, m_view == StarView.Show && !line, line, TitleStyle());
-            Apply(m_toast, toast || selfie, bubble || m_seated.Contains(m_textSceneCaption),
-                selfie ? new Style(0xfff8e6, 0x532740, 6 / 52f) : new Style(0xfff5cc, 0x744129, 12 / 112f));
+            Apply(m_toast, toast || selfie || perfume, m_seated.Contains(m_textSceneCaption),
+                selfie ? new Style(0xfff8e6, 0x532740, 6 / 52f) : perfume ? new Style(0xffffff, 0x174c53, 6 / 48f) : new Style(0xfff5cc, 0x744129, 12 / 112f));
 
             static void Apply(StarTitle title, bool styled, bool bubble, in Style style)
             {
