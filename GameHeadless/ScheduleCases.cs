@@ -238,7 +238,7 @@ internal static class ScheduleCases
             [
                 "round trip", "immutable", "version format length", "bounds and empty strokes", "non photo", "one ink per batch",
                 "RecordSchedulePhoto has invalid schedule ink.", "ClaimDayReward has invalid schedule ink.",
-                "hand and flower differ", "versions r15 p13"
+                "hand and flower differ", "versions r16 p14"
             ],
             observed.ToArray());
     }

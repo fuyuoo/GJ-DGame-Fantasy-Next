@@ -5,8 +5,9 @@ using DGame.SharedGameplay;
 /// 策划版规则对照：读 <c>export.mjs</c> 导出的数据，用数据里的配置和局面摆出同一局，执行同一条操作，逐项比对。
 /// 用法与数据格式见 README「策划版规则对照」。
 /// </summary>
+/// <param name="Assist">应援参数；导出应援之前的数据没有，这时应援不解锁、不比对。</param>
 internal sealed record PlannerParity(int Width, PlannerSettings Settings, PlannerInitial[] Initial, PlannerPiece[] Pieces,
-    PlannerDay[] Days, PlannerRandom[] Random, PlannerScene[] Scenes)
+    PlannerDay[] Days, PlannerRandom[] Random, PlannerScene[] Scenes, PlannerAssist? Assist = null)
 {
     /// <summary>随用例提交的数据，直接读源码目录里的文件：改数据不用重新编译。</summary>
     public static PlannerParity Load(string file)
@@ -37,8 +38,9 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
     /// <summary>一个局面里与策划版不同的全部项，格子写成 (列,行)，从 0 起；空为一致。</summary>
     /// <param name="command">把操作换成指令。</param>
     /// <param name="compareEvents">比对这种操作的事件，不同时调用第三个参数；为 null 时不比事件。</param>
+    /// <param name="rejection">把策划版的拒绝提示换成拒绝原因；为 null 时只比是否拒绝。</param>
     public IReadOnlyList<string> Differences(PlannerScene scene, Func<JsonElement, MergeCommand> command,
-        Action<JsonElement[], MergeEvent[], Action<string>>? compareEvents = null)
+        Action<JsonElement[], MergeEvent[], Action<string>>? compareEvents = null, Func<string, MergeRejection>? rejection = null)
     {
         var differences = new List<string>();
         MergeGame game;
@@ -55,6 +57,8 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         var outcome = game.Submit(command(scene.Operation), scene.Sequence, scene.Time);
         if (outcome.Accepted != scene.Accepted)
             differences.Add($"结果 策划版 {(scene.Accepted ? "通过" : "拒绝")} 工程 {outcome.Rejection}");
+        else if (rejection != null && scene.Reason != null && outcome.Rejection != rejection(scene.Reason))
+            differences.Add($"拒绝原因 策划版 {scene.Reason} 工程 {outcome.Rejection}");
         else
             compareEvents?.Invoke(scene.Events, outcome.Events, differences.Add);
         Compare("操作后", scene.After, game, differences);
@@ -100,10 +104,15 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         Check("保留的背包格", List(expected.Reserve.Bag), List(reserved.BackpackSlots));
         Check("缺件", List(expected.Reserve.Missing.Select(item => $"{item[0]}#{item[1]}")),
             List(reserved.Missing.Select(item => $"{item.PieceId}#{item.OrderId}")));
+        if (expected.Assist is { } assist)
+        {
+            Check("应援星数", $"{assist.Stars}/{assist.Target}", $"{state.AssistStars}/{MergeAssist.Target(rules, state)}");
+            Check("应援已领", $"{assist.Boxes} 盒，今天 {assist.Today}", $"{state.AssistBoxes} 盒，今天 {state.AssistBoxesToday}");
+        }
     }
 
     /// <summary>
-    /// 摆出操作前的局面：棋盘作为初始棋盘开局，背包和临时奖励仓用 GM 指令经一个普通格或空格放进去，经营日和订单改存档。
+    /// 摆出操作前的局面：棋盘作为初始棋盘开局，背包和临时奖励仓用 GM 指令经一个普通格或空格放进去，经营日、订单和应援进度改存档。
     /// </summary>
     private MergeGame Open(PlannerScene scene)
     {
@@ -135,7 +144,14 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         // 可变需求单定下的棋子就是数据里的第一项需求。
         var orders = before.Orders.Select(order =>
             (order.State == PlannerOrderState.done, rules.Orders[order.Id].FirstNeedChoices.Count == 0 ? 0 : order.Need[0][0])).ToArray();
-        return MergeGame.Restore(rules, CaseFixture.WithOrders(game.SaveState(), game.State, before.Day, orders));
+        var saved = game.SaveState();
+        if (before.Assist is { } assist)
+        {
+            foreach (var (field, value) in new[] { (SavedField.AssistStars, assist.Stars), (SavedField.AssistBoxes, assist.Boxes),
+                         (SavedField.AssistBoxesToday, assist.Today) })
+                saved = CaseFixture.Changed(saved, game.State, field, value);
+        }
+        return MergeGame.Restore(rules, CaseFixture.WithOrders(saved, game.State, before.Day, orders));
     }
 
     private MergeRules Rules(PlannerScene scene, MergeInitialCell[] initial)
@@ -165,7 +181,7 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
             Days = days.Select(day => new MergeDay(day.Day, Rewards(day.Rewards), day.Orders.Select(order => order.Id).ToArray())).ToArray(),
             Schedules = [],
             Shop = CaseFixture.Shop(),
-            Assist = CaseFixture.Assist()
+            Assist = (scene.Plan.Assist ?? Assist)?.Settings() ?? CaseFixture.Assist()
         });
     }
 
@@ -198,19 +214,33 @@ internal sealed record PlannerDay(int Day, PlannerReward[] Rewards, PlannerOrder
 /// <param name="After">追加单的前置订单，0 为没有。</param>
 internal sealed record PlannerOrder(int Id, int[][] Need, int After, int[] FirstNeedChoices, PlannerReward[] Rewards);
 
+/// <summary>应援参数。<paramref name="ToolWeights"/>、件数、等级是“数值、权重”，每日上限是“经营日、上限”。</summary>
+/// <param name="NeedMissingFromDay">从哪天起必须有缺件才能领。</param>
+internal sealed record PlannerAssist(int UnlockDay, int FirstTarget, int Target, int FirstCount, int[] FirstTools, int[][] ToolWeights,
+    int[][] Counts, int[][] Levels, int[][] DayLimits, int NeedMissingFromDay)
+{
+    public MergeAssistSettings Settings() => new(UnlockDay, FirstTarget, Target, FirstCount, FirstTools,
+        ToolWeights.Select(item => new WeightedPiece(item[0], item[1])).ToArray(),
+        Counts.Select(item => new WeightedValue(item[0], item[1])).ToArray(),
+        Levels.Select(item => new WeightedValue(item[0], item[1])).ToArray(),
+        DayLimits.Select(item => new DayLimit(item[0], item[1])).ToArray(), NeedMissingFromDay);
+}
+
 internal sealed record PlannerRandom(int Seed, long Sequence, int Bound, int[] Values);
 
 /// <param name="Days">这个局面自己的订单，null 为用数据开头的。</param>
 /// <param name="Operation">操作名 type 和它的参数，写法同策划版。</param>
 /// <param name="Events">策划版发出的事件，道具已换成工程编号。</param>
+/// <param name="Reason">策划版的拒绝提示，通过时没有。</param>
 internal sealed record PlannerScene(string Name, int Seed, long Sequence, long Time, PlannerPlan Plan, PlannerState Before,
-    JsonElement Operation, bool Accepted, JsonElement[] Events, PlannerState After, PlannerDay[]? Days = null);
+    JsonElement Operation, bool Accepted, JsonElement[] Events, PlannerState After, PlannerDay[]? Days = null, string? Reason = null);
 
-internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne);
+/// <param name="Assist">这个局面自己的应援参数，null 为用数据开头的。</param>
+internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerAssist? Assist = null);
 
 /// <param name="Board">每行一串格子，写法同固定用例：棋子 ID 加状态字母（<see cref="CaseFixture.StateLetters"/>）。</param>
 internal sealed record PlannerState(int Day, int Stamina, int Gold, int Diamond, string[] Board, int[] Bag, int[] Depot,
-    PlannerOrderView[] Orders, PlannerReserve Reserve)
+    PlannerOrderView[] Orders, PlannerReserve Reserve, PlannerAssistState? Assist = null)
 {
     /// <summary>按格子下标排列的格子。</summary>
     public string[] Tokens => string.Join(' ', Board).Split(' ');
@@ -222,3 +252,6 @@ internal sealed record PlannerOrderView(int Id, PlannerOrderState State, int[][]
 
 /// <param name="Missing">缺件：棋子、订单。</param>
 internal sealed record PlannerReserve(int[] Cells, int[] Bag, int[][] Missing);
+
+/// <summary>星数、当前目标、累计已领盒数、当天已领盒数。</summary>
+internal sealed record PlannerAssistState(int Stars, int Target, int Boxes, int Today);

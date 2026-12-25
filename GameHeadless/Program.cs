@@ -50,7 +50,7 @@ try
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
             .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
-            .. PlannerParityCases.Run()],
+            .. AssistCases.Run(), .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }

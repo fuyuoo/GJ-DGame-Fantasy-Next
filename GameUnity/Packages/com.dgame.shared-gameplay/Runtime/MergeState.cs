@@ -65,6 +65,9 @@ namespace DGame.SharedGameplay
         public int[] ShelfPieces { get; } = new int[MergeShopSettings.ShelfSlots];
         public int[] ShelfRemaining { get; } = new int[MergeShopSettings.ShelfSlots];
         public int[] ShelfFirstDiscounts { get; } = new int[MergeShopSettings.ShelfSlots];
+        public int AssistStars { get; set; }
+        public int AssistBoxes { get; set; }
+        public int AssistBoxesToday { get; set; }
 
         IReadOnlyList<int> IMergeQuery.ShelfPieces => ShelfPieces;
         IReadOnlyList<int> IMergeQuery.ShelfRemaining => ShelfRemaining;
@@ -149,7 +152,10 @@ namespace DGame.SharedGameplay
                 StaminaPriceDay = StaminaPriceDay,
                 ShelfRevision = ShelfRevision,
                 ShelfRefreshPoint = ShelfRefreshPoint,
-                ShelfPaidRefreshes = ShelfPaidRefreshes
+                ShelfPaidRefreshes = ShelfPaidRefreshes,
+                AssistStars = AssistStars,
+                AssistBoxes = AssistBoxes,
+                AssistBoxesToday = AssistBoxesToday
             };
             Array.Copy(ShelfPieces, copy.ShelfPieces, ShelfPieces.Length);
             Array.Copy(ShelfRemaining, copy.ShelfRemaining, ShelfRemaining.Length);
@@ -241,6 +247,9 @@ namespace DGame.SharedGameplay
                     writer.Write(ShelfRemaining[slot]);
                     writer.Write(ShelfFirstDiscounts[slot]);
                 }
+                writer.Write(AssistStars);
+                writer.Write(AssistBoxes);
+                writer.Write(AssistBoxesToday);
             }
 
             return buffer.ToArray();
@@ -336,6 +345,9 @@ namespace DGame.SharedGameplay
                 state.ShelfRemaining[slot] = reader.ReadInt32();
                 state.ShelfFirstDiscounts[slot] = reader.ReadInt32();
             }
+            state.AssistStars = reader.ReadInt32();
+            state.AssistBoxes = reader.ReadInt32();
+            state.AssistBoxesToday = reader.ReadInt32();
             if (Left() != 0)
                 throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
             return state;

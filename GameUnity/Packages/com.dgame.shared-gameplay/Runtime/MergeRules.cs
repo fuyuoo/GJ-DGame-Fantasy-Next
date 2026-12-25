@@ -1183,5 +1183,17 @@ namespace DGame.SharedGameplay
 
         /// <summary>低一级：合成结果是 <paramref name="pieceId"/> 的那颗棋子；没有（链底）为 0。</summary>
         public int LowerLevelOf(int pieceId) => _lowerLevels.TryGetValue(pieceId, out int lower) ? lower : 0;
+
+        /// <summary>链 <paramref name="chainId"/> 上第 <paramref name="level"/> 级的棋子，同级有几种时取 ID 最小的；没有为 0。</summary>
+        public int PieceAtLevel(int chainId, int level)
+        {
+            int found = 0;
+            foreach (var piece in Pieces.Values)
+            {
+                if (piece.ChainId == chainId && piece.Level == level && (found == 0 || piece.Id < found))
+                    found = piece.Id;
+            }
+            return found;
+        }
     }
 }

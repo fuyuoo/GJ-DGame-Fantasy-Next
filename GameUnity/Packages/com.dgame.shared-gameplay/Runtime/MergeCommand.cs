@@ -35,7 +35,7 @@ namespace DGame.SharedGameplay
         NotInDepot,
         /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
         GmNotAllowed,
-        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、是否气泡不是 0 或 1、道具棋子带气泡。</summary>
+        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、是否气泡不是 0 或 1、道具棋子带气泡、加星颗数小于 1 或星已满。</summary>
         GmInvalid,
         /// <summary>棋子的处置方式不是这条指令要的那一种（不可处置，或出售与删除用错）。</summary>
         CannotDispose,
@@ -76,7 +76,15 @@ namespace DGame.SharedGameplay
         ScheduleNotReady,
         InvalidPhotoChoice,
         /// <summary>这个订单还是候场订单（见 <see cref="MergeOrders.Active"/>），不能交付。</summary>
-        OrderNotActive
+        OrderNotActive,
+        /// <summary>粉丝应援未解锁，或已经全部完成（见 <see cref="MergeAssist.IsUnlocked"/>）。</summary>
+        AssistLocked,
+        /// <summary>今天领取的应援礼盒已到每日上限。</summary>
+        AssistDayLimitReached,
+        /// <summary>应援星没攒到目标。</summary>
+        NotEnoughStars,
+        /// <summary>礼盒没有可发的内容：首盒取不到一级材料，或后续礼盒没有缺件（也没有发射器）。</summary>
+        AssistNothingToGive
     }
 
     /// <summary>
@@ -107,7 +115,9 @@ namespace DGame.SharedGameplay
         SettleShop = 20,
         BuyShelfPiece = 21,
         RefreshShelf = 22,
-        RecordSchedulePhoto = 23
+        RecordSchedulePhoto = 23,
+        ClaimAssistBox = 26,
+        GmAddAssistStars = 28
     }
 
     /// <summary>
@@ -126,7 +136,8 @@ namespace DGame.SharedGameplay
         public int C { get; }
         public ScheduleInk Ink { get; }
         /// <summary>GM 指令用来直接生成验收所需的局面，宿主不允许时被拒绝。</summary>
-        public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward;
+        public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward ||
+            Kind == MergeCommandType.GmAddAssistStars;
 
         private MergeCommand(MergeCommandType kind, int a, int b, int c, ScheduleInk ink)
         {
@@ -147,6 +158,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.ClaimDayReward:
                 case MergeCommandType.AutoEmit:
                 case MergeCommandType.SettleShop:
+                case MergeCommandType.ClaimAssistBox:
                     return 0;
                 case MergeCommandType.TapEmitter:
                 case MergeCommandType.SkipCharge:
@@ -161,6 +173,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.DeliverOrder:
                 case MergeCommandType.BuyStamina:
                 case MergeCommandType.RefreshShelf:
+                case MergeCommandType.GmAddAssistStars:
                     return 1;
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
@@ -316,6 +329,15 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static MergeCommand RefreshShelf(int revision) => Create(MergeCommandType.RefreshShelf, revision);
 
+        /// <summary>
+        /// 领取应援礼盒：材料和一件道具依次放行优先第一个空格，放不下的进临时奖励仓；星数清零。
+        /// 能不能领、为什么不能见 <see cref="MergeAssist.CheckClaim"/>。
+        /// </summary>
+        public static MergeCommand ClaimAssistBox() => Create(MergeCommandType.ClaimAssistBox);
+
+        /// <summary>GM：加 <paramref name="count"/> 颗应援星，加满为止；应援未解锁或已满时拒绝。</summary>
+        public static MergeCommand GmAddAssistStars(int count) => Create(MergeCommandType.GmAddAssistStars, count);
+
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C && Equals(Ink, other.Ink);
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
         public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C ^ (Ink?.GetHashCode() ?? 0);
@@ -376,7 +398,13 @@ namespace DGame.SharedGameplay
         /// <summary>拍下第 Source 个经营日的日程照片，Value 是选项；日奖励可领取事件紧随其后。</summary>
         SchedulePhotoRecorded = 24,
         /// <summary>领取了最后一个配置日（第 Source 个经营日）的日奖励，全部完成，经营日仍为 Value；日奖励的事件紧随其后，不发换天事件。</summary>
-        AllDaysCompleted = 25
+        AllDaysCompleted = 25,
+        /// <summary>应援星增加：Piece 是当前星数，Value 是目标星数。交付订单时排在订单奖励之后。</summary>
+        AssistStarAdded = 50,
+        /// <summary>打开了累计第 Value 盒应援礼盒；每件内容的发放事件紧随其后。</summary>
+        AssistBoxOpened = 51,
+        /// <summary>应援礼盒的第 Value 件（从 0 起）棋子 Piece 放到 Target；Target 为 -1 表示进了临时奖励仓。</summary>
+        AssistGiftGiven = 52
     }
 
     /// <summary>
@@ -419,6 +447,14 @@ namespace DGame.SharedGameplay
         public int ShelfRevision => Value;
         /// <summary>货架刷新：付费刷新为 true，商城结算为 false。</summary>
         public bool PaidRefresh => Piece == 1;
+        /// <summary>应援加星：加完后的星数。</summary>
+        public int AssistStars => Piece;
+        /// <summary>应援加星：目标星数。</summary>
+        public int AssistTarget => Value;
+        /// <summary>打开礼盒：累计第几盒。</summary>
+        public int AssistBox => Value;
+        /// <summary>礼盒发放：第几件，从 0 起。</summary>
+        public int GiftIndex => Value;
 
         public MergeEvent(MergeEventKind kind, int source, int target, int piece, int value)
         {

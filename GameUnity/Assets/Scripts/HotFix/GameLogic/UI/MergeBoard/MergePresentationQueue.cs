@@ -603,7 +603,7 @@ namespace GameLogic
 
         /// <summary>
         /// 每种事件对表现意味着什么，新增事件类型改这里，再看它是否属于 <see cref="LandsOnStart"/>、<see cref="EndsOnLanding"/>；没有列出的类型直接报错。
-        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟，其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
+        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新、应援加星和打开礼盒不延迟，其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
         /// </summary>
         private static EventPresentation Classify(MergeEvent item) => item.Kind switch
         {
@@ -624,6 +624,11 @@ namespace GameLogic
                 : new EventPresentation(Array.Empty<int>(), immediate: false, gainType: item.ResourceType,
                     gain: item.Amount),
             MergeEventKind.RewardStored => new EventPresentation(Array.Empty<int>(), immediate: false, depot: item.Amount),
+            MergeEventKind.AssistStarAdded or MergeEventKind.AssistBoxOpened => Now(),
+            // 礼盒发到棋盘的一件改它的落点格，放不下的计入待入仓件数。
+            MergeEventKind.AssistGiftGiven => item.Target >= 0
+                ? Later(item.Target)
+                : new EventPresentation(Array.Empty<int>(), immediate: false, depot: 1),
             MergeEventKind.OrderDelivered =>
                 new EventPresentation(Array.Empty<int>(), immediate: false, orderIndex: item.OrderIndex),
             _ => throw new ArgumentOutOfRangeException(nameof(item), item.Kind, "事件类型没有表现分类")

@@ -147,9 +147,10 @@ public sealed partial class OnlineMergeBoardTests
         int batches = online.Batches.Count;
         var put = TbGmConfig.DataList.First(row => row.GmOrder == "merge_put" && row.Num == 0);
         var store = TbGmConfig.DataList.First(row => row.GmOrder == "merge_store");
+        var stars = TbGmConfig.DataList.First(row => row.GmOrder == "merge_assist");
 
         // F9 / F1 快捷键执行的就是打开 GM 面板。
-        foreach (var row in new[] { put, store })
+        foreach (var row in new[] { put, store, stars })
         {
             GameModule.UIModule.ShowWindowAsync<GMPanel>();
             yield return WaitFor(() => Exists(nameof(GMPanel)), "快捷键打开 GM 面板");
@@ -158,8 +159,9 @@ public sealed partial class OnlineMergeBoardTests
         }
         ClientGM.Instance.HandleClientGm($"merge_put {put.OrderID}");
         ClientGM.Instance.HandleClientGm($"merge_store {store.OrderID}");
+        ClientGM.Instance.HandleClientGm($"merge_assist {stars.OrderID}");
         foreach (var command in new[] { MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, put.OrderID, 0),
-                     MergeCommand.GmStoreReward(store.OrderID) })
+                     MergeCommand.GmStoreReward(store.OrderID), MergeCommand.GmAddAssistStars(stars.OrderID) })
         {
             Assert.That(session.TrySubmit(command, out var rejection), Is.True);
             Assert.That(rejection, Is.EqualTo(MergeRejection.GmNotAllowed), "预测前拒绝 GM 指令");
