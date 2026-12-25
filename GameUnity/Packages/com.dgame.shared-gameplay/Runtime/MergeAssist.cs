@@ -35,7 +35,8 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// 现在领取礼盒会不会被拒，顺序：未解锁或已全部完成 → 今日已达上限 → 星数不够 → 没有可发的内容。
-        /// 与领取指令同一套判定，不取随机数。
+        /// 与领取指令的判定相同，但不取随机数，所以有一种情况查不出来：后续礼盒抽中的链没有抽中的那一级时，领取仍会被拒
+        /// （见 <see cref="DrawLater"/>）。
         /// </summary>
         public static MergeRejection CheckClaim(MergeRules rules, IMergeQuery state)
         {
@@ -114,8 +115,8 @@ namespace DGame.SharedGameplay
             return MergeRejection.None;
         }
 
-        /// <summary>今天起，后续礼盒要有缺件才能领。</summary>
-        private static bool NeedsMissing(MergeRules rules, IMergeQuery state) => state.Day >= rules.Assist.NeedMissingFromDay;
+        /// <summary>已经到了“必须有缺件”那天：后续礼盒要有缺件才能领。</summary>
+        public static bool NeedsMissing(MergeRules rules, IMergeQuery state) => state.Day >= rules.Assist.NeedMissingFromDay;
 
         /// <summary>首盒材料：从 <see cref="FirstPieces"/> 里等概率取，可重复；没有可发的为 null。</summary>
         private static List<int> DrawFirst(MergeRules rules, IMergeQuery state, ref MergeRandom random)

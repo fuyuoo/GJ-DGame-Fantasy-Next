@@ -93,7 +93,7 @@ namespace GameLogic
                     Home = m_assist.Gift, Depot = m_orderBar.Depot, Cell = m_grid.Cell,
                     PieceIcon = piece => m_icons.Get(MergeIcons.Piece(piece)), OrderStar = m_orderBar.AssistStarAt,
                     Docked = () => m_assist.Cover(MergeAssistCover.Gift), Land = index => run.Land(index),
-                    Cheers = m_viewLogic.Session.State.Day >= rules.Assist.NeedMissingFromDay
+                    Cheers = MergeAssist.NeedsMissing(rules, m_viewLogic.Session.State)
                 };
                 stored = scene.Plan.Stored;
                 await m_giftShow.Play(scene, run.Token);

@@ -93,7 +93,7 @@ namespace GameLogic
             var now = commit.After;
             return commit.Command.Kind == MergeCommandType.DeliverOrder &&
                 Array.Exists(commit.Events, item => item.Kind == MergeEventKind.AssistStarAdded) && IsFull(rules, now) &&
-                (now.Day < rules.Assist.NeedMissingFromDay || MergeOrders.Active(rules, now).Count > 0);
+                (!MergeAssist.NeedsMissing(rules, now) ||MergeOrders.Active(rules, now).Count > 0);
         }
 
         /// <summary>星满、没到当日上限：轮到自动弹出时再核对一次。</summary>

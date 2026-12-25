@@ -66,6 +66,6 @@ namespace GameLogic
         };
 
         private static bool WaitsForMissing(MergeRules rules, IMergeQuery now) =>
-            now.AssistBoxes > 0 && now.Day >= rules.Assist.NeedMissingFromDay;
+            now.AssistBoxes > 0 && MergeAssist.NeedsMissing(rules, now);
     }
 }
