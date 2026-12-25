@@ -587,7 +587,8 @@ namespace GameLogic
             else if (m_stage is Stage.Cafe or Stage.Chat) Enter(Stage.Toast, forward: true);
             else if (m_stage == Stage.Training) Enter(Stage.SideStage);
             else if (m_stage is Stage.LightUp or Stage.Chorus) Enter(Stage.Selfie);
-            else if (m_stage == Stage.Backstage) Enter(Stage.Choose, forward: true);
+            // 台词演完才响 chime，跳过时不响。
+            else if (m_stage == Stage.Backstage) Enter(Stage.Choose, forward: true, sounded: true);
             else if (m_stage is Stage.Intro or Stage.Solo or Stage.Duet or Stage.Live)
             {
                 StopOverlays();

@@ -207,6 +207,20 @@ public sealed partial class OfflineMergeBoardTests
             2 => CafeSounds(session),
             _ => SigningSounds(session)
         });
+        if (day == 1)
+            yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), _ => SkippedBackstageIsQuiet());
+    }
+
+    // 跳过后台的对白，进选色不响 chime（#625 评审 R4）。
+    private static IEnumerator SkippedBackstageIsQuiet()
+    {
+        var log = new SoundLog(new[] { 1100221, SOUND_BACKBEAT });
+        yield return WaitForIdle();
+        yield return PressStar("m_btnStarEntry");
+        yield return log.Heard(PressStar("m_btnStarSkip"));
+        yield return log.Until(() => Exists("m_btnTone0"), "跳到选色");
+        yield return log.Heard(WaitRealtime(.6f));
+        Assert.That((log.Count(1100221), log.On(SOUND_BACKBEAT)), Is.EqualTo((0, true)), "跳过对白不响 chime，配乐照放");
     }
 
     /// <summary>逐帧记下 <paramref name="ids"/> 这些声音哪些在放、什么时候起播。</summary>
