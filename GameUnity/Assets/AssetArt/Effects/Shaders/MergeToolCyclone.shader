@@ -81,6 +81,7 @@ Shader "DGame/UI/MergeToolCyclone"
             };
 
             // 漏斗上高度 u、转角 angle 的点；z 大于 0 在前面。
+            // 系数与 MergeToolShow.Wind.cs 的 Inward 相同，要一起改，否则棋子离开风柱。
             float3 Funnel(float u, float angle, float extra)
             {
                 float t = _ToolTime;

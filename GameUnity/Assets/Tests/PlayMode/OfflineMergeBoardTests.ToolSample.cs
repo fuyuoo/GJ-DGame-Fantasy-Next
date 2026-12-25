@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -14,8 +13,7 @@ using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
 /// <summary>
-/// 道具表现的样片（#583、#585）：离线棋盘页摆成 <see cref="MergeToolSampleData"/> 的固定局面。单风、双风提交真实指令；
-/// 双磁铁还没有正式表现，不经规则，借一条 GM 指令的整段表现播。
+/// 道具表现的样片（#583、#585、#586）：离线棋盘页摆成 <see cref="MergeToolSampleData"/> 的固定局面，提交真实指令。
 /// <c>Library/DGame.ToolSample</c> 存在时先记两遍帧耗（第一次打开棋盘、关掉重开后再一次），再按固定帧率逐帧录画面和声音；
 /// 不存在时加速播完，只核对收尾。
 /// </summary>
@@ -23,6 +21,7 @@ public sealed partial class OfflineMergeBoardTests
 {
     private const string TOOL_SAMPLE_DIRECTORY = "Library/DGame.ToolSample";
     private const int TOOL_SAMPLE_FPS = 60;
+    private const int MAGNET_FILLER = 301;
 
     // 起播前后各留半秒静止画面，与策划版的录法相同。
     private const float TOOL_SAMPLE_PAUSE = 0.5f;
@@ -41,10 +40,45 @@ public sealed partial class OfflineMergeBoardTests
         session => UseSampleStyler(session, MergeToolSampleData.SingleWind(),
             MergeCommand.UseStyler(MergeToolSampleData.Source, MergeToolSampleData.SingleTarget))));
 
-    /// <summary>播完后整段结束、整盘解锁，表现节点全部收起、没有残留粒子。</summary>
+    /// <summary>同 <see cref="ToolPlaySampleTwinWind"/>，规则算出的各对与策划版取样一致。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlaySampleMagnet() => Run(ToolSample("single", MergeToolSampleData.Magnet, MergeToolSampleData.SinglePiece,
+        session => UseSampleMagnet(session, MergeToolSampleData.SingleMagnet())));
+
+    /// <inheritdoc cref="ToolPlaySampleMagnet"/>
     [UnityTest]
     public IEnumerator ToolPlaySampleTwinMagnet() => Run(ToolSample("double", MergeToolSampleData.Magnet, MergeToolSampleData.Magnet,
-        PlayTwinMagnetSample));
+        session => UseSampleMagnet(session, MergeToolSampleData.TwinMagnet())));
+
+    /// <inheritdoc cref="ToolPlaySampleMagnet"/>
+    [UnityTest]
+    public IEnumerator ToolPlaySampleStorm() => Run(ToolSample("storm", MergeToolSampleData.Magnet, MergeToolSampleData.Dryer,
+        session => UseSampleMagnet(session, MergeToolSampleData.Storm())));
+
+    /// <summary>极端局面：满盘同一种棋子，双磁铁第一轮三十对、连合多轮，量帧耗；整盘照样播完。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlaySampleTwinMagnetFullBoard() => Run(ToolSample("double-full", MergeToolSampleData.Magnet, MergeToolSampleData.Magnet,
+        session => Assert.That(UseMagnetOnFullBoard(session).Rounds.Count, Is.GreaterThanOrEqualTo(4), "连合多轮"), MAGNET_FILLER));
+
+    /// <summary>极端局面：满盘同一种棋子，磁力龙卷一轮合三十对，再把三十一件都卷起。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlaySampleStormFullBoard() => Run(ToolSample("storm-full", MergeToolSampleData.Magnet, MergeToolSampleData.Dryer,
+        session => Assert.That(UseMagnetOnFullBoard(session).Wind.SweptCells.Count, Is.GreaterThanOrEqualTo(30), "剩下的几乎都卷起"), MAGNET_FILLER));
+
+    private static MergeToolPlan UseMagnetOnFullBoard(IMergeBoardSession session)
+    {
+        var plan = MergeTools.PlanMagnet(session.Rules, session.State, MergeToolSampleData.Source, MergeToolSampleData.Target);
+        Assert.That(plan.Rounds[0].Count, Is.EqualTo(30), "第一轮三十对");
+        Submit(session, MergeCommand.UseMagnet(MergeToolSampleData.Source, MergeToolSampleData.Target), "用磁铁");
+        return plan;
+    }
+
+    private static void UseSampleMagnet(IMergeBoardSession session, MergeToolMagnetPlan plan)
+    {
+        Submit(session, MergeCommand.UseMagnet(MergeToolSampleData.Source, plan.Target), "用磁铁");
+        Assert.That(session.State.Cells, Is.EqualTo(MergeToolSampleData.Apply(plan)), "结果与策划版相同");
+        Assert.That(session.State.RewardDepot, Is.Empty, "样片没有入仓");
+    }
 
     private static void UseSampleStyler(IMergeBoardSession session, MergeToolWindPlan plan, MergeCommand command)
     {
@@ -54,39 +88,21 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.RewardDepot, Is.Empty, "样片没有入仓");
     }
 
-    // 逻辑棋盘不变。中间棋盘只对指令涉及的格子有效，借“棋子处置”把每格都列上。
-    private static void PlayTwinMagnetSample(IMergeBoardSession session)
-    {
-        var board = IntroBoard();
-        var stage = new ProbeStage(async run =>
-        {
-            run.Show(MergeStageCell.Empty(MergeToolSampleData.Target), MergeStageCell.Empty(MergeToolSampleData.Source));
-            await board.ToolShow.PlayMagnet(MergeToolSampleData.TwinMagnet(), MergeToolSampleData.Magnet, MergeToolSampleData.Magnet,
-                (cell, piece) => run.Show(piece == 0 ? MergeStageCell.Empty(cell) : new MergeStageCell(cell, piece)), run.Token);
-            await UniTask.Delay(TimeSpan.FromSeconds(TOOL_SAMPLE_PAUSE), cancellationToken: run.Token);
-        });
-        board.StageSource = _ => stage;
-        var events = Enumerable.Range(0, session.State.Cells.Count)
-            .Select(cell => new MergeEvent(MergeEventKind.PieceDisposed, cell, -1, session.State.Cells[cell], 0)).ToArray();
-        GameEvent.Get<IMergeBoardEvent>().OnMergeBoardCommitted(session,
-            new MergeCommitted(MergeCommand.GmStoreReward(session.Rules.Pieces.Keys.Min()), events, session.State));
-        board.StageSource = _ => null;
-    }
-
     /// <param name="source">放在 <see cref="MergeToolSampleData.Source"/> 格的棋子。</param>
     /// <param name="target">放在 <see cref="MergeToolSampleData.Target"/> 格的棋子。</param>
     /// <param name="use">用掉道具，表现随之起播。</param>
-    private static IEnumerator ToolSample(string name, int source, int target, Action<IMergeBoardSession> use)
+    /// <param name="fill">其余各格都放这种棋子，0 为样片的棋盘。</param>
+    private static IEnumerator ToolSample(string name, int source, int target, Action<IMergeBoardSession> use, int fill = 0)
     {
         yield return LoadLogin();
         if (!Directory.Exists(TOOL_SAMPLE_DIRECTORY))
         {
-            yield return OnToolSampleBoard(name, source, target, (session, _) => Quick(session));
+            yield return OnToolSampleBoard(name, source, target, fill, (session, _) => Quick(session));
             yield break;
         }
         foreach (string pass in new[] { "first", "again" })
-            yield return OnToolSampleBoard(name, source, target, (session, _) => MeasureToolSample(session, $"{name}-{pass}", use));
-        yield return OnToolSampleBoard(name, source, target, (session, screen) =>
+            yield return OnToolSampleBoard(name, source, target, fill, (session, _) => MeasureToolSample(session, $"{name}-{pass}", use));
+        yield return OnToolSampleBoard(name, source, target, fill, (session, screen) =>
             RecordToolSample(session, screen, Path.Combine(TOOL_SAMPLE_DIRECTORY, name), use));
 
         IEnumerator Quick(IMergeBoardSession session)
@@ -96,7 +112,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    private static IEnumerator OnToolSampleBoard(string name, int source, int target,
+    private static IEnumerator OnToolSampleBoard(string name, int source, int target, int fill,
         Func<IMergeBoardSession, RenderTexture, IEnumerator> steps)
     {
         var screen = new RenderTexture(1080, 2400, 24) { name = $"tool-{name}" };
@@ -109,7 +125,7 @@ public sealed partial class OfflineMergeBoardTests
                 camera.targetTexture = screen;
             yield return null;
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, ToolSampleRules(production, source, target));
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, ToolSampleRules(production, source, target, fill));
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -133,8 +149,8 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>正式规则，开局就是样片的棋盘，第 1 天的订单换成策划版取样那天的。</summary>
-    private static MergeRules ToolSampleRules(MergeRules production, int source, int target)
+    /// <summary>开局就是样片的棋盘，道具规则和第 1 天的订单用策划版取样时的，其余照正式规则。</summary>
+    private static MergeRules ToolSampleRules(MergeRules production, int source, int target, int fill = 0)
     {
         var tables = ControlledTables(production, "tool-sample");
         ArrangeCells(production, tables, index =>
@@ -143,12 +159,20 @@ public sealed partial class OfflineMergeBoardTests
             {
                 MergeToolSampleData.Source => source,
                 MergeToolSampleData.Target => target,
-                _ => MergeToolSampleData.Board[index]
+                _ => fill != 0 ? fill : MergeToolSampleData.Board[index]
             };
             return (piece, piece == 0 ? CellState.Empty : CellState.Normal);
         });
-        tables.Days = new[] { new MergeDay(1, production.Days[0].Rewards, production.Days[MergeToolSampleData.Day - 1].OrderIds) };
+        ArrangeSampleDay(tables);
         return MergeRules.FromTables(tables);
+    }
+
+    /// <summary>道具规则和第 1 天的订单换成策划版取样时的，不随正式表调数变化。</summary>
+    private static void ArrangeSampleDay(MergeRuleSources tables)
+    {
+        tables.Tools = MergeToolSampleData.Tools;
+        tables.Orders = MergeToolSampleData.Orders;
+        tables.Days = new[] { new MergeDay(1, new[] { new RewardEntry(RewardType.Diamond, 0, 1) }, tables.Orders.Select(order => order.Id).ToArray()) };
     }
 
     /// <summary>用掉道具并等整段播完；<paramref name="onFrame"/> 在表现期间每帧调用。</summary>

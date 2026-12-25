@@ -28,7 +28,7 @@ python .agents/scripts/workflow.py check
 
 读取[仓库规则](../AGENTS.md)和对应的[Unity 工程规则](../GameUnity/AGENTS.md)或[服务端工程规则](../GameServer/AGENTS.md)，检查已有修改，按任务读取源码与相关技能，再实施、验证和交付证据。API、程序集和实际工具结果优先于参考文档。
 
-Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 做结构检查、组合验证（commit / docs / code / pre-merge）、合并门槛（gate）和 Luban 导表审批；只有合并门槛经项目 CLI 调 Unity 编译与测试。
+Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 做结构检查、组合验证（commit / docs / code / pre-merge）、合并门槛（gate）和 Luban 导表审批；只有合并门槛和 `playmode` 经项目 CLI 调 Unity 编译与测试。
 
 小改按影响选择检查。走功能入口的任务以 GitHub issue 和 PR 记录目标、验收与证据；不走入口的跨模块、高风险或多阶段任务使用[任务模板](templates/task.md)。技能路由与授权边界以仓库规则为准。
 
@@ -36,7 +36,7 @@ Unity 日常查询、对象/资源操作、编译和测试使用已加载的原�
 
 - Unity 工程是 `GameUnity/`，版本以 [ProjectVersion.txt](../GameUnity/ProjectSettings/ProjectVersion.txt) 为准。
 - CLI 指定版本以 [tool-versions.json](scripts/tool-versions.json) 为准。直接 CLI 使用 `GameUnity/Tools/unity.exe`；项目 CLI 缺失时按该版本准备项目副本，并检查版本和命令能力。MCP 可执行文件的版本核对用于接入或排障，普通已加载工具调用不重复查询客户端配置。
-- Pipeline 版本取 [package.json](../GameUnity/Packages/com.unity.pipeline/package.json)，能力以本工程实时注册命令为准。包里有本地改动（搜 `DGame 本地改动`：外来命令出错只打警告，不让正在跑的用例失败），升级包时重做。
+- Pipeline 版本取 [package.json](../GameUnity/Packages/com.unity.pipeline/package.json)，能力以本工程实时注册命令为准。包里有本地改动（搜 `DGame 本地改动`：外来命令出错只打警告，不让正在跑的用例失败；编译没过时 `test run` 直接报错），升级包时重做。
 - Workflow 需要 Python 3.11+；按需准备 Git、.NET SDK、Unity 生成的 `GameUnity.sln` 和相关领域依赖，见 [Workflow 依赖](scripts/requirements.txt)及 [Luban 依赖](skills/luban-dev/scripts/requirements.txt)。脚本不会自动安装工具。
 
 CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序不同。安装与验收见 [unity-cli 操作规程](skills/unity-cli/references/operations.md)的对应章节；动态 beta/latest 渠道不能保证指定版本。
@@ -52,14 +52,17 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 | 工程状态和查询 | `editor_status` 核对工程路径与状态，使用对应场景/对象/资源查询工具 |
 | Editor 编译 | CLI：`test status` → `script recompile` → `script recompile_status`；MCP：`test_status` → `script_recompile` → `script_recompile_status` |
 | 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：会触发域重载的操作之后先跑它，返回 0 再发下一条 Editor 调用。触发场景、稳定条件与返回码见 [域重载](skills/unity-cli/references/operations.md#域重载) |
-| 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`。Editor 模式同步返回结果，PlayMode 异步启动后轮询 `test status`。先选真实用例，再核对本次终态和数量 |
-| 玩家文案、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改 `GameLogic` 界面文案或增改 `BundleAssets` 资源后运行 |
+| 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`，Editor 模式同步返回结果。先选真实用例，再核对本次终态和数量 |
+| 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情；有段零匹配时不跑。`--shots` 自动建取图目录。返回 124 时再发同一命令接着等，不会重跑。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |
+| 玩家文案 | 不开 Unity：`dotnet run --project GameClientTests -- --filter PlayerText`，检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）。改 `GameLogic` 界面文案后运行 |
+| 文案扫描规则、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查扫描规则和详情、气泡文案；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改扫描规则或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |
 | 客户端纯逻辑（棋盘页界面逻辑、表现队列、确认账本，及新拆出的规则判断、排期和数值计算） | 不开 Unity：`dotnet run --project GameClientTests [-- --filter <用例名片段>]`，`pre-merge` 也会运行。改这些逻辑后先跑它，再跑受影响的 PlayMode；PlayMode 只验界面、Prefab、动效和端到端联机 |
+| 联机脚本（`Run-Isolated.ps1`、`Run-UnityOnline.ps1`、`MergeAuthority.Common.ps1`） | 改后先单跑 `python -X utf8 -m unittest discover -s .agents/tests -p test_unity_online.py`（约 4 分钟，按[后台命令](#后台命令的等待)跑），确认单测替身已跟上，再跑联机 |
 
 直接 CLI 的路径、参数和授权示例见 [操作规程](skills/unity-cli/references/operations.md)。直接编译/测试和等待已有测试默认每阶段设 300 秒总体期限，成功查询不重置计时；到期记录结果未知并保留现场，不自动取消或重放。
 
-组合验证从仓库根目录执行 Workflow，除 `gate` 外都不依赖 Unity Editor：
+组合验证从仓库根目录执行 Workflow，下面的命令除 `gate` 外都不依赖 Unity Editor：
 
 ```powershell
 python .agents/scripts/workflow.py verify --profile commit
@@ -88,7 +91,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### Python 回归
 
-`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。它的输入没有未提交的改动、相对最近一次真跑也没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
+`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。它的输入没有未提交的改动、相对最近一次真跑也没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录和 `GLOSSARY.md` 外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
 
 ```powershell
 python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py

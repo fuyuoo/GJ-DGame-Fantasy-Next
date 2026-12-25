@@ -4,7 +4,7 @@ using static ControlledRules;
 using MergeToolPair = GameLogic.MergeToolPair;
 
 /// <summary>
-/// 道具表现的排期（#583、#585）：同一局面下与策划版逐项比对。预期值是策划版 <c>wind.items</c>、<c>magnet.waves</c> 与 <c>magnet.events</c>
+/// 道具表现的排期（#583、#585、#586）：同一局面下与策划版逐项比对。预期值是策划版 <c>wind.items</c>、<c>magnet.waves</c> 与 <c>magnet.events</c>
 /// 在样片局面（<see cref="MergeToolSampleData"/>）上的取样，不是由本工程算出来的。
 /// </summary>
 internal static class ToolShowCases
@@ -18,7 +18,11 @@ internal static class ToolShowCases
         (nameof(ToolShowSweepTellsProductsOriginalsAndDepotApart), ToolShowSweepTellsProductsOriginalsAndDepotApart),
         (nameof(ToolShowSingleWindClipsAtTheBoardEdge), ToolShowSingleWindClipsAtTheBoardEdge),
         (nameof(ToolShowTwinMagnetFollowsThePlannerSchedule), ToolShowTwinMagnetFollowsThePlannerSchedule),
-        (nameof(ToolShowSingleMagnetPlaysOnePairPerRound), ToolShowSingleMagnetPlaysOnePairPerRound)
+        (nameof(ToolShowSingleMagnetPlaysOnePairPerRound), ToolShowSingleMagnetPlaysOnePairPerRound),
+        (nameof(ToolShowSingleMagnetFollowsThePlannerSchedule), ToolShowSingleMagnetFollowsThePlannerSchedule),
+        (nameof(ToolShowStormFollowsThePlannerSchedule), ToolShowStormFollowsThePlannerSchedule),
+        (nameof(ToolShowStormWithoutMergesStartsAfterTheIntro), ToolShowStormWithoutMergesStartsAfterTheIntro),
+        (nameof(ToolShowRoundsComeFromTheEvents), ToolShowRoundsComeFromTheEvents)
     ];
 
     private static void ToolShowTwinWindFollowsThePlannerSchedule()
@@ -104,7 +108,7 @@ internal static class ToolShowCases
     /// <summary>角上的单风只剩 2×2；入仓的产物没有落点，不在飞回里；被扣而没有产物的格子不飞回。</summary>
     private static void ToolShowSingleWindClipsAtTheBoardEdge()
     {
-        var plan = MergeToolWindPlan.Create(7, 9, 0, false, 1, 1, 1f, [new MergeToolPiece(1, 301), new MergeToolPiece(7, 302)],
+        var plan = MergeToolWindPlan.Create(7, new MergeToolArea(7, 9, 0, 1, 1), 0, false, 1f, [new MergeToolPiece(1, 301), new MergeToolPiece(7, 302)],
             [new MergeToolPiece(1, 303)]);
         Check.Equal((0f, 0f, 296f, 296f), (plan.Left, plan.Top, plan.Width, plan.Height), "范围");
         Near(6.16f, plan.Seconds, "单风的秒数");
@@ -134,6 +138,53 @@ internal static class ToolShowCases
         Near([0.898f, 1.456f], plan.Rounds.Select(round => round.End), "各轮结束");
         Near(1.606f + 0.72f, plan.Seconds, "整段秒数");
         Check.Sequence([0, 1], plan.Cues.Where(cue => cue.Sound == MergeToolSound.Hit).Select(cue => cue.Index), "命中音逐轮升高");
+    }
+
+    /// <summary>单磁铁多对同轮：每轮从近到远依次起飞，间隔不超过 0.06 秒。</summary>
+    private static void ToolShowSingleMagnetFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.SingleMagnet();
+        Near([0.49f, 0.537f, 0.583f, 0.63f, 1.188f, 1.248f, 1.806f], plan.Moves.Select(move => move.Begin), "起飞");
+        Near([0.898f, 0.945f, 0.991f, 1.038f, 1.596f, 1.656f, 2.214f], plan.Moves.Select(move => move.End), "命中");
+        Near(3.084f, plan.Seconds, "整段秒数");
+        Near([0, 0.49f, 0.898f, 0.991f, 1.188f, 1.596f, 1.806f, 2.214f, 2.364f], plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Check.True(float.IsPositiveInfinity(plan.StormBegin), "没有龙卷");
+    }
+
+    /// <summary>龙卷起风后按 1.2 倍速：排期时刻与策划版逐项相同，真实秒数按倍速缩短。</summary>
+    private static void ToolShowStormFollowsThePlannerSchedule()
+    {
+        var plan = MergeToolSampleData.Storm();
+        Near(1.745f, plan.StormBegin, "起风");
+        Near(4.2812f, plan.Finish, "收尾");
+        Near(1.745f + (5.0012f - 1.745f) / 1.2f, plan.Seconds, "整段秒数");
+        Near(1.2f, plan.At(1.2f), "起风前不加速");
+        Near(5.0012f, plan.At(plan.Seconds), "播完时的排期时刻");
+        Near([0, 0.39f, 0.79f, 1.155f, 1.235f, 1.315f, 1.379f, 1.459f, 1.745f, 2.025f, 2.0664f, 2.1078f, 2.1491f, 2.1905f, 2.2319f, 2.2733f,
+            2.3147f, 2.356f, 2.3974f, 2.985f, 3.415f, 3.4935f, 3.5719f, 3.6504f, 3.7288f, 3.8073f, 3.8858f, 3.9642f, 4.0427f, 4.2812f],
+            plan.Cues.Select(cue => cue.Time), "声音时刻");
+        Near(3.415f, plan.LandAt(0), "第一件落地");
+        Near(3.415f + 26 * 0.02615f, plan.LandAt(26), "最后一件落地");
+    }
+
+    /// <summary>没有可吸合的龙卷：起手后直接起风；没有卷入和飞回时也能算出时长。</summary>
+    private static void ToolShowStormWithoutMergesStartsAfterTheIntro()
+    {
+        var plan = MergeToolMagnetPlan.Create(31, true, [], new MergeToolSweep([], [], 0), 1.2f);
+        Near(0.79f, plan.IntroEnd, "起手结束");
+        Near(0.79f, plan.StormBegin, "起风");
+        Near(2.62f, plan.Finish, "收尾");
+    }
+
+    /// <summary>事件按轮次分组，原件由合成结果反查。</summary>
+    private static void ToolShowRoundsComeFromTheEvents()
+    {
+        var board = new Board(Build(5, $"{Magnet}N 1N 1N 1N 1N"));
+        board.Session.TrySubmit(MergeCommand.UseMagnet(0, 1), out _);
+        var rounds = MergeToolMagnetPlan.RoundsOf(board.Session.Committed.Single().Events, board.Session.Rules.LowerLevelOf);
+        Check.Sequence([(4, 1, 1, 2), (3, 2, 1, 2)], rounds[0].Select(pair => (pair.Source, pair.Target, pair.Piece, pair.Result)), "第一轮");
+        Check.Sequence([(2, 1, 2, 3)], rounds[1].Select(pair => (pair.Source, pair.Target, pair.Piece, pair.Result)), "第二轮");
+        Check.Equal(2, rounds.Count, "轮数");
     }
 
     private static void Near(float expected, float actual, string what) =>

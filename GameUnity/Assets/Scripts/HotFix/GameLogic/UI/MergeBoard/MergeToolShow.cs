@@ -4,11 +4,13 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GameLogic
 {
     /// <summary>
-    /// 道具棋子的整段表现，盖在棋盘格上面：风（<c>MergeToolShow.Wind.cs</c>）和磁铁（<c>MergeToolShow.Magnet.cs</c>）共用各层。
+    /// 道具棋子的整段表现，盖在棋盘格上面：风（<c>MergeToolShow.Wind.cs</c>）、磁铁（<c>MergeToolShow.Magnet.cs</c>）
+    /// 和磁力龙卷（<c>MergeToolShow.Storm.cs</c>）共用各层。
     /// 一条线性补间推进时间，每帧按时间算出全部画面，排期在 <see cref="MergeToolWindPlan"/> 与 <see cref="MergeToolMagnetPlan"/>。
     /// 只画表现：格子内容到时经 <c>show</c> 回调交给调用方改中间棋盘。节点引用来自 <c>MergeToolShow_Gen.g.cs</c>。
     /// </summary>
@@ -17,9 +19,10 @@ namespace GameLogic
         private const float CELL = MergeToolWindPlan.CELL;
         private const float TAU = Mathf.PI * 2;
 
-        private static readonly Color32 s_white = new(255, 255, 255, 255);
+        // 白、金两色粒子（MergeToolSparks）也用。
+        internal static readonly Color32 s_white = new(255, 255, 255, 255);
         private static readonly Color32 s_pink = new(255, 57, 147, 255);
-        private static readonly Color32 s_gold = new(255, 208, 40, 255);
+        internal static readonly Color32 s_gold = new(255, 208, 40, 255);
         private static readonly Color32 s_blue = new(82, 222, 255, 255);
         private static readonly Color32 s_purple = new(173, 102, 255, 255);
 
@@ -43,6 +46,7 @@ namespace GameLogic
         private readonly List<MergeToolEyeView> m_eyes = new();
         private readonly List<MergeToolEyeView> m_eyeOrder = new();
         private int m_columns;
+        private int m_rows;
         // 各层从下到上：底光、起风的道具、（三股风）、柔光与电弧、静止的棋子、飞行的棋子、亮点、（粒子）、收尾的棋子。
         private MergeToolPaint m_under;
         private MergeToolPieceLayer m_arrival;
@@ -52,7 +56,9 @@ namespace GameLogic
         private MergeToolPaint m_top;
         private MergeToolPieceLayer m_finish;
         private MergeToolSparks m_sparks;
-        private Action<int, int> m_show;
+        private Outline m_labelLine;
+        private readonly List<MergeStageCell> m_due = new();
+        private Action<MergeStageCell[]> m_show;
         private int m_nextStep;
         private Vector2 m_stageHome;
 
@@ -77,6 +83,8 @@ namespace GameLogic
             m_glow = m_rectToolGlow.GetComponent<MergeToolPaint>();
             m_top = m_rectToolTop.GetComponent<MergeToolPaint>();
             m_sparks = m_rectToolSparks.GetComponent<MergeToolSparks>();
+            // 三层描边里的第一层是紧贴字的亮边，外面两层是深色。
+            m_labelLine = m_textToolCombo.GetComponent<Outline>();
             m_stageHome = m_rectToolStage.anchoredPosition;
             m_stageScale = m_rectToolStage.localScale;
             m_imgToolPiece.gameObject.SetActive(false);
@@ -86,9 +94,11 @@ namespace GameLogic
         /// <summary>由棋盘页在创建后调用一次。</summary>
         /// <param name="icons">棋盘页的图标缓存。</param>
         /// <param name="columns">棋盘列数。</param>
-        internal void Initialize(MergeIconCache icons, int columns)
+        /// <param name="rows">棋盘行数。</param>
+        internal void Initialize(MergeIconCache icons, int columns, int rows)
         {
             m_columns = columns;
+            m_rows = rows;
             m_arrival = new MergeToolPieceLayer(m_rectToolArrival, m_imgToolPiece, icons);
             m_pieces = new MergeToolPieceLayer(m_rectToolPieces, m_imgToolPiece, icons);
             m_movers = new MergeToolPieceLayer(m_rectToolMovers, m_imgToolPiece, icons);
@@ -103,7 +113,7 @@ namespace GameLogic
         }
 
         // 推进到终点或取消都会收起；取消时抛出，由调用方按最终状态重画棋盘。
-        private async UniTask Run(float seconds, Action<float> evaluate, Action<int, int> show, CancellationToken token)
+        private async UniTask Run(float seconds, Action<float> evaluate, Action<MergeStageCell[]> show, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             m_show = show;
@@ -179,11 +189,17 @@ namespace GameLogic
         // 把到时的格子变化按先后交给调用方。
         private void AdvanceSteps(float time)
         {
+            // 同一帧的一起交出去：每交一次整盘重画一遍，换轮时有几十格。
             while (m_nextStep < m_steps.Count && m_steps[m_nextStep].Time <= time)
             {
                 var step = m_steps[m_nextStep++];
-                m_show(step.Cell, step.Piece);
+                m_due.Add(step.Piece == 0 ? MergeStageCell.Empty(step.Cell) : new MergeStageCell(step.Cell, step.Piece));
             }
+            if (m_due.Count == 0)
+                return;
+            var cells = m_due.ToArray();
+            m_due.Clear();
+            m_show(cells);
         }
 
         private Vector2 Center(int cell) => new((cell % m_columns + 0.5f) * CELL, (cell / m_columns + 0.5f) * CELL);

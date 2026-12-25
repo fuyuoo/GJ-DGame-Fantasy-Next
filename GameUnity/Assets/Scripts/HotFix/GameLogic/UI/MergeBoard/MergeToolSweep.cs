@@ -13,6 +13,18 @@ namespace GameLogic
         private readonly List<MergeToolPiece> m_arrivals = new();
         private readonly List<int> m_stored = new();
 
+        private MergeToolSweep()
+        {
+        }
+
+        /// <summary>直接给出内容，预热用；正式的取自事件（<see cref="Of"/>）。</summary>
+        public MergeToolSweep(IEnumerable<MergeToolPiece> taken, IEnumerable<MergeToolPiece> arrivals, int goods)
+        {
+            m_taken.AddRange(taken);
+            m_arrivals.AddRange(arrivals);
+            Goods = goods;
+        }
+
         /// <summary>卷入的棋子，按事件顺序。</summary>
         public IReadOnlyList<MergeToolPiece> Taken => m_taken;
 
@@ -21,6 +33,9 @@ namespace GameLogic
 
         /// <summary>放不下、进临时奖励仓的产物，事件下标。</summary>
         public IReadOnlyList<int> Stored => m_stored;
+
+        /// <summary>产物的总件数，含入仓的。</summary>
+        public int Goods { get; private set; }
 
         public static MergeToolSweep Of(IReadOnlyList<MergeEvent> events)
         {
@@ -38,6 +53,7 @@ namespace GameLogic
                 }
                 else if (item.Kind == MergeEventKind.ToolProduced)
                 {
+                    sweep.Goods++;
                     if (item.Target < 0)
                         sweep.m_stored.Add(i);
                     else

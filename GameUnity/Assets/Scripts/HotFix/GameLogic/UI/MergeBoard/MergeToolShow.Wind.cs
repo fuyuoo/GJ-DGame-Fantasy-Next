@@ -50,13 +50,13 @@ namespace GameLogic
         private AudioSourceAgent m_sound;
 
         /// <summary>
-        /// 播完整段风。<paramref name="show"/> 收到要改的格子和棋子（0 为清空）：棋子离格时清空，飞回落地时换成新的；
+        /// 播完整段风。<paramref name="show"/> 收到这一刻要改的格子：棋子离格时清空，飞回落地时换成新的；
         /// 道具所在的格子由调用方在起播前清空。
         /// </summary>
         /// <param name="tool">造型机的棋子编号。</param>
         /// <param name="returning">第一件从风口飞出时调一次。</param>
         /// <param name="calm">信息栏该恢复时调一次。</param>
-        internal UniTask PlayWind(MergeToolWindPlan plan, int tool, Action<int, int> show, CancellationToken token,
+        internal UniTask PlayWind(MergeToolWindPlan plan, int tool, Action<MergeStageCell[]> show, CancellationToken token,
             Action returning = null, Action calm = null)
         {
             Stop();
@@ -225,6 +225,7 @@ namespace GameLogic
         }
 
         // 靠近风眼时加快绕转，同时缩短半径。上升和转角分开，末段不减速悬停。
+        // radius、x、y 的系数与 MergeToolCyclone.shader 的 Funnel 相同，要一起改，否则棋子离开风柱。
         private Pose Inward(Item item, float time, MergeToolEye eye)
         {
             bool dual = m_wind.Dual;

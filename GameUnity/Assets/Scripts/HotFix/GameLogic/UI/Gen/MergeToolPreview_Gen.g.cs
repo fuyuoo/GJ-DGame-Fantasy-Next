@@ -17,12 +17,14 @@ namespace GameLogic
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectToolArea;
 		private GameObject m_goToolTile;
+		private Image m_imgTwinPiece;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectToolArea = m_bindComponent.GetComponent<RectTransform>(0);
 			m_goToolTile = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
+			m_imgTwinPiece = m_bindComponent.GetComponent<Image>(2);
 		}
 
 		#endregion

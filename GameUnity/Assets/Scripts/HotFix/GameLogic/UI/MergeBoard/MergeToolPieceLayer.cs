@@ -34,13 +34,6 @@ namespace GameLogic
             m_icons = icons;
         }
 
-        /// <summary>先备好 <paramref name="count"/> 个节点，播放中不再克隆。</summary>
-        public void Warm(int count)
-        {
-            while (m_nodes.Count + m_free.Count < count)
-                m_free.Push(Create());
-        }
-
         public void Begin()
         {
             foreach (var node in m_nodes.Values)

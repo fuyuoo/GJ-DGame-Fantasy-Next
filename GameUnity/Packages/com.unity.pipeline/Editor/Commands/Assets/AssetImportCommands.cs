@@ -286,6 +286,9 @@ namespace Unity.Pipeline.Editor.Commands.Assets
             var property = type.GetProperty(memberName, flags);
             if (property != null && property.CanWrite && property.GetIndexParameters().Length == 0)
             {
+                if (IsStructPatch(property.PropertyType, value) && property.CanRead)
+                    return TryPatchStruct(property.GetValue(target), flags, (JObject)value,
+                        patched => { if (write) property.SetValue(target, patched); });
                 return TryConvertAndSet(property.PropertyType, value,
                     converted => { if (write) property.SetValue(target, converted); });
             }
@@ -293,11 +296,38 @@ namespace Unity.Pipeline.Editor.Commands.Assets
             var field = type.GetField(memberName, flags);
             if (field != null)
             {
+                if (IsStructPatch(field.FieldType, value))
+                    return TryPatchStruct(field.GetValue(target), flags, (JObject)value,
+                        patched => { if (write) field.SetValue(target, patched); });
                 return TryConvertAndSet(field.FieldType, value,
                     converted => { if (write) field.SetValue(target, converted); });
             }
 
             return false;
+        }
+
+        // DGame 本地改动：结构体成员（如 AudioImporter.defaultSampleSettings）传 JSON 对象时，在当前值上逐字段覆盖。
+        // 原来整个新建结构体，没写的字段会清零。有一个字段不认识或转换不了就整项不写。
+        private static bool IsStructPatch(Type type, JToken value) =>
+            value is JObject && type.IsValueType && Nullable.GetUnderlyingType(type) == null;
+
+        private static bool TryPatchStruct(object current, BindingFlags flags, JObject values, Action<object> set)
+        {
+            foreach (var pair in values)
+            {
+                // current 是装箱的副本，写它不影响导入器；dry-run 也照常走一遍来校验字段。
+                if (!TryApplyMember(current, current.GetType(), flags, pair.Key, pair.Value, write: true))
+                    return false;
+            }
+            try
+            {
+                set(current);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         /// <summary>

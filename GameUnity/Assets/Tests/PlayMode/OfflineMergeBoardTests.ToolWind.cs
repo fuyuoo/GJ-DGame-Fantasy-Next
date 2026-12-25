@@ -59,8 +59,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => music.isPlaying, $"{what}：棋盘音乐在响", 3);
         int stored = session.State.RewardDepot.Count, pieces = Wanted();
         var wind = MergeTools.PlanStyler(session.Rules, session.State, command.A, command.B, dual ? command.C : MergeCommand.NoOtherStyler).Wind;
-        var plan = MergeToolWindPlan.Create(session.Rules.Width, session.Rules.InitialBoard.Count / session.Rules.Width, command.B, dual,
-            1, 1, TbMergeToolConfig.ShowSpeed, Array.Empty<MergeToolPiece>(), Array.Empty<MergeToolPiece>());
+        var plan = MergeToolWindPlan.Create(session.Rules.Width, wind.Area, command.B, dual, TbMergeToolConfig.ShowSpeed,
+            Array.Empty<MergeToolPiece>(), Array.Empty<MergeToolPiece>());
         float start = Time.time, flying = plan.Return / plan.Tempo, noted = plan.NoteEnd / plan.Tempo;
         Submit(session, command, what);
         int depot = session.State.RewardDepot.Count;
@@ -116,22 +116,35 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerable<string> WindSounds() => UnityEngine.Object.FindObjectsOfType<AudioSource>()
         .Where(source => source.isPlaying && source.clip != null && source.clip.name.StartsWith("MergeTool_")).Select(source => source.clip.name);
 
-    /// <summary>单风播到一半切后台：当场解锁、显示结果，没有残留。接着双风播到一半关页：表现节点、补间和声音一起释放，不报错。</summary>
+    /// <summary>单风、双风播到一半，分别切后台、恢复快照：当场解锁、显示结果，信息栏恢复，没有残留。</summary>
     [UnityTest]
-    public IEnumerator ToolPlayReleasesWhenInterruptedOrClosed() => Run(OnWindBoard(WindInterruptSteps));
+    public IEnumerator ToolPlayWindReleasesWhenInterrupted() => Run(OnWindBoard(WindInterruptSteps));
 
     private static IEnumerator WindInterruptSteps(IMergeBoardSession session)
     {
-        Submit(session, MergeCommand.UseStyler(WIND_STYLER, WIND_CENTER), "单风");
-        yield return new WaitForSeconds(1.5f);
-        Assert.That(IntroBoard().Idle, Is.False, "单风在播");
-        SimulatePause(true);
-        SimulatePause(false);
-        Assert.That(IntroBoard().Idle, Is.True, "切后台当场解锁");
-        AssertBoard(session.State);
-        AssertNoWindLeft("切后台");
-        Assert.That(Exists("m_textGuideNote"), Is.False, "切后台后信息栏恢复");
+        var commands = new[]
+        {
+            MergeCommand.UseStyler(WIND_STYLER, WIND_CENTER), MergeCommand.UseStyler(TWIN_STYLER, TWIN_CENTER, TWIN_OTHER_STYLER)
+        };
+        foreach (var ((what, interrupt), command) in Interruptions(session).Zip(commands, (way, command) => (way, command)))
+        {
+            Submit(session, command, what);
+            yield return new WaitForSeconds(1.5f);
+            Assert.That(IntroBoard().Idle, Is.False, $"{what}：风在播");
+            interrupt();
+            Assert.That(IntroBoard().Idle, Is.True, $"{what}：当场解锁");
+            AssertBoard(session.State);
+            AssertNoWindLeft(what);
+            Assert.That(Exists("m_textGuideNote"), Is.False, $"{what}：信息栏恢复");
+        }
+    }
 
+    /// <summary>双风播到一半关页：表现节点、补间和声音一起释放，不报错。</summary>
+    [UnityTest]
+    public IEnumerator ToolPlayWindReleasesWhenClosed() => Run(OnWindBoard(WindCloseSteps));
+
+    private static IEnumerator WindCloseSteps(IMergeBoardSession session)
+    {
         Submit(session, MergeCommand.UseStyler(TWIN_STYLER, TWIN_CENTER, TWIN_OTHER_STYLER), "双风");
         var show = IntroBoard().ToolShow;
         yield return WaitFor(() => show.Load.Particles > 0 && WindSounds().Any(), "双风在播", 3);
@@ -162,6 +175,7 @@ public sealed partial class OfflineMergeBoardTests
                     WIND_STYLER or TWIN_STYLER or TWIN_OTHER_STYLER => MergeToolSampleData.Dryer,
                     _ => WIND_FILLER
                 }, CellState.Normal));
+                tables.Tools = MergeToolSampleData.Tools;
                 int order = production.Orders.Keys.Max() + 1;
                 tables.Orders = new[] { new MergeOrder(order, new[] { new PieceCount(WIND_WANTED, WIND_WANTED_COUNT) }, Array.Empty<RewardEntry>()) };
                 tables.Days = new[] { new MergeDay(1, new[] { new RewardEntry(RewardType.Diamond, 0, 1) }, new[] { order }) };

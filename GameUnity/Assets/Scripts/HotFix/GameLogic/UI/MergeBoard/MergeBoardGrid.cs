@@ -113,7 +113,6 @@ namespace GameLogic
                 return;
             m_viewLogic.HoldTool(Time.unscaledTimeAsDouble, TbMergeToolConfig.StackHoldSeconds);
             ShowAim();
-            m_preview.Tick();
         }
 
         /// <summary>切后台或恢复快照时，中断未松手的手势并收起格子和背包按钮的一次性特效。</summary>
@@ -433,7 +432,10 @@ namespace GameLogic
             m_bag.Hover(bagHover);
         }
 
-        /// <summary>把道具瞄准的结果画出来：涉及的格子垫高亮底，造型机的范围画框，合为一体的两台一起跟手；没有瞄准时全部收起。只更新变化的部分。</summary>
+        /// <summary>
+        /// 把道具瞄准的结果画出来：涉及的格子垫高亮底，造型机的范围画框，合为一体的两台一起跟手；没有瞄准时全部收起。
+        /// 只更新变化的部分，范围框的虚线在滚动，每次都重画。
+        /// </summary>
         private void ShowAim()
         {
             var aim = m_viewLogic.ToolAim;
@@ -463,7 +465,7 @@ namespace GameLogic
             {
                 if (m_twinSource < 0)
                     return;
-                m_cells[m_twinSource].ShowTwin(twin);
+                m_cells[m_twinSource].ShowTwin(twin, m_preview.TwinPiece);
                 m_cells[m_twinOther].HidePiece(twin);
             }
         }

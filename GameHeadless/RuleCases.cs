@@ -346,6 +346,8 @@ internal static class RuleCases
         MergeEventKind.ToolProduced => $"Produce {item.ProductIndex} {item.Piece}>{(item.Target < 0 ? "depot" : item.Target.ToString())}",
         MergeEventKind.ButterflyFilled =>
             $"Fill {item.Piece} {item.Source}>{(item.Target < 0 ? "depot" : item.Target.ToString())} #{item.FilledOrderId}",
+        MergeEventKind.PartyStarted => $"Party {item.Piece} at {item.Source} x{item.UpgradeCount}",
+        MergeEventKind.PartyPieceUpgraded => $"Upgrade {item.Target} {item.UpgradedFrom}>{item.Piece} by {item.Source}",
         _ => item.Kind.ToString()
     };
 }

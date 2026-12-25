@@ -292,6 +292,19 @@ internal static class ConfigurationCases
                     Settings(backpackMaxSlots: 2, activeOrderLimit: 0, orderGoldPerLevelOne: -1, bubblePopGold: -1)),
                 Assemble(tables => tables.Settings =
                     Settings(backpackMaxSlots: 2, activeOrderLimit: 1, orderGoldPerLevelOne: 0, bubblePopGold: 0))),
+            // 升级派对三个参数至少 1。
+            Case("config-party-settings",
+                [
+                    "MissingField TbGameConfig.PartyUnlockDay", "MissingField TbGameConfig.PartyTriggerLevel",
+                    "MissingField TbGameConfig.PartyTargetLevel", Accepted
+                ],
+                Party(0, 1, 1), Party(1, 0, 1), Party(1, 1, 0), Party(1, 1, 1)),
+            new FixedCase("config-party-version",
+                ["PartyUnlockDay changed", "PartyTriggerLevel changed", "PartyTargetLevel changed"],
+                VersionChanges(
+                    ("PartyUnlockDay", tables => tables.Settings = Settings(backpackMaxSlots: 2, partyUnlockDay: PartyLockedDay + 1)),
+                    ("PartyTriggerLevel", tables => tables.Settings = Settings(backpackMaxSlots: 2, partyTriggerLevel: 8)),
+                    ("PartyTargetLevel", tables => tables.Settings = Settings(backpackMaxSlots: 2, partyTargetLevel: 4)))),
             // 改任一新字段或参数后配置版本都变。基线带发射器 3，首件固定各列单独改。
             new FixedCase("config-order-version",
                 [
@@ -628,6 +641,9 @@ internal static class ConfigurationCases
         tables.Pieces = [.. Pieces(), .. Enumerable.Range(3, 6).Select(id => Piece(id, shopDiamondPrice: 2)), Piece(9)];
         tables.Shop = Shop(shelfUnlockDay: unlockDay, shelfFallbackPool: pool);
     });
+
+    private static Func<MergeRules> Party(int unlockDay, int triggerLevel, int targetLevel) => Assemble(tables => tables.Settings =
+        Settings(backpackMaxSlots: 2, partyUnlockDay: unlockDay, partyTriggerLevel: triggerLevel, partyTargetLevel: targetLevel));
 
     /// <summary>每组改动单独装配一次，逐个与受控表原样装配的配置版本比较。</summary>
     private static string[] VersionChanges(params (string Field, Action<MergeRuleSources> Change)[] changes)

@@ -103,7 +103,8 @@ internal static class OrderPlaythrough
                     item.ResourceType == RewardType.Stamina && item.Amount < 0).Sum(item => item.Amount),
                 Count(MergeEventKind.PiecesMerged), Count(MergeEventKind.PieceSpawned), Count(MergeEventKind.OrderDelivered),
                 operation.LogicalTime - dayStartTime,
-                steps[i].Events.Where(item => item.Kind == MergeEventKind.CellStateChanged).Select(item => item.Target).ToArray()));
+                steps[i].Events.Where(item => item.Kind == MergeEventKind.CellStateChanged).Select(item => item.Target).ToArray(),
+                events.Where(item => item.Kind == MergeEventKind.PartyStarted).Select(item => rules.Pieces[item.Piece].Level).ToArray()));
             dayStart = i + 1;
             dayStartTime = operation.LogicalTime;
         }
@@ -165,7 +166,8 @@ sealed record PlaythroughStep(int Day, MergeRejection Rejection, ReplayEvent[] E
 /// <param name="Spawns">发射器产出和合成后掉落的棋子数。</param>
 /// <param name="Seconds">这一天经过的逻辑时间，含等待充能和体力恢复。</param>
 /// <param name="UnlockedCells">领取日奖励时解开的经营日遮罩格。</param>
+/// <param name="PartyLevels">这一天触发升级派对的等级，按先后。</param>
 sealed record PlaythroughDay(int Day, int Operations, int Rejected, int StaminaSpent, int Merges, int Spawns,
-    int Deliveries, long Seconds, int[] UnlockedCells);
+    int Deliveries, long Seconds, int[] UnlockedCells, int[] PartyLevels);
 
 sealed record PlaythroughEnd(int Day, int Stamina, int Gold, int Diamond, int[] RewardDepot, int[] Backpack, int EmptyCells);

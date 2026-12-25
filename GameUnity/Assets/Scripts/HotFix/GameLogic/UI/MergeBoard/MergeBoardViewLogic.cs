@@ -270,11 +270,15 @@ namespace GameLogic
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
             (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
 
+        /// <summary>
+        /// 信息栏整条换成的短句，没有时为空：拿着道具瞄准时是它的提示；其次是会话状态文字（此时为空），
+        /// 再次是升级派对的 <paramref name="stageNote"/>，最后是 <see cref="GuideNote"/>。
+        /// </summary>
+        public string InfoNote(string stageNote) =>
+            ToolAim?.Message ?? (string.IsNullOrEmpty(m_status) ? stageNote ?? GuideNote : null);
+
         /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 board.js:664）；不用换时为空。</summary>
         public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
-
-        /// <summary>信息栏整条换成的一句：拿着道具瞄准时是它的提示，否则是引导的短句（<see cref="GuideNote"/>）；没有时为空。</summary>
-        public string InfoNote => ToolAim?.Message ?? GuideNote;
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
@@ -668,7 +672,7 @@ namespace GameLogic
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
         /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，排序随之不变，结束后的重算才标“刚变为可交付”；
-        /// 只有棋盘格的订单底板不推迟，见 <see cref="ShowOrderBadges"/>。
+        /// 只有棋盘格的订单底板照策划版不推迟，见 <see cref="ShowOrderBadges"/>。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -691,18 +695,14 @@ namespace GameLogic
                 var needs = MergeOrders.Needs(rules, now, order.Id);
                 IReadOnlyList<int> owned = new int[needs.Count];
                 bool complete = false;
-                if (current && m_queue.DelaysDeliverable)
-                {
-                    // 期间才出现的订单没有记录，先按什么都没有显示。
-                    if (m_orderProgress.TryGetValue(order.Id, out var held))
-                        (owned, complete) = held;
-                }
-                else if (current)
+                if (current)
                 {
                     var progress = MergeGame.OrderProgress(rules, now, order.Id);
-                    owned = progress.Owned;
-                    complete = progress.Deliverable;
-                    m_orderProgress[order.Id] = (owned, complete);
+                    if (!m_queue.DelaysDeliverable)
+                        m_orderProgress[order.Id] = (progress.Owned, progress.Deliverable);
+                    // 推迟期间才出现的订单没有记录，先按什么都没有显示。
+                    if (m_orderProgress.TryGetValue(order.Id, out var shown))
+                        (owned, complete) = shown;
                 }
 
                 bool locked = m_queue.IsOrderLocked(index);
@@ -1033,8 +1033,8 @@ namespace GameLogic
         /// </summary>
         public MergeToolAim ToolAim { get; private set; }
 
-        /// <summary>拿起 <paramref name="cell"/> 的棋子；是道具时开始瞄准，返回是不是道具。</summary>
-        public bool LiftTool(int cell)
+        /// <summary>拿起 <paramref name="cell"/> 的棋子；是道具时开始瞄准，不是时 <see cref="ToolAim"/> 为空。</summary>
+        public void LiftTool(int cell)
         {
             var now = m_session.Project();
             int piece = now.Cells[cell];
@@ -1042,7 +1042,6 @@ namespace GameLogic
             ToolAim = now.States[cell] == CellState.Normal && piece != 0 &&
                 (piece == tools.StylerPieceId || piece == tools.MagnetPieceId || piece == tools.Butterfly.PieceId)
                 ? new MergeToolAim(m_session.Rules, m_texts, cell, piece) : null;
-            return ToolAim != null;
         }
 
         /// <summary>
@@ -1078,15 +1077,17 @@ namespace GameLogic
         {
             if (!CanInteract)
                 return false;
+            // 要等时选中不变，落稳后再点一次就能用（策划版 input.js 的 useMagnet、useButterfly）。
+            if (!m_queue.Idle)
+            {
+                m_view.ShowTip(m_texts.Text(TEXT_TOOL_WAIT));
+                return false;
+            }
             bool magnetic = MergeToolAim.Magnetic(aim.Plan.Effect), winged = MergeToolAim.Winged(aim.Plan.Effect);
-            int tip = !m_queue.Idle ? TEXT_TOOL_WAIT
-                : aim.Plan.Effective ? 0
-                : winged ? ButterflyTip(aim.Plan.Rejection)
-                : magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT;
-            // 磁铁和发夹用没用成都取消选中，免得下一次点选误用；发夹没用成时改为选中它，看得到名称和说明。
+            // 磁铁和发夹有没有效果都取消选中，免得下一次点选误用；发夹没有效果时改为选中它，看得到名称和说明。
             if (magnetic || winged)
             {
-                bool keeps = tip != 0 && m_session.State.Cells[aim.Source] == m_session.Rules.Tools.Butterfly.PieceId;
+                bool keeps = !aim.Plan.Effective && m_session.State.Cells[aim.Source] == m_session.Rules.Tools.Butterfly.PieceId;
                 int selected = keeps ? aim.Source : -1;
                 if (m_shown.Selected != selected)
                 {
@@ -1094,9 +1095,10 @@ namespace GameLogic
                     Refresh();
                 }
             }
-            if (tip == 0)
+            if (aim.Plan.Effective)
                 return Submit(aim.Command);
-            m_view.ShowTip(m_texts.Text(tip));
+            m_view.ShowTip(m_texts.Text(winged ? ButterflyTip(aim.Plan.Rejection)
+                : magnetic ? TEXT_MAGNET_NO_EFFECT : TEXT_STYLER_NO_EFFECT));
             return false;
         }
 
