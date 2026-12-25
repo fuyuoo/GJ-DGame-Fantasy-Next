@@ -162,7 +162,12 @@ public sealed partial class OfflineMergeBoardTests
             var front = cards[2];
             float At(GameObject card) => ((RectTransform)card.transform).anchoredPosition.x;
             float Alpha(GameObject card) => card.GetComponent<CanvasGroup>().alpha;
+            float ButtonAlpha() => Find(front, "m_btnDeliver").GetComponent<CanvasGroup>().alpha;
             float first = At(cards[0]);
+            // 角色随整张卡淡出：材质支持 CanvasGroup、网格不再预乘，否则半透明时发白。
+            yield return WaitFor(() => CardRole(cards[0]) != null, "订单卡显示角色");
+            var role = CardRole(cards[0]);
+            Assert.That((role.material.IsKeywordEnabled("_CANVAS_GROUP_COMPATIBLE"), role.MeshSettings.pmaVertexColors), Is.EqualTo((true, false)), "角色能淡出");
             using var log = new FeedbackLog();
             int Chimes() => log.AllSounds.Count(sound => sound.SoundId == 1100398);
 
@@ -191,6 +196,7 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 Assert.That(ReadyEffects(front).Any(effect => effect.activeSelf) || Chimes() > 0, Is.False, $"{age:0.000} 秒：没到位不亮、不响");
                 Assert.That(Find(front, "m_rectCard").transform.localScale, Is.EqualTo(Vector3.one), $"{age:0.000} 秒：没到位不抖");
+                Assert.That(ButtonAlpha(), Is.Zero, $"{age:0.000} 秒：没到位看不见绿勾");
                 if (Shooting)
                     yield return Capture($"order-reorder-{++shots:00}");
                 else
@@ -200,6 +206,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(hidden || Shooting, Is.True, "越过时确实叠过");
             yield return WatchBecomingDeliverable(front);
             Assert.That(Chimes(), Is.EqualTo(1), "到位响一声");
+            Assert.That(ButtonAlpha(), Is.EqualTo(1f), "绿勾淡入");
             Assert.That(cards.Select(Alpha), Is.All.EqualTo(1f), "全部恢复");
             Assert.That(cards.OrderBy(At), Is.EqualTo(new[] { front, cards[0], cards[1] }), "次序");
 
@@ -212,6 +219,7 @@ public sealed partial class OfflineMergeBoardTests
             SimulatePause(false);
             Assert.That(cards.Select(Alpha), Is.All.EqualTo(1f), "切后台后全部不透明");
             Assert.That(At(front), Is.EqualTo(first).Within(1e-3f), "直接就位");
+            Assert.That(ButtonAlpha(), Is.EqualTo(1f), "绿勾直接显示");
             yield return WaitRealtime(0.6f);
             Assert.That(Chimes(), Is.EqualTo(1), "不补响");
             Assert.That(ReadyEffects(front).Any(effect => effect.activeSelf), Is.False, "不补亮");

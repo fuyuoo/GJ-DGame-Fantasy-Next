@@ -46,6 +46,8 @@ namespace GameLogic
         private bool m_lit;
         // 等着到位庆祝的延时，没有在等时为空或已失效。
         private Tween m_arrival;
+        // 绿勾的显隐，见 PlayCameForward；打开订单卡时创建。
+        private CanvasGroup m_deliverFade;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
         private RoleState m_roleState;
@@ -130,6 +132,7 @@ namespace GameLogic
                 DOTween.Kill(m_rectCard);
                 m_rectCard.localScale = Vector3.one;
                 m_lit = false;
+                HideDeliverButton(false);
                 StopDeliverableEffects();
                 // 失去可交付（含交付锁定）：凑齐的微笑停下回待机；交付锁定时订单栏随后让角色再笑一次。
                 StopRoleFeedback();
@@ -168,13 +171,19 @@ namespace GameLogic
 
         /// <summary>
         /// 凑齐的卡换到前面，先滑到位再庆祝（策划版 <c>prepareOrders</c>）：角色先回待机，<paramref name="delay"/> 秒后到位，抖一下、笑一次；
-        /// 没播过光效的这时播，并调用 <paramref name="lit"/>。整段表现途中亮起、已经播过光效的不重播。还没到位时再次调用按新的时间等。
+        /// 没播过光效的这时播，并调用 <paramref name="lit"/>，绿勾也到位才淡入、才能点。整段表现途中亮起、已经播过光效的不重播。还没到位时再次调用按新的时间等。
         /// </summary>
         public void PlayCameForward(float delay, Action lit)
         {
             DOTween.Kill(m_rectCard);
             Shake(delay);
             StopRoleFeedback();
+            bool hides = delay > 0f && !m_lit;
+            HideDeliverButton(hides);
+            if (hides)
+                DOTween.Sequence().SetTarget(m_rectCard).AppendInterval(delay)
+                    .Append(m_deliverFade.DOFade(1f, MergeOrderReorder.BUTTON_SECONDS))
+                    .OnComplete(() => HideDeliverButton(false)).SetLink(m_rectCard.gameObject);
             m_arrival = DOVirtual.DelayedCall(delay, () =>
             {
                 if (!m_lit)
@@ -184,6 +193,12 @@ namespace GameLogic
                 }
                 PlayRoleFeedback();
             }, false).SetTarget(m_rectCard).SetLink(m_rectCard.gameObject);
+        }
+
+        private void HideDeliverButton(bool hidden)
+        {
+            m_deliverFade.alpha = hidden ? 0f : 1f;
+            m_deliverFade.blocksRaycasts = !hidden;
         }
 
         private void Shake(float delay)
@@ -312,6 +327,7 @@ namespace GameLogic
         public void OpenCard(Action onDeliver, Action<int> onRequirement, bool showHeartReward)
         {
             m_onClick = onDeliver;
+            m_deliverFade = m_btnDeliver.gameObject.AddComponent<CanvasGroup>();
             foreach (var requirement in m_requirements)
                 requirement.Init(onRequirement);
             // 挂点上停用的 Image 不绘制，只由模板带上 SkeletonGraphic 材质（直通 alpha）；骨骼数据按订单运行时加载。

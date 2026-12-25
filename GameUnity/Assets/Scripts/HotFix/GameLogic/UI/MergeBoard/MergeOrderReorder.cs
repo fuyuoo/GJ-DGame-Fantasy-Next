@@ -15,6 +15,9 @@ namespace GameLogic
         // 离前移的卡这么近时完全透明，到这么远完全恢复。
         private const float HIDDEN_WITHIN = 0.2f, SHOWN_FROM = 0.96f;
 
+        /// <summary>滑到位后绿勾淡入的时长。</summary>
+        public const float BUTTON_SECONDS = 0.16f;
+
         /// <summary>换位要多久，<paramref name="slots"/> 是移动最远的一张卡（或订单栏滑回最前）的距离；没有移动时为 0。</summary>
         public static float Seconds(float slots) =>
             slots < STILL ? 0f : BASE_SECONDS + SLOT_SECONDS * Math.Min(MAX_SLOTS, slots);
