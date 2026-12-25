@@ -204,7 +204,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     // 派对画面里激活着的图、网格和文字。按实例名找，不经 MergeBoardUI.Party：加载完、还没登记到界面的那一刻也要查到。
-    private static string[] PartyGraphics() => UnityEngine.Object.FindObjectsOfType<Graphic>()
+    internal static string[] PartyGraphics() => UnityEngine.Object.FindObjectsOfType<Graphic>()
         .Where(graphic => graphic.GetComponentsInParent<RectTransform>().Any(node => node.name.StartsWith(nameof(MergePartyShow))))
         .Select(graphic => graphic.name).ToArray();
 

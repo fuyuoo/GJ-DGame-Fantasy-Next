@@ -572,9 +572,9 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     // 派对结束或被打断之后：空闲、棋盘与逻辑一致、信息栏不再显示件数、画面没有残留。
-    private static void AssertPartyGone(IMergeBoardSession session, string when)
+    internal static void AssertPartyGone(IMergeBoardSession session, string when, MergeBoardUI board = null)
     {
-        Assert.That(IntroBoard().Idle, Is.True, $"{when}：整盘解锁");
+        Assert.That((board ?? IntroBoard()).Idle, Is.True, $"{when}：整盘解锁");
         AssertBoard(session.State);
         Assert.That(PartyGraphics(), Is.Empty, $"{when}：没有残留画面");
         Assert.That(Find("m_textGuideNote", active: false).GetComponent<Text>().text ?? "",
@@ -583,6 +583,6 @@ public sealed partial class OfflineMergeBoardTests
 
     private static string ProgressCardText() => Find(Find("MergeProgressCard"), "m_textProgress").GetComponent<Text>().text;
 
-    private static bool PartySounds() => Object.FindObjectsOfType<AudioSource>()
+    internal static bool PartySounds() => Object.FindObjectsOfType<AudioSource>()
         .Any(source => source.isPlaying && source.clip != null && source.clip.name == PARTY_SOUND);
 }
