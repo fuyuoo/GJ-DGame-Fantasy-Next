@@ -690,6 +690,27 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 道具棋子配置表
+        /// </summary>
+        private TbMergeToolConfig m_TbMergeToolConfig;
+        public TbMergeToolConfig TbMergeToolConfig 
+        {
+            get
+            {
+                if (m_TbMergeToolConfig == null)
+                {
+                    m_TbMergeToolConfig = new TbMergeToolConfig(m_defaultLoader("tbmergetoolconfig"));
+                    m_TbMergeToolConfig.ResolveRef(this);
+                }
+                return m_TbMergeToolConfig;
+            }
+            set
+            {
+                m_TbMergeToolConfig = value;
+                m_TbMergeToolConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -791,6 +812,8 @@ namespace GameProto
             m_TbBoardGuideConfig = null;
             global::GameProto.TbMergePartyShowConfig.ResetCache();
             m_TbMergePartyShowConfig = null;
+            global::GameProto.TbMergeToolConfig.ResetCache();
+            m_TbMergeToolConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

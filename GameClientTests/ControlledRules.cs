@@ -39,8 +39,9 @@ internal static class ControlledRules
     public const int StageProductChain = 21;
     public const int StageProduct = 70;
     public const int StageProductTop = 71;
-    /// <summary>道具棋子，自成一链。</summary>
-    public const int Tool = 80;
+    /// <summary>道具棋子爱心磁铁、星风造型机，各自成链。</summary>
+    public const int Magnet = 80;
+    public const int Styler = 81;
     public const string GoldResourceText = "detail13";
     /// <summary>货架棋子 45 在链 15 的第 2 级；第 1 级 46 不可售（商城价 0），不在兜底池里。</summary>
     public const int ShelfChainTop = 45;
@@ -165,6 +166,10 @@ internal static class ControlledRules
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: EmitMode.Manual, dropBag: bag.Select(piece => new PieceCount(piece, 1)).ToArray(),
                     usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
+        MergePiece ToolPiece(int id, int chain) =>
+            new(id: id, kind: PieceKind.Tool, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0,
+                afterMergeDrops: [], emitter: null);
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "client-test", "v1", 7)],
@@ -192,9 +197,7 @@ internal static class ControlledRules
                 StageEmitter(ProducingEmitter, 5, TopStageEmitter, StageProductTop, Plain, StageProduct, StageProductTop),
                 StageEmitter(TopStageEmitter, 6, 0, StageProduct),
                 Product(StageProduct, StageProductChain, 1, StageProductTop), Product(StageProductTop, StageProductChain, 2, 0),
-                new MergePiece(id: Tool, kind: PieceKind.Tool, resourceType: null, level: 1, chainId: 22, mergeResultId: 0,
-                    resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0,
-                    afterMergeDrops: [], emitter: null)
+                ToolPiece(Magnet, 22), ToolPiece(Styler, 23)
             ],
             // 开关与正式格子状态表相同。列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
             CellStates =
@@ -212,7 +215,9 @@ internal static class ControlledRules
             Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [])],
             Days = days ?? [new MergeDay(1, [], [1])],
             Schedules = schedules ?? [],
-            Shop = shop ?? Shop()
+            Shop = shop ?? Shop(),
+            Tools = new MergeToolSettings(stylerPieceId: Styler, magnetPieceId: Magnet, windRadius: 1, twinWindColumns: 3,
+                twinWindRows: 4, sweepMaxLevel: 5, valueNumerator: 3, valueDenominator: 2)
         });
     }
 

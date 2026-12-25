@@ -124,7 +124,7 @@ namespace GameLogic
             var bag = new MergeBagButton((RectTransform)m_btnBag.transform, m_imgBagDoor, m_icons.Get(MergeBagButton.DOOR_OPEN),
                 m_goBagDropReady, m_goBagStore);
             m_backpackData = new MergeBackpackData { ViewLogic = m_viewLogic, BagButton = bag.Rect, Opened = bag.SetBackpackOpen };
-            m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
+            m_grid = new MergeBoardGrid(this, m_rectBoard, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
                 m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
             var resourceTargets = new Dictionary<RewardType, Transform>
             {
@@ -143,6 +143,8 @@ namespace GameLogic
             m_intro = new MergeBoardIntro(gameObject, m_grid, m_orderBar, (RectTransform)m_canvasTopBar.transform, m_rectDesign,
                 (RectTransform)m_btnDay.transform, () => m_viewData);
             InitializeDiary();
+            if (Rules.Tools.StylerPieceId != 0)
+                ToolShow.Warm(Rules.Tools.StylerPieceId, Rules.Tools.MagnetPieceId, gameObject.GetCancellationTokenOnDestroy()).Forget();
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -565,7 +567,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 信息栏的标题、说明和按钮组显隐；引导或升级派对有短句时只显示短句，引导还可能只换掉选中棋子的说明。随短句出现和收起，不必等整体重算。
+        /// 信息栏的标题、说明和按钮组显隐；道具、升级派对或引导有短句时只显示短句，引导还可能只换掉选中棋子的说明。随短句出现和收起，不必等整体重算。
         /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
@@ -611,8 +613,41 @@ namespace GameLogic
         /// </summary>
         internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
 
-        // 正式的整段表现接在这里：升级派对（#595）；道具（#579）、应援（#588）待接。
-        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit) ?? PartyStageOf(commit);
+        // 道具整段表现期间信息栏的一句，没有时为空。
+        private string m_toolNote;
+
+        /// <summary>信息栏整条换成的一句：道具生效的说明最优先，其余先后见 <see cref="MergeBoardViewLogic.InfoNote"/>。</summary>
+        private string InfoNote => m_toolNote ?? m_viewLogic.InfoNote(m_partyNote);
+
+        /// <summary>道具整段表现期间换掉信息栏，给空时恢复。</summary>
+        internal void ShowToolNote(string note)
+        {
+            m_toolNote = note;
+            if (!IsDestroyed && m_viewData != null)
+                ShowInfoBar(m_viewData);
+        }
+
+        internal MergeRules Rules => m_viewLogic.Session.Rules;
+
+        // 正式的整段表现接在这里：道具（#579）、升级派对（#595）；应援（#588）待接。
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) =>
+            StageSource(commit) ?? MergeToolStage.Of(this, commit) ?? PartyStageOf(commit);
+
+        private MergeToolShow m_toolShow;
+
+        /// <summary>道具棋子的整段表现，盖在棋盘格上、飞行层下。</summary>
+        internal MergeToolShow ToolShow
+        {
+            get
+            {
+                if (m_toolShow == null)
+                {
+                    m_toolShow = CreateWidgetByPath<MergeToolShow>(m_rectBoard, nameof(MergeToolShow));
+                    m_toolShow.Initialize(m_icons, Rules.Width, Rules.Height);
+                }
+                return m_toolShow;
+            }
+        }
 
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。

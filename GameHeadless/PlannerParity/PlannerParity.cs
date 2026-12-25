@@ -37,8 +37,10 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
     /// <summary>一个局面里与策划版不同的全部项，格子写成 (列,行)，从 0 起；空为一致。</summary>
     /// <param name="command">把操作换成指令。</param>
     /// <param name="compareEvents">比对这种操作的事件，不同时调用第三个参数；为 null 时不比事件。</param>
+    /// <param name="plan">道具的预览查询，在执行前调用，与执行结果比对；不是道具时为 null。</param>
     public IReadOnlyList<string> Differences(PlannerScene scene, Func<JsonElement, MergeCommand> command,
-        Action<JsonElement[], MergeEvent[], Action<string>>? compareEvents = null)
+        Action<JsonElement[], MergeEvent[], Action<string>>? compareEvents = null,
+        Func<MergeGame, MergeCommand, MergeToolPlan>? plan = null)
     {
         var differences = new List<string>();
         MergeGame game;
@@ -52,7 +54,11 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
         }
 
         Compare("操作前", scene.Before, game, differences);
-        var outcome = game.Submit(command(scene.Operation), scene.Sequence, scene.Time);
+        var submitted = command(scene.Operation);
+        var planned = plan?.Invoke(game, submitted);
+        var outcome = game.Submit(submitted, scene.Sequence, scene.Time);
+        if (planned != null && ToolCases.PlanDifference(game.Rules, planned, outcome) is { Length: > 0 } previewed)
+            differences.Add(previewed);
         if (outcome.Accepted != scene.Accepted)
             differences.Add($"结果 策划版 {(scene.Accepted ? "通过" : "拒绝")} 工程 {outcome.Rejection}");
         else
@@ -168,8 +174,19 @@ internal sealed record PlannerParity(int Width, PlannerSettings Settings, Planne
                 Rewards(order.Rewards), order.After, order.FirstNeedChoices)).ToArray(),
             Days = days.Select(day => new MergeDay(day.Day, Rewards(day.Rewards), day.Orders.Select(order => order.Id).ToArray())).ToArray(),
             Schedules = [],
-            Shop = CaseFixture.Shop()
+            Shop = CaseFixture.Shop(),
+            Tools = scene.Plan.Wind is { } wind ? Tools(wind) : CaseFixture.Tools()
         });
+    }
+
+    /// <summary>道具编号是 <c>export.mjs</c> 换成的工程编号。</summary>
+    private static MergeToolSettings Tools(PlannerWind wind)
+    {
+        if (wind.Range[0] != wind.Range[1])
+            throw new InvalidDataException($"单风横纵半径不同（{wind.Range[0]}、{wind.Range[1]}），工程的配置只有一个半径");
+        return CaseFixture.Tools(stylerPieceId: 1601, magnetPieceId: 1603, windRadius: wind.Range[0],
+            twinWindColumns: wind.DualRange[0], twinWindRows: wind.DualRange[1], sweepMaxLevel: wind.MaxLevel,
+            valueNumerator: wind.Numerator, valueDenominator: wind.Denominator);
     }
 
     private static PieceCount[] Counts(int[][] items) => items.Select(item => new PieceCount(item[0], item[1])).ToArray();
@@ -209,8 +226,13 @@ internal sealed record PlannerRandom(int Seed, long Sequence, int Bound, int[] V
 internal sealed record PlannerScene(string Name, int Seed, long Sequence, long Time, PlannerPlan Plan, PlannerState Before,
     JsonElement Operation, bool Accepted, JsonElement[] Events, PlannerState After, PlannerDay[]? Days = null);
 
+/// <param name="Wind">造型机的参数，只有用道具的局面才有。</param>
 /// <param name="Party">null 为这组局面不涉及升级派对，按不开放摆。</param>
-internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerParty? Party = null);
+internal sealed record PlannerPlan(int OrderLimit, int OrderGoldPerLevelOne, PlannerWind? Wind = null, PlannerParty? Party = null);
+
+/// <param name="Range">单风横、纵半径。</param>
+/// <param name="DualRange">双风横、纵半径。</param>
+internal sealed record PlannerWind(int[] Range, int[] DualRange, int MaxLevel, int Numerator, int Denominator);
 
 internal sealed record PlannerParty(int UnlockDay, int Trigger, int Target);
 

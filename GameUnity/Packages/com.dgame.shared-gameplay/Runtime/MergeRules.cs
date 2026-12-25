@@ -533,6 +533,7 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<MergeDay> Days { get; set; }
         public IReadOnlyList<MergeSchedule> Schedules { get; set; }
         public MergeShopSettings Shop { get; set; }
+        public MergeToolSettings Tools { get; set; }
     }
 
     /// <summary>二合玩法的只读规则配置。三端宿主都从生成表经 <see cref="FromTables"/> 装配。</summary>
@@ -569,6 +570,8 @@ namespace DGame.SharedGameplay
         public const string ScheduleTable = "TbMergeScheduleConfig";
         public IReadOnlyDictionary<int, MergeSchedule> Schedules { get; }
         public MergeShopSettings Shop { get; }
+        public const string ToolTable = "TbMergeToolConfig";
+        public MergeToolSettings Tools { get; }
         /// <summary>合成结果 → 合成出它的那颗棋子（唯一性由装配校验保证）。</summary>
         private readonly Dictionary<int, int> _lowerLevels;
         /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
@@ -588,6 +591,7 @@ namespace DGame.SharedGameplay
             var days = sources.Days;
             var shop = sources.Shop;
             var schedules = sources.Schedules;
+            var tools = sources.Tools;
             var problems = new List<MergeRuleProblem>();
             void Add(MergeRuleProblemKind kind, string table, string location)
                 => problems.Add(new MergeRuleProblem(kind, table, location));
@@ -956,17 +960,42 @@ namespace DGame.SharedGameplay
                         Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Choices)}[{i}]={choices[i]}");
                 }
             }
+
+            if (tools == null)
+            {
+                Add(MergeRuleProblemKind.MissingTable, ToolTable, string.Empty);
+            }
+            else
+            {
+                // 0 为没有这种道具；填了就要是道具棋子，两种道具不能是同一颗。
+                void RequireTool(int pieceId, string field)
+                {
+                    RequirePiece(pieceId, true, ToolTable, "." + field);
+                    if (pieces?.FirstOrDefault(piece => piece.Id == pieceId) is { } tool && tool.Kind != PieceKind.Tool)
+                        Add(MergeRuleProblemKind.BadReference, ToolTable, $".{field}={pieceId}.{nameof(tool.Kind)}={tool.Kind}");
+                }
+                RequireTool(tools.StylerPieceId, nameof(tools.StylerPieceId));
+                RequireTool(tools.MagnetPieceId, nameof(tools.MagnetPieceId));
+                if (tools.MagnetPieceId != 0 && tools.MagnetPieceId == tools.StylerPieceId)
+                    Add(MergeRuleProblemKind.Duplicate, ToolTable, $".{nameof(tools.MagnetPieceId)}={tools.MagnetPieceId}");
+                Require(tools.WindRadius >= 0, ToolTable, "." + nameof(tools.WindRadius));
+                Require(tools.TwinWindColumns >= 0, ToolTable, "." + nameof(tools.TwinWindColumns));
+                Require(tools.TwinWindRows >= 0, ToolTable, "." + nameof(tools.TwinWindRows));
+                Require(tools.SweepMaxLevel >= 1, ToolTable, "." + nameof(tools.SweepMaxLevel));
+                Require(tools.ValueNumerator > 0, ToolTable, "." + nameof(tools.ValueNumerator));
+                Require(tools.ValueDenominator > 0, ToolTable, "." + nameof(tools.ValueDenominator));
+            }
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
             return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days, shop,
-                mergeSources, schedules);
+                mergeSources, schedules, tools);
         }
 
         private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
             IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
             IReadOnlyList<MergeBackpackExpansion> backpackExpansions, IReadOnlyList<MergeOrder> orders,
             IReadOnlyList<MergeDay> days, MergeShopSettings shop, Dictionary<int, int> mergeSources,
-            IReadOnlyList<MergeSchedule> schedules)
+            IReadOnlyList<MergeSchedule> schedules, MergeToolSettings tools)
         {
             InitialStateId = board.StateId;
             Width = board.Width;
@@ -991,6 +1020,7 @@ namespace DGame.SharedGameplay
             var orderedSchedules = schedules.OrderBy(schedule => schedule.Day).ToArray();
             Schedules = orderedSchedules.ToDictionary(schedule => schedule.Day);
             Shop = shop;
+            Tools = tools;
             _lowerLevels = mergeSources;
 
             using var stream = new MemoryStream();
@@ -1091,6 +1121,8 @@ namespace DGame.SharedGameplay
             writer.Write(shelf.Discounts.Count);
             foreach (var discount in shelf.Discounts)
                 WriteAll(discount.Discount, discount.Weight);
+            WriteAll(tools.StylerPieceId, tools.MagnetPieceId, tools.WindRadius, tools.TwinWindColumns, tools.TwinWindRows,
+                tools.SweepMaxLevel, tools.ValueNumerator, tools.ValueDenominator);
 
             using var sha = SHA256.Create();
             string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);

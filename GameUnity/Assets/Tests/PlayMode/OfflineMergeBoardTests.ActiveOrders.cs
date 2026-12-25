@@ -256,6 +256,9 @@ public sealed partial class OfflineMergeBoardTests
                     yield return CaptureSettled($"tool-{tools[i]}-{locale}");
                     Assert.That(description.cachedTextGenerator.characterCountVisible, Is.GreaterThanOrEqualTo(description.text.Length), $"说明截断 {locale}");
                 }
+                // 最后选中的是磁铁：再点一次取消，否则下一轮点造型机就是使用。
+                yield return Tap(cells[^1]);
+                Assert.That(Shown("m_textFeedback"), Is.Empty, "取消选中");
             }
         }
         finally

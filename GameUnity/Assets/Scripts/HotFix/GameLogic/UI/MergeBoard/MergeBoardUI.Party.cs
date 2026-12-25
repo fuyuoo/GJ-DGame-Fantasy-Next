@@ -22,8 +22,6 @@ namespace GameLogic
         /// <summary>派对画面；还没有开过派对时为空。</summary>
         internal MergePartyShow Party => m_party;
 
-        private string InfoNote => m_viewLogic.InfoNote(m_partyNote);
-
         // 指令触发了升级派对时给出整段表现，否则为空。
         private IMergeStage PartyStageOf(MergeCommitted commit) =>
             Array.Exists(commit.Events, item => item.Kind == MergeEventKind.PartyStarted) ? new MergePartyStage(PlayParty) : null;

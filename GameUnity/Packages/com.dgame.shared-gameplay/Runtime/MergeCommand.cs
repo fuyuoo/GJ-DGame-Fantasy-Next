@@ -76,7 +76,11 @@ namespace DGame.SharedGameplay
         ScheduleNotReady,
         InvalidPhotoChoice,
         /// <summary>这个订单还是候场订单（见 <see cref="MergeOrders.Active"/>），不能交付。</summary>
-        OrderNotActive
+        OrderNotActive,
+        /// <summary>源格是道具棋子：道具不能移动、交换或合成，只能用道具指令使用。</summary>
+        ToolNotMovable,
+        /// <summary>道具用在这里没有效果：道具保留，状态不变。</summary>
+        ToolNoEffect
     }
 
     /// <summary>
@@ -107,7 +111,9 @@ namespace DGame.SharedGameplay
         SettleShop = 20,
         BuyShelfPiece = 21,
         RefreshShelf = 22,
-        RecordSchedulePhoto = 23
+        RecordSchedulePhoto = 23,
+        UseStyler = 24,
+        UseMagnet = 25
     }
 
     /// <summary>
@@ -119,6 +125,8 @@ namespace DGame.SharedGameplay
     {
         /// <summary><see cref="TakeFromBag"/>、<see cref="GmPutPiece"/> 的目标格取这个值时，放到行优先第一个空格。</summary>
         public const int FirstEmptyCell = -1;
+        /// <summary><see cref="UseStyler"/> 只用一台造型机时，另一台所在格取这个值。</summary>
+        public const int NoOtherStyler = -1;
 
         public MergeCommandType Kind { get; }
         public int A { get; }
@@ -166,7 +174,9 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.TakeFromBag:
                 case MergeCommandType.BuyShelfPiece:
                 case MergeCommandType.RecordSchedulePhoto:
+                case MergeCommandType.UseMagnet:
                     return 2;
+                case MergeCommandType.UseStyler:
                 case MergeCommandType.GmPutPiece:
                     return 3;
                 default:
@@ -316,6 +326,18 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static MergeCommand RefreshShelf(int revision) => Create(MergeCommandType.RefreshShelf, revision);
 
+        /// <summary>
+        /// 把 <paramref name="source"/> 的星风造型机用在 <paramref name="target"/>（空格或有棋子的格都可以）；
+        /// <paramref name="other"/> 是叠放的另一台造型机所在格，只用一台时为 <see cref="NoOtherStyler"/>。
+        /// </summary>
+        public static MergeCommand UseStyler(int source, int target, int other = NoOtherStyler) =>
+            Create(MergeCommandType.UseStyler, source, target, other);
+
+        /// <summary>
+        /// 把 <paramref name="source"/> 的爱心磁铁用在 <paramref name="target"/>；与造型机叠放时谁叠谁都用这条指令。
+        /// </summary>
+        public static MergeCommand UseMagnet(int source, int target) => Create(MergeCommandType.UseMagnet, source, target);
+
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C && Equals(Ink, other.Ink);
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
         public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C ^ (Ink?.GetHashCode() ?? 0);
@@ -377,6 +399,16 @@ namespace DGame.SharedGameplay
         SchedulePhotoRecorded = 24,
         /// <summary>领取了最后一个配置日（第 Source 个经营日）的日奖励，全部完成，经营日仍为 Value；日奖励的事件紧随其后，不发换天事件。</summary>
         AllDaysCompleted = 25,
+        /// <summary>道具生效：Source 的道具 Piece（被拖的那件）用在 Target，Value 是效果种类（<see cref="MergeToolEffect"/>）。</summary>
+        ToolUsed = 40,
+        /// <summary>叠放的第二件道具 Piece 一起用掉：Source 是它所在的格，Target 是落点格。</summary>
+        SecondToolUsed = 41,
+        /// <summary>道具把 Source 的棋子合进 Target，Piece 是合成结果，Value 是第几轮（从 1 起）。</summary>
+        ToolMerged = 42,
+        /// <summary>Source（同 Target）的棋子 Piece 被卷入：Value 为 1 时被扣掉，0 时飞回原格。</summary>
+        PieceSwept = 43,
+        /// <summary>道具产出棋子 Piece 到 Target，进临时奖励仓时 Target 为 -1；Value 是序号。入仓只发这一条，不另发 <see cref="RewardStored"/>。</summary>
+        ToolProduced = 44,
         /// <summary>升级派对：Source 是触发的格子，Piece 是合成结果，Value 是升级件数（可以为 0）；每件的升级事件紧随其后。</summary>
         PartyStarted = 60,
         /// <summary>升级派对把 Target 的棋子 Value 换成 Piece；Source 是触发的格子。</summary>
@@ -423,6 +455,14 @@ namespace DGame.SharedGameplay
         public int ShelfRevision => Value;
         /// <summary>货架刷新：付费刷新为 true，商城结算为 false。</summary>
         public bool PaidRefresh => Piece == 1;
+        /// <summary>道具生效：效果种类。</summary>
+        public MergeToolEffect ToolEffect => (MergeToolEffect)Value;
+        /// <summary>道具合成：第几轮，从 1 起。</summary>
+        public int MergeRound => Value;
+        /// <summary>卷入：被扣掉为 true，飞回原格为 false。</summary>
+        public bool SweptAway => Value == 1;
+        /// <summary>道具产物：序号。</summary>
+        public int ProductIndex => Value;
         /// <summary>升级派对：升级件数。</summary>
         public int UpgradeCount => Value;
         /// <summary>派对升级一件：升级前的棋子。</summary>

@@ -55,8 +55,15 @@ namespace GameLogic
         // 合成吸引正在播的一对（格子下标），没有为 -1。
         private int m_attractFirst = -1;
         private int m_attractSecond = -1;
+        // 道具瞄准的画面，第一次拿起道具时创建；正在高亮的格子、合为一体的两台造型机所在格（没有为 -1）。
+        private readonly Transform m_previewRoot;
+        private MergeToolPreview m_preview;
+        private IReadOnlyList<int> m_aimedCells = Array.Empty<int>();
+        private int m_twinSource = -1;
+        private int m_twinOther = -1;
 
         /// <param name="owner">棋盘页窗口：格子 Widget 挂在它下面。</param>
+        /// <param name="previewRoot">道具瞄准的画面挂在它下面，盖住棋盘格、低于飞行层。</param>
         /// <param name="board">棋盘格的布局节点，格子按列数排在它下面。</param>
         /// <param name="choose">选中框，移到选中的格子上。</param>
         /// <param name="chooseFrame">选中框里呼吸缩放的框图。</param>
@@ -65,10 +72,11 @@ namespace GameLogic
         /// <param name="icons">棋盘页的图标缓存：棋子图标同步取图，落地当帧就有图。</param>
         /// <param name="maskPatterns">普通遮罩沿棋盘对角线交替显示的音乐图案。</param>
         /// <param name="maskCorner">左上角的圆角遮罩底板，其他角通过镜像复用。</param>
-        public MergeBoardGrid(UIBase owner, GridLayoutGroup board, Transform choose, Transform chooseFrame,
+        public MergeBoardGrid(UIBase owner, Transform previewRoot, GridLayoutGroup board, Transform choose, Transform chooseFrame,
             Transform flyLayer, MergeBagButton bag, MergeBoardViewLogic viewLogic, MergeIconCache icons, Sprite[] maskPatterns,
             Sprite maskCorner)
         {
+            m_previewRoot = previewRoot;
             m_icons = icons;
             m_maskPatterns = maskPatterns;
             m_maskCorner = maskCorner;
@@ -92,11 +100,16 @@ namespace GameLogic
         /// <summary>拿起后跟手的棋子所在的格子，没有为 -1；不跟手的手势（<see cref="MergeBoardViewLogic.Floats"/>）也是 -1。</summary>
         public int LiftedCell => m_pointer.Lifted && m_floating ? m_pointer.Cell : -1;
 
-        /// <summary>每帧推进拿起棋子的跟手平滑（不受时间缩放影响）。</summary>
+        /// <summary>每帧推进拿起棋子的跟手平滑和造型机的叠放计时（不受时间缩放影响）。</summary>
         public void Tick(float unscaledDeltaTime)
         {
-            if (LiftedCell >= 0)
-                m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
+            if (LiftedCell < 0)
+                return;
+            m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
+            if (m_viewLogic.ToolAim == null)
+                return;
+            m_viewLogic.HoldTool(Time.unscaledTimeAsDouble, TbMergeToolConfig.StackHoldSeconds);
+            ShowAim();
         }
 
         /// <summary>切后台或恢复快照时，中断未松手的手势并收起格子和背包按钮的一次性特效。</summary>
@@ -330,6 +343,7 @@ namespace GameLogic
                     ShowSelection(m_selected);
                     ShowOrderBadges();
                     cell.BeginDrag(m_tfFly, BoardGestureConfigMgr.Instance.Config);
+                    m_viewLogic.LiftTool(m_pointer.Cell);
                 }
             }
             if (step is not (MergePointerStep.Lifted or MergePointerStep.Dragged) || !m_floating)
@@ -374,18 +388,24 @@ namespace GameLogic
             m_pointer.Cancel();
             ShowOrderBadges();
             HideDragHint();
+            EndAim();
         }
 
         /// <summary>
         /// 拖动中的合成提示与背包悬停：按最后的原始指针与松手相同的判定（<see cref="Zone"/> 再 <see cref="Snap"/>）重新求落点。
         /// 落在背包上时背包悬停（不判断能否入包）；落在棋盘上时只有合法合成目标提示。被窗口拦住、换目标、移出、状态变化或中断时撤销。
-        /// 不提交任何指令。
+        /// 拿着道具时改为重新瞄准。不提交任何指令。
         /// </summary>
         private void RefreshMergeHint()
         {
             int target = -1;
             var zone = LiftedCell >= 0 ? Zone(m_pointerTop, m_pointerPosition, m_pointerCamera) : DropZone.Blocked;
-            if (zone == DropZone.Board)
+            if (LiftedCell >= 0 && m_viewLogic.ToolAim != null)
+            {
+                m_viewLogic.AimTool(zone == DropZone.Board ? CellAt(m_pointerPosition, m_pointerCamera) : -1, Time.unscaledTimeAsDouble);
+                ShowAim();
+            }
+            else if (zone == DropZone.Board)
             {
                 target = Snap(m_pointer.Cell, m_pointerPosition, m_pointerCamera, out bool merge);
                 if (!merge)
@@ -413,6 +433,64 @@ namespace GameLogic
             m_bag.Hover(bagHover);
         }
 
+        /// <summary>
+        /// 把道具瞄准的结果画出来：涉及的格子垫高亮底，造型机的范围画框，合为一体的两台一起跟手；没有瞄准时全部收起。
+        /// 只更新变化的部分，范围框的虚线在滚动，每次都重画。
+        /// </summary>
+        private void ShowAim()
+        {
+            var aim = m_viewLogic.ToolAim;
+            if (aim == null && m_preview == null)
+                return;
+
+            m_preview ??= m_owner.CreateWidgetByPath<MergeToolPreview>(m_previewRoot, nameof(MergeToolPreview));
+            var cells = aim?.Cells ?? Array.Empty<int>();
+            if (cells != m_aimedCells)
+            {
+                foreach (int cell in m_aimedCells)
+                    m_cells[cell].ShowToolTile(false, m_preview.Tile);
+                foreach (int cell in cells)
+                    m_cells[cell].ShowToolTile(true, m_preview.Tile);
+                m_aimedCells = cells;
+            }
+            m_preview.Show(aim?.Plan is { Wind: { } wind } plan && !MergeToolAim.Magnetic(plan.Effect) ? wind.Area : null);
+
+            int source = aim is { Joined: true } ? aim.Source : -1, other = source < 0 ? -1 : aim.Other;
+            if (source == m_twinSource && other == m_twinOther)
+                return;
+            ShowTwin(false);
+            (m_twinSource, m_twinOther) = (source, other);
+            ShowTwin(true);
+
+            void ShowTwin(bool twin)
+            {
+                if (m_twinSource < 0)
+                    return;
+                m_cells[m_twinSource].ShowTwin(twin, m_preview.TwinPiece);
+                m_cells[m_twinOther].HidePiece(twin);
+            }
+        }
+
+        /// <summary>手势结束或中断：停止瞄准，收起画面。</summary>
+        private void EndAim()
+        {
+            m_viewLogic.ReleaseTool();
+            ShowAim();
+        }
+
+        /// <summary>指针正下方的格子，在棋盘外为 -1（见 <see cref="MergeBoardSnap.CellAt"/>）。</summary>
+        private int CellAt(Vector2 screen, Camera camera) => RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            (RectTransform)m_gridBoard.transform, screen, camera, out var position)
+            ? MergeBoardSnap.CellAt(SnapGrid(), position.x, position.y) : -1;
+
+        private MergeSnapGrid SnapGrid()
+        {
+            var first = m_cells[0].rectTransform;
+            Vector2 center = (Vector2)first.localPosition + first.rect.center, size = m_gridBoard.cellSize;
+            var step = size + m_gridBoard.spacing;
+            return new MergeSnapGrid(m_columns, m_cells.Count, center.x, center.y, step.x, -step.y, size.x, size.y);
+        }
+
         /// <summary>按原始指针、当前相机和各格局部矩形求落点（见 <see cref="MergeBoardSnap"/>），合成判定与提交相同。</summary>
         private int Snap(int source, Vector2 screen, Camera camera, out bool merge)
         {
@@ -422,11 +500,7 @@ namespace GameLogic
                 return -1;
 
             var config = BoardGestureConfigMgr.Instance.Config;
-            var first = m_cells[0].rectTransform;
-            Vector2 center = (Vector2)first.localPosition + first.rect.center, size = m_gridBoard.cellSize;
-            var step = size + m_gridBoard.spacing;
-            var grid = new MergeSnapGrid(m_columns, m_cells.Count, center.x, center.y, step.x, -step.y, size.x, size.y);
-            return MergeBoardSnap.Resolve(grid, position.x, position.y, config.TargetEdgePadding, config.TargetResponseRatio,
+            return MergeBoardSnap.Resolve(SnapGrid(), position.x, position.y, config.TargetEdgePadding, config.TargetResponseRatio,
                 config.MergeExtraDistance, Measure, target => m_viewLogic.CanMerge(source, target), out merge);
 
             MergeSnapCell? Measure(int index)
@@ -481,6 +555,13 @@ namespace GameLogic
                     else
                         Back();
                     break;
+                // 道具：松手就是使用，用掉时由整段表现接手，没用成留在原格。
+                case DropZone.Board when m_viewLogic.ToolAim != null:
+                    if (m_viewLogic.DropTool(CellAt(pointer.position, camera), Time.unscaledTimeAsDouble))
+                        dragged.ReturnHome();
+                    else
+                        Back();
+                    break;
                 default:
                 {
                     int target = Snap(source, pointer.position, camera, out bool merge);
@@ -502,6 +583,7 @@ namespace GameLogic
                     break;
                 }
             }
+            EndAim();
             ShowSelection(m_selected);
             ShowOrderBadges();
         }

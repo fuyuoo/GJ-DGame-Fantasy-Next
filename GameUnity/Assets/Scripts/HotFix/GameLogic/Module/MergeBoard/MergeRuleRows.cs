@@ -97,6 +97,16 @@ namespace GameLogic
                 discountSlotWeights: row.ShelfDiscountSlotWeights,
                 discounts: row.ShelfDiscounts.ConvertAll(discount => new ShelfDiscount(discount.Discount, discount.Weight))));
 
+        public static MergeToolSettings Tools(MergeToolConfig row) => new(
+            stylerPieceId: row.StylerPieceId,
+            magnetPieceId: row.MagnetPieceId,
+            windRadius: row.WindRadius,
+            twinWindColumns: row.TwinWindColumns,
+            twinWindRows: row.TwinWindRows,
+            sweepMaxLevel: row.SweepMaxLevel,
+            valueNumerator: row.ValueNumerator,
+            valueDenominator: row.ValueDenominator);
+
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 
         private static RewardEntry Reward(MergeReward reward) => new((RewardType)reward.Type, reward.Id, reward.Count);

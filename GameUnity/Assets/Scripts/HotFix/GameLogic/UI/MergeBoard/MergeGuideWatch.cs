@@ -387,7 +387,8 @@ namespace GameLogic
             MergeCommandType.TapEmitter or MergeCommandType.SkipCharge or MergeCommandType.CollectResource
                 or MergeCommandType.ReleaseBubble or MergeCommandType.PopBubble or MergeCommandType.Sell
                 or MergeCommandType.Delete or MergeCommandType.Undo or MergeCommandType.StoreToBag
-                or MergeCommandType.TakeFromBag or MergeCommandType.ClaimReward or MergeCommandType.DeliverOrder => true,
+                or MergeCommandType.TakeFromBag or MergeCommandType.ClaimReward or MergeCommandType.DeliverOrder
+                or MergeCommandType.UseStyler or MergeCommandType.UseMagnet => true,
             _ => false
         };
 

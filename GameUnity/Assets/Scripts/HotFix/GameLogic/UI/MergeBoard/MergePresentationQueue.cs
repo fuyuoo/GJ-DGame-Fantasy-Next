@@ -626,6 +626,12 @@ namespace GameLogic
             MergeEventKind.RewardStored => new EventPresentation(Array.Empty<int>(), immediate: false, depot: item.Amount),
             MergeEventKind.OrderDelivered =>
                 new EventPresentation(Array.Empty<int>(), immediate: false, orderIndex: item.OrderIndex),
+            // 道具：用掉的道具和卷入的棋子变它们所在的格，落点格由合成、卷入、产物各自给出；进临时奖励仓的产物按入仓一件算。
+            MergeEventKind.ToolUsed or MergeEventKind.SecondToolUsed or MergeEventKind.PieceSwept => Later(item.Source),
+            MergeEventKind.ToolMerged => Later(item.Source, item.Target),
+            MergeEventKind.ToolProduced => item.Target < 0
+                ? new EventPresentation(Array.Empty<int>(), immediate: false, depot: 1)
+                : Later(item.Target),
             MergeEventKind.PartyStarted => Later(),
             MergeEventKind.PartyPieceUpgraded => Later(item.Target),
             _ => throw new ArgumentOutOfRangeException(nameof(item), item.Kind, "事件类型没有表现分类")
