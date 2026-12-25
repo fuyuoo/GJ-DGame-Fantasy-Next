@@ -29,6 +29,9 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardGuideLayout.cs" Link="Client/MergeBoardGuideLayout.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideRail.cs" Link="Client/MergeGuideRail.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideRecords.cs" Link="Client/MergeGuideRecords.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideHistory.cs" Link="Client/MergeGuideHistory.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideQuery.cs" Link="Client/MergeGuideQuery.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideHand.cs" Link="Client/MergeGuideHand.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeGuideWatch.cs" Link="Client/MergeGuideWatch.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardShownState.cs" Link="Client/MergeBoardShownState.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewData.cs" Link="Client/MergeBoardViewData.cs" />
@@ -62,6 +65,8 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolWindPlan.cs" Link="Client/MergeToolWindPlan.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolMagnetPlan.cs" Link="Client/MergeToolMagnetPlan.cs" />
     <Compile Include="../GameUnity/Assets/Tests/PlayMode/MergeToolSampleData.cs" Link="MergeToolSampleData.cs" />
+    <!-- 玩家文案的词法扫描与 Editor 测试是同一份。 -->
+    <Compile Include="../GameUnity/Assets/Editor/Tests/PlayerTextScanner.cs" Link="PlayerTextScanner.cs" />
     <!-- 局面查找与 PlayMode 用例、Headless 是同一份。 -->
     <Compile Include="../GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs" Link="ProductionStepPicker.cs" />
   </ItemGroup>

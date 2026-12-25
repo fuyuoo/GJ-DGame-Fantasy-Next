@@ -97,10 +97,22 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
+            CloseErrorWindow();
 #if UNITY_EDITOR
             Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储");
 #endif
         }
+    }
+
+    /// <summary>未捕获的异常弹出的全屏报错窗口还开着：关掉，免得挡住后面用例的点击，并让当前用例失败。故意抛异常的用例自己关掉它。</summary>
+    private static void CloseErrorWindow()
+    {
+        var window = UIModule.IsValid ? UIModule.Instance.GetWindow<LogUI>() : null;
+        if (window == null)
+            return;
+        var error = window.UserData;
+        UIModule.Instance.CloseWindow(window);
+        Assert.Fail($"用例结束时报错窗口 LogUI 还开着，最后一条报错：{error}");
     }
 
     /// <summary>
@@ -1301,7 +1313,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// GM 表的「摆当天订单棋子」快捷项（触屏设备走完一天、领日奖励用）：按当天订单顺序在空格上摆出未交付订单还缺的棋子，
+    /// GM 表的 <c>merge_put_orders</c> 快捷项（触屏设备走完一天、领日奖励用）：按订单顺序在空格上摆出在场订单还缺的棋子，
     /// 已凑齐时再执行不多摆；交付一单后再执行，补上共用棋子被扣掉的那一单。受控配置见 <see cref="OrderRules"/>（大单 a×2+b，小单 a）。
     /// </summary>
     [UnityTest]
@@ -1530,16 +1542,27 @@ public sealed partial class OfflineMergeBoardTests
             float seconds = 0f;
             IEnumerator DeliverAndTimeTheSlide(bool refresh, float limit)
             {
+                using var trace = new SlideTrace((RectTransform)Find("MergeOrder1").transform);
                 yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-                yield return WaitFor(() => !Exists("MergeOrder0"), "完成动画播完后订单卡从栏里消失", 30);
+                yield return WaitFor(() =>
+                {
+                    trace.Sample();
+                    return !Exists("MergeOrder0");
+                }, "完成动画播完后订单卡从栏里消失", 30);
                 var sliding = (RectTransform)Find("MergeOrder1").transform;
                 Assert.That(sliding.anchoredPosition.x, Is.Not.EqualTo(front), "第二张卡正在滑动补位");
+                bool depot = Exists("MergeRewardDepot");
+                Assert.That(depot, Is.False, "滑动开始时仓入口还没出现" + trace.Report(!depot));
                 float start = Time.time;
                 for (int i = 0; !Mathf.Approximately(sliding.anchoredPosition.x, front) && Time.time - start < limit; i++)
+                {
                     yield return refresh ? Tap(i % 2 == 0 ? first : second) : null;
+                    trace.Sample();
+                }
                 seconds = Time.time - start;
                 Assert.That(sliding.anchoredPosition.x, Is.EqualTo(front).Within(0.01f),
-                    $"{(refresh ? "边刷新" : "不刷新")}：第二张卡在 {limit} 秒内滑到第一张卡原来的位置");
+                    $"{(refresh ? "边刷新" : "不刷新")}：第二张卡在 {limit} 秒内滑到第一张卡原来的位置" +
+                    trace.Report(Mathf.Abs(sliding.anchoredPosition.x - front) <= 0.01f));
             }
 
             yield return DeliverAndTimeTheSlide(false, 5f);

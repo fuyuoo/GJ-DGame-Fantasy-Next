@@ -15,7 +15,21 @@ namespace DGame
                 PersistentAccessCount = 0;
             }
 
-            public static void DisableForPlayModeTests() => s_isolated = true;
+            /// <summary>Isolates the player storage until Play mode has fully exited, so EditMode tests run afterwards get it back.</summary>
+            public static void DisableForPlayModeTests()
+            {
+                s_isolated = true;
+                UnityEditor.EditorApplication.playModeStateChanged -= RestoreAfterPlay;
+                UnityEditor.EditorApplication.playModeStateChanged += RestoreAfterPlay;
+            }
+
+            private static void RestoreAfterPlay(UnityEditor.PlayModeStateChange state)
+            {
+                if (state != UnityEditor.PlayModeStateChange.EnteredEditMode)
+                    return;
+                UnityEditor.EditorApplication.playModeStateChanged -= RestoreAfterPlay;
+                s_isolated = false;
+            }
 
             private static bool m_enable
             {

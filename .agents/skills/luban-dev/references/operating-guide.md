@@ -94,6 +94,18 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--comment`: 注释
 - `--flags`: 是否为标志枚举
 
+### enum add-item - 给已有枚举加一项
+```bash
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas enum add-item test.EWeaponType SPEAR --value 4 --alias 长枪 --comment "长柄武器"
+```
+
+插在该枚举最后一项之后，原有注释和各行顺序不变；不要为加一项删掉枚举重建。
+
+**参数**：
+- `name`、`item`（位置参数）— 枚举名称、新项名称
+- `--value`: 必填，整数；项名或值已存在时报错、不写入、退出码 1
+- `--alias`、`--comment`: 新项的别名、注释（可选）
+
 ---
 
 ## Bean 操作
@@ -360,6 +372,8 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 **参数**：`table`（位置参数）— 表名称
 
 数据区里 A 列以 `##` 开头的注释行和字段列全空的行不算数据（`row get`、`row query`、`export`、`validate` 相同），`_index` 按其余的行从 0 连续编号。多行 `##type` 的表，字段类型取父字段（第一行）的类型。
+
+默认只返回 100 行（`row query` 相同）。截断时 stderr 提示“共 N 行，只显示前 M 行”，用 `--limit` 调大。
 
 有横向续列的数组字段只输出首列（`row query`、`export` 相同），要全部语言列用 `row get`。
 
