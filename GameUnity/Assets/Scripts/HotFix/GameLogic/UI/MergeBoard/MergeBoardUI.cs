@@ -530,7 +530,7 @@ namespace GameLogic
         /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
-            m_guideNote = m_viewLogic.GuideNote;
+            m_guideNote = InfoNote;
             m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
             bool noted = m_guideNote != null;
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
