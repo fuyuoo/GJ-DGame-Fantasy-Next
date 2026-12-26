@@ -159,7 +159,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     public int PreviewLineTextId;
     public TextConfig PreviewLineTextId_Ref;
     /// <summary>
-    /// 日程日大厅曲，0 为不换曲
+    /// 日程日的棋盘大厅曲，必填
     /// </summary>
     public int LobbyMusic;
     public SoundConfig LobbyMusic_Ref;

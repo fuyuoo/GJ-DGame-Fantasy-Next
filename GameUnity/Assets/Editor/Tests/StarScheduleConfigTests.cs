@@ -13,7 +13,7 @@ namespace DGame.Tests
     /// <summary>
     /// #436 明星日程跨列检查（spec #434「配置」）：Luban 的 ref 管不到的列间关系。
     /// 选项文本、应援色、高光与选色音效跟着选项逐项对应；每个日程都有结算镜头，各模板的窗口要找的镜头都配了，
-    /// 镜头里会用到的图、配乐、声音和文字列都填了，靠时长离开的镜头时长大于 0（#562），分步文字、分步音效和后续音效的个数正好（#658）。
+    /// 镜头里会用到的图、配乐、声音和文字列都填了，靠时长离开的镜头时长大于 0（#562），分步文字、分步音效和后续音效的个数正好，大厅曲必填（#658）。
     /// 生产 Binary 必须通过；受控配置的每种错误都要报出具体位置。
     /// </summary>
     public class StarScheduleConfigTests
@@ -166,7 +166,7 @@ namespace DGame.Tests
             var schedules = new TbMergeScheduleConfig(Binary("tbmergescheduleconfig")).dataList;
             var shots = new TbMergeShotConfig(Binary("tbmergeshotconfig")).dataList;
             Assert.That(schedules, Is.Not.Empty, "有明星日程");
-            Assert.That(Check(schedules, shots), Is.Empty);
+            Assert.That(Check(schedules, shots, new TbSoundConfig(Binary("tbsoundconfig")).dataMap.Keys.ToHashSet()), Is.Empty);
             // 图和音频按地址加载，表里写错文件名要到演出时才发现。
             Assert.That(schedules.Select(row => row.BlurBackdrop).Where(name => !File.Exists(Path.Combine(Application.dataPath,
                 $"BundleAssets/UIRaw/Raw/StarSchedule/{name}/{name}.png"))), Is.Empty, "虚化背景图都在");
@@ -349,6 +349,20 @@ namespace DGame.Tests
             }));
         }
 
+        /// <summary>六天的大厅曲都必填：漏填或填了音效表里没有的编号，棋盘就没有音乐。</summary>
+        [Test]
+        public void StarScheduleConfigReportsMissingLobbyMusic()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[1].LobbyMusic = 0;
+            schedules[3].LobbyMusic = 69999;
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 2 行（Id=12） 没填 LobbyMusic",
+                "TbMergeScheduleConfig 第 4 行（Id=14） LobbyMusic 的音效 69999 不在 TbSoundConfig"
+            }));
+        }
+
         [Test]
         public void StarScheduleConfigReportsInkAreaWithoutPrintArea()
         {
@@ -456,8 +470,13 @@ namespace DGame.Tests
                 { "TbMergeScheduleConfig 第 3 行（Id=13） InkPrintTones 有 5 项，照片上的笔迹至多 4 层" }));
         }
 
-        private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
+        // 受控配置的大厅曲，也是受控的音效表。
+        private const int LOBBY_MUSIC = 60001;
+
+        /// <param name="sounds">音效表的编号，不填为受控配置的。</param>
+        private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots, HashSet<int> sounds = null)
         {
+            sounds ??= new HashSet<int> { LOBBY_MUSIC };
             var errors = new List<string>();
             for (int i = 0; i < schedules.Count; i++)
             {
@@ -494,6 +513,8 @@ namespace DGame.Tests
                 Text("BlurBackdrop", row.BlurBackdrop);
                 Gradient("BackdropGradient", row.BackdropGradient);
                 Tone("AlbumTint", row.AlbumTint);
+                if (row.LobbyMusic == 0) errors.Add($"{at} 没填 LobbyMusic");
+                else if (!sounds.Contains(row.LobbyMusic)) errors.Add($"{at} LobbyMusic 的音效 {row.LobbyMusic} 不在 TbSoundConfig");
                 for (int n = 0; n < row.SwatchGradients.Count; n++) Gradient($"SwatchGradients[{n}]", row.SwatchGradients[n]);
                 void InkPair(string name, int count, string other, int others)
                 {
@@ -569,7 +590,7 @@ namespace DGame.Tests
             List<T> PerChoice<T>(System.Func<int, T> value) => palette ? options.Select(value).ToList() : new List<T>();
             return new MergeScheduleConfig
             {
-                Id = id, Template = template, Choices = options,
+                Id = id, Template = template, Choices = options, LobbyMusic = LOBBY_MUSIC,
                 NameTextIds = options.Select(option => 90000 + option).ToList(),
                 Tones = PerChoice(option => "FF000" + option), Lights = PerChoice(option => "00FF0" + option),
                 Deeps = template is MergeScheduleTemplate.Concert or MergeScheduleTemplate.EncoreConcert ? PerChoice(option => "0000F" + option) : new List<string>(),
