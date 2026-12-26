@@ -4,7 +4,7 @@ using System.Net.Sockets;
 namespace GameLogic
 {
     /// <summary>
-    /// 连接失败的原因：设备没有可用网络时提示联网，其余（超时、服务器不可达或拒绝）仍提示进入服务器失败。
+    /// 判断连接失败是不是因为设备没有可用网络。连接失败分三种（没有可用网络、连接超时、其他），由 <see cref="SessionFailure.OfConnect"/> 归类。
     /// GameClientTests 编译同一份文件，所以这里只用基础类库，不引用 Unity。
     /// </summary>
     public static class ConnectFailure

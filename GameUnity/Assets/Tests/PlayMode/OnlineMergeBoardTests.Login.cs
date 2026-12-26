@@ -20,7 +20,7 @@ using static OfflineMergeBoardTests;
 public sealed partial class OnlineMergeBoardTests
 {
     private const string EXPIRED_TOKEN = "expired-fixture-token";
-    private static string EnterFailed => G.R("进入服务器失败，请重试");
+    private static string EnterFailed => G.R(SessionFailure.TextOf(ESessionFailure.EnterFailed));
 
     [UnityTest, Timeout(180_000)]
     public IEnumerator ExpiredLoginEntersWithOneTap() => Run(PlayOnline(EnterWithExpiredToken));
@@ -251,11 +251,11 @@ public sealed partial class OnlineMergeBoardTests
         WaitingForOpening
     }
 
-    /// <summary>从点“进入游戏”起看多久（秒）：心跳发现断线加一次认证的期限最多约 14 秒，再留 4 秒看有没有第二条。</summary>
+    /// <summary>从点“进入游戏”起看多久（秒）：提示之后再留 8 秒以上，看有没有第二条。</summary>
     private const double OUTAGE_WATCH_SECONDS = 18;
 
     /// <summary>
-    /// 真实断网（两个方向全部丢弃）：只提示一次，恢复网络后点一次就进入（#669）。
+    /// 真实断网（两个方向全部丢弃）：9.5 秒内提示登录超时、只提示一次，恢复网络后点一次就进入（#669、#671）。
     /// 先把量到的数字打进 <c>[LoginOutage]</c> 日志，再判断。看满固定时长，单条超过 20 秒。
     /// </summary>
     [UnityTest, Timeout(180_000)]
@@ -297,7 +297,8 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(offlineAt, Is.Positive, measured);
         Assert.That(tips, Has.Count.EqualTo(1), measured);
         Assert.That(waiting, Is.False, measured);
-        // #671 在这里加上提示时刻的上限（Gate 等回包途中断网：9.5 秒内）。
+        Assert.That(tips[0].Text, Is.EqualTo(G.R(Texts.LoginTimeout)), measured);
+        Assert.That(tips[0].At, Is.LessThan(9.5), measured);
         yield return online.Enter();
         yield return online.EnterBoard();
 

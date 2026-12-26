@@ -12,6 +12,7 @@ internal static class SessionFailureCases
     [
         (nameof(SessionFailureNamesEveryReason), SessionFailureNamesEveryReason),
         (nameof(SessionFailureReadsTheOpeningResult), SessionFailureReadsTheOpeningResult),
+        (nameof(SessionFailureTellsAnOutageFromARefusal), SessionFailureTellsAnOutageFromARefusal),
         (nameof(SessionFailureTextsAreExported), SessionFailureTextsAreExported)
     ];
 
@@ -92,14 +93,29 @@ internal static class SessionFailureCases
             Check.Equal(expected, SessionFailure.OfOpen(replied, errorCode, status), $"有回包 {replied}，错误码 {errorCode}，{status}");
     }
 
+    /// <summary>进入 Gate 等回包途中断开：只有断网直接说超时，服务器主动断开等仍要重新认证一次。</summary>
+    private static void SessionFailureTellsAnOutageFromARefusal()
+    {
+        SessionDisconnectReason[] outages = [SessionDisconnectReason.HeartbeatTimeout, SessionDisconnectReason.NetworkError];
+        foreach (var reason in Enum.GetValues<SessionDisconnectReason>())
+            Check.Equal(outages.Contains(reason) ? ESessionFailure.TimedOut : ESessionFailure.EnterFailed, SessionFailure.OfDrop(reason), $"{reason}");
+        Check.Equal(ESessionFailure.EnterFailed, SessionFailure.OfDrop(null), "没有记到原因");
+    }
+
+    /// <summary>每句失败提示都有英文，英文界面不会显示中文；代码里不再写死中文由 PlayerTextIsNotHardCodedInGameLogic 核对。</summary>
     private static void SessionFailureTextsAreExported()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "../../../../GameUnity/Configs/Json/tbtextconfig.json");
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         var rows = document.RootElement.EnumerateArray().ToDictionary(row => row.GetProperty("ID").GetInt32(),
             row => row.GetProperty("Content").EnumerateArray().Select(text => text.GetString()).ToArray());
-        // 只核对中英文两条都非空，不锁定措辞。
+        // 不锁定措辞。Content 按界面语言取：第 0 条中文，第 1 条英文。
         foreach (int id in Enum.GetValues<ESessionFailure>().Select(SessionFailure.TextOf).Append(SessionFailure.CONNECTION_LOST).Distinct())
+        {
             Check.True(rows.TryGetValue(id, out var content) && content.Length == 2 && content.All(text => !string.IsNullOrWhiteSpace(text)), $"文本 {id} 中英文都已导出");
+            Check.True(content![0]!.Any(IsChinese) && !content[1]!.Any(IsChinese), $"文本 {id} 英文界面显示英文");
+        }
+
+        static bool IsChinese(char c) => c is >= '\u3400' and <= '\u9fff';
     }
 }

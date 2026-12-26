@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Cysharp.Threading.Tasks;
 using DGame;
 using Fantasy;
 using Fantasy.Network;
@@ -25,14 +26,13 @@ namespace GameLogic
         private const uint WRONG_PASSWORD = 1006;
         // 登录页对账号错误只给一句提示，不区分原因。
         private const uint TEXT_WRONG_ACCOUNT = 51000400;
-        private const uint TEXT_LOGIN_EXPIRED = 51000235;
-        private const uint TEXT_LOGIN_TIMEOUT = 51000402;
 
         /// <summary>登录一步（连接、发一次请求、等回包）的结果。</summary>
         private enum LoginStep
         {
             Replied,
             Unreachable,
+            /// <summary>等太久；需要提示时，最后一次等回包途中断网也算。</summary>
             TimedOut,
             /// <summary>拿到回包前连接断开。</summary>
             Dropped,
@@ -80,7 +80,7 @@ namespace GameLogic
         internal void ExpireLogin()
         {
             ReturnToLogin();
-            GameModule.UIModule.ShowErrorTipsUI(TEXT_LOGIN_EXPIRED);
+            GameModule.UIModule.ShowErrorTipsUI(G.R(SessionFailure.TextOf(ESessionFailure.LoginExpired)));
         }
 
         /// <summary>规则切换途中邀请被撤销：回到登录页，没同步完的操作不再提交。</summary>
@@ -131,7 +131,7 @@ namespace GameLogic
         /// 连上服务器、发一次请求、等回包，合计不超过 <see cref="GameClient.RPC_TIMEOUT"/>。拿到回包前连接断开时，在期限内最多试 <paramref name="attempts"/> 次。
         /// 没有拿到回包时连接已断开；已放弃时由放弃的一方断开，这里不碰连接，免得断掉新的一次。
         /// </summary>
-        /// <param name="showFailure">提示连不上和超时；连接断开由调用方决定怎么处理。</param>
+        /// <param name="showFailure">提示连不上、超时和断网；其余的连接断开由调用方决定怎么处理。</param>
         private static async FTask<(IResponse Response, LoginStep Step)> RequestAsync<T>(string address, int port, T request,
             GameClientStatus status, bool showFailure, int attempts, Func<bool> abandoned) where T : IRequest
         {
@@ -168,10 +168,19 @@ namespace GameLogic
                         return (response, LoginStep.Replied);
                 }
 
+                // 断开的原因比空回包晚到，让出一帧再读；局内重连不看原因，不等。
+                if (!timedOut && showFailure && attempts <= 1)
+                {
+                    await UniTask.Yield();
+                    if (abandoned())
+                        return (null, LoginStep.Abandoned);
+                    timedOut = SessionFailure.OfDrop(client.DropReason) == ESessionFailure.TimedOut;
+                }
+
                 if (timedOut)
                 {
                     if (showFailure)
-                        GameModule.UIModule.ShowTipsUI(TEXT_LOGIN_TIMEOUT);
+                        GameClient.ShowFailure(ESessionFailure.TimedOut);
                     return (null, LoginStep.TimedOut);
                 }
 
@@ -217,7 +226,7 @@ namespace GameLogic
                 if (TryGetAuthEntry(out var entry))
                     (response, step) = await RequestAsync(entry.Address, entry.Port, request, status, showFailure: true, attempts, Cancelled);
                 if (step == LoginStep.Dropped)
-                    GameClient.ShowEnterFailed();
+                    GameClient.ShowFailure(ESessionFailure.EnterFailed);
                 return response;
             }
             finally
@@ -351,7 +360,7 @@ namespace GameLogic
                 if (token == null)
                 {
                     if (!quiet)
-                        GameModule.UIModule.ShowTipsUI(TEXT_LOGIN_EXPIRED);
+                        GameClient.ShowFailure(ESessionFailure.LoginExpired);
                     return (null, GateEntry.Failed);
                 }
 
@@ -377,7 +386,7 @@ namespace GameLogic
                 using var refusal = response;
                 if (step == LoginStep.Replied)
                     client.Disconnect();
-                // 首次登录超时已经提示；重连时超时也再认证一次，断开通知可能丢了。
+                // 首次登录超时或途中断网已经提示；重连时超时也再认证一次，断开通知可能丢了。
                 if (step is LoginStep.Unreachable or LoginStep.Abandoned || step == LoginStep.TimedOut && !quiet)
                     return (null, GateEntry.Failed);
 
@@ -404,7 +413,7 @@ namespace GameLogic
             if (string.IsNullOrEmpty(username) || !TryGetAuthEntry(out var entry))
             {
                 if (!quiet)
-                    GameModule.UIModule.ShowTipsUI(TEXT_LOGIN_EXPIRED);
+                    GameClient.ShowFailure(ESessionFailure.LoginExpired);
                 return GateEntry.Failed;
             }
 
@@ -440,7 +449,7 @@ namespace GameLogic
         private static void ShowRefusal(uint errorCode)
         {
             if (errorCode == 0)
-                GameClient.ShowEnterFailed();
+                GameClient.ShowFailure(ESessionFailure.EnterFailed);
             else
                 GameModule.UIModule.ShowTipsUI(errorCode);
         }

@@ -531,7 +531,7 @@ namespace GameLogic
             if (m_lost && !m_lostShown)
             {
                 m_lostShown = true;
-                GameModule.UIModule.ShowTipsUI(G.R("连接已断开"));
+                GameModule.UIModule.ShowTipsUI(G.R(SessionFailure.CONNECTION_LOST));
             }
         }
 
