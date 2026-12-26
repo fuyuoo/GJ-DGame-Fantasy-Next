@@ -8,10 +8,11 @@ namespace GameLogic
     {
         float m_alpha;
 
-        /// <summary><paramref name="front"/> 为假时画相纸，原点在相纸中心；为真时画照片左上角的闪光。</summary>
-        internal void Polaroid(float clock, float alpha, bool front)
+        /// <summary><paramref name="front"/> 为假时画相纸，原点在相纸中心；为真时画照片左上角的闪光。<paramref name="scale"/> 是相纸此刻的缩放。</summary>
+        internal void Polaroid(float clock, float alpha, bool front, float scale = 1)
         {
             m_look = Look.Polaroid;
+            m_scale = scale;
             m_time = clock;
             m_alpha = alpha;
             m_front = front;
@@ -27,9 +28,8 @@ namespace GameLogic
             }
             Round(v, 540, 1218, 928, 1070, 36, Rgb(0x1e1029, .16f), Rgb(0x1e1029, .16f));
             Round(v, 540, 1218, 908, 1050, 26, Rgb(0x1e1029, .24f), Rgb(0x1e1029, .24f));
-            Round(v, 540, 1200, 900, 1042, 22, Color.white, Rgb(0xfff0dc), Rgb(0xfffdfa));
-            Ring(v, 540, 1200, 900, 1042, 22, 4, Rgb(0xfffbed));
-            Round(v, 540, 1129, 840, 840, 8, Rgb(0x251e3b), Rgb(0x251e3b));
+            BlankSheet(v);
+            Plate(v, Rgb(0x251e3b));
         }
     }
 }

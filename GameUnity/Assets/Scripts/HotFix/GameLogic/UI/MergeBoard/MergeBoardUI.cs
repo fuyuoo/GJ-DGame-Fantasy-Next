@@ -297,8 +297,10 @@ namespace GameLogic
 
         private void ShowSchedule(bool album)
         {
-            if (GameModule.UIModule.GetWindow<StarScheduleUI>() != null) return;
+            if (StarScheduleUI.Showing) return;
             RefreshStarMusic(0);
+            // 还在加载、排队的棋盘音效不留到演出里才响。
+            m_feedback.Cancel();
             GameModule.UIModule.ShowWindow<StarScheduleUI>(new StarScheduleData
             {
                 Board = m_viewLogic, Album = album, Origins = m_presenter.SetScheduleOrigins, Draft = m_starDraft,
@@ -446,7 +448,7 @@ namespace GameLogic
             m_assist.Tick(Time.unscaledDeltaTime, m_viewLogic.AssistAwake, m_viewLogic.AssistNoticeClear);
             ShowTakes();
             m_feedback.Tick();
-            if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
+            if (m_viewLogic.Session.State != null && !StarScheduleUI.Showing)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);
             if (m_resumePhoto && m_viewLogic.Session.State != null)
             {

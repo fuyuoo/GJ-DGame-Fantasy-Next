@@ -491,6 +491,93 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(cut, Is.Empty, "领取关窗后听不到领取音效的日子");
     }
 
+    /// <summary>
+    /// 相册开着时棋盘照常充能恢复、自动补位、凑齐订单，没有棋盘的声音和震动（spec #654 V2）；关窗后不补，再触发时照常出声和震动。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleSilencesTheBoard() => Run(SilentBoardSteps());
+
+    private static IEnumerator SilentBoardSteps()
+    {
+        yield return LoadLogin();
+        using var log = new FeedbackLog();
+        // 正式配置的自动补位不震，换成轻震才看得出有没有压住。
+        var config = BoardFeedbackConfigMgr.Instance.Settings.Config.DeepCopy();
+        config.AutoEmitHaptic = BoardHapticLevel.Light;
+        using var scope = BoardFeedbackConfigMgr.OverrideForTests(Feedback(config));
+        yield return OnStarBoard(SilentBoardRules(), session => FastForwardTo(session, 2), session => SilentBoard(session, log));
+    }
+
+    // 两个珠宝盒的八邻格互不相交，也不碰手动发射器 CH_EMITTER。
+    private const int SILENT_BOX = 38, HEARD_BOX = 19;
+
+    /// <summary>正式规则，棋盘只留 <see cref="CH_EMITTER"/> 一个手动发射器，点一次就充能。</summary>
+    private static MergeRules SilentBoardRules()
+    {
+        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType,
+            Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}"), null)).Rules;
+        var tables = ControlledTables(production, "star-silent-board");
+        ArrangeChargeBoard(production, tables);
+        tables.Schedules = production.Schedules.Values.ToArray();
+        ArrangeCells(production, tables, index => index == CH_EMITTER
+            ? (production.Pieces.Values.Where(piece => piece.Emitter?.Mode == EmitMode.Manual).Min(piece => piece.Id), CellState.Normal)
+            : (0, CellState.Empty));
+        return MergeRules.FromTables(tables);
+    }
+
+    private static IEnumerator SilentBoard(IMergeBoardSession session, FeedbackLog log)
+    {
+        yield return WaitForIdle();
+        long end = 0;
+        yield return ChargeEmitter(CH_EMITTER, value => end = value);
+        yield return OpenAlbum();
+        Assert.That(session.LogicalTime, Is.LessThan(end), "开相册时还在充能");
+        var mark = log.Mark();
+        int window = log.AllSounds.Count;
+        PutOrderPieces(session, CurrentOrder(session, session.Rules.Days[1].OrderIds[0]));
+        Submit(session, MergeCommand.GmPutPiece(SILENT_BOX, JEWELRY_BOX, 0), "GM 放珠宝盒");
+        yield return WaitFor(() => Filled(SILENT_BOX), "相册开着时自动补位");
+        yield return WaitFor(() => session.LogicalTime > end, "相册开着时过了截止秒", CH_CHARGE_SECONDS + 3);
+        yield return WaitForIdle();
+        yield return NextLogicalSecond(session, "恢复后再走一秒");
+        Assert.That(ChargeActive(CH_EMITTER), Is.False, "充能遮罩消失");
+        Assert.That(Find(Find("MergeOrder0"), "m_btnDeliver").activeSelf, Is.True, "订单卡变为可交付");
+        AssertSilent("相册开着");
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭相册");
+        yield return NextLogicalSecond(session, "关窗后再走一秒");
+        AssertSilent("关窗后不补");
+
+        // 排在最后的订单凑齐后要滑到前面，到位前就关窗。
+        yield return OpenAlbum();
+        window = log.AllSounds.Count;
+        int last = MergeOrders.Active(session.Rules, session.State).Last();
+        var card = Find($"MergeOrder{last}");
+        PutOrderPieces(session, CurrentOrder(session, session.Rules.Days[1].OrderIds[last]));
+        yield return WaitFor(() => Find(card, "m_btnDeliver").activeSelf, "末单变为可交付");
+        GameModule.UIModule.CloseWindow<StarScheduleUI>();
+        Assert.That(ReadyEffects(card).Any(effect => effect.activeSelf), Is.False, "关窗时还没滑到位");
+        yield return WaitFor(() => ReadyEffects(card).Any(effect => effect.activeSelf), "关窗后滑到位亮起");
+        yield return WaitForPlacement();
+        AssertSilent("滑到位前关窗也不补");
+
+        Submit(session, MergeCommand.GmPutPiece(HEARD_BOX, JEWELRY_BOX, 0), "关窗后 GM 放珠宝盒");
+        yield return WaitFor(() => Filled(HEARD_BOX), "关窗后自动补位");
+        yield return WaitForIdle();
+        Assert.That(log.SoundsSince(mark).Any(item => item.Cause == MergeSoundCause.Emit), Is.True, "关窗后补位出声");
+        Assert.That(log.HapticsSince(mark), Is.Not.Empty, "关窗后补位震动");
+        yield return ChargeEmitter(CH_EMITTER);
+        yield return WaitFor(() => Recovered(log, mark).Any(), "关窗后到截止秒出恢复声", CH_CHARGE_SECONDS + 3);
+
+        bool Filled(int box) => NeighboursOf(session.State.Width, box).All(cell => session.State.Cells[cell] != 0);
+
+        void AssertSilent(string at)
+        {
+            Assert.That(log.AllSounds.Skip(window), Is.Empty, $"{at}：没有棋盘的声音");
+            Assert.That(log.HapticsSince(mark), Is.Empty, $"{at}：没有震动");
+        }
+    }
+
     /// <summary>第 1～4 天的棋盘都放当天的大厅曲（#626）。</summary>
     [UnityTest]
     public IEnumerator StarScheduleBoardPlaysTheLobbyMusic() => Run(LobbyMusicSteps());
@@ -655,7 +742,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>结算显影完成，可以领取。</summary>
-    private static IEnumerator WaitForSettlement() => WaitFor(() => Exists("m_rimgPhotograph") && Exists("m_btnStarAction") &&
+    internal static IEnumerator WaitForSettlement() => WaitFor(() => Exists("m_rimgPhotograph") && Exists("m_btnStarAction") &&
         Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "结算可以领取");
 
     /// <summary>拍照前切后台关掉日程窗口，回来再点入口：演出里没有返回按钮，中途离开只有这条路。</summary>
@@ -668,7 +755,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>拍照后直接关窗：切后台会让棋盘页随后自动重开结算，挡住存档按钮。</summary>
-    private static IEnumerator CloseSettlement()
+    internal static IEnumerator CloseSettlement()
     {
         GameModule.UIModule.CloseWindow<StarScheduleUI>();
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭结算");

@@ -27,6 +27,9 @@ namespace GameLogic
         /// <summary>窗口内部页面。相册网格和相册里的单张照片都停在结算镜头上，只换页面。</summary>
         enum StarView { Show, Grid, Album }
 
+        /// <summary>演出、结算或相册开着：棋盘照常运行，但不出提示音、不震动，关窗后也不补。</summary>
+        internal static bool Showing => GameModule.UIModule.GetWindow<StarScheduleUI>() != null;
+
         // 通用文字不随日程或镜头变化；随日程或镜头变化的文字在明星日程表与日程镜头表。
         private const int TEXT_SKIP = 51000604;
         internal const int TEXT_ALBUM = 51000613;
@@ -128,10 +131,7 @@ namespace GameLogic
             Load(Session.Rules.Schedules[m_day].Id);
             m_data.Draft.Bind(Session, m_row);
             if (MergeGame.HasPendingPhoto(Session.State))
-            {
-                m_data.Draft.Clear();
                 Result(Session.State.Photos[last], false);
-            }
             else if ((m_picked = m_data.Draft.Resume(m_row, out m_choice, out var camera)) || m_data.Draft.AtWings)
             {
                 m_ink = m_data.Draft.Ink;
@@ -659,7 +659,12 @@ namespace GameLogic
             // 领取音效由棋盘在 ClaimSchedule 里起播，可能接着用本窗口刚用过的声道：先交还，关窗时才不会把它停掉。
             Sound(0);
             StopOverlays();
-            if (m_data.Board.ClaimSchedule()) Close();
+            if (m_data.Board.ClaimSchedule())
+            {
+                // 没有未确认的操作才能领取，照片此时已经确认，草稿用不着了。
+                m_data.Draft.Clear();
+                Close();
+            }
             else m_submitting = false;
         }
 
@@ -694,7 +699,6 @@ namespace GameLogic
             m_submitting = true;
             if (m_data.Board.Photograph(m_day, m_row.Choices[m_choice], m_ink))
             {
-                m_data.Draft.Clear();
                 var photo = Session.State.Photos[Session.State.Photos.Count - 1];
                 // 前四天按下就响快门，画面淡到白才换到结算。快门和碰杯叠播。
                 if (!OwnsFrame) Overlay(Shot(Stage.Result).Sound);
