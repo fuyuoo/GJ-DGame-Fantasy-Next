@@ -97,8 +97,8 @@ internal static class SessionFailureCases
     {
         SessionDisconnectReason[] outages = [SessionDisconnectReason.HeartbeatTimeout, SessionDisconnectReason.NetworkError];
         foreach (var reason in Enum.GetValues<SessionDisconnectReason>())
-            Check.Equal(outages.Contains(reason) ? ESessionFailure.TimedOut : ESessionFailure.EnterFailed, SessionFailure.OfDrop(reason), $"{reason}");
-        Check.Equal(ESessionFailure.EnterFailed, SessionFailure.OfDrop(null), "没有记到原因");
+            Check.Equal(outages.Contains(reason), SessionFailure.IsOutage(reason), $"{reason}");
+        Check.Equal(false, SessionFailure.IsOutage(null), "没有记到原因");
     }
 
     /// <summary>每句失败提示都有英文，英文界面不会显示中文；代码里不再写死中文由 PlayerTextIsNotHardCodedInGameLogic 核对。</summary>

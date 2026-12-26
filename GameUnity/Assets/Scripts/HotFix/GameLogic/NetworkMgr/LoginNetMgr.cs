@@ -32,7 +32,7 @@ namespace GameLogic
         {
             Replied,
             Unreachable,
-            /// <summary>等太久；需要提示时，最后一次等回包途中断网也算。</summary>
+            /// <summary>等满期限；<c>showFailure</c> 为真时，最后一次等回包途中断网也算，为假时断网算 <see cref="Dropped"/>。</summary>
             TimedOut,
             /// <summary>拿到回包前连接断开。</summary>
             Dropped,
@@ -169,15 +169,16 @@ namespace GameLogic
                 }
 
                 // 断开的原因比空回包晚到，让出一帧再读；局内重连不看原因，不等。
+                bool outage = false;
                 if (!timedOut && showFailure && attempts <= 1)
                 {
                     await UniTask.Yield();
                     if (abandoned())
                         return (null, LoginStep.Abandoned);
-                    timedOut = SessionFailure.OfDrop(client.DropReason) == ESessionFailure.TimedOut;
+                    outage = SessionFailure.IsOutage(client.DropReason);
                 }
 
-                if (timedOut)
+                if (timedOut || outage)
                 {
                     if (showFailure)
                         GameClient.ShowFailure(ESessionFailure.TimedOut);

@@ -56,12 +56,10 @@ namespace GameLogic
             return failure;
         }
 
-        /// <summary>等回包途中断开的原因：断网按超时说，服务器主动断开和其余情况按没说明原因说。</summary>
+        /// <summary>等回包途中断开是不是因为断网；服务器主动断开和其余情况都不是。</summary>
         /// <param name="reason">连接被动断开的原因，没有记到时为空。</param>
-        public static ESessionFailure OfDrop(SessionDisconnectReason? reason) =>
-            reason is SessionDisconnectReason.HeartbeatTimeout or SessionDisconnectReason.NetworkError
-                ? ESessionFailure.TimedOut
-                : ESessionFailure.EnterFailed;
+        public static bool IsOutage(SessionDisconnectReason? reason) =>
+            reason is SessionDisconnectReason.HeartbeatTimeout or SessionDisconnectReason.NetworkError;
 
         /// <summary>首次开局没有成功的原因。要停下的版本处置另有会话状态，不走这里。</summary>
         /// <param name="replied">拿到了开局回包且连接还在。</param>
