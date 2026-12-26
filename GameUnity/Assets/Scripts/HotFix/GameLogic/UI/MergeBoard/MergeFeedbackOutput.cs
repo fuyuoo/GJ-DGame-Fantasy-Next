@@ -25,7 +25,7 @@ namespace GameLogic
         /// <summary>界面音效开关关着。</summary>
         Muted,
 
-        /// <summary>首次加载期间页面或操作失效（关页、切后台、快照恢复），加载完也不播。</summary>
+        /// <summary>首次加载期间页面或操作失效（关页、切后台、快照恢复）或打开日程窗口，加载完也不播。</summary>
         Cancelled,
 
         /// <summary>音频加载失败；不影响兑现、解锁和下一次操作。</summary>
@@ -76,7 +76,7 @@ namespace GameLogic
     /// 与触感请求（<see cref="DeviceHaptics"/>），音效与触感各有独立使能；正式配置有误时（装配时已报过错）不出声震。
     /// 棋盘反馈每条声音请求的去向（发起、实际起播、通道拒播、静音、取消、失败）和每次触感请求的结果都写一条 Info 日志，
     /// 并发给 <see cref="SoundRecorded"/> / <see cref="HapticRecorded"/>。
-    /// 音频首次用到时异步加载，加载绑定本页：<see cref="Cancel"/>（跳到终态）或关页后加载完也不播；加载过的留到关页再卸载，
+    /// 音频首次用到时异步加载，加载绑定本页：<see cref="Cancel"/>（跳到终态、打开日程窗口）或关页后加载完也不播；加载过的留到关页再卸载，
     /// 之后同帧起播。界面音效声道占满时按音效表的优先级处理：成功类音效与普通界面音同级，拒播；四种被拒提示音（充能中、棋盘满、背包满、
     /// 不能购买）更优先，每次淡出一条普通界面音后起播，声道全被提示音占着时也拒播。拒播的不排队补播。
     /// 日程窗口开着时（<see cref="StarScheduleUI.Showing"/>）不发起声音和触感，也不记录，关窗后不补。
@@ -122,7 +122,7 @@ namespace GameLogic
         // 交给音频模块、还没起播的请求（声道被低优先级声音占着、在渐出时排在它后面）。
         private readonly List<(SoundRequest Request, AudioSourceAgent Agent, AudioClip Clip)> m_waiting = new();
         // 首次加载的取消只绑定本页，不单独绑定操作：操作失效的路径（快照恢复、服务器纠正、切后台、关页）都经界面逻辑跳到终态，
-        // 再由界面调 Cancel。以后若有不经跳到终态的单条撤销，须在这里补按操作取消。
+        // 再由界面调 Cancel；打开日程窗口不跳终态，只调 Cancel。以后若有不经跳到终态的单条撤销，须在这里补按操作取消。
         private CancellationTokenSource m_cancel = new();
         private bool m_disposed;
 
@@ -185,7 +185,7 @@ namespace GameLogic
             }
         }
 
-        /// <summary>跳到终态：还在加载、还没起播的请求都取消，已在播的照常播完。</summary>
+        /// <summary>跳到终态或打开日程窗口：还在加载、还没起播的请求都取消，已在播的照常播完。</summary>
         public void Cancel()
         {
             if (m_disposed)

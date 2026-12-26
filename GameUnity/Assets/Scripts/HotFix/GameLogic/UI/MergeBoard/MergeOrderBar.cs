@@ -54,6 +54,8 @@ namespace GameLogic
             public float X = float.NaN;
             /// <summary>卡片上次显示的内容；订单表的额外奖励不变、金币随需求变，所以比较需求、进度、可交付和货架在售标记。</summary>
             public MergeOrderViewData Shown;
+            /// <summary>凑齐时日程窗口开着：之后滑到位、窗口已经关了也不补响。</summary>
+            public bool Silent;
         }
 
         private readonly UIBase m_owner;
@@ -492,6 +494,8 @@ namespace GameLogic
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order, data.OrderDayHasSchedule);
                 bool became = fresh && order.BecameDeliverable;
+                if (became)
+                    card.Silent = StarScheduleUI.Showing;
                 scrollToFront |= fresh && order.ComesForward && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Requirements.SequenceEqual(order.Requirements) || !card.Shown.Owned.SequenceEqual(order.Owned) ||
@@ -574,7 +578,7 @@ namespace GameLogic
             {
                 if (!InView(card, contentTarget))
                     continue;
-                bool chime = !late && !card.Widget.Lit;
+                bool chime = !late && !card.Widget.Lit && !card.Silent;
                 late |= chime;
                 card.Widget.PlayCameForward(reorder ?? 0f, chime ? () => Chime(SOUND_ORDER_READY) : null);
             }

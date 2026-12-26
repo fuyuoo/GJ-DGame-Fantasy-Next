@@ -541,11 +541,25 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForIdle();
         yield return NextLogicalSecond(session, "恢复后再走一秒");
         Assert.That(ChargeActive(CH_EMITTER), Is.False, "充能遮罩消失");
+        Assert.That(Find(Find("MergeOrder0"), "m_btnDeliver").activeSelf, Is.True, "订单卡变为可交付");
         AssertSilent("相册开着");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭相册");
         yield return NextLogicalSecond(session, "关窗后再走一秒");
         AssertSilent("关窗后不补");
+
+        // 排在最后的订单凑齐后要滑到前面，到位前就关窗。
+        yield return OpenAlbum();
+        window = log.AllSounds.Count;
+        int last = MergeOrders.Active(session.Rules, session.State).Last();
+        var card = Find($"MergeOrder{last}");
+        PutOrderPieces(session, CurrentOrder(session, session.Rules.Days[1].OrderIds[last]));
+        yield return WaitFor(() => Find(card, "m_btnDeliver").activeSelf, "末单变为可交付");
+        GameModule.UIModule.CloseWindow<StarScheduleUI>();
+        Assert.That(ReadyEffects(card).Any(effect => effect.activeSelf), Is.False, "关窗时还没滑到位");
+        yield return WaitFor(() => ReadyEffects(card).Any(effect => effect.activeSelf), "关窗后滑到位亮起");
+        yield return WaitForPlacement();
+        AssertSilent("滑到位前关窗也不补");
 
         Submit(session, MergeCommand.GmPutPiece(HEARD_BOX, JEWELRY_BOX, 0), "关窗后 GM 放珠宝盒");
         yield return WaitFor(() => Filled(HEARD_BOX), "关窗后自动补位");
@@ -741,7 +755,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>拍照后直接关窗：切后台会让棋盘页随后自动重开结算，挡住存档按钮。</summary>
-    private static IEnumerator CloseSettlement()
+    internal static IEnumerator CloseSettlement()
     {
         GameModule.UIModule.CloseWindow<StarScheduleUI>();
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭结算");
