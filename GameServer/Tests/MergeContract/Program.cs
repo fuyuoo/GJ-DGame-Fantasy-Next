@@ -12,6 +12,7 @@ using static MergeContractFixture;
 if (args is not [var dir])
     throw new ArgumentException("用法：MergeContract <契约目录>");
 
+EntitySystemCases.Run();
 var play = MergePlayLoader.Load(MergePlayLoader.BundledRoot, ConfigSystem.DevelopmentConfigRoot);
 GameplayModuleCases.Run(play, Path.Combine(dir, "gameplay-module"));
 MergePlayCases.Run(play);
