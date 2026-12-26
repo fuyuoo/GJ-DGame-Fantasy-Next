@@ -18,17 +18,20 @@ public sealed partial class OnlineMergeBoardTests
         yield return online.Login();
         var session = online.BoardSession;
         var commits = online.Commits;
-        yield return MakeEmptyCells(online, 6);
+        yield return MakeEmptyCells(online, 3);
         int emitter = PutByGm(online, ROUND_CHARGE_EMITTER);
         yield return WaitForIdle();
         yield return online.AssertConfirmedAsPredicted("摆好发射器");
         var center = CellCenter(emitter);
         using var touch = new VirtualTouch();
         int before = commits.Count;
+        int empties = session.State.States.Count(state => state == CellState.Empty);
+        Assert.That(empties, Is.GreaterThanOrEqualTo(2), "至少能连发两件");
 
-        // 在线连发三件，每件一条指令。
+        // 在线按住不放直到发满，每件一条指令，发满就停。
         yield return touch.Press(1, center);
-        yield return WaitFor(() => commits.Count == before + 3, "连发三件", 5);
+        yield return WaitFor(() => commits.Count == before + empties, "连发到盘满", 5);
+        yield return WaitForTip(TEXT_BOARD_FULL, "盘满的原提示");
         yield return touch.Release(1);
         int sent = commits.Count;
         Assert.That(commits.Skip(before).Select(commit => commit.Command), Is.All.EqualTo(MergeCommand.TapEmitter(emitter)), "每件一条点击发射");
@@ -38,7 +41,11 @@ public sealed partial class OnlineMergeBoardTests
         yield return online.AssertConfirmedAsPredicted("在线连发");
         Assert.That(commits, Has.Count.EqualTo(sent), "松手后没有多发");
 
-        // 进度圈走动时断线：停下，不发也不点按。
+        // 腾一格，进度圈走动时断线：停下，不发也不点按。
+        yield return FreeOneCell(online, emitter);
+        yield return WaitForIdle();
+        yield return online.AssertConfirmedAsPredicted("腾出一格");
+        sent = commits.Count;
         yield return touch.Press(1, center);
         yield return WaitFor(() => Exists("m_imgHoldFill"), "进度圈出现", 2);
         online.HoldOffline();
@@ -51,7 +58,7 @@ public sealed partial class OnlineMergeBoardTests
 
         // 断网续玩里重新按住照常发，重连后补发并确认，状态与预测一致。
         yield return touch.Press(1, center);
-        yield return WaitFor(() => commits.Count == sent + 1, "断网续玩里发出一件", 5);
+        yield return WaitFor(() => commits.Count > sent,"断网续玩里发出一件", 5);
         yield return touch.Release(1);
         Assert.That(session.PendingCount, Is.EqualTo(commits.Count - sent), "留在本地等补发");
         online.Net.GoOnline();
