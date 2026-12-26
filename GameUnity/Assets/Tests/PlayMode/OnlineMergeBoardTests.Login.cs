@@ -309,6 +309,36 @@ public sealed partial class OnlineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 打开棋盘时服务器读不到进度、快照对不上、授权失效：登录页各提示一次对应原因，不打开棋盘；恢复后点一次就进入（#668）。
+    /// 授权失效只来自这次开局回包，手里的授权 Gate 仍认，所以再点一次不用重新认证。
+    /// </summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator LoginOpeningFailureNamesTheReasonOnce(
+        [Values(ESessionFailure.ProgressUnavailable, ESessionFailure.ProgressMismatch, ESessionFailure.LoginExpired)] ESessionFailure failure) =>
+        Run(PlayOnline(online => FailOpening(online, failure)));
+
+    private static IEnumerator FailOpening(OnlineFixture online, ESessionFailure failure)
+    {
+        yield return Authenticate(online);
+        online.TamperOpening = response =>
+        {
+            if (failure == ESessionFailure.ProgressMismatch)
+                response.Snapshot.Digest = "bad-digest";
+            else
+                response.Status = failure == ESessionFailure.LoginExpired ? MergePlayStatus.NotAuthenticated : MergePlayStatus.SaveUnavailable;
+        };
+        yield return online.Enter();
+        yield return ExpectOneTip(G.R(SessionFailure.TextOf(failure)), 0, 10);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "不打开棋盘");
+        Assert.That(Exists("m_btnStartGame"), Is.True, "留在进入游戏页");
+
+        online.TamperOpening = null;
+        yield return online.Enter();
+        yield return online.EnterBoard();
+        Assert.That(online.Authentications, Is.EqualTo(1), "没有重新认证");
+    }
+
     /// <summary>解析服务器地址要 2 秒：期间画面不停。解析过的地址在 Gate 和重连时直接用，连不上才重新解析。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator SlowNameLookupKeepsFramesRunning() => Run(PlayOnline(LookUpSlowly));
