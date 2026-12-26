@@ -326,4 +326,86 @@ public sealed partial class OfflineMergeBoardTests
     private static bool LandingRingActive(int cell) => CellEffect(cell, "m_goLandingRing") is { activeInHierarchy: true };
 
     private static ParticleSystem StarParticles(int cell) => EmitterStarNode(cell).GetComponent<ParticleSystem>();
+
+    /// <summary>
+    /// 三档屏幕：发射器角标的体力闪电和星星按屏幕像素量都与原图同比例（原图是正方形），静止、点按回弹、拖起时都一样；
+    /// 静止时闪电的大小和位置照策划版 <c>drawEmitterReady</c>：格距 148 时图宽在 39 到 48 之间呼吸，中心在格心右 43、下 37。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator EmitterBadgeKeepsItsProportions() => Run(EmitterBadgeScreens());
+
+    private static IEnumerator EmitterBadgeScreens()
+    {
+        yield return LoadLogin();
+        yield return OnEveryScreen("emitter-badge", target => OnPointerBoard(_ => EmitterBadgeSteps(target)));
+    }
+
+    private static IEnumerator EmitterBadgeSteps(RenderTexture target)
+    {
+        const string bolt = "fx_energy";
+        string name = target.name;
+        var badge = CellNode(POINTER_EMITTER, "m_itemEmitterBadge");
+        var camera = Find("m_gridBoard").GetComponentInParent<GraphicRaycaster>().eventCamera;
+        float pitch = Vector2.Distance(CellCenter(0), CellCenter(1));
+        var center = CellCenter(POINTER_EMITTER);
+
+        // 静止：闪电一次呼吸 2.5 秒，取图在最大的时候。
+        yield return new WaitForSeconds(1.2f);
+        yield return CaptureTarget(target, $"{name}-rest");
+        var bolts = new List<Rect>();
+        int stars = 0;
+        yield return Watch(2.6f, "静止", bolts);
+        Assert.That(stars, Is.GreaterThan(0), $"{name}：量到星星");
+        float min = bolts.Min(rect => rect.width) / pitch, max = bolts.Max(rect => rect.width) / pitch;
+        var offset = (bolts[0].center - center) / pitch;
+        Debug.Log($"[EmitterBadge] {name} 闪电宽 {min * 148:0.0}～{max * 148:0.0}，中心 ({offset.x * 148:0.0}, {offset.y * 148:0.0})");
+        Assert.That(min * 148, Is.EqualTo(39).Within(1.5f), $"{name}：闪电最小");
+        Assert.That(max * 148, Is.EqualTo(48).Within(1.5f), $"{name}：闪电最大");
+        Assert.That((offset - new Vector2(43, -37) / 148).magnitude * 148, Is.LessThan(4), $"{name}：闪电的位置");
+
+        PressCell(POINTER_EMITTER, false).Release();
+        yield return Watch(0.4f, "点按回弹", new List<Rect>());
+
+        var pointer = PressCell(POINTER_EMITTER, false);
+        pointer.MoveTo(CellCenter(POINTER_EMITTER - 1));
+        Assert.That(Settling(), Is.True, $"{name}：已拿起");
+        yield return Watch(0.6f, "拖起", new List<Rect>());
+        yield return CaptureTarget(target, $"{name}-lifted");
+        pointer.MoveTo(OffBoard());
+        pointer.Release();
+        yield return WaitSettled();
+
+        // 每帧取角标上每个粒子的四边形，在屏幕上量宽和高。
+        IEnumerator Watch(float seconds, string when, List<Rect> found)
+        {
+            for (float end = Time.time + seconds; Time.time < end;)
+            {
+                yield return null;
+                foreach (var graphic in badge.GetComponentsInChildren<MaskableGraphic>())
+                {
+                    var mesh = graphic.canvasRenderer.GetMesh();
+                    if (mesh == null || mesh.vertexCount < 4)
+                        continue;
+                    var corners = mesh.vertices.Select(vertex =>
+                        RectTransformUtility.WorldToScreenPoint(camera, graphic.transform.TransformPoint(vertex))).ToArray();
+                    string picture = graphic.materialForRendering.mainTexture.name;
+                    for (int i = 0; i + 3 < corners.Length; i += 4)
+                    {
+                        var quad = corners.Skip(i).Take(4).ToArray();
+                        var rect = Rect.MinMaxRect(quad.Min(point => point.x), quad.Min(point => point.y),
+                            quad.Max(point => point.x), quad.Max(point => point.y));
+                        // 刚出现的星星只有零点几个像素，量不准。
+                        if (rect.height < 4)
+                            continue;
+                        Assert.That(rect.width / rect.height, Is.EqualTo(1f).Within(0.01f), $"{name} {when}：{picture} 的宽高比");
+                        if (picture == bolt)
+                            found.Add(rect);
+                        else
+                            stars++;
+                    }
+                }
+            }
+            Assert.That(found, Is.Not.Empty, $"{name} {when}：量到闪电");
+        }
+    }
 }

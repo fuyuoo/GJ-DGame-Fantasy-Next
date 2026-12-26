@@ -5,6 +5,7 @@ using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace GameLogic
@@ -65,6 +66,10 @@ namespace GameLogic
         private IReadOnlyList<int> m_aimedCells = Array.Empty<int>();
         private int m_twinSource = -1;
         private int m_twinOther = -1;
+        // 长按发射器：参数、第一次用到时创建的进度圈、棋子正缩着的格子（没有为 -1）。
+        private readonly MergeEmitterHoldSettings m_holdSettings;
+        private MergeEmitterHoldRing m_holdRing;
+        private int m_squeezed = -1;
 
         /// <param name="owner">棋盘页窗口：格子 Widget 挂在它下面。</param>
         /// <param name="previewRoot">道具瞄准的画面挂在它下面，盖住棋盘格、低于飞行层。</param>
@@ -96,6 +101,7 @@ namespace GameLogic
             m_pointer = new MergeBoardPointer(viewLogic);
             m_effects = owner.CreateWidgetByPath<MergeCellEffects>(owner.transform, nameof(MergeCellEffects), false);
             m_idle = new MergeToolIdleMotion(viewLogic.Session.Rules.Tools, m_effects, icons);
+            m_holdSettings = GameModule.ResourceModule.LoadAsset<MergeEmitterHoldSettings>(nameof(MergeEmitterHoldSettings));
         }
 
         /// <summary>第 <paramref name="index"/> 格。</summary>
@@ -108,17 +114,53 @@ namespace GameLogic
         public int LiftedCell => m_pointer.Lifted && m_floating ? m_pointer.Cell : -1;
 
         /// <summary>
-        /// 每帧推进道具棋子的待机动效，以及拿起棋子的跟手平滑、造型机的叠放计时、瞄准或道具示范的画面（待机动效以外不受时间缩放影响）。
+        /// 每帧推进道具棋子的待机动效，以及长按发射器、拿起棋子的跟手平滑、造型机的叠放计时、瞄准或道具示范的画面（待机动效以外不受时间缩放影响）。
         /// </summary>
         public void Tick(float unscaledDeltaTime)
         {
             m_idle.Tick(Time.time);
+            HoldEmitter();
             if (LiftedCell >= 0)
             {
                 m_cells[LiftedCell].FollowDrag(unscaledDeltaTime);
                 m_viewLogic.HoldTool(Time.unscaledTimeAsDouble, TbMergeToolConfig.StackHoldSeconds);
             }
             ShowAim();
+        }
+
+        /// <summary>推进长按：发出一件时发射器回弹，进度圈跟着进度走，停下就收起。</summary>
+        private void HoldEmitter()
+        {
+            int cell = m_pointer.Cell;
+            if (m_pointer.Hold(Time.unscaledTimeAsDouble, m_holdSettings.Times) == MergeHoldStep.Emitted)
+            {
+                m_squeezed = -1;
+                m_cells[cell].PlayEmitterBounce(m_holdSettings.Rebound);
+            }
+            if (m_pointer.HoldProgress > 0)
+            {
+                m_holdRing ??= m_owner.CreateWidgetByPath<MergeEmitterHoldRing>(m_tfFly, nameof(MergeEmitterHoldRing), false);
+                m_holdRing.Show(m_cells[cell].rectTransform, m_pointer.HoldProgress, cell % m_columns == m_columns - 1, m_holdSettings);
+            }
+            else if (!m_pointer.Holding)
+                EndHold();
+        }
+
+        /// <summary>长按结束（松手、拖动、作废）：收起进度圈，还缩着的棋子回到原大小。</summary>
+        private void EndHold()
+        {
+            m_holdRing?.Hide();
+            if (m_squeezed >= 0)
+                m_cells[m_squeezed].ReleaseEmitter();
+            m_squeezed = -1;
+        }
+
+        /// <summary>应用失去焦点：取消长按，点按和拖动不受影响。</summary>
+        public void CancelHold()
+        {
+            m_pointer.CancelHold();
+            if (!m_pointer.Holding)
+                EndHold();
         }
 
         /// <summary>引导换了一句：示范道具时把会合的同款、卷入的棋子和作用范围照瞄准的样子画出来，为空或不是示范时收起。</summary>
@@ -322,8 +364,14 @@ namespace GameLogic
                 // 同一指针没抬手又按下（上次抬手没有送到）：先中断上次手势，拿起的棋子回到原格。
                 if (m_pointer.Owns(pointer.pointerId))
                     CancelGesture();
-                m_pointer.Down(pointer.pointerId, index, pointer.position.x, pointer.position.y,
-                    BoardGestureConfigMgr.Instance.Config.DragThresholdPixels);
+                int threshold = BoardGestureConfigMgr.Instance.Config.DragThresholdPixels;
+                if (!m_pointer.Down(pointer.pointerId, index, pointer.position.x, pointer.position.y, threshold))
+                    return;
+                m_pointer.StartHold(Time.unscaledTimeAsDouble, HoldThreshold(pointer, threshold));
+                if (!m_pointer.Holding)
+                    return;
+                cell.PressEmitter(m_holdSettings.Press);
+                m_squeezed = index;
             });
             // 来源 ItemViewMono.OnInitializePotentialDrag：本次手势不用输入模块的全局阈值，移动一开始就送来，由手势判断起拖距离。
             // 订单栏和其他按钮仍按全局阈值。
@@ -345,9 +393,25 @@ namespace GameLogic
             });
         }
 
+        /// <summary>
+        /// 长按时的起拖阈值（屏幕像素）：触屏放宽到 <see cref="MergeEmitterHoldSettings.TouchDragDistance"/>，手指按住时难免滑动
+        /// （策划版 input.js 的 aim）；鼠标仍是 <paramref name="threshold"/>。
+        /// </summary>
+        private int HoldThreshold(PointerEventData pointer, int threshold)
+        {
+            if (pointer is not ExtendedPointerEventData { pointerType: UIPointerType.Touch })
+                return threshold;
+            var camera = pointer.pressEventCamera;
+            var from = RectTransformUtility.WorldToScreenPoint(camera, m_tfFly.TransformPoint(Vector3.zero));
+            var to = RectTransformUtility.WorldToScreenPoint(camera, m_tfFly.TransformPoint(Vector3.right * m_holdSettings.TouchDragDistance));
+            return Mathf.Max(threshold, Mathf.RoundToInt(to.x - from.x));
+        }
+
         private void OnPointerMove(MergeBoardCell cell, PointerEventData pointer)
         {
             var step = m_pointer.Move(pointer.pointerId, pointer.position.x, pointer.position.y);
+            if (!m_pointer.Holding)
+                EndHold();
             if (step == MergePointerStep.Lifted)
             {
                 m_floating = m_viewLogic.Floats(m_pointer.Cell);
@@ -377,7 +441,11 @@ namespace GameLogic
             bool lifted = m_pointer.Owns(pointer.pointerId) && m_pointer.Lifted;
             switch (m_pointer.Up(pointer.pointerId))
             {
-                // 点按时棋子弹一下（复点激活也弹；没有棋子或被遮罩盖住时格子自己不弹）。
+                // 点按时棋子弹一下（复点激活也弹；没有棋子或被遮罩盖住时格子自己不弹）；按下时缩着的发射器从缩小处回弹。
+                case MergePointerStep.Tapped when m_squeezed >= 0:
+                    m_squeezed = -1;
+                    cell.PlayEmitterBounce(m_holdSettings.Rebound);
+                    break;
                 case MergePointerStep.Tapped:
                     cell.PlayTap();
                     break;
@@ -385,6 +453,8 @@ namespace GameLogic
                     OnDrop(source, pointer);
                     break;
             }
+            if (!m_pointer.Holding)
+                EndHold();
             // 来源 ItemViewMono.OnPointerUp：没拿起时撤掉输入模块的拖拽状态，抬手不送落点和结束拖拽。
             if (!lifted && pointer.pointerDrag == host)
                 pointer.dragging = false;
@@ -399,6 +469,7 @@ namespace GameLogic
             if (LiftedCell >= 0)
                 m_cells[LiftedCell].ReturnHome();
             m_pointer.Cancel();
+            EndHold();
             ShowOrderBadges();
             HideDragHint();
             EndAim();
@@ -634,11 +705,12 @@ namespace GameLogic
                 : DropZone.Board;
         }
 
-        /// <summary>停掉选中框的呼吸和道具棋子的待机动效。</summary>
+        /// <summary>停掉选中框的呼吸和道具棋子的待机动效，放开长按的参数。</summary>
         public void Dispose()
         {
             DOTween.Kill(m_tfChooseFrame);
             m_idle.Dispose();
+            GameModule.ResourceModule.UnloadAsset(m_holdSettings);
         }
     }
 }

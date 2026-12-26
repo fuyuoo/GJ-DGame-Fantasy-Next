@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using DGame.SharedGameplay;
 
@@ -1307,6 +1308,47 @@ namespace GameLogic
             return true;
         }
 
+        /// <summary>
+        /// 现在可以长按连发的手动发射器和会话的同步状态，不能长按时棋子为 0：要能操作、没盖着弹窗、在前台、不在开局教学，
+        /// 这一格显示已是最新，发射器没有在充能。长按期间结果变了就是换了发射器或断线。
+        /// </summary>
+        public (int Piece, EMergeSessionStatus Status) HoldTarget(int cell)
+        {
+            if (!GuideClear || m_guide?.Opening != null || m_queue.IsLocked(cell))
+                return default;
+            var now = m_session.Project();
+            return m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell) &&
+                m_session.Rules.Pieces[now.Cells[cell]].Emitter?.Mode == EmitMode.Manual && now.ChargeEndTime(cell) == 0
+                ? (now.Cells[cell], m_session.Status) : default;
+        }
+
+        /// <summary>
+        /// 长按发出一件：选中这一格再提交点击发射，返回是否被接受。
+        /// 发完棋盘满了或体力不够下一件时当场提示，和点按被拒时相同（策划版 updateEmitterHold）。
+        /// </summary>
+        /// <param name="more">可以接着发。</param>
+        public bool EmitHeld(int cell, out bool more)
+        {
+            more = false;
+            m_guide?.OnEmitterTapped();
+            if (m_shown.Selected != cell)
+            {
+                m_shown.Selected = cell;
+                Refresh();
+            }
+            var command = MergeCommand.TapEmitter(cell);
+            if (!Submit(command, cell))
+                return false;
+
+            var now = m_session.Project();
+            var next = !now.States.Contains(CellState.Empty) ? MergeRejection.BoardFull
+                : now.Stamina < m_session.Rules.Settings.EmitterStaminaCost ? MergeRejection.NotEnoughStamina
+                : MergeRejection.None;
+            more = next == MergeRejection.None;
+            ReportRejection(command, next);
+            return true;
+        }
+
         /// <summary>点到蝴蝶发夹：先选中了另一件道具时两件组合，否则直接使用。不可操作时照常选中。</summary>
         private bool TapsButterfly(IMergeQuery now, int cell) => CanInteract && m_shown.ShowsLogic(now, cell) &&
             now.States[cell] == CellState.Normal && now.Cells[cell] == m_session.Rules.Tools.Butterfly.PieceId;
@@ -1719,6 +1761,16 @@ namespace GameLogic
                 rejection = MergeRejection.None;
                 return false;
             }
+            ReportRejection(command, rejection);
+            // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
+            if (rejection == MergeRejection.ShelfChanged)
+                Refresh();
+            return rejection == MergeRejection.None;
+        }
+
+        /// <summary>告诉玩家为什么不行：提示或弹窗、声音，满盘时让引导接着教；阿律说着话时满盘不提示也不响。</summary>
+        private void ReportRejection(MergeCommand command, MergeRejection rejection)
+        {
             if (rejection != MergeRejection.BoardFull || !m_view.DialogueShown)
             {
                 ShowRejection(rejection);
@@ -1726,10 +1778,6 @@ namespace GameLogic
             }
             if (rejection == MergeRejection.BoardFull)
                 m_guide?.OnBoardFull();
-            // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
-            if (rejection == MergeRejection.ShelfChanged)
-                Refresh();
-            return rejection == MergeRejection.None;
         }
 
         /// <summary>开局教学挡下一次操作：把当前这句再提示一遍（同策划版），对话收起或表现播放中也看得到。</summary>
