@@ -70,7 +70,7 @@ namespace GameLogic
         /// <summary>订单栏进度卡的状态；没有棋盘状态时为 <see cref="MergeProgressCard.Hidden"/>。</summary>
         public MergeProgressCard ProgressCard;
         /// <summary>进度卡当前显示的经营日有明星日程。</summary>
-        public bool ProgressHasSchedule;
+        public bool ProgressHasSchedule => SceneryScheduleId != 0;
         /// <summary>订单栏背景跟随的日程编号：进度卡当前显示的经营日的日程，放行后就是新一天的；0 为没有日程，露出原夜景。</summary>
         public int SceneryScheduleId;
         /// <summary>日程入口的日程编号；0 为不显示入口。</summary>
@@ -137,7 +137,6 @@ namespace GameLogic
             ProgressDone = ProgressTotal = 0;
             ProgressCard = MergeProgressCard.Hidden;
             OrderDayHasSchedule = false;
-            ProgressHasSchedule = false;
             SceneryScheduleId = EntryScheduleId = LobbyScheduleId = 0;
             EntryResumesPhoto = CanOpenAlbum = false;
             Selected = -1;

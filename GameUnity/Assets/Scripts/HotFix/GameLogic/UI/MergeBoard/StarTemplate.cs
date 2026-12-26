@@ -8,7 +8,8 @@ using Style = GameLogic.StarTitle.Style;
 namespace GameLogic
 {
     /// <summary>
-    /// 一个日程模板的外观，按模板不同的样子只在这里填；加模板时加一份，并登记到 <see cref="Of"/>。
+    /// 一个日程模板的外观：各模板共用的步骤里不同的样子在这里填，加模板时加一份，并登记到 <see cref="Of"/>。
+    /// 各镜头里节点怎么摆、怎么动不在这里，写在各天文件的 <see cref="Prepare"/>、<see cref="Draw"/> 里；碰杯的背景位置在 StarScheduleUI.FitScene。
     /// 坐标是 1080 × 2400 设计坐标，字号是策划版字号。时刻、位移和数量在 <see cref="StarShowSettings"/>。
     /// </summary>
     internal sealed class StarTemplate

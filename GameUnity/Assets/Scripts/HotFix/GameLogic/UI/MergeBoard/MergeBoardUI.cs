@@ -229,7 +229,7 @@ namespace GameLogic
         // 领取可能还没被服务器确认，照样打开：被改判时快照恢复会关掉它。
         void IMergeBoardView.ShowFinale(int finishedDay)
         {
-            if (m_viewData.OrderDayHasSchedule)
+            if (StarScheduleBook.OnDay(m_viewLogic.Session, finishedDay) != null)
                 ShowSchedule(true);
         }
 

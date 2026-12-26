@@ -8,7 +8,7 @@ namespace GameLogic
     // 人气爆棚演唱会：训练室跟三拍 → 侧台选应援棒颜色 → 点亮 → 副歌 → 取景。坐标和时刻取自策划版 performance.js 的 training、sideStage、lightShow、chorus。
     public partial class StarScheduleUI
     {
-        // 训练和副歌的动作数、点亮的灯海段数，镜头表的分步文字和音效按它填，由 StarScheduleConfigTests 查个数。
+        // 训练和副歌的动作数，镜头表这两个镜头的分步文字和音效按它填，由 StarScheduleConfigTests 查个数。
         internal const int BEATS = 3;
 
         bool IsEncore => m_row.Template == MergeScheduleTemplate.EncoreConcert;
@@ -114,7 +114,7 @@ namespace GameLogic
             float lit = StarLights.Ease(1.43f, 2.29f, t), zoom = 1 + .08f * lit, bright = Mathf.Min(1, .15f + .95f * lit);
             Cast(540, 1188 - 238 * zoom, 1040 * zoom);
             m_imgCast.color = new Color(bright, bright, bright);
-            int zone = Mathf.Min(BEATS - 1, (int)(t / StarLights.ZONE_DELAY));
+            int zone = Mathf.Min(StarLights.ZONES - 1, (int)(t / StarLights.ZONE_DELAY));
             if (zone != m_step)
             {
                 m_step = zone;

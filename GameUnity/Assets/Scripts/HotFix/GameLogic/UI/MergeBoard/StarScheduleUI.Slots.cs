@@ -60,11 +60,10 @@ namespace GameLogic
             for (int i = 0; i < ids.Count; i++)
             {
                 PlaceSlot(m_looks[i], m_lookRow, i, StarLights.LOOK_Y);
-                var icon = m_looks[i].Icon;
-                icon.name = "StarLook" + i;
-                icon.rectTransform.sizeDelta = Vector2.one * (LOOK_SIZE * StarLights.LOOK_SCALE);
+                m_looks[i].Icon.rectTransform.sizeDelta = Vector2.one * (LOOK_SIZE * StarLights.LOOK_SCALE);
                 // 第一单的帽子排在最后。
-                icon.sprite = m_assets.Get(MergeIcons.Piece(MergeOrders.Needs(Session.Rules, Session.State, ids[(i + 1) % ids.Count])[0].PieceId));
+                m_looks[i].Show("StarLook" + i,
+                    m_assets.Get(MergeIcons.Piece(MergeOrders.Needs(Session.Rules, Session.State, ids[(i + 1) % ids.Count])[0].PieceId)));
             }
         }
 
@@ -107,11 +106,7 @@ namespace GameLogic
             m_flying = Enumerable.Range(0, rewards.Count).Where(i => rewards[i].Type == RewardType.Piece).ToArray();
             AdjustItemNum(m_flyers, m_flying.Length, m_rectFlyers, m_itemStarFlyer);
             for (int i = 0; i < m_flying.Length; i++)
-            {
-                var icon = m_flyers[i].Icon;
-                icon.name = "StarFlyer" + m_flying[i];
-                icon.sprite = m_assets.Get(MergeIcons.Of(rewards[m_flying[i]]));
-            }
+                m_flyers[i].Show("StarFlyer" + m_flying[i], m_assets.Get(MergeIcons.Of(rewards[m_flying[i]])));
             m_imgClaimDepot.gameObject.SetActive(m_flying.Length > 0);
         }
 

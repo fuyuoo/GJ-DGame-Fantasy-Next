@@ -1,3 +1,4 @@
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace GameLogic
@@ -6,5 +7,12 @@ namespace GameLogic
     public partial class StarIconSlot
     {
         internal Image Icon => m_imgStarIcon;
+
+        /// <param name="name">图标节点的名字。飞的棋子按第几项奖励起名，每次领取可能不同。</param>
+        internal void Show(string name, Sprite sprite)
+        {
+            m_imgStarIcon.name = name;
+            m_imgStarIcon.sprite = sprite;
+        }
     }
 }

@@ -70,7 +70,7 @@ namespace DGame.Tests
         };
 
         // 窗口在这个阶段会用到、填 0 或留空就少图少声少字的列。不读的列（如花签镜头的标题）不列。
-        // 结算六个模板都要配乐和快门声：结算的配乐也用于首演取景，读档直接进结算时只有它。
+        // 结算六个模板都要配乐和快门声：第 1 天结算的配乐只用于相册，其余几天读档直接进结算时只有它。
         private static readonly Dictionary<(MergeScheduleTemplate, MergeShotStage), Columns> RequiredColumns = new()
         {
             [(MergeScheduleTemplate.Concert, MergeShotStage.Backstage)] = Columns.Image | Columns.Music | Columns.Sound | Columns.Title | Columns.Caption | Columns.Line | Columns.Note,
@@ -138,7 +138,7 @@ namespace DGame.Tests
             [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Pen)] = new[] { 0, 0, 1 },
             [(MergeScheduleTemplate.FanMeeting, MergeShotStage.Flower)] = new[] { 0, 0, 1 },
             [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.Training)] = new[] { StarScheduleUI.BEATS, StarScheduleUI.BEATS, 2 },
-            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.LightUp)] = new[] { StarScheduleUI.BEATS, 0, 0 },
+            [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.LightUp)] = new[] { StarLights.ZONES, 0, 0 },
             [(MergeScheduleTemplate.EncoreConcert, MergeShotStage.Chorus)] = new[] { StarScheduleUI.BEATS, StarScheduleUI.BEATS, 1 },
         };
 
@@ -414,19 +414,17 @@ namespace DGame.Tests
             Assert.That(new[] { Line(red) + Line(blue), Line(blue) }, Is.EqualTo(new[] { (int)outerX + 1, (int)innerX + 1 }), "竖笔");
         }
 
-        // 在 440×300 的白底上画笔迹，读回像素，首行在下。
+        // 用这个模板的照片画法，在 440×300 的白底上画笔迹，读回像素，首行在下。
+        // StarPhotoComposer.Dispose 用的 Destroy 在编辑模式不能调，它的材质副本和网格留给编辑器卸载无引用资源时回收。
         private static Color32[] InkOnWhite(MergeScheduleConfig row, params ScheduleInk.Stroke[] strokes)
         {
             var art = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/BundleAssets/Materials/StarPhoto.mat");
-            var brush = new Material(art);
-            var mesh = new Mesh();
             var image = new RenderTexture(440, 300, 0, RenderTextureFormat.ARGB32);
             var copy = new Texture2D(440, 300, TextureFormat.RGBA32, false);
             var previous = RenderTexture.active;
             try
             {
-                StarSigningPrint.Paint(brush, mesh, Texture2D.whiteTexture, image, ScheduleInk.Create(strokes), row,
-                    row.Template == MergeScheduleTemplate.FanMeeting);
+                StarTemplate.Of(row.Template).Photo(new StarPhotoComposer(art), Texture2D.whiteTexture, image, row, 0, ScheduleInk.Create(strokes));
                 RenderTexture.active = image;
                 copy.ReadPixels(new Rect(0, 0, 440, 300), 0, 0);
                 return copy.GetPixels32();
@@ -434,7 +432,7 @@ namespace DGame.Tests
             finally
             {
                 RenderTexture.active = previous;
-                foreach (var made in new Object[] { brush, mesh, image, copy }) Object.DestroyImmediate(made);
+                foreach (var made in new Object[] { image, copy }) Object.DestroyImmediate(made);
             }
         }
 

@@ -27,6 +27,8 @@ namespace GameLogic
             public float Age;
         }
 
+        /// <summary>灯海由近到远分几段，点亮镜头的分步文字按它填。</summary>
+        internal const int ZONES = 3;
         /// <summary>灯海相邻两段亮起的间隔秒数。</summary>
         internal const float ZONE_DELAY = .78f;
         /// <summary>副歌落彩带的时刻。</summary>
@@ -176,7 +178,7 @@ namespace GameLogic
 
         static Vector2[] Sea()
         {
-            var lamps = new Vector2[3 * ZONE_LAMPS];
+            var lamps = new Vector2[ZONES * ZONE_LAMPS];
             for (int n = 0; n < lamps.Length; n++)
             {
                 int zone = n / ZONE_LAMPS, i = n % ZONE_LAMPS + 1;
@@ -191,7 +193,7 @@ namespace GameLogic
         {
             Color off = Rgb(0xffffff, .29f), tone = Tone, light = Light, rim = Alpha(tone, 0);
             float spread = rectTransform.rect.width / 1080;
-            for (int zone = 0; zone < 3; zone++)
+            for (int zone = 0; zone < ZONES; zone++)
             {
                 float lit = Ease(zone * ZONE_DELAY, zone * ZONE_DELAY + .65f, m_encore.Age), r = 11 - 3 * zone, glow = 2.1f * r;
                 for (int i = 0; i < ZONE_LAMPS; i++)

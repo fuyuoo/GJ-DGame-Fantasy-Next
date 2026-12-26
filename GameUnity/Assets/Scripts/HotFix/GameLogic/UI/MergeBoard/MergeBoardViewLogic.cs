@@ -1212,7 +1212,6 @@ namespace GameLogic
             int shown = ScheduleOn(m_shown.Day), latest = ScheduleOn(state.Day);
             data.OrderDayHasSchedule = shown != 0;
             data.SceneryScheduleId = data.ProgressCard == MergeProgressCard.Released ? latest : shown;
-            data.ProgressHasSchedule = data.SceneryScheduleId != 0;
             data.EntryScheduleId = data.ProgressCard == MergeProgressCard.Schedule ? shown : 0;
             data.LobbyScheduleId = latest;
             data.EntryResumesPhoto = MergeGame.HasPendingPhoto(state);

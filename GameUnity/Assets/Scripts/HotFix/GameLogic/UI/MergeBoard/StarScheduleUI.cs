@@ -277,7 +277,7 @@ namespace GameLogic
             // 演出、结算和相册都没有返回按钮；素材缺失、进行不下去时由 MissingArt 露出来。
             m_btnStarExit.gameObject.SetActive(false);
             // 第 1 天的配乐等转场演完再起，见 EndCrossing。
-            // 它的取景和结算没有配乐；结算那一行填的是棋盘大厅曲，相册页面照放。
+            // 它的取景和结算没有配乐；结算那一行填的只在相册页面放。
             if (IsConcert && view == StarView.Show && (camera || print)) StopMusic();
             else if (m_lead == 0) Music(shot.Music);
             m_syncing = false;
@@ -371,7 +371,7 @@ namespace GameLogic
             return sprite;
         }
 
-        // 素材缺失：停在当前画面，只留返回按钮。缺的是哪张由 Art 记日志。
+        // 素材缺失：停在当前画面，只留返回按钮。缺的是哪张由 Art 记日志；签名日没有笔迹就合影时也走这里，没有日志，见 FrameSelfie。
         void MissingArt()
         {
             m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
