@@ -61,19 +61,18 @@ internal static class SessionFailureCases
         foreach (var row in s_rows)
         {
             var session = board.Session;
-            (session.Status, session.PendingCount) = (row.Status, row.Pending);
+            (session.Status, session.Failure, session.PendingCount) = (row.Status, row.Failure, row.Pending);
             (session.SwitchPaused, session.NeedsReplay, session.DroppedPending) = (row.Paused, row.Replay, row.Dropped);
-            Check.Equal(row.Expected, SessionFailure.Describe(session, row.Failure, texts.Text), $"{row}");
+            Check.Equal(row.Expected, SessionFailure.Describe(session, texts.Text), $"{row}");
 
-            session.Failure = row.Failure;
             board.Logic.OnBoardChanged(session);
             Check.Equal(row.Expected, board.View.Data.Description, $"棋盘页：{row}");
         }
 
         foreach (var status in s_quiet)
         {
-            board.Session.Status = status;
-            Check.Equal(null, SessionFailure.Describe(board.Session, ESessionFailure.TimedOut, texts.Text), $"{status} 不归这里说");
+            (board.Session.Status, board.Session.Failure) = (status, ESessionFailure.TimedOut);
+            Check.Equal(null, SessionFailure.Describe(board.Session, texts.Text), $"{status} 不归这里说");
         }
     }
 

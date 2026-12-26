@@ -2055,7 +2055,7 @@ namespace GameLogic
             }
         }
 
-        private string StatusText() => SessionFailure.Describe(m_session, m_session.Failure, m_texts.Text) ?? m_session.Status switch
+        private string StatusText() => SessionFailure.Describe(m_session, m_texts.Text) ?? m_session.Status switch
         {
             // 换规则期间断线不能接着玩：有积压时提示已保留，没有时只提示在重连。
             EMergeSessionStatus.Disconnected or EMergeSessionStatus.RecoveryFailed when m_session.SwitchPaused && m_session.PendingCount > 0 =>

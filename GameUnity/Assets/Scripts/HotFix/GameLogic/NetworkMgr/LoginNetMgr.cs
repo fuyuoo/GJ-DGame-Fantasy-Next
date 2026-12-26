@@ -319,7 +319,7 @@ namespace GameLogic
                 else
                 {
                     // 先取文字再释放会话。会话没有停在失败上，是刚打开就断线。
-                    string reason = SessionFailure.Describe(board, board.Failure, G.R)
+                    string reason = SessionFailure.Describe(board, G.R)
                         ?? G.R(SessionFailure.TextOf(ESessionFailure.TimedOut));
                     GameModule.ResetOnlineMergeBoard();
                     GameClient.Instance.Disconnect();

@@ -87,14 +87,13 @@ namespace GameLogic
         };
 
         /// <summary>会话停在开局失败或版本处置上时要显示的文字。</summary>
-        /// <param name="failure">首次开局失败的原因，只在 <see cref="EMergeSessionStatus.OpenFailed"/> 时使用。</param>
         /// <param name="text">按文本编号和参数取当前语言的文字。</param>
         /// <returns>会话没有停在这些状态上时为空。</returns>
-        public static string Describe(IMergeBoardSession session, ESessionFailure failure, Func<int, object[], string> text)
+        public static string Describe(IMergeBoardSession session, Func<int, object[], string> text)
         {
             return session.Status switch
             {
-                EMergeSessionStatus.OpenFailed => Line(TextOf(failure)),
+                EMergeSessionStatus.OpenFailed => Line(TextOf(session.Failure)),
                 EMergeSessionStatus.UpdateRequired => Switch(PatchTexts.UPDATE_RELOGIN),
                 EMergeSessionStatus.SwitchSettled => Switch(PatchTexts.SETTLED_AWAIT_BATCH),
                 EMergeSessionStatus.HostUpgradeRequired => Line(PatchTexts.UPGRADE_HOST),
