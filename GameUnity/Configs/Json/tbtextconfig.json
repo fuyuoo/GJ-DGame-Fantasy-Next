@@ -4138,7 +4138,7 @@
     "ArgNum": 0,
     "Content": [
       "进度与当前版本对不上，请重启游戏更新后再登录",
-      "Progress doesn't match this version. Restart the game to update."
+      "Progress and version don't match. Restart the game to update."
     ]
   },
   {
