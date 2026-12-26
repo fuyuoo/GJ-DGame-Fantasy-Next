@@ -33,6 +33,7 @@ if ($TestFilter -and -not $filterNames.Count) { "用法错误：-TestFilter '$Te
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).ProviderPath
 $project = Join-Path $root 'GameUnity'
 $fixture = Join-Path $project 'Library/DGame.MergeBoard.OnlineFixture'
+$shots = Join-Path $project 'Library/DGame.MergeBoard.Screenshots'
 $statusFile = Join-Path $project 'Temp/pipeline_test_status.json'
 $cli = Join-Path $project 'Tools/unity.exe'
 $rulesFile = Join-Path $PSScriptRoot 'EditorRules.json'
@@ -394,12 +395,22 @@ $exercise = {
     $null = & $check
     # CreateNew 确保只清理本次运行创建的夹具。
     $file = [IO.File]::Open($fixture, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    $parkedShots = $null
     try {
         try {
             # 第三行是玩法目录，换规则的用例在那里交运维命令。
             $bytes = [Text.Encoding]::UTF8.GetBytes("$AuthPort`n$GatePort`n$(Join-Path $RunDirectory 'gameplay')`n")
             $file.Write($bytes, 0, $bytes.Length)
         } finally { $file.Dispose() }
+
+        # 取图目录存在时用例会取图并放慢；不带过滤的整轮不要图，先挪开，结束时（含失败和 blocked）在下面的 finally 挪回。
+        if (-not $TestFilter -and (Test-Path -LiteralPath $shots)) {
+            $away = "$shots.$([Guid]::NewGuid().ToString('N'))"
+            try { [IO.Directory]::Move($shots, $away) }
+            catch { throw "blocked: 取图目录挪不开（$($_.Exception.InnerException.Message)）：$shots，关掉占用它的程序后重跑" }
+            $parkedShots = $away
+            "取图目录已挪开，本轮不取图：$away"
+        }
 
         & $enter 'PlayMode'
         # 多个片段逐段运行，夹具与服务进程只起一次；每段一份 results-<段号>.json，段间重新核对 Editor。
@@ -440,6 +451,8 @@ $exercise = {
                 $resultsPath = Join-Path $RunDirectory "results-$done.json"
                 [ordered]@{ segment = $done; filter = $name; status = $result | Select-Object * -ExcludeProperty Activity; failures = $detail } |
                     ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resultsPath -Encoding utf8
+                # 没跑完（如 Play 被停掉）：message 写着最后开始的用例。
+                if ($result.status -ne 'completed') { throw "blocked: 测试没有跑完（$($result.status)）：$(& $prop $result 'message')" }
                 $runs.Add([pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = @(& $prop $result 'results')
                                              Failures = @(& $formatFailures $detail $resultsPath) })
             }
@@ -460,6 +473,14 @@ $exercise = {
         if (-not $TestFilter) { $slowest = $slowest | Select-Object -First 5 }
         $slowest | ForEach-Object { Write-Output ("  {0,6:N1} s  {1}" -f $_.duration, $_.fullName) }
     } finally {
+        # 挪不回只提示：不盖掉本次的结果，也不挡住下面清理夹具。
+        if ($parkedShots) {
+            if (Test-Path -LiteralPath $shots) { "取图目录：$shots 在运行中又出现了，两份都保留，原来那份在 $parkedShots" }
+            else {
+                try { [IO.Directory]::Move($parkedShots, $shots); "取图目录已挪回：$shots" }
+                catch { "取图目录没能挪回（$($_.Exception.InnerException.Message)），留在 $parkedShots" }
+            }
+        }
         Remove-Item -LiteralPath $fixture
     }
 }.GetNewClosure()

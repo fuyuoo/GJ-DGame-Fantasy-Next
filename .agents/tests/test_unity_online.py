@@ -77,7 +77,9 @@ static class Stub
                 counts.TryGetValue(evt, out count);
                 counts[evt] = count + 1;
             }
-        File.AppendAllText(log, "unity\t" + key + "\t" + (detail ?? "") + "\t" + (filter ?? "") + "\n");
+        string shots = Path.Combine(project, "Library", "DGame.MergeBoard.Screenshots");
+        File.AppendAllText(log, "unity\t" + key + "\t" + (detail ?? "") + "\t" + (filter ?? "") + "\t" + (Directory.Exists(shots) ? "shots" : "") + "\n");
+        if (key == "test run" && File.Exists(Path.Combine(dir, "shots-reappear"))) Directory.CreateDirectory(shots);
 
         // 规则表每行：命令、detail、after（事件=次数,…）、since（事件=次数）、退出码、是否写测试状态文件、输出文件；取最后一条满足的。
         string[] chosen = null;
@@ -822,6 +824,67 @@ class SegmentDetailTests(OnlineScriptTestCase):
         full = self.online({"test status": [rule({"status": "no_tests"}), rule(passed, after={"unity:test run": 1})]})
         self.assertPassed(full, 7, 7)
         self.assertEqual(len(listed(full)), 5)
+
+
+class ScreenshotFolderTests(OnlineScriptTestCase):
+    """残留的取图目录：不带过滤时挪开，任何出口都挪回；带过滤不动。"""
+
+    def setUp(self):
+        super().setUp()
+        self.shots = self.project / "Library" / "DGame.MergeBoard.Screenshots"
+        self.shots.mkdir()
+        (self.shots / "old.png").write_text("old", encoding="utf-8")
+
+    def parked(self):
+        return list(self.shots.parent.glob(self.shots.name + ".*"))
+
+    def shooting(self, result):
+        """每次 test run 时取图目录在不在。"""
+        return [entry[4] == "shots" for entry in result.unity if entry[1] == "test run"]
+
+    def after_run(self, status, code=0):
+        return {"test status": [rule({"status": "no_tests"}), rule(status, exit=code, after={"unity:test run": 1})]}
+
+    def test_full_runs_park_the_folder_and_bring_it_back_on_every_exit(self):
+        stopped = {"status": "error", "message": "Last started test: OnlineMergeBoardTests.Bravo"}
+        cases = {
+            "通过": ({}, 0),
+            "用例失败": (self.after_run(finished(("OnlineMergeBoardTests.Broken", "Failed")), 6), 1),
+            "blocked": ({"test run": [rule(LOST, exit=1)]}, 2),
+            "Play 被停": (self.after_run(stopped, 1), 2),
+        }
+        for label, (overrides, code) in cases.items():
+            with self.subTest(label):
+                result = self.online(overrides)
+                self.assertEqual(result.code, code, result.output)
+                self.assertEqual(self.shooting(result), [False])
+                self.assertIn("取图目录已挪开", result.output)
+                self.assertIn(f"取图目录已挪回：{self.shots}", result.output)
+                self.assertEqual((self.shots / "old.png").read_text(encoding="utf-8"), "old")
+                self.assertEqual(self.parked(), [])
+                self.assertFalse(self.fixture.exists())
+                if label == "Play 被停":
+                    self.assertIn("测试没有跑完（error）：Last started test: OnlineMergeBoardTests.Bravo",
+                                  self.assertBlocked(result, "PlayMode"))
+
+    def test_a_folder_that_reappears_keeps_both(self):
+        (self.stub / "shots-reappear").write_text("", encoding="utf-8")
+        result = self.online({})
+        self.assertPassed(result, 1, 1)
+        parked = self.parked()
+        self.assertEqual(len(parked), 1)
+        self.assertTrue((parked[0] / "old.png").is_file())
+        self.assertEqual(list(self.shots.iterdir()), [])
+        self.assertIn(f"两份都保留，原来那份在 {parked[0]}", result.output)
+
+    def test_filtered_runs_and_modes_without_playmode_leave_it_alone(self):
+        for args, shooting in ((["-TestFilter", "LoginOpens"], [True]), (["-Mode", "CompileOnly"], [])):
+            with self.subTest(args):
+                result = self.online({}, *args)
+                self.assertEqual(result.code, 0, result.output)
+                self.assertEqual(self.shooting(result), shooting)
+                self.assertNotIn("取图目录", result.output)
+                self.assertTrue((self.shots / "old.png").is_file())
 
 
 class GateSeamTests(OnlineScriptTestCase):
