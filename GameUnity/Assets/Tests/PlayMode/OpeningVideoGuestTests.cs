@@ -253,6 +253,9 @@ public sealed class OpeningVideoGuestTests
         }
     }
 
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
+
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
 }

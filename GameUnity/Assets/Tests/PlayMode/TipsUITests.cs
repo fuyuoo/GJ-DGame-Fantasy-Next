@@ -9,6 +9,9 @@ public sealed class TipsUITests
 {
     private const float DURATION = 1f;
 
+    [SetUp]
+    public void StartSilentTest() => OfflineMergeBoardTests.StartSilent();
+
     /// <summary>提示-新提示替换：A 显示 0.4 秒时来了 B，文字立即为 B；A 的原计时到点时 B 仍在；B 显示满 1 秒后关闭。</summary>
     [UnityTest]
     public IEnumerator NewTipReplacesTheShowingTipAndRestartsTheTimer()

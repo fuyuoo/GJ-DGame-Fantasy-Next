@@ -258,6 +258,9 @@ public sealed partial class OpeningVideoTests
         }
     }
 
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
+
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
 }

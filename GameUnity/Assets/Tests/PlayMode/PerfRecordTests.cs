@@ -26,6 +26,9 @@ public sealed class PerfRecordTests
 {
     private const int RESTING_FRAME_RATE = 97;
 
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
+
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
 

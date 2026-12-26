@@ -937,6 +937,9 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(BubbleActive(cell), Is.True);
     }
 
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
+
     /// <summary>失败路径也执行 <see cref="PlayOnline"/> 和沿途协程的 finally，见 <see cref="OfflineMergeBoardTests.Run"/>。</summary>
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();

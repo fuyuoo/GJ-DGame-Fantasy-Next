@@ -222,6 +222,9 @@ public sealed class OpeningVideoOnlineTests
             yield return null;
     }
 
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
+
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
 }
