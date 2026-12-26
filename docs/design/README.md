@@ -46,7 +46,7 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 开发工具链 · D2 导表缺陷与 Editor 工具 | [设计](系统/开发工具链/设计.md#规则388) | [#388](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/388) | 已验收 |
 | 开发工具链 · D3 门槛与联机脚本 | [设计](系统/开发工具链/设计.md#规则398) | [#398](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/398) | 已验收 |
 | 开发工具链 · D4 PlayMode 用例 | [设计](系统/开发工具链/设计.md#规则406) | [#406](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/406) | 已验收 |
-| 明星日程 · 第 1～4 天（合入 PR #433） | [设计](系统/明星日程/设计.md) | [#434](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/434) | 已验收（棋盘页日程分层、窗口动态槽位转 [#455](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/455)，见设计「规划（#455）」；性能归 [#530](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/530)，资源归 [#529](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/529)） |
+| 明星日程 · 第 1～4 天（合入 PR #433） | [设计](系统/明星日程/设计.md) | [#434](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/434) | 已验收（小修规划 [#654](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/654)，棋盘页日程分层、窗口动态槽位规划 [#658](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/658)，见设计「规划」；性能归 [#530](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/530)，资源归 [#529](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/529)） |
 | 开发工具链 · F 调度技能与开发流程规则 | [设计](系统/开发工具链/设计.md#规则460) | [#460](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/460) | 已验收 |
 | 开场视频 · 新玩家开场视频与登录页游客进入 | [设计](系统/开场视频/设计.md) | [#472](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/472) | 已验收 |
 | 开场视频 · 转场无缝化（棋盘开局入场与视频裁短淡出） | [设计](系统/开场视频/设计.md#状态) | [#481](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/481) | 已验收 |
