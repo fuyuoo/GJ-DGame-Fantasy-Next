@@ -2264,17 +2264,17 @@ public sealed partial class OfflineMergeBoardTests
                 case MergeCommandType.RecordSchedulePhoto:
                     yield return WaitFor(() => Exists("m_btnStarEntry"), "可前往后台");
                     yield return PressSchedule("m_btnStarEntry");
-                    yield return WaitFor(() => Exists("m_btnStarSkip") || Exists("m_btnTone0") || Exists("m_btnShutter"),
+                    yield return WaitFor(() => Exists("m_btnStarSkip") || Exists(STAR_OPTION + 0) || Exists("m_btnShutter"),
                         "日程开场");
                     Assert.IsTrue(Exists("m_btnStarSkip"),
-                        $"新角色应从后台开场，实际选色={Exists("m_btnTone0")}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
+                        $"新角色应从后台开场，实际选色={Exists(STAR_OPTION + 0)}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
                     yield return PressSchedule("m_btnStarSkip");
                     var scheduleRow = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[step.A].Id];
                     int shade = scheduleRow.Choices.IndexOf(step.B);
                     if (scheduleRow.Template == MergeScheduleTemplate.Campaign)
                     {
-                        yield return WaitFor(() => Exists("m_btnTone0"), "跳过后试色");
-                        yield return PressSchedule("m_btnTone" + shade);
+                        yield return WaitFor(() => Exists(STAR_OPTION + 0), "跳过后试色");
+                        yield return PressSchedule(STAR_OPTION + shade);
                         yield return PressSchedule("m_btnStarAction");
                         yield return WaitFor(() => Exists("m_btnPump"), "等待试香");
                         yield return PressSchedule("m_btnPump");
@@ -2299,10 +2299,10 @@ public sealed partial class OfflineMergeBoardTests
                         yield return WaitFor(() => MergeGame.HasPendingPhoto(session.State), "碰杯拍照");
                         break;
                     }
-                    yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
+                    yield return WaitFor(() => Exists(STAR_OPTION + 0), "跳过后台后必须进入选色");
                     // 首演默认选中第一色；演唱会不选颜色不能点亮。
                     if (shade > 0 || scheduleRow.Template == MergeScheduleTemplate.EncoreConcert)
-                        yield return PressSchedule("m_btnTone" + shade);
+                        yield return PressSchedule(STAR_OPTION + shade);
                     yield return PressSchedule("m_btnStarAction");
                     yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");
                     yield return PressSchedule("m_btnStarSkip");

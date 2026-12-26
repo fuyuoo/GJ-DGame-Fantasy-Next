@@ -18,6 +18,11 @@ using UnityEngine.UI;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
+    // 日程窗口按数量生成的子块，名字后面接序号：选项和拍点的按钮与名称、后台道具、奖励的图标、数量、名称、领取时飞的棋子（序号是第几项奖励）。
+    // 窗口里改名时只改这里。
+    internal const string STAR_OPTION = "StarOption", STAR_OPTION_NAME = "StarOptionName", STAR_LOOK = "StarLook",
+        STAR_PRIZE = "StarPrize", STAR_PRIZE_COUNT = "StarPrizeCount", STAR_PRIZE_NAME = "StarPrizeName", STAR_FLYER = "StarFlyer";
+
     /// <summary>快进停在目标日的哪一步。</summary>
     internal enum ForwardStop
     {
@@ -363,16 +368,16 @@ public sealed partial class OfflineMergeBoardTests
         var rewards = session.Rules.Days[day - 1].Rewards;
         for (int i = 0; i < 3; i++)
         {
-            Assert.That(Exists("m_textPrizeName" + i), Is.EqualTo(polaroid && i < rewards.Count), $"{at}：第 {i} 项奖励的名称");
+            Assert.That(Exists(STAR_PRIZE_NAME + i), Is.EqualTo(polaroid && i < rewards.Count), $"{at}：第 {i} 项奖励的名称");
             if (i >= rewards.Count)
                 continue;
             float x = 540 + (i - (rewards.Count - 1) / 2f) * (polaroid ? 320 : 295);
-            AssertDesignPoint("m_imgPrize" + i, polaroid ? new Vector2(x - 48, 1621) : new Vector2(x - 71, 1655), at);
-            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, s_countHeights[day - 1]), at);
+            AssertDesignPoint(STAR_PRIZE + i, polaroid ? new Vector2(x - 48, 1621) : new Vector2(x - 71, 1655), at);
+            AssertDesignPoint(STAR_PRIZE_COUNT + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, s_countHeights[day - 1]), at);
             if (!polaroid)
                 continue;
-            AssertDesignPoint("m_textPrizeName" + i, new Vector2(x, 1734), at);
-            Assert.That(Shown("m_textPrizeName" + i), Is.EqualTo(G.R(rewards[i].Type == RewardType.Piece
+            AssertDesignPoint(STAR_PRIZE_NAME + i, new Vector2(x, 1734), at);
+            Assert.That(Shown(STAR_PRIZE_NAME + i), Is.EqualTo(G.R(rewards[i].Type == RewardType.Piece
                 ? TbMergePieceConfig.DataMap[rewards[i].PieceId].NameTextId
                 : TbMergeResourceConfig.DataMap[(MergeRewardType)rewards[i].Type].NameTextId)), $"{at}：奖励名称");
         }
@@ -454,7 +459,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     private static string[] Tones(ScheduleRun run) =>
-        Enumerable.Range(0, run.Row.Choices.Count).Select(i => "m_btnTone" + i).ToArray();
+        Enumerable.Range(0, run.Row.Choices.Count).Select(i => STAR_OPTION + i).ToArray();
 
     /// <summary>首演应援色（第 1 天）：后台 → 选色 → 点燃演出 → 跳过 → 取景 → 快门。</summary>
     [UnityTest]
@@ -474,13 +479,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return Linger(1);
         yield return run.Shot("talk", "m_btnStarSkip");
         yield return PressStar("m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台进入选色");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0), "跳过后台进入选色");
         yield return CoversScreen(run, "choose", false);
         // 三种颜色各选一次，停在最后一种。
         int color = 0;
         for (; ; color++)
         {
-            yield return PressStar("m_btnTone" + color);
+            yield return PressStar(STAR_OPTION + color);
             if (color == run.Row.Choices.Count - 1)
                 break;
         }
@@ -494,9 +499,9 @@ public sealed partial class OfflineMergeBoardTests
             yield return ReenterSchedule("快门前");
             yield return WaitFor(() => Exists("m_btnShutter"), "重开恢复取景");
             yield return PressStar("m_btnStarAlt");
-            yield return WaitFor(() => Exists("m_btnTone0"), "从取景回到选色");
+            yield return WaitFor(() => Exists(STAR_OPTION + 0), "从取景回到选色");
             color = 0;
-            yield return PressStar("m_btnTone0");
+            yield return PressStar(STAR_OPTION + 0);
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_btnStarSkip"), "改色后再次点燃");
             yield return PressStar("m_btnStarSkip");

@@ -127,7 +127,7 @@ public sealed partial class OfflineMergeBoardTests
             if (day > 1)
             {
                 Assert.That(Shown("m_textSceneTitle") + Shown("m_textSceneCaption"), Is.Empty, $"第 {day} 天转场没有准备文字");
-                Assert.That(Exists("m_imgLook0"), Is.False, $"第 {day} 天转场没有道具图标");
+                Assert.That(Exists(STAR_LOOK + 0), Is.False, $"第 {day} 天转场没有道具图标");
             }
             heard |= PlayingClip(music);
             yield return null;
@@ -148,7 +148,7 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return PressStar("m_btnStarSkip");
         yield return ReenterSchedule("演出中途");
-        yield return NoCrossing(() => Exists("m_btnTone0") || Exists("m_btnGlasses") || Exists("m_btnStarAction"), $"第 {day} 天中途重进");
+        yield return NoCrossing(() => Exists(STAR_OPTION + 0) || Exists("m_btnGlasses") || Exists("m_btnStarAction"), $"第 {day} 天中途重进");
         GameModule.UIModule.CloseWindow<StarScheduleUI>();
         yield return null;
         TakePhoto(session);

@@ -678,8 +678,8 @@ public sealed partial class OfflineMergeBoardTests
         var prints = new PrintWatch();
         yield return PressStar("m_btnStarEntry");
         yield return PressStar("m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_btnTone1"), "选色");
-        yield return PressStar("m_btnTone1");
+        yield return WaitFor(() => Exists(STAR_OPTION + 1), "选色");
+        yield return PressStar(STAR_OPTION + 1);
         yield return ComesBack(target, "jewel", Find("m_rimgJewel"));
         yield return PressStar("m_btnStarAction");
         yield return PressStar("m_btnStarSkip");
@@ -706,8 +706,8 @@ public sealed partial class OfflineMergeBoardTests
         var prints = new PrintWatch();
         yield return PressStar("m_btnStarEntry");
         yield return PressStar("m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_btnTone2"), "试色");
-        yield return PressStar("m_btnTone2");
+        yield return WaitFor(() => Exists(STAR_OPTION + 2), "试色");
+        yield return PressStar(STAR_OPTION + 2);
         yield return ComesBack(target, "mirror", Find("m_rimgLip"));
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_btnPump"), "试香台");

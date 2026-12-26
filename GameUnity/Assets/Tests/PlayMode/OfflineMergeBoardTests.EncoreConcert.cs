@@ -30,8 +30,8 @@ public sealed partial class OfflineMergeBoardTests
         {
             if (Shooting)
             {
-                yield return WaitFor(() => Exists("m_btnTone0"), "第一拍");
-                yield return run.Shot("beat0", "m_btnStarSkip", "m_btnTone0", "m_btnTone1", "m_btnTone2");
+                yield return WaitFor(() => Exists(STAR_OPTION + 0), "第一拍");
+                yield return run.Shot("beat0", "m_btnStarSkip", STAR_OPTION + 0, STAR_OPTION + 1, STAR_OPTION + 2);
             }
             yield return PressStar("m_btnStarSkip");
         }
@@ -53,7 +53,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return StickColor(run, c => sticks[count] = c);
         for (int i = 0; i < count; i++)
         {
-            yield return PressStar("m_btnTone" + i);
+            yield return PressStar(STAR_OPTION + i);
             Assert.That(Shown("m_textStarAction"), Is.EqualTo(G.R(EncoreShot(MergeShotStage.SideStage).ActionTextId)), "选色后可以点亮");
             Assert.That(Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), Is.True);
             yield return StickColor(run, c => sticks[i] = c);
@@ -71,7 +71,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return ReenterSchedule("选色后");
             yield return WaitFor(() => Exists("m_btnStarAction"), "重开回到侧台，颜色还在");
-            Assert.That(Exists("m_btnTone0"), Is.True, "仍在侧台");
+            Assert.That(Exists(STAR_OPTION + 0), Is.True, "仍在侧台");
             Color kept = default;
             yield return StickColor(run, c => kept = c);
             Assert.That(Vector4.Distance(kept, sticks[color]), Is.LessThan(.15f), "重开后还是所选的颜色");
@@ -82,7 +82,7 @@ public sealed partial class OfflineMergeBoardTests
             // 最后停在冰川蓝，与策划版的点亮、副歌截图同色。
             color = 1;
             foreach (int i in new[] { 0, 2, color })
-                yield return PressStar("m_btnTone" + i);
+                yield return PressStar(STAR_OPTION + i);
             // 选色声共用一路（策划版 show-audio.js），观众声不受影响。
             Assert.That(run.Row.Tunes.Where(PlayingClip), Is.EqualTo(new[] { run.Row.Tunes[color] }), "连着换色，后一声停掉前一声");
             Assert.That(PlayingClip(EncoreShot(MergeShotStage.SideStage).Sound), Is.True, "观众声还在响");
@@ -113,10 +113,10 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => Exists("m_btnShutter"), "重开回到取景");
             var earlier = SignedImage("m_rimgSelfie");
             yield return PressStar("m_btnStarAlt");
-            Assert.That(Exists("m_btnTone0") && Exists("m_btnStarAction"), Is.True, "换色重演回到侧台，保留所选颜色");
+            Assert.That(Exists(STAR_OPTION + 0) && Exists("m_btnStarAction"), Is.True, "换色重演回到侧台，保留所选颜色");
             int before = color;
             color = 0;
-            yield return PressStar("m_btnTone0");
+            yield return PressStar(STAR_OPTION + 0);
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_rimgVocal"), "换色后再到副歌");
             yield return PressStar("m_btnStarSkip");
@@ -170,7 +170,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return run.Shot("train-open", "m_btnStarSkip");
         yield return Linger(1.3f);
         yield return run.Shot("train-talk", "m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_btnTone0"), "第一拍");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0), "第一拍");
         // 进入训练室后等过几帧才开始计时，所以只会比 3 秒略短。
         Assert.That(Time.unscaledTime - start, Is.GreaterThan(Shooting ? 1f : 2.5f), "3 秒后才能点第一拍");
         AssertBeats(shot, 0, true);
@@ -179,18 +179,18 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
             AssertBeats(shot, 0, true);
         }
-        yield return run.Shot("beat0", "m_btnStarSkip", "m_btnTone0", "m_btnTone1", "m_btnTone2");
+        yield return run.Shot("beat0", "m_btnStarSkip", STAR_OPTION + 0, STAR_OPTION + 1, STAR_OPTION + 2);
         var cells = new Rect[4];
         cells[0] = DanceCell();
         for (int beat = 0; beat < 3; beat++)
         {
-            yield return PressStar("m_btnTone" + beat);
+            yield return PressStar(STAR_OPTION + beat);
             AssertBeats(shot, beat + 1, true);
             yield return run.Shot("hit" + beat);
             yield return Linger(.6f);
             yield return WaitFor(() => Mathf.Approximately(DanceCell().width, cells[0].width), "点中的放大收回");
             cells[beat + 1] = DanceCell();
-            yield return run.Shot("beat" + (beat + 1), "m_btnTone0", "m_btnTone1", "m_btnTone2");
+            yield return run.Shot("beat" + (beat + 1), STAR_OPTION + 0, STAR_OPTION + 1, STAR_OPTION + 2);
         }
         Assert.That(cells.Select(cell => cell.center).Distinct().Count(), Is.EqualTo(4), "静立和三个动作各是一格");
         yield return PressStar("m_btnStarAction");
@@ -214,7 +214,7 @@ public sealed partial class OfflineMergeBoardTests
         var soles = new[] { 581, 584, 585 + 627, 589 + 627 };
         const float beats = 1875 - 99 - 3;
         yield return PressStar("m_btnStarEntry");
-        yield return WaitFor(() => Exists("m_btnTone0"), "第一拍");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0), "第一拍");
         float rest = DanceCell().width;
         for (int beat = 0; beat <= 3; beat++)
         {
@@ -233,7 +233,7 @@ public sealed partial class OfflineMergeBoardTests
                 AssertDesignPoint("m_textSceneLine", new Vector2(540, 1658), at);
             yield return CaptureSettled($"{target.name}-beat{beat}", target: target);
             if (beat < 3)
-                yield return PressStar("m_btnTone" + beat);
+                yield return PressStar(STAR_OPTION + beat);
         }
     }
 
@@ -332,9 +332,9 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textSceneLine"), Is.EqualTo(G.R(!open ? shot.LineTextId : done < 3 ? shot.NoteTextId : shot.LaterTitleTextId)));
         for (int i = 0; i < 3; i++)
         {
-            Assert.That(Exists("m_btnTone" + i), Is.EqualTo(open), $"第 {i + 1} 拍");
+            Assert.That(Exists(STAR_OPTION + i), Is.EqualTo(open), $"第 {i + 1} 拍");
             if (open)
-                Assert.That(Find("m_btnTone" + i).GetComponent<Button>().IsInteractable(), Is.EqualTo(i == done), $"点了 {done} 拍时第 {i + 1} 拍");
+                Assert.That(Find(STAR_OPTION + i).GetComponent<Button>().IsInteractable(), Is.EqualTo(i == done), $"点了 {done} 拍时第 {i + 1} 拍");
         }
         Assert.That(Exists("m_btnStarAction"), Is.EqualTo(done == 3), "三拍后才能前往侧台");
         Assert.That(Exists("m_btnStarSkip"), Is.EqualTo(done < 3), "三拍后不用再跳过");
@@ -342,7 +342,7 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static void AssertNoColor(string at)
     {
-        Assert.That(Exists("m_btnTone0") && Exists("m_imgCast"), Is.True, $"{at}：在侧台");
+        Assert.That(Exists(STAR_OPTION + 0) && Exists("m_imgCast"), Is.True, $"{at}：在侧台");
         Assert.That(Exists("m_btnStarAction") || Exists("m_btnStarSkip"), Is.False, $"{at}：没选颜色不能点亮，也不能跳过");
         Assert.That(Shown("m_textSceneLine"), Is.EqualTo(G.R(EncoreShot(MergeShotStage.SideStage).LineTextId)), $"{at}：提示选色");
     }

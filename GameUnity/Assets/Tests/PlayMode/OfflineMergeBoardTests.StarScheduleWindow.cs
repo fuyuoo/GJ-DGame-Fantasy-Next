@@ -250,8 +250,8 @@ public sealed partial class OfflineMergeBoardTests
         if (size.Stamp > 0)
             Han("m_textStamp", size.Stamp);
         // 微软雅黑粗体的“×10”宽 2 个字号、“×1”和“×2”宽 1.38 个；编号在策划版是 Georgia 粗体，宽 3.88 个。
-        for (int i = 0; i < 3 && Exists("m_textPrize" + i); i++)
-            Check("m_textPrize" + i, size.Count * (Shown("m_textPrize" + i).Length == 3 ? 2 : 1.38f));
+        for (int i = 0; i < 3 && Exists(STAR_PRIZE_COUNT + i); i++)
+            Check(STAR_PRIZE_COUNT + i, size.Count * (Shown(STAR_PRIZE_COUNT + i).Length == 3 ? 2 : 1.38f));
         Check("m_textPhotoNumber", 3.88f * size.Number);
     }
 
@@ -381,8 +381,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForSettlement();
 
         var rewards = session.Rules.Days[day - 1].Rewards;
-        var icons = Enumerable.Range(0, 3).Where(i => Exists("m_imgPrize" + i)).Select(i => Find("m_imgPrize" + i)).ToArray();
-        var texts = Enumerable.Range(0, 3).Where(i => Exists("m_textPrize" + i)).Select(i => Find("m_textPrize" + i)).ToArray();
+        var icons = Enumerable.Range(0, 3).Where(i => Exists(STAR_PRIZE + i)).Select(i => Find(STAR_PRIZE + i)).ToArray();
+        var texts = Enumerable.Range(0, 3).Where(i => Exists(STAR_PRIZE_COUNT + i)).Select(i => Find(STAR_PRIZE_COUNT + i)).ToArray();
         Assert.That(icons.Select(icon => icon.GetComponent<Image>().sprite.name), Is.EqualTo(rewards.Select(RewardIcon)),
             $"{rewards.Count} 项奖励的图标全部显示");
         Assert.That(texts.Select(text => text.GetComponent<Text>().text), Is.EqualTo(rewards.Select(reward => $"×{reward.Count}")),

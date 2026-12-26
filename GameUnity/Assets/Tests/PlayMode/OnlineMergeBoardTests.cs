@@ -462,10 +462,10 @@ public sealed partial class OnlineMergeBoardTests
         yield return Relogin("第 6 天的订单从服务器恢复");
         yield return PressStar("m_btnStarEntry");
         AssertNoColor("到过侧台后重登");
-        yield return PressStar("m_btnTone1");
+        yield return PressStar(STAR_OPTION + 1);
         yield return Relogin("选色只存在本机");
         yield return PressStar("m_btnStarEntry");
-        yield return WaitFor(() => Exists("m_btnTone0") && Exists("m_btnStarAction"), "重登后回到侧台，颜色还在");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0) && Exists("m_btnStarAction"), "重登后回到侧台，颜色还在");
         yield return PressStar("m_btnStarAction");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出后取景");
@@ -526,7 +526,7 @@ public sealed partial class OnlineMergeBoardTests
         var session = online.BoardSession;
         yield return OpenShow(1);
         yield return PressStar("m_btnStarSkip");
-        yield return PressStar("m_btnTone1");
+        yield return PressStar(STAR_OPTION + 1);
         yield return PressStar("m_btnCrystal");
         yield return PressStar("m_btnStarSkip");
         yield return RejectThenRetake(1);

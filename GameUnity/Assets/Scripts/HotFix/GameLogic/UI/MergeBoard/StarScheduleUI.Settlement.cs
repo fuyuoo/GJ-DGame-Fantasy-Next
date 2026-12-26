@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 using Stage = GameProto.MergeShotStage;
@@ -14,7 +12,7 @@ namespace GameLogic
         // 从这一刻起标题和奖励淡入。
         private const float REWARD_AT = 1.02f;
 
-        // 还原相纸、奖励和两个按钮原样的步骤，开窗时按 Prefab 记下。
+        // 还原相纸和两个按钮原样的步骤，开窗时按 Prefab 记下。
         readonly List<Action> m_cardRest = new();
         StarLights m_sheet, m_glint;
         StarPhotoEdge m_photoEdge;
@@ -25,17 +23,18 @@ namespace GameLogic
 
         bool Polaroid => OwnsFrame && Settling;
 
-        Text[] PrizeNames => new[] { m_textPrizeName0, m_textPrizeName1, m_textPrizeName2 };
-        // 结算里一起淡入的标题和奖励。
-        Graphic[] m_rewards;
+        // 结算里标题和奖励一起淡入。
+        void FadeRewards(float alpha)
+        {
+            m_textSceneTitle.canvasRenderer.SetAlpha(alpha);
+            m_textSceneCaption.canvasRenderer.SetAlpha(alpha);
+            m_textSceneLine.canvasRenderer.SetAlpha(alpha);
+            m_textSceneNote.canvasRenderer.SetAlpha(alpha);
+            foreach (var prize in m_prizes) prize.Fade(alpha);
+        }
 
         void InitializeCard()
         {
-            m_rewards = new Graphic[]
-            {
-                m_textSceneTitle, m_textSceneCaption, m_textSceneLine, m_textSceneNote, m_imgPrize0, m_imgPrize1, m_imgPrize2,
-                m_textPrize0, m_textPrize1, m_textPrize2, m_textPrizeName0, m_textPrizeName1, m_textPrizeName2
-            };
             m_sheet = m_rectSheet.gameObject.AddComponent<StarLights>();
             m_glint = m_rectGlint.gameObject.AddComponent<StarLights>();
             m_stamp = m_rectStamp.gameObject.AddComponent<StarLights>();
@@ -43,8 +42,7 @@ namespace GameLogic
             m_stamp.Stamp(1, StarLights.StampFace.Album);
             m_photoEdge = m_rimgPhotograph.gameObject.AddComponent<StarPhotoEdge>();
             InitializePrints();
-            foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStamp, m_textStarAction, m_textStarAlt,
-                         m_imgPrize0, m_imgPrize1, m_imgPrize2, m_textPrize0, m_textPrize1, m_textPrize2 })
+            foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStamp, m_textStarAction, m_textStarAlt })
             {
                 var rect = node.rectTransform;
                 Vector2 position = rect.anchoredPosition, size = rect.sizeDelta;
@@ -76,7 +74,7 @@ namespace GameLogic
         void StyleCard()
         {
             foreach (var rest in m_cardRest) rest();
-            foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(1);
+            FadeRewards(1);
             ResetPrint();
             bool polaroid = Polaroid;
             m_rectGlint.gameObject.SetActive(polaroid);
@@ -93,7 +91,7 @@ namespace GameLogic
             Caption(m_textPhotoNumber, new Vector2(248, -432), 57, new Color32(149, 63, 99, 255));
         }
 
-        static void Caption(Text label, Vector2 position, int size, Color color)
+        internal static void Caption(Text label, Vector2 position, int size, Color color)
         {
             label.rectTransform.anchoredPosition = position;
             StarFont.Size(label, size);
@@ -110,19 +108,6 @@ namespace GameLogic
             m_textSceneLine.rectTransform.anchoredPosition = Vector2.down * 295;
             m_btnStarAction.transform.localPosition = Vector3.down * 788;
             Caption(m_textStarAlt, m_textStarAlt.rectTransform.anchoredPosition, 44, new Color32(255, 244, 239, 255));
-        }
-
-        // 一项奖励：图标、数量，下面是名称。
-        void PlacePolaroidPrize(Image icon, Text count, Text name, float x, RewardEntry reward)
-        {
-            icon.rectTransform.anchoredPosition = new Vector2(x - 48, -421);
-            icon.rectTransform.sizeDelta = Vector2.one * 135;
-            Caption(count, new Vector2(x + 79, -424), 52, Color.white);
-            StarFont.Count(count, 52);
-            Caption(name, new Vector2(x, -534), 35, Color.white);
-            name.text = G.R(reward.Type == RewardType.Piece
-                ? TbMergePieceConfig.DataMap[reward.PieceId].NameTextId
-                : MergeIcons.Resource(reward.Type).NameTextId);
         }
 
         void SetRewardVisible(bool visible)
@@ -160,7 +145,7 @@ namespace GameLogic
                 m_develop = false;
                 ShowButtons(true);
             }
-            foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(ready);
+            FadeRewards(ready);
             m_frame.Header = ready;
             m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth;
             m_sheet.Polaroid(m_clock, 1, false, scale);

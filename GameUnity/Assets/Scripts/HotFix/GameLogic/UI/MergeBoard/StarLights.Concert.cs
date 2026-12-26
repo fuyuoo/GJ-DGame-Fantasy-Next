@@ -24,16 +24,15 @@ namespace GameLogic
             public Color[] Tones, Lights, Deeps;
             /// <summary>盖在虚化背景上的三段渐变，后台用。</summary>
             public Color Top, Middle, Bottom;
-            /// <summary>后台道具的横坐标间隔和件数。</summary>
-            public float LookGap;
-            public int Looks;
+            /// <summary>后台的道具和选色的色球各自怎么排。</summary>
+            public StarRow Looks, Swatches;
             /// <summary>已经飘了多少秒的彩带和片数。</summary>
             public float ConfettiTime;
             public int Confetti;
             public StarShowSettings.Concert Style;
         }
 
-        internal const float LOOK_Y = 1843, LOOK_SCALE = .92f, SWATCH_Y = 1722;
+        internal const float LOOK_Y = 1843, LOOK_SCALE = .92f, LOOK_FRAME = 136, SWATCH_Y = 1722, SWATCH_GAP = 300;
 
         ConcertFrame m_concert;
 
@@ -157,12 +156,13 @@ namespace GameLogic
             Shade(v, 1635, 1864, Rgb(0x25132a, 0), Rgb(0x190e2a));
             Shade(v, 1863, 2400, Rgb(0x190e2a), Rgb(0x1a0e2a, .58f));
             Shade(v, 0, 478, Rgb(0x131026, .67f), Rgb(0x211027, .933f));
-            float alpha = .95f * m_concert.Panel, side = 136 * LOOK_SCALE;
-            for (int i = 0; i < m_concert.Looks; i++)
+            var row = m_concert.Looks;
+            float alpha = .95f * m_concert.Panel, side = LOOK_FRAME * LOOK_SCALE * row.Scale, corner = 33 * row.Scale;
+            for (int i = 0; i < row.Count; i++)
             {
-                float x = 540 + (i - (m_concert.Looks - 1) * .5f) * m_concert.LookGap;
-                Round(v, x, LOOK_Y, side, side, 33, Rgb(0xfff7ed, alpha), Rgb(0xfff7ed, alpha));
-                Ring(v, x, LOOK_Y, side, side, 33, 4 * LOOK_SCALE, Rgb(0xffe9ad, alpha));
+                float x = row.X(i);
+                Round(v, x, LOOK_Y, side, side, corner, Rgb(0xfff7ed, alpha), Rgb(0xfff7ed, alpha));
+                Ring(v, x, LOOK_Y, side, side, corner, 4 * LOOK_SCALE * row.Scale, Rgb(0xffe9ad, alpha));
             }
             Floating(v);
             Aura(v, 275, 628, 378, Rgb(0xffc789, .23f), 32);
@@ -285,11 +285,12 @@ namespace GameLogic
             Shade(v, 0, 360, Rgb(0x0c0b2e, .745f * alpha), Rgb(0x0c0b2e, 0));
             Shade(v, 1520, 1960, Rgb(0x0c0622, 0), Rgb(0x130d32, .863f * alpha));
             Shade(v, 1960, 2400, Rgb(0x130d32, .863f * alpha), Rgb(0x0e0c22, .925f * alpha));
-            for (int i = 0; i < m_concert.Tones.Length; i++)
+            var row = m_concert.Swatches;
+            for (int i = 0; i < row.Count; i++)
             {
-                float x = 240 + 300 * i;
+                float x = row.X(i);
                 bool on = i == m_concert.Pick;
-                float scale = on ? 1.085f : 1;
+                float scale = (on ? 1.085f : 1) * row.Scale;
                 if (on) Aura(v, x, SWATCH_Y, 176 * scale, Alpha(Tone, .88f * alpha), 32);
                 Swatch(v, x, SWATCH_Y, 162 * scale, Alpha(m_concert.Lights[i], alpha), Alpha(m_concert.Tones[i], alpha), Alpha(m_concert.Deeps[i], alpha),
                     on ? Rgb(0xfffdeb, alpha) : Rgb(0xeee5ff, .74f * alpha), (on ? 8 : 4) * scale);

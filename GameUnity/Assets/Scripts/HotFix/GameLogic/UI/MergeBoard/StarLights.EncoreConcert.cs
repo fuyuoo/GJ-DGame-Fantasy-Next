@@ -12,7 +12,9 @@ namespace GameLogic
         {
             /// <summary>训练内容的淡入进度。</summary>
             public float Reveal;
-            /// <summary>三个拍点已经出现；已点了几拍；当前拍的提示圈走到 1 秒循环的哪里；点中后的闪光，由 1 降到 0。</summary>
+            /// <summary>拍点或色球怎么排。</summary>
+            public StarRow Row;
+            /// <summary>拍点已经出现；已点了几拍；当前拍的提示圈走到 1 秒循环的哪里；点中后的闪光，由 1 降到 0。</summary>
             public bool Open;
             public int Beat;
             public float Phase, Kick;
@@ -29,6 +31,7 @@ namespace GameLogic
         internal const float ZONE_DELAY = .78f;
         /// <summary>副歌落彩带的时刻。</summary>
         internal const float CONFETTI_START = 1.73f;
+        internal const float BEAT_Y = 1875, BEAT_GAP = 305, BALL_Y = 1756, BALL_GAP = 319;
 
         EncoreFrame m_encore;
 
@@ -276,20 +279,22 @@ namespace GameLogic
 
         void Beats(VertexHelper v)
         {
-            for (int i = 0; i < 3; i++)
+            var row = m_encore.Row;
+            float k = row.Scale;
+            for (int i = 0; i < row.Count; i++)
             {
-                float x = 235 + i * 305;
+                float x = row.X(i);
                 bool done = i < m_encore.Beat, on = i == m_encore.Beat;
                 if (on)
                 {
-                    float r = 151 - 49 * m_encore.Phase;
-                    Glow(v, x, 1875, 185, Rgb(0xffe269, .84f), false, 32);
-                    Ring(v, x, 1875, 2 * r, 2 * r, r, 6, Rgb(0xfff4ac));
+                    float r = (151 - 49 * m_encore.Phase) * k;
+                    Glow(v, x, BEAT_Y, 185 * k, Rgb(0xffe269, .84f), false, 32);
+                    Ring(v, x, BEAT_Y, 2 * r, 2 * r, r, 6 * k, Rgb(0xfff4ac));
                 }
                 var top = on ? Rgb(0xfff4a3) : done ? Rgb(0x8354b8) : Rgb(0x291634, .67f);
-                Round(v, x, 1875, 198, 198, 99, top, on ? Rgb(0xf69263) : top);
-                Ring(v, x, 1875, 198, 198, 99, 6, on || done ? Rgb(0xfff3d5) : Rgb(0xd3bbde));
-                if (done) Tick(v, x, 1845, .62f, Color.white);
+                Round(v, x, BEAT_Y, 198 * k, 198 * k, 99 * k, top, on ? Rgb(0xf69263) : top);
+                Ring(v, x, BEAT_Y, 198 * k, 198 * k, 99 * k, 6 * k, on || done ? Rgb(0xfff3d5) : Rgb(0xd3bbde));
+                if (done) Tick(v, x, BEAT_Y - 30 * k, .62f * k, Color.white);
             }
         }
 
@@ -368,22 +373,24 @@ namespace GameLogic
 
         void ColorBalls(VertexHelper v)
         {
-            for (int i = 0; i < m_encore.Tones.Length; i++)
+            var row = m_encore.Row;
+            float k = row.Scale;
+            for (int i = 0; i < row.Count; i++)
             {
-                float x = 221 + i * 319;
+                float x = row.X(i);
                 bool on = i == m_encore.Pick;
                 Color tone = m_encore.Tones[i], light = m_encore.Lights[i];
-                Glow(v, x, 1756, 161, Alpha(tone, on ? 1 : .58f), false, 32);
-                Round(v, x, 1756, 160, 160, 80, light, m_encore.Deeps[i], tone);
-                Ring(v, x, 1756, 160, 160, 80, on ? 10 : 3, Rgb(0xfffafa));
+                Glow(v, x, BALL_Y, 161 * k, Alpha(tone, on ? 1 : .58f), false, 32);
+                Round(v, x, BALL_Y, 160 * k, 160 * k, 80 * k, light, m_encore.Deeps[i], tone);
+                Ring(v, x, BALL_Y, 160 * k, 160 * k, 80 * k, (on ? 10 : 3) * k, Rgb(0xfffafa));
                 if (!on)
                 {
-                    Spark(v, x - 14, 1735, .7f, .9f);
+                    Spark(v, x - 14 * k, BALL_Y - 21 * k, .7f * k, .9f);
                     continue;
                 }
-                Ring(v, x, 1756, 192, 192, 96, 5, light);
-                Tick(v, x, 1758, 1.2f, m_encore.Deeps[i]);
-                Tick(v, x, 1758, 1, Color.white);
+                Ring(v, x, BALL_Y, 192 * k, 192 * k, 96 * k, 5 * k, light);
+                Tick(v, x, BALL_Y + 2 * k, 1.2f * k, m_encore.Deeps[i]);
+                Tick(v, x, BALL_Y + 2 * k, k, Color.white);
             }
         }
     }

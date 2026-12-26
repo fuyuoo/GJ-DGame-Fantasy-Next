@@ -89,7 +89,7 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return film.Shoot("reveal", start, 3.45f, 3.6f);
 
-        yield return WaitFor(() => Exists("m_btnTone0"), "试色");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0), "试色");
         start = Time.unscaledTime;
         float Zoom() => Find("m_rimgMirror").transform.localScale.x;
         float near = Zoom();
@@ -103,11 +103,11 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(near / Zoom(), Is.EqualTo(1.05f).Within(.01f), "进试色时镜头缩回");
             for (int i = 0; i < 3; i++)
             {
-                AssertDesignPoint("m_btnTone" + i, new Vector2(252 + 288 * i, 1794), "色球的点击范围");
-                AssertDesignPoint("m_textTone" + i, new Vector2(252 + 288 * i, 1898), "色号名称");
+                AssertDesignPoint(STAR_OPTION + i, new Vector2(252 + 288 * i, 1794), "色球的点击范围");
+                AssertDesignPoint(STAR_OPTION_NAME + i, new Vector2(252 + 288 * i, 1898), "色号名称");
             }
             AssertDesignPoint("m_btnStarAction", new Vector2(540, 2129), "就用这一色");
-            Assert.That(Find("m_textTone0").GetComponent<Text>().fontSize, Is.GreaterThan(Find("m_textTone1").GetComponent<Text>().fontSize), "选中的名称放大");
+            Assert.That(Find(STAR_OPTION_NAME + 0).GetComponent<Text>().fontSize, Is.GreaterThan(Find(STAR_OPTION_NAME + 1).GetComponent<Text>().fontSize), "选中的名称放大");
             Assert.That(Hues("m_goAudience"), Is.SupersetOf(new[] { 0xfff1bc, 0xfff8db, 0xffa98a, 0xbf5340, 0x8b1039, 0xc43169 }), "色球的外圈和三段渐变");
             Assert.That(Hues("m_goAudience"), Has.No.Member(0xffc777), "试色没有左上的暖光");
         }
@@ -116,7 +116,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             foreach (int i in new[] { 1, 2, 0 })
             {
-                yield return PressStar("m_btnTone" + i);
+                yield return PressStar(STAR_OPTION + i);
                 yield return film.Shoot($"tone{i}at", Time.unscaledTime - Time.unscaledDeltaTime, .05f, .1f, .2f, .3f, .6f);
             }
         }
@@ -195,7 +195,7 @@ public sealed partial class OfflineMergeBoardTests
             {
                 yield return PressStar("m_btnStarAlt");
                 yield return film.Shoot($"retry{i}at", Time.unscaledTime, .1f);
-                yield return PressStar("m_btnTone" + i);
+                yield return PressStar(STAR_OPTION + i);
                 yield return PressStar("m_btnStarAction");
                 yield return PressStar("m_btnPump");
                 yield return WaitFor(() => Exists("m_btnShutter"), "换色后的取景");
@@ -240,14 +240,14 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForIdle();
         yield return PressStar("m_btnStarEntry");
         yield return PressStar("m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_btnTone0"), "试色");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0), "试色");
         yield return WaitRealSeconds(.8f);
 
         // 逐帧记下抹到哪里，和那一帧的画面。
         IEnumerator Wipe(int shade, List<(float Edge, Color32 Left, Color32 Right)> seen)
         {
             var frames = new List<(float Edge, RenderTexture Image)>();
-            yield return PressStar("m_btnTone" + shade);
+            yield return PressStar(STAR_OPTION + shade);
             for (float until = Time.unscaledTime + .8f; Time.unscaledTime < until;)
             {
                 yield return new WaitForEndOfFrame();
@@ -290,7 +290,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Apart(half.Right, berry[^1].Right), Is.GreaterThan(30), "上一种颜色已经收掉");
 
         // 抹到一半换另一种。
-        yield return PressStar("m_btnTone0");
+        yield return PressStar(STAR_OPTION + 0);
         yield return WaitFor(() => Exists("m_rimgLip"), "开始抹");
         Assert.That(((RectTransform)Find("m_rimgLip").transform).anchorMax.x * 887, Is.LessThan(585), "还没抹完");
         var last = new List<(float Edge, Color32 Left, Color32 Right)>();
@@ -363,16 +363,16 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ConcertEarlyTaps(IMergeBoardSession session)
     {
         int photos = session.State.Photos.Count;
-        float Size(int i) => Find("m_textTone" + i).GetComponent<Text>().fontSize;
+        float Size(int i) => Find(STAR_OPTION_NAME + i).GetComponent<Text>().fontSize;
         yield return SkipIntoShow();
         yield return WaitFor(() => Exists("m_btnCrystal"), "选色");
         Tap("m_btnCrystal");
         Assert.That(Exists("m_btnCrystal"), Is.True, "刚进选色，水晶星没反应");
-        yield return TapUntil("m_btnTone2", "m_btnTone2", .49f, () => Size(2) > Size(0), "选色");
+        yield return TapUntil(STAR_OPTION + 2, STAR_OPTION + 2, .49f, () => Size(2) > Size(0), "选色");
         Tap("m_btnCrystal");
         yield return PressStar("m_btnStarSkip");
         yield return TapUntil("m_btnShutter", "m_btnStarAlt", .31f, () => !Exists("m_btnShutter"), "取景");
-        Tap("m_btnTone1");
+        Tap(STAR_OPTION + 1);
         Assert.That(Size(1), Is.GreaterThan(Size(0)), "换色重演后立即能选色");
         Tap("m_btnStarAction");
         yield return PressStar("m_btnStarSkip");
@@ -460,11 +460,11 @@ public sealed partial class OfflineMergeBoardTests
         }
 
         int photos = session.State.Photos.Count;
-        float Size(int i) => Find("m_textTone" + i).GetComponent<Text>().fontSize;
+        float Size(int i) => Find(STAR_OPTION_NAME + i).GetComponent<Text>().fontSize;
         yield return WaitForIdle();
         yield return PressStar("m_btnStarEntry");
         yield return PressStar("m_btnStarSkip");
-        yield return TapUntil("m_btnTone2", "m_btnTone2", .35f, () => Size(2) > Size(0), "试色");
+        yield return TapUntil(STAR_OPTION + 2, STAR_OPTION + 2, .35f, () => Size(2) > Size(0), "试色");
 
         yield return Hammer("m_btnStarAction", "m_btnPump", .34f);
         Assert.That(Exists("m_btnPump"), Is.True, "停在试香，没有喷");
@@ -479,8 +479,8 @@ public sealed partial class OfflineMergeBoardTests
 
         // 重新试色不用等，再走一遍量试香和取景能点的时刻。
         yield return PressStar("m_btnStarAlt");
-        Assert.That(Exists("m_btnTone1"), Is.True, "回到试色");
-        Tap("m_btnTone1");
+        Assert.That(Exists(STAR_OPTION + 1), Is.True, "回到试色");
+        Tap(STAR_OPTION + 1);
         Assert.That(Size(1), Is.GreaterThan(Size(0)), "重新试色后立即能选色");
         Tap("m_btnStarAction");
         yield return TapUntil("m_btnPump", "m_btnPump", .34f, () => !Exists("m_btnPump"), "试香");
@@ -488,7 +488,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ReenterSchedule("取景时");
         yield return WaitFor(() => Exists("m_btnShutter"), "重进回到取景");
         Tap("m_btnStarAlt");
-        Assert.That(Exists("m_btnTone1"), Is.True, "重进后立即能点");
+        Assert.That(Exists(STAR_OPTION + 1), Is.True, "重进后立即能点");
         Tap("m_btnStarAction");
         yield return PressStar("m_btnPump");
         yield return TapUntil("m_btnShutter", "m_btnShutter", .26f, () => session.State.Photos.Count > photos, "取景");
@@ -530,7 +530,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return log.Until(() => log.On(pop), "转场 pop");
         start = log.Starts.Last(item => item.Clip == log.Names[pop]).At;
         log.Frame = 0;
-        yield return log.Until(() => Exists("m_btnTone0") && FadeColor().a == 0, "试色");
+        yield return log.Until(() => Exists(STAR_OPTION + 0) && FadeColor().a == 0, "试色");
         Heard(chime, .61f);
         Heard(flip, 4.29f);
         Assert.That((log.Count(chime), log.Count(flip)), Is.EqualTo((1, 1)), "各响一次");
@@ -538,7 +538,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(tunes.Select(id => log.Names[id]).Distinct().Count(), Is.EqualTo(3), "三种唇色三种声音");
         foreach (int i in new[] { 1, 2, 0 })
         {
-            yield return Press("m_btnTone" + i);
+            yield return Press(STAR_OPTION + i);
             yield return log.Until(() => log.On(tunes[i]), $"第 {i} 种唇色声");
             Heard(tunes[i], 0);
         }
@@ -574,7 +574,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForIdle();
         yield return log.Heard(PressStar("m_btnStarEntry"));
         yield return log.Heard(PressStar("m_btnStarSkip"));
-        yield return log.Until(() => Exists("m_btnTone0") && FadeColor().a == 0, "跳过到试色");
+        yield return log.Until(() => Exists(STAR_OPTION + 0) && FadeColor().a == 0, "跳过到试色");
         yield return log.Heard(WaitRealSeconds(.3f));
         Assert.That(log.Count(flip), Is.Zero, "跳过对白时不翻页");
     }

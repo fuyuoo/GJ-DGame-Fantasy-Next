@@ -355,31 +355,9 @@ namespace GameLogic
             m_btnCrystal.gameObject.SetActive(choose);
             m_btnShutter.gameObject.SetActive(camera);
             m_imgPrint.gameObject.SetActive(print && !grid);
-            void Option(Button button, Text label, int i)
-            {
-                bool visible = choose || stage == Stage.Fitting;
-                button.gameObject.SetActive(visible);
-                label.gameObject.SetActive(visible);
-                if (visible) label.text = G.R(m_row.NameTextIds[i]);
-            }
-            Option(m_btnTone0, m_textTone0, 0);
-            Option(m_btnTone1, m_textTone1, 1);
-            Option(m_btnTone2, m_textTone2, 2);
-            var ids = Session.Rules.Days[m_day - 1].OrderIds;
-            var looks = new[] { m_imgLook0, m_imgLook1, m_imgLook2, m_imgLook3 };
-            int lookCount = Math.Min(looks.Length, ids.Count);
-            for (int i = 0; i < looks.Length; i++)
-            {
-                var piece = looks[i];
-                piece.gameObject.SetActive(backstage && i < lookCount);
-                if (piece.gameObject.activeSelf)
-                {
-                    piece.rectTransform.anchoredPosition = new Vector2((i - (lookCount - 1) * .5f) * LOOK_GAP, 1200 - StarLights.LOOK_Y);
-                    piece.rectTransform.sizeDelta = Vector2.one * (LOOK_SIZE * StarLights.LOOK_SCALE);
-                    // 第一单的帽子排在最后。
-                    piece.sprite = m_assets.Get(MergeIcons.Piece(MergeOrders.Needs(Session.Rules, Session.State, ids[(i + 1) % lookCount])[0].PieceId));
-                }
-            }
+            // 有选项或拍点的镜头由各自的 Prepare 铺。
+            m_rectOptions.gameObject.SetActive(false);
+            ShowLooks(backstage);
             StyleCard();
             ShowPrizes(settling);
             m_rectSigning.gameObject.SetActive(stage is Stage.Sign or Stage.Flower);
@@ -414,38 +392,6 @@ namespace GameLogic
             m_btnStarExit.gameObject.SetActive(true);
             m_stage = null;
             m_lead = 0;
-        }
-
-        (Image Icon, Text Count)[] Prizes => new[]
-            { (m_imgPrize0, m_textPrize0), (m_imgPrize1, m_textPrize1), (m_imgPrize2, m_textPrize2) };
-
-        // 当天的奖励，图标在左、数量在右为一组，按实际项数整排居中。第 5、6 天另有名称，摆法见 PlacePolaroidPrize。
-        void ShowPrizes(bool visible)
-        {
-            var rewards = Session.Rules.Days[m_day - 1].Rewards;
-            var prizes = Prizes;
-            var names = PrizeNames;
-            for (int i = 0; i < prizes.Length; i++)
-            {
-                var (icon, count) = prizes[i];
-                bool show = visible && i < rewards.Count;
-                icon.gameObject.SetActive(show);
-                count.gameObject.SetActive(show);
-                names[i].gameObject.SetActive(show && Polaroid);
-                if (!show) continue;
-                icon.sprite = m_assets.Get(MergeIcons.Of(rewards[i]));
-                count.text = "×" + rewards[i].Count;
-                float slot = i - (rewards.Count - 1) * .5f;
-                if (Polaroid)
-                {
-                    PlacePolaroidPrize(icon, count, names[i], slot * 320, rewards[i]);
-                    continue;
-                }
-                float x = slot * 295;
-                icon.rectTransform.anchoredPosition = new Vector2(x - 71, -455);
-                var look = ResultLook;
-                count.rectTransform.anchoredPosition = new Vector2(x + 71, 1200 - look.CountY + StarFont.CountRise(look.CountSize));
-            }
         }
 
         void Draw()
@@ -535,9 +481,6 @@ namespace GameLogic
         }
 
         private partial void OnClickStarExitBtn() => Close();
-        private partial void OnClickTone0Btn() => Choose(0);
-        private partial void OnClickTone1Btn() => Choose(1);
-        private partial void OnClickTone2Btn() => Choose(2);
         private partial void OnClickCrystalBtn() => StartShow();
         private partial void OnClickShutterBtn() => Snap();
         StarPrints m_prints;
@@ -644,7 +587,7 @@ namespace GameLogic
                 case Stage.Camera: Snap(); break;
                 case Stage.Result:
                     if (m_submitting || Pending || Staying || m_develop || m_seconds <= .6f) return;
-                    m_data.Origins(Prizes.Select(prize => prize.Icon.transform.position).ToArray());
+                    m_data.Origins(m_prizes.Select(prize => prize.Icon.position).ToArray());
                     Stay();
                     break;
             }

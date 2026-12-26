@@ -19,9 +19,6 @@ namespace GameLogic
         int m_ticks, m_step;
         float m_hitAt, m_encoreFlash;
 
-        (Button Button, Text Label)[] Options => new[]
-            { (m_btnTone0, m_textTone0), (m_btnTone1, m_textTone1), (m_btnTone2, m_textTone2) };
-
         void PrepareEncore()
         {
             PrepareFrame(m_stage is Stage.Training or Stage.LightUp or Stage.Chorus);
@@ -180,22 +177,22 @@ namespace GameLogic
             m_rimgVocal.rectTransform.anchoredPosition = Vector2.up * (1200 - m_frame.Top - size * .5f);
         }
 
-        // 训练进度、三个拍点和三拍之后的按钮。
+        // 训练进度、拍点和点完之后的按钮。
         void ShowBeats()
         {
             int beat = m_encore.Beat;
             bool done = beat == BEATS;
             m_textSceneCaption.text = G.R(m_current.CaptionTextId, beat);
-            var options = Options;
+            LayOptions(BEATS, StarLights.BEAT_GAP, StarLights.BEAT_Y);
+            m_encore.Row = m_optionRow;
+            m_rectOptions.gameObject.SetActive(m_encore.Open);
             for (int i = 0; i < BEATS; i++)
             {
-                var (button, label) = options[i];
-                button.gameObject.SetActive(m_encore.Open);
-                label.gameObject.SetActive(m_encore.Open);
-                button.interactable = i == beat;
+                var option = m_options[i];
+                option.Button.interactable = i == beat;
+                option.Lay(new Vector2(265, 276), 0, 2);
                 // 点过的拍点数字换成勾，见 StarLights.Beats。
-                PlaceOption(button, label, new Rect(235 + i * 305, 1875, 265, 276), 1877,
-                    $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(m_current.StepTextIds[i])}", 44,
+                WriteOption(option.Label, $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(m_current.StepTextIds[i])}", 44,
                     i == beat ? new Color32(101, 52, 82, 255) : Color.white);
             }
             if (m_encore.Open) Tell(ShotText(done ? m_current.LaterTitleTextId : m_current.NoteTextId), TipY());
@@ -231,19 +228,18 @@ namespace GameLogic
             Draw();
         }
 
-        // 三个色球和选色后的点亮全场。没选颜色时只有提示。
+        // 色球和选色后的点亮全场。没选颜色时只有提示。
         void ShowColors()
         {
             m_encore.Pick = m_picked ? m_choice : -1;
-            var options = Options;
-            for (int i = 0; i < options.Length; i++)
+            LayOptions(m_row.Choices.Count, StarLights.BALL_GAP, StarLights.BALL_Y);
+            m_encore.Row = m_optionRow;
+            for (int i = 0; i < m_options.Count; i++)
             {
-                var (button, label) = options[i];
-                button.gameObject.SetActive(true);
-                label.gameObject.SetActive(true);
-                button.interactable = true;
-                PlaceOption(button, label, new Rect(221 + i * 319, 1803, 279, 342), 1925, G.R(m_row.NameTextIds[i]), 46,
-                    i == m_encore.Pick ? m_lights[i] : Color.white);
+                var option = m_options[i];
+                option.Button.interactable = true;
+                option.Lay(new Vector2(279, 342), 47, 169);
+                WriteOption(option.Label, G.R(m_row.NameTextIds[i]), 46, i == m_encore.Pick ? m_lights[i] : Color.white);
             }
             Tell(m_picked ? "" : ShotText(m_current.LineTextId), 2120);
             ShowNext(m_picked);
@@ -256,13 +252,8 @@ namespace GameLogic
             m_btnStarAction.transform.localPosition = Vector3.down * 920;
         }
 
-        // area 是点击范围的中心和宽高，labelY 是文字中心，都是设计坐标。
-        static void PlaceOption(Button button, Text label, Rect area, float labelY, string text, int size, Color color)
+        static void WriteOption(Text label, string text, int size, Color color)
         {
-            var rect = (RectTransform)button.transform;
-            rect.anchoredPosition = new Vector2(area.x - 540, 1200 - area.y);
-            rect.sizeDelta = area.size;
-            label.rectTransform.anchoredPosition = new Vector2(area.x - 540, 1200 - labelY);
             label.resizeTextForBestFit = false;
             label.supportRichText = true;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;

@@ -17,7 +17,7 @@ namespace GameLogic
             s_blend = Shader.PropertyToID("_Blend"), s_layer = Shader.PropertyToID("_Layer"),
             s_fromTone = Shader.PropertyToID("_FromTone"), s_fromLight = Shader.PropertyToID("_FromLight"), s_fromLayer = Shader.PropertyToID("_FromLayer");
 
-        // 主色叠上去的浓度；第二项为 1 时用滤色，0 时用正片叠底；第三项为 1 表示涂了颜色。
+        // 主色叠上去的浓度；第二项为 1 时用滤色，0 时用正片叠底；第三项为 1 表示涂了颜色。前三个色号逐色调过，再往后的都用最后一套。
         private static readonly Vector4[] s_layers = { new(.15f, 1, 1, 0), new(.33f, 0, 1, 0), new(.09f, 0, 1, 0) };
 
         /// <summary>
@@ -37,7 +37,7 @@ namespace GameLogic
 
         private static void Shade(Material brush, MergeScheduleConfig row, int shade, int tone, int light, int layer)
         {
-            brush.SetVector(layer, shade < 0 ? Vector4.zero : s_layers[shade]);
+            brush.SetVector(layer, shade < 0 ? Vector4.zero : s_layers[Mathf.Min(shade, s_layers.Length - 1)]);
             if (shade < 0) return;
             brush.SetColor(tone, StarPhotoComposer.Hue(row.Tones[shade]));
             brush.SetColor(light, StarPhotoComposer.Hue(row.Lights[shade]));

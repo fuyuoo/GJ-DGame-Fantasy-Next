@@ -55,7 +55,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             var orders = session.Rules.Days[0].OrderIds;
             var pieces = orders.Select(id => MergeOrders.Needs(session.Rules, session.State, id)[0].PieceId).ToArray();
-            Assert.That(Enumerable.Range(0, 3).Select(i => Find("m_imgLook" + i).GetComponent<Image>().sprite.name),
+            Assert.That(Enumerable.Range(0, 3).Select(i => Find(STAR_LOOK + i).GetComponent<Image>().sprite.name),
                 Is.EqualTo(new[] { pieces[1], pieces[2], pieces[0] }.Select(id => MergeIcons.Piece(id))), "道具依次是短袖、长袖、渔夫帽");
             Assert.That(Shown("m_textSceneTitle"), Is.EqualTo("上台前一分钟"));
             Assert.That(Find("m_textSceneCaption").GetComponent<Outline>().enabled, Is.False, "“第 1 天 · 偶像出道”没有描边");
@@ -70,13 +70,13 @@ public sealed partial class OfflineMergeBoardTests
             AssertDesignPoint("m_textSceneNote", new Vector2(540, 2152), "第二句台词");
         }
 
-        yield return WaitFor(() => Exists("m_btnTone0") && FadeColor().a == 0, "选色");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0) && FadeColor().a == 0, "选色");
         yield return WaitRealSeconds(.5f);
         var row = TbMergeScheduleConfig.DataList.Single(item => item.Day == 1);
         var faces = new HashSet<Texture>();
         foreach (int pick in new[] { 1, 2, 0 })
         {
-            yield return PressStar("m_btnTone" + pick);
+            yield return PressStar(STAR_OPTION + pick);
             float picked = Time.unscaledTime;
             if (pick == 1)
                 yield return film.Shoot("spread", picked, .1f, .25f, .45f);
@@ -85,7 +85,7 @@ public sealed partial class OfflineMergeBoardTests
             faces.Add(Find("m_rimgJewel").GetComponent<RawImage>().texture);
             for (int i = 0; i < 3; i++)
             {
-                var label = Find("m_textTone" + i).GetComponent<Text>();
+                var label = Find(STAR_OPTION_NAME + i).GetComponent<Text>();
                 string hue = i == pick ? row.Lights[i] : "FFFFFF";
                 Assert.That((label.resizeTextMaxSize, ColorUtility.ToHtmlStringRGB(label.color)), Is.EqualTo((i == pick ? 55 : 48, hue)), $"选中第 {pick} 色时第 {i} 个名称");
             }
@@ -218,7 +218,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForIdle();
         yield return PressStar("m_btnStarEntry");
         yield return log.Heard(PressStar("m_btnStarSkip"));
-        yield return log.Until(() => Exists("m_btnTone0"), "跳到选色");
+        yield return log.Until(() => Exists(STAR_OPTION + 0), "跳到选色");
         yield return log.Heard(WaitRealSeconds(.6f));
         Assert.That((log.Count(1100221), log.On(SOUND_BACKBEAT)), Is.EqualTo((0, true)), "跳过对白不响 chime，配乐照放");
     }
@@ -285,7 +285,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Until(() => FadeColor().a == 0, "选色淡入");
         foreach (int pick in new[] { 1, 2, 0 })
         {
-            yield return Heard(PressStar("m_btnTone" + pick));
+            yield return Heard(PressStar(STAR_OPTION + pick));
             yield return Until(() => On(row.Tunes[pick]), $"第 {pick} 种选色声");
         }
         yield return Until(() => !On(row.Tunes[0]), "选色声播完");
