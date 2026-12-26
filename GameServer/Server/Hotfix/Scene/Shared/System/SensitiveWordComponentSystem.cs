@@ -5,6 +5,7 @@ using ToolGood.Words;
 
 namespace Hotfix;
 
+[Entity]
 public sealed class SensitiveWordComponentAwakeSystem : AwakeSystem<SensitiveWordComponent>
 {
     protected override void Awake(SensitiveWordComponent self)
@@ -25,6 +26,7 @@ public sealed class SensitiveWordComponentAwakeSystem : AwakeSystem<SensitiveWor
     }
 }
 
+[Entity]
 public sealed class SensitiveWordComponentDestroySystem : DestroySystem<SensitiveWordComponent>
 {
     protected override void Destroy(SensitiveWordComponent self)

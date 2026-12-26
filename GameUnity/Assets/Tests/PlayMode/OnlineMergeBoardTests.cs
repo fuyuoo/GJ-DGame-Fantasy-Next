@@ -513,6 +513,91 @@ public sealed partial class OnlineMergeBoardTests
     }
 
     /// <summary>
+    /// 服务器不认刚拍的照片（spec #654 V1）：第 1 天选的颜色、第 3 天手写的签名都还在，重开窗口停在取景，再按一次快门就行；
+    /// 领取成功后草稿清空。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarDraftSurvivesPhotoCorrection() => Run(PlayOnline(CorrectPhotos));
+
+    private static IEnumerator CorrectPhotos(OnlineFixture online)
+    {
+        using var drafts = StarScheduleDraft.Store.OverrideForTests();
+        yield return online.Login();
+        var session = online.BoardSession;
+        yield return OpenShow(1);
+        yield return PressStar("m_btnStarSkip");
+        yield return PressStar("m_btnTone1");
+        yield return PressStar("m_btnCrystal");
+        yield return PressStar("m_btnStarSkip");
+        yield return RejectThenRetake(1);
+        Assert.That(session.State.Photos.Last().Choice, Is.EqualTo(session.Rules.Schedules[1].Choices[1]), "照片是被纠正前选的颜色");
+        yield return ClaimClearsTheDraft(1);
+
+        yield return OpenShow(3);
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名板");
+        yield return null;
+        for (int stroke = 0; stroke < 3; stroke++)
+            yield return DrawSigningMark(stroke);
+        yield return PressStar("m_btnStarAction");
+        yield return RejectThenRetake(3);
+        yield return ClaimClearsTheDraft(3);
+
+        IEnumerator OpenShow(int day)
+        {
+            FastForwardTo(session, day, ForwardStop.AllOrders);
+            yield return SkipForwardedPresentation();
+            yield return WaitForConfirmed(online);
+            yield return PressStar("m_btnStarEntry");
+        }
+
+        IEnumerator RejectThenRetake(int day)
+        {
+            yield return WaitFor(() => Exists("m_btnShutter"), $"第 {day} 天取景");
+            int restores = online.Restores;
+            online.TamperCommands = request => request.Commands[0].Kind = int.MaxValue;
+            yield return PressStar("m_btnShutter");
+            var photo = session.State.Photos.Last();
+            Assert.That(photo.Day, Is.EqualTo(day), "本地先记下照片");
+            yield return WaitFor(() => online.Restores == restores + 1, $"第 {day} 天的照片按快照恢复", 5);
+            yield return AssertRestoredForReplay(online);
+            Assert.That(MergeGame.HasPendingPhoto(session.State), Is.False, "服务器没有这张照片");
+            Assert.That(Exists(nameof(StarScheduleUI)), Is.False, "纠正时关窗");
+
+            yield return PressStar("m_btnStarEntry");
+            yield return WaitFor(() => Exists("m_btnShutter"), $"第 {day} 天重开停在取景");
+            yield return PressStar("m_btnShutter");
+            var again = session.State.Photos.Last();
+            Assert.That((again.Day, again.Choice), Is.EqualTo((day, photo.Choice)), "选项不变");
+            Assert.That(again.Ink?.Copy(), Is.EqualTo(photo.Ink?.Copy()), "笔迹不变");
+        }
+
+        IEnumerator ClaimClearsTheDraft(int day)
+        {
+            yield return WaitForSettlement();
+            yield return CloseSettlement();
+            yield return PressStar("m_btnStarEntry");
+            yield return WaitForSettlement();
+            Assert.That(HasDraft(day), Is.True, "重进结算草稿还在");
+            yield return PressStar("m_btnStarAction");
+            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), $"第 {day} 天领取后关窗");
+            Assert.That(session.State.Day, Is.EqualTo(day + 1), "领取成功");
+            Assert.That(HasDraft(day), Is.False, "领取后草稿清空");
+            // 换天的表现落地之后才能接着快进。
+            yield return SkipForwardedPresentation();
+        }
+
+        // 另开一份从存储里读，和重新登录后一样。
+        bool HasDraft(int day)
+        {
+            var row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[day].Id];
+            var draft = new StarScheduleDraft();
+            draft.Bind(session, row);
+            return draft.Resume(row, out _, out _) || draft.Ink != null;
+        }
+    }
+
+    /// <summary>
     /// 新账号 GM 放 804：页面自己提交的自动补位、界面点两次 804 的产出都经真实协议、Gate、Game 往返，
     /// 服务器确认与本地预测一致，没有快照恢复（spec #100 Q18）。
     /// </summary>
