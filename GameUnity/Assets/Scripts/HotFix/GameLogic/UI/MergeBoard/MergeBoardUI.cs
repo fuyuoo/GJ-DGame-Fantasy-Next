@@ -152,6 +152,14 @@ namespace GameLogic
                     gameObject.GetCancellationTokenOnDestroy()).Forget();
             }
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
+            Application.focusChanged += OnFocusChanged;
+        }
+
+        // 失去焦点（下拉通知栏、系统弹窗）收不到松手，不能接着连发。
+        private void OnFocusChanged(bool focused)
+        {
+            if (!focused)
+                m_grid.CancelHold();
         }
 
         private partial void OnClickCloseBoardBtn() => Close();
@@ -483,6 +491,7 @@ namespace GameLogic
             if (m_shopData == null)
                 return;
             m_intro?.Dispose();
+            Application.focusChanged -= OnFocusChanged;
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭。
             m_shopData.Shown = null;
@@ -533,7 +542,10 @@ namespace GameLogic
         {
             bool foreground = base.Visible && !m_paused;
             if (!foreground)
+            {
                 ReleasePointer();
+                m_grid?.CancelHold();
+            }
             m_viewLogic?.SetForeground(foreground);
         }
 

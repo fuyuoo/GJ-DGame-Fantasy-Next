@@ -19,6 +19,7 @@ internal static partial class BoardGuideCases
         (nameof(BoardGuideOpeningRestrictsWhileAnimationsPlay), BoardGuideOpeningRestrictsWhileAnimationsPlay),
         (nameof(BoardGuideOpeningBlocksTheButterfly), BoardGuideOpeningBlocksTheButterfly),
         (nameof(BoardGuideOpeningAcceptsTapsAndReversedDrags), BoardGuideOpeningAcceptsTapsAndReversedDrags),
+        (nameof(BoardGuideOpeningIgnoresHoldingAnEmitter), BoardGuideOpeningIgnoresHoldingAnEmitter),
         (nameof(BoardGuideGesturesAreUnchangedAfterTheFirstDay), BoardGuideGesturesAreUnchangedAfterTheFirstDay),
         (nameof(BoardGuideFollowsTheFirstDay), BoardGuideFollowsTheFirstDay),
         (nameof(BoardGuideJumpsAheadWhenAStepIsAlreadyDone), BoardGuideJumpsAheadWhenAStepIsAlreadyDone),
@@ -411,6 +412,24 @@ internal static partial class BoardGuideCases
             board.Logic.LiftTool(hairpin);
             Check.True(board.Logic.DropTool(target, 0, order), $"{what}：关掉引导就能用");
         }
+    }
+
+    /// <summary>开局教学中长按发射器不计时、不发射，松手照旧提示教学的一句；同一局面关掉引导就能长按。</summary>
+    private static void BoardGuideOpeningIgnoresHoldingAnEmitter()
+    {
+        const int emitter = 4;
+        var guide = Guide();
+        var board = new Board(Rules($"61N 61N 62N 63H {Emitter}N 0E 0E 0E 0E 0E"), guide: guide);
+        board.Tick();
+        var pointer = EmitterHoldCases.Press(board, emitter);
+        Check.True(!pointer.Holding, "教学中不计时");
+        Check.Equal(MergeHoldStep.None, pointer.Hold(5, EmitterHoldCases.Times), "按多久都不发");
+        AssertBlocked(board, "#51000482", "松手", () => pointer.Up(1));
+
+        guide.Enabled = false;
+        board.Tick();
+        pointer = EmitterHoldCases.Press(board, emitter);
+        Check.Equal(MergeHoldStep.Emitted, pointer.Hold(EmitterHoldCases.Full, EmitterHoldCases.Times), "关掉引导就能长按");
     }
 
     /// <summary>先后点选两格（两种顺序）、从目标格往源格拖都提交正向指令；第三步的半遮罩格也能这样拖，只是棋子不跟手。</summary>

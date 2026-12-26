@@ -370,6 +370,24 @@ namespace GameLogic
             PlayIconBounce(s_tapScaleX, s_tapScaleY, TAP_SECONDS);
         }
 
+        /// <summary>按住可以长按的发射器：图标按 <paramref name="scale"/>（秒 → 倍数）缩小并停在末尾，直到回弹、松开或拿起。</summary>
+        public void PressEmitter(AnimationCurve scale)
+        {
+            PlayEmitterBounce(scale);
+            m_iconBounce.SetAutoKill(false);
+        }
+
+        /// <summary>发射器发出一件或点按松手：图标按 <paramref name="scale"/>（秒 → 倍数）回弹一次。</summary>
+        public void PlayEmitterBounce(AnimationCurve scale)
+        {
+            HideMergeHint();
+            StopHintPunch();
+            PlayIconBounce(scale, scale, scale[scale.length - 1].time);
+        }
+
+        /// <summary>按着的发射器没发就作废：图标直接回到 1 倍。</summary>
+        public void ReleaseEmitter() => m_iconBounce?.Kill();
+
         /// <summary>
         /// 发射器产物落地（来源 BoardPresentation.PlayEmitterSuccess）：棋子后层播一圈光环，图标播普通落地回弹 Play_2（约 0.583 秒）。
         /// 两者都不锁格；回弹被新的点按、拿起或飞入打断。
