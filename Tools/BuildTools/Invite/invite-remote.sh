@@ -350,9 +350,10 @@ sample() {
 
 dump_saves() {
     # 备份日志里有存档集合的每个游戏库：MergeSaveData 的确认序号（导出后排序），供恢复后比对。有一个导不出就失败。
+    # mongodump 的日志把集合名包在反引号里。
     local uri=$1 prefix=$2 log=$3
     for db in "${SAVE_DATABASES[@]}"; do
-        grep -qF "done dumping $db.MergeSaveData (" "$log" || continue
+        grep -qE "done dumping \`?$db[.]MergeSaveData\`? \(" "$log" || continue
         "$TOOLS_BIN/mongoexport" --quiet --uri "$uri" --db "${db/dgame_invite/$prefix}" --collection MergeSaveData --fields _id,ConfirmedSequence --type csv |
             tail -n +2 | sort | sed "s/^/$db MergeSaveData /" || return 1
     done
@@ -388,7 +389,7 @@ restore_check() {
     dump_saves "$uri" dgame_restore "$log" >"$dir/restored.saves" || result=FAIL
     [ -s "$saves" ] || result=FAIL
     for db in "${SAVE_DATABASES[@]}"; do
-        if ! grep -qF "done dumping $db." "$log"; then say "跳过 $db：备份里没有这个库"; continue; fi
+        if ! grep -qE "done dumping \`?$db[.]" "$log"; then say "跳过 $db：备份里没有这个库"; continue; fi
         want=$(grep "^$db " "$saves" || true) got=$(grep "^$db " "$dir/restored.saves" || true)
         if [ "$want" = "$got" ]; then say "一致 $db：$(grep -c . <<<"$got" || true) 份存档"
         else say "不一致 $db：备份时 $(grep -c . <<<"$want" || true) 份，恢复后 $(grep -c . <<<"$got" || true) 份或确认序号不同"; result=FAIL; fi
