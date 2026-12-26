@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Fantasy;
 using GameLogic;
 
@@ -10,7 +11,8 @@ internal static class SessionFailureCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(SessionFailureNamesEveryReason), SessionFailureNamesEveryReason),
-        (nameof(SessionFailureReadsTheOpeningResult), SessionFailureReadsTheOpeningResult)
+        (nameof(SessionFailureReadsTheOpeningResult), SessionFailureReadsTheOpeningResult),
+        (nameof(SessionFailureTextsAreExported), SessionFailureTextsAreExported)
     ];
 
     private sealed record Row(EMergeSessionStatus Status, string Expected, ESessionFailure Failure = ESessionFailure.None,
@@ -62,9 +64,7 @@ internal static class SessionFailureCases
             (session.SwitchPaused, session.NeedsReplay, session.DroppedPending) = (row.Paused, row.Replay, row.Dropped);
             Check.Equal(row.Expected, SessionFailure.Describe(session, row.Failure, texts.Text), $"{row}");
 
-            // 棋盘页还没有接到这个模块：开局失败和没有待确认的提示重连仍是旧文字，#670 接线时去掉这个例外。
-            if (row.Status == EMergeSessionStatus.OpenFailed || row is { Status: EMergeSessionStatus.ReconnectRequired, Pending: 0 })
-                continue;
+            session.Failure = row.Failure;
             board.Logic.OnBoardChanged(session);
             Check.Equal(row.Expected, board.View.Data.Description, $"棋盘页：{row}");
         }
@@ -90,5 +90,16 @@ internal static class SessionFailureCases
                      (true, 0u, MergePlayStatus.Success, ESessionFailure.ProgressMismatch)
                  })
             Check.Equal(expected, SessionFailure.OfOpen(replied, errorCode, status), $"有回包 {replied}，错误码 {errorCode}，{status}");
+    }
+
+    private static void SessionFailureTextsAreExported()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "../../../../GameUnity/Configs/Json/tbtextconfig.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var rows = document.RootElement.EnumerateArray().ToDictionary(row => row.GetProperty("ID").GetInt32(),
+            row => row.GetProperty("Content").EnumerateArray().Select(text => text.GetString()).ToArray());
+        // 只核对中英文两条都非空，不锁定措辞。
+        foreach (int id in Enum.GetValues<ESessionFailure>().Select(SessionFailure.TextOf).Append(SessionFailure.CONNECTION_LOST).Distinct())
+            Check.True(rows.TryGetValue(id, out var content) && content.Length == 2 && content.All(text => !string.IsNullOrWhiteSpace(text)), $"文本 {id} 中英文都已导出");
     }
 }

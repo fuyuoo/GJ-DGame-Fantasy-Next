@@ -196,8 +196,11 @@ namespace GameLogic
                 default:
                     if (verdict == EMergeVersionVerdict.UpdateRelogin)
                         StopForVersion(verdict);
+                    // 登录时服务器答了却还不能结清、或没给裁决：请玩家稍后再来；没有答复才算超时。
+                    else if (!recovering && ruling != null)
+                        StopForVersion(EMergeVersionVerdict.Unknown);
                     else
-                        FailOpen(recovering);
+                        FailOpen(recovering, ESessionFailure.TimedOut);
                     break;
             }
         }
@@ -247,7 +250,7 @@ namespace GameLogic
         }
 
         /// <summary>发一次结清回执，照实声明手里的确认点和队列。</summary>
-        /// <returns>没有得到答复、或会话已释放时为空。</returns>
+        /// <returns>没有得到答复、或会话已释放时为空；答复带错误码时裁决为 <see cref="MergeSettleDisposition.Unknown"/>。</returns>
         private async FTask<Ruling?> AskAsync(MergeSwitchTarget target)
         {
             using var request = C2G_MergeSettleRequest.Create(autoReturn: false);
@@ -273,8 +276,10 @@ namespace GameLogic
 
             var (result, _) = await m_client.CallWithDeadlineAsync(request, disconnectOnTimeout: false);
             using var message = result;
-            if (m_disposed || message is not G2C_MergeSettleResponse { ErrorCode: 0 } response)
+            if (m_disposed || message is not G2C_MergeSettleResponse response)
                 return null;
+            if (response.ErrorCode != 0)
+                return new Ruling(target, MergeSettleDisposition.Unknown, null);
             return new Ruling(response.State?.Target is { } answered ? TargetOf(answered) : target, response.Disposition, response.State);
         }
     }

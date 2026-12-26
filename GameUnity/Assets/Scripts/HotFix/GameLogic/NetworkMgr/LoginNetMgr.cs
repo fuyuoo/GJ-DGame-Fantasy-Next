@@ -26,7 +26,6 @@ namespace GameLogic
         // 登录页对账号错误只给一句提示，不区分原因。
         private const uint TEXT_WRONG_ACCOUNT = 51000400;
         private const uint TEXT_LOGIN_EXPIRED = 51000235;
-        private const uint TEXT_BOARD_SYNC_FAILED = 51000236;
         private const uint TEXT_LOGIN_TIMEOUT = 51000402;
 
         /// <summary>登录一步（连接、发一次请求、等回包）的结果。</summary>
@@ -310,20 +309,12 @@ namespace GameLogic
                 }
                 else
                 {
-                    // 先取失败原因再释放会话：版本处置各有提示，其余按同步失败。
-                    uint reason = board.Status switch
-                    {
-                        EMergeSessionStatus.UpdateRequired => PatchTexts.UPDATE_RELOGIN,
-                        EMergeSessionStatus.HostUpgradeRequired => PatchTexts.UPGRADE_HOST,
-                        EMergeSessionStatus.SwitchSettled => PatchTexts.SETTLED_AWAIT_BATCH,
-                        // 登录时的“提示重连”是服务器正在换规则、暂不开局：稍后再来。
-                        EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired => PatchTexts.VERSION_UNKNOWN,
-                        _ => TEXT_BOARD_SYNC_FAILED
-                    };
-                    var lines = PatchTexts.SwitchLines(board, (int)reason);
+                    // 先取文字再释放会话。会话没有停在失败上，是刚打开就断线。
+                    string reason = SessionFailure.Describe(board, board.Failure, G.R)
+                        ?? G.R(SessionFailure.TextOf(ESessionFailure.TimedOut));
                     GameModule.ResetOnlineMergeBoard();
                     GameClient.Instance.Disconnect();
-                    GameModule.UIModule.ShowTipsUI(string.Join("\n", Array.ConvertAll(lines, text => G.R(text))));
+                    GameModule.UIModule.ShowTipsUI(reason);
                 }
             }
             finally
@@ -336,10 +327,11 @@ namespace GameLogic
             bool Cancelled() => cancels != m_cancels;
         }
 
+        /// <summary>联机会话断线后重新进入 Gate。不弹提示：局内由会话处理，首次开局途中断线由登录流程按失败原因提示一次。</summary>
         /// <param name="abandoned">会话已经放弃这次重连（断开后要立即重来或已释放）：不再重新认证。</param>
-        internal async FTask<GateEntry> AuthenticateGateAsync(bool reconnecting, Func<bool> abandoned)
+        internal async FTask<GateEntry> AuthenticateGateAsync(Func<bool> abandoned)
         {
-            var (gateLogin, entry) = await RequestGateLoginAsync(quiet: reconnecting, abandoned);
+            var (gateLogin, entry) = await RequestGateLoginAsync(quiet: true, abandoned);
             using var login = gateLogin;
             if (login != null)
                 DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
@@ -347,7 +339,7 @@ namespace GameLogic
         }
 
         /// <summary>登录 Gate。授权不被接受时用本次登录的口令重新认证一次，再登录一次。</summary>
-        /// <param name="quiet">不弹提示（局内重连）。</param>
+        /// <param name="quiet">不弹提示（联机会话重新进入）。</param>
         /// <returns>进入时带 Gate 的响应。</returns>
         private async FTask<(G2C_LoginResponse Login, GateEntry Entry)> RequestGateLoginAsync(bool quiet, Func<bool> abandoned)
         {

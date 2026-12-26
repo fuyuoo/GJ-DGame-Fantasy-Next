@@ -129,6 +129,7 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     /// <summary>逻辑状态被投影的次数。</summary>
     public int Projections { get; private set; }
     public EMergeSessionStatus Status { get; set; } = EMergeSessionStatus.Ready;
+    public ESessionFailure Failure { get; set; }
     public bool CanSubmit { get; set; } = true;
     public bool SkipBubbleConfirmation { get; set; }
     public bool CanRetry { get; set; }

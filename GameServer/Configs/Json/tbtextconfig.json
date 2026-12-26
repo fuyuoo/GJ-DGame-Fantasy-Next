@@ -3318,22 +3318,6 @@
     ]
   },
   {
-    "ID": 51000029,
-    "ArgNum": 0,
-    "Content": [
-      "玩法版本不匹配，请更新客户端",
-      "Version mismatch. Please update the game."
-    ]
-  },
-  {
-    "ID": 51000030,
-    "ArgNum": 0,
-    "Content": [
-      "在线棋盘加载失败，请重试",
-      "Failed to load the online board. Please retry."
-    ]
-  },
-  {
     "ID": 51000031,
     "ArgNum": 1,
     "Content": [

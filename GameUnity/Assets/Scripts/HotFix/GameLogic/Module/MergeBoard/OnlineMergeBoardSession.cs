@@ -58,6 +58,7 @@ namespace GameLogic
 
         public MergeRules Rules { get; } = MergeBoardTables.Rules;
         public EMergeSessionStatus Status { get; private set; }
+        public ESessionFailure Failure { get; private set; }
         public int PendingCount => m_ledger.PendingCount;
         public bool SyncDelayed => Status == EMergeSessionStatus.Ready &&
             m_syncWait.Exceeds(TbFuncParamConfig.SyncHintDelay / 1000.0, UnityEngine.Time.realtimeSinceStartupAsDouble);
@@ -355,6 +356,7 @@ namespace GameLogic
         private async FTask OpenOnceAsync()
         {
             bool recovering = !string.IsNullOrEmpty(m_branch);
+            Failure = ESessionFailure.None;
             // 断线后的各轮重连保持断开时的状态，界面文字只在第一轮失败时换一次。
             if (!m_reconnecting)
                 SetStatus(recovering ? EMergeSessionStatus.Recovering : EMergeSessionStatus.Opening);
@@ -362,8 +364,7 @@ namespace GameLogic
             {
                 m_commandTimedOut = false;
                 m_openTimedOut = false;
-                var entry = await LoginNetMgr.Instance.AuthenticateGateAsync(reconnecting: recovering,
-                    abandoned: () => m_restart || m_disposed);
+                var entry = await LoginNetMgr.Instance.AuthenticateGateAsync(abandoned: () => m_restart || m_disposed);
                 // 授权被明确拒绝（邀请撤销等）：回登录页，会话随之释放，不再重连、不再预测，积压连同本机文件一并丢弃。
                 if (entry == GateEntry.Rejected && !m_disposed)
                 {
@@ -374,7 +375,7 @@ namespace GameLogic
                 }
                 if (entry != GateEntry.Entered)
                 {
-                    FailOpen(recovering);
+                    FailOpen(recovering, ESessionFailure.TimedOut);
                     return;
                 }
             }
@@ -394,9 +395,11 @@ namespace GameLogic
                 return;
 
             m_openTimedOut = timedOut;
-            if (!m_client.IsStatusEnter || message is not G2C_OpenMergeResponse { ErrorCode: 0 } response)
+            var response = message as G2C_OpenMergeResponse;
+            bool replied = m_client.IsStatusEnter && response != null;
+            if (!replied || response.ErrorCode != 0)
             {
-                FailOpen(recovering);
+                FailOpen(recovering, SessionFailure.OfOpen(replied, response?.ErrorCode ?? 0, response?.Status ?? default));
                 return;
             }
 
@@ -418,7 +421,7 @@ namespace GameLogic
                 // 服务器暂时不能处理：局内保留积压、稍后再来；登录时停下，由登录页提示。
                 else if (verdict == EMergeVersionVerdict.Reconnect && recovering)
                 {
-                    FailOpen(recovering);
+                    FailOpen(recovering, ESessionFailure.None);
                     return;
                 }
                 else if (verdict != EMergeVersionVerdict.Continue)
@@ -443,7 +446,8 @@ namespace GameLogic
             if (response.Status != MergePlayStatus.Success || string.IsNullOrWhiteSpace(response.Branch) ||
                 response.Branch == m_branch || !TryReadSnapshot(response, out var confirmed))
             {
-                FailOpen(recovering);
+                // 授权失效时上面已主动断开，所以只看回包，不看连接。
+                FailOpen(recovering, SessionFailure.OfOpen(true, 0, response.Status));
                 return;
             }
 
@@ -456,7 +460,7 @@ namespace GameLogic
                     return;
                 if (!m_client.IsStatusEnter)
                 {
-                    FailOpen(recovering);
+                    FailOpen(recovering, ESessionFailure.TimedOut);
                     return;
                 }
                 // 换上本机存下的积压，和快照核对。
@@ -502,10 +506,12 @@ namespace GameLogic
         }
 
         /// <summary>首次开局失败由登录流程处理；局内重新开局失败时继续自动重连，不管连接是否还在。</summary>
-        private void FailOpen(bool recovering)
+        /// <param name="failure">首次开局失败的原因，局内不用。</param>
+        private void FailOpen(bool recovering, ESessionFailure failure)
         {
             if (!recovering)
             {
+                Failure = failure;
                 SetStatus(EMergeSessionStatus.OpenFailed);
                 return;
             }

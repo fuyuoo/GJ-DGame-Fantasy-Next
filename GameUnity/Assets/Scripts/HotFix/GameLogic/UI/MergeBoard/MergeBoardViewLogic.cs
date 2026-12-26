@@ -132,7 +132,6 @@ namespace GameLogic
         private const int TEXT_UNDO_OCCUPIED = 51000026;
         private const int TEXT_CANNOT_STORE = 51000027;
         private const int TEXT_OPENING = 51000028;
-        private const int TEXT_OPEN_FAILED = 51000030;
         private const int TEXT_DISCONNECTED = 51000031;
         private const int TEXT_AWAITING_RETRY = 51000032;
         private const int TEXT_RECOVERING = 51000033;
@@ -2056,14 +2055,8 @@ namespace GameLogic
             }
         }
 
-        private string StatusText() => m_session.Status switch
+        private string StatusText() => SessionFailure.Describe(m_session, m_session.Failure, m_texts.Text) ?? m_session.Status switch
         {
-            EMergeSessionStatus.UpdateRequired => SwitchText(PatchTexts.UPDATE_RELOGIN),
-            EMergeSessionStatus.SwitchSettled => SwitchText(PatchTexts.SETTLED_AWAIT_BATCH),
-            EMergeSessionStatus.HostUpgradeRequired => m_texts.Text(PatchTexts.UPGRADE_HOST),
-            EMergeSessionStatus.VersionUnknown => m_texts.Text(PatchTexts.VERSION_UNKNOWN),
-            EMergeSessionStatus.ReconnectRequired => m_texts.Text(PatchTexts.RECONNECT_KEPT, m_session.PendingCount),
-            EMergeSessionStatus.OpenFailed => m_texts.Text(TEXT_OPEN_FAILED),
             // 换规则期间断线不能接着玩：有积压时提示已保留，没有时只提示在重连。
             EMergeSessionStatus.Disconnected or EMergeSessionStatus.RecoveryFailed when m_session.SwitchPaused && m_session.PendingCount > 0 =>
                 m_texts.Text(PatchTexts.RECONNECT_KEPT, m_session.PendingCount),
@@ -2077,8 +2070,5 @@ namespace GameLogic
             _ when m_syncDelayed => m_texts.Text(TEXT_AWAITING_RETRY, m_session.PendingCount),
             _ => m_session.Notice ?? m_notice
         };
-
-        private string SwitchText(int next) =>
-            string.Join("\n", Array.ConvertAll(PatchTexts.SwitchLines(m_session, next), text => m_texts.Text(text)));
     }
 }

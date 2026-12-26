@@ -99,10 +99,10 @@ public sealed partial class OnlineMergeBoardTests
         yield return online.SignIn();
         yield return online.EnterBoard();
 
-        async FTask EnterGate() => entry = await LoginNetMgr.Instance.AuthenticateGateAsync(reconnecting: true, abandoned: () => false);
+        async FTask EnterGate() => entry = await LoginNetMgr.Instance.AuthenticateGateAsync(abandoned: () => false);
     }
 
-    /// <summary>首次开局等回包时被另一台设备顶号：只提示顶号，不再提示同步失败。</summary>
+    /// <summary>首次开局等回包时被另一台设备顶号：只提示顶号，不再提示开局失败。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator LoginReplacedWhileOpeningTellsOnlyThat() => Run(PlayOnline(ReplaceWhileOpening));
 
@@ -112,8 +112,10 @@ public sealed partial class OnlineMergeBoardTests
         online.HoldOpening = true;
         yield return online.Enter();
         yield return WaitFor(() => online.HeldOpening != null, "首次开局等回包");
-        int syncFailures = 0;
-        void Count(string text, string _, LogType __) => syncFailures += text.Contains(G.R(51000236)) ? 1 : 0;
+        // 迟到的失败不论什么原因都算。
+        var failures = ((ESessionFailure[])Enum.GetValues(typeof(ESessionFailure))).Select(failure => G.R(SessionFailure.TextOf(failure))).ToArray();
+        int failureTips = 0;
+        void Count(string text, string _, LogType __) => failureTips += failures.Any(text.Contains) ? 1 : 0;
         Application.logMessageReceived += Count;
         try
         {
@@ -122,7 +124,7 @@ public sealed partial class OnlineMergeBoardTests
             yield return WaitFor(() => TipText() == G.R(51000234), "提示顶号", 5);
             Release(ref online.HeldOpening);
             yield return WaitFor(() => TipText() == null && Exists("m_btnOpenLogin"), "提示消失，停在登录页", 5);
-            Assert.That(syncFailures, Is.Zero, "没有再提示同步失败");
+            Assert.That(failureTips, Is.Zero, "没有再提示开局失败");
         }
         finally
         {
