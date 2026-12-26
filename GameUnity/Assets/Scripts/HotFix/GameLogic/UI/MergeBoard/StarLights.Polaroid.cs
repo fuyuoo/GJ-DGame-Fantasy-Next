@@ -28,8 +28,7 @@ namespace GameLogic
             }
             Round(v, 540, 1218, 928, 1070, 36, Rgb(0x1e1029, .16f), Rgb(0x1e1029, .16f));
             Round(v, 540, 1218, 908, 1050, 26, Rgb(0x1e1029, .24f), Rgb(0x1e1029, .24f));
-            Round(v, 540, 1200, 900, 1042, 22, Color.white, Rgb(0xfff0dc), Rgb(0xfffdfa));
-            Border(v, 900, 1042, 22, 4, .5f / m_scale, Rgb(0xfffbed));
+            BlankSheet(v);
             Plate(v, Rgb(0x251e3b));
         }
     }
