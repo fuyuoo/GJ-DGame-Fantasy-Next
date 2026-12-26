@@ -311,7 +311,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 图片地址不存在时，演出停在当前画面，记一条带日程编号、阶段和地址的警告（停着也不再重复），返回按钮能离开（spec #658 V6）。
+    /// 图片地址不存在时，演出停在当前画面，记一条带日程编号、阶段和地址的警告（停着、从相册回来再进同一画面都不重复），返回按钮能离开（spec #658 V6）。
     /// 第 1 天缺两处：<paramref name="settling"/> 为假时缺开场背景，为真时缺结算照片的底片（领取按钮点不了）。
     /// </summary>
     [UnityTest]
@@ -344,7 +344,7 @@ public sealed partial class OfflineMergeBoardTests
                     TakePhoto(session);
             }, session => LeaveMissingArt(settling, () =>
             {
-                Assert.That(warnings, Has.Count.EqualTo(1), "停在缺素材的画面上只警告一次");
+                Assert.That(warnings, Has.Count.EqualTo(1), "同一处缺素材只警告一次");
                 Assert.That(warnings[0], Does.Contain($"日程 {row.Id}，").And.Contain($"阶段 {(settling ? MergeShotStage.Result : opening.Stage)}，"));
             }));
         }
@@ -361,12 +361,57 @@ public sealed partial class OfflineMergeBoardTests
         if (!settling)
             yield return PressStar("m_btnStarEntry");
         yield return WaitFor(() => Exists("m_btnStarExit"), settling ? "结算底片缺失时有返回按钮" : "开场背景缺失时有返回按钮");
-        if (settling)
-            Assert.That(Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), Is.False, "没有成片时不能领取");
         yield return WaitRealSeconds(.5);
         warned();
+        if (settling)
+        {
+            Assert.That(Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), Is.False, "没有成片时不能领取");
+            // 网格里的照片和重进的结算都再取一次底片。
+            yield return PressStar("m_btnStarAlt");
+            yield return WaitFor(() => Exists("m_goStarGrid"), "从缺底片的结算进相册网格");
+            yield return WaitRealSeconds(.5);
+            yield return PressStar("m_btnStarAction");
+            yield return WaitFor(() => Exists("m_btnStarExit"), "从相册回到缺底片的结算");
+            warned();
+        }
         yield return PressStar("m_btnStarExit");
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从缺素材的画面离开");
+    }
+
+    /// <summary>虚化背景的图片地址不存在时，从棋盘仍能打开相册：网格能返回棋盘，点开的大图能回网格。</summary>
+    [UnityTest]
+    public IEnumerator StarAlbumOpensWithoutTheBlurBackdrop() => Run(AlbumWithoutBackdropSteps());
+
+    private static IEnumerator AlbumWithoutBackdropSteps()
+    {
+        yield return LoadLogin();
+        // 第 1 天是照片的日子，窗口垫它的背景；第 2 天是今天，相册页面用它的背景。
+        var rows = TbMergeScheduleConfig.DataList.Where(row => row.Day <= 2).ToArray();
+        var backdrops = rows.Select(row => row.BlurBackdrop).ToArray();
+        try
+        {
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(MISSING_ART)));
+            foreach (var row in rows)
+                row.BlurBackdrop = MISSING_ART;
+            yield return OnStarBoard(null, session => FastForwardTo(session, 2), _ => AlbumWithoutBackdropTour());
+        }
+        finally
+        {
+            for (int i = 0; i < rows.Length; i++)
+                rows[i].BlurBackdrop = backdrops[i];
+        }
+    }
+
+    private static IEnumerator AlbumWithoutBackdropTour()
+    {
+        yield return OpenAlbum();
+        yield return PressAlbum(1);
+        yield return WaitFor(() => Exists("m_btnAlbumBack") && Exists("m_rimgPhotograph"), "点开第 1 天的照片");
+        Assert.That(Find("m_rimgPhotograph").GetComponent<RawImage>().texture, Is.Not.Null, "大图有成片");
+        yield return PressStar("m_btnAlbumBack");
+        yield return WaitFor(() => Exists("m_goStarGrid"), "从大图回到网格");
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从相册返回棋盘");
     }
 
     /// <summary>

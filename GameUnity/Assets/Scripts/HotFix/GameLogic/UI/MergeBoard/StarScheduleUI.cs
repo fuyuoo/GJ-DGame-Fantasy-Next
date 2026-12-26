@@ -170,6 +170,8 @@ namespace GameLogic
         // 道具按设计坐标放置。绕星星或喷头放大，让点击点与叠加光效仍对准原画。
         void FitScene()
         {
+            // 相册盖住了演出画面，不用铺，背景缺图也不影响回看。
+            if (m_view != StarView.Show) return;
             if (OwnsFrame) return; // 每帧自己铺背景，见 DrawFanMeeting、DrawEncore。
             if (m_template.Focus(m_stage.Value) is var (focus, shake))
             {
