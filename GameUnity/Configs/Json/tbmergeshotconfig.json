@@ -6,7 +6,7 @@
     "Image": "StarDebut_backstage",
     "Duration": 3700,
     "Music": 1100201,
-    "Sound": 0,
+    "Sound": 1100280,
     "TitleTextId": 51000619,
     "CaptionTextId": 51000630,
     "LineTextId": 51000617,
@@ -14,7 +14,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 2,
@@ -31,7 +34,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 3,
@@ -40,7 +46,7 @@
     "Image": "StarDebut_wings",
     "Duration": 0,
     "Music": 0,
-    "Sound": 0,
+    "Sound": 1100221,
     "TitleTextId": 51000605,
     "CaptionTextId": 0,
     "LineTextId": 0,
@@ -48,7 +54,10 @@
     "ActionTextId": 51000606,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 4,
@@ -65,7 +74,12 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100370
+    ]
   },
   {
     "Id": 5,
@@ -82,7 +96,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 6,
@@ -99,7 +116,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 7,
@@ -116,7 +136,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 8,
@@ -133,7 +156,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 9,
@@ -150,7 +176,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 10,
@@ -167,7 +196,10 @@
     "ActionTextId": 51000609,
     "AltTextId": 51000610,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 11,
@@ -184,7 +216,13 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100283,
+      1100284
+    ]
   },
   {
     "Id": 21,
@@ -201,7 +239,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 22,
@@ -218,7 +259,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 23,
@@ -235,7 +279,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 24,
@@ -252,7 +299,10 @@
     "ActionTextId": 51000649,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 25,
@@ -269,7 +319,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 26,
@@ -286,7 +339,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 27,
@@ -303,7 +359,13 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100283,
+      1100284
+    ]
   },
   {
     "Id": 31,
@@ -320,7 +382,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 32,
@@ -337,7 +402,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 51000666,
-    "LaterCaptionTextId": 51000667
+    "LaterCaptionTextId": 51000667,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 33,
@@ -354,7 +422,10 @@
     "ActionTextId": 51000669,
     "AltTextId": 51000670,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 34,
@@ -371,7 +442,12 @@
     "ActionTextId": 51000671,
     "AltTextId": 51000670,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100371
+    ]
   },
   {
     "Id": 35,
@@ -388,7 +464,13 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100371,
+      1100372
+    ]
   },
   {
     "Id": 36,
@@ -405,7 +487,10 @@
     "ActionTextId": 51000676,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 37,
@@ -422,7 +507,13 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100283,
+      1100284
+    ]
   },
   {
     "Id": 41,
@@ -439,7 +530,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 42,
@@ -456,7 +550,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 51000698,
-    "LaterCaptionTextId": 51000699
+    "LaterCaptionTextId": 51000699,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 43,
@@ -473,7 +570,10 @@
     "ActionTextId": 51000701,
     "AltTextId": 51000704,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 44,
@@ -490,7 +590,10 @@
     "ActionTextId": 51000703,
     "AltTextId": 51000704,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 45,
@@ -507,7 +610,12 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100376
+    ]
   },
   {
     "Id": 46,
@@ -524,7 +632,10 @@
     "ActionTextId": 51000706,
     "AltTextId": 51000704,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 47,
@@ -541,7 +652,13 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100283,
+      1100284
+    ]
   },
   {
     "Id": 51,
@@ -558,7 +675,12 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100280
+    ]
   },
   {
     "Id": 52,
@@ -575,7 +697,10 @@
     "ActionTextId": 51000669,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 53,
@@ -592,7 +717,12 @@
     "ActionTextId": 51000671,
     "AltTextId": 51000740,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100254
+    ]
   },
   {
     "Id": 54,
@@ -609,7 +739,12 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100255
+    ]
   },
   {
     "Id": 55,
@@ -626,7 +761,10 @@
     "ActionTextId": 51000609,
     "AltTextId": 51000743,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 56,
@@ -643,7 +781,13 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100283,
+      1100284
+    ]
   },
   {
     "Id": 57,
@@ -660,7 +804,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 61,
@@ -677,7 +824,21 @@
     "ActionTextId": 51000758,
     "AltTextId": 0,
     "LaterTitleTextId": 51000754,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [
+      51000755,
+      51000756,
+      51000757
+    ],
+    "StepSounds": [
+      1100265,
+      1100266,
+      1100267
+    ],
+    "LaterSounds": [
+      1100264,
+      1100268
+    ]
   },
   {
     "Id": 62,
@@ -694,7 +855,10 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 63,
@@ -711,7 +875,10 @@
     "ActionTextId": 51000761,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 64,
@@ -728,7 +895,14 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [
+      51000762,
+      51000763,
+      51000764
+    ],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 65,
@@ -745,7 +919,20 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [
+      51000755,
+      51000756,
+      51000757
+    ],
+    "StepSounds": [
+      1100265,
+      1100266,
+      1100267
+    ],
+    "LaterSounds": [
+      1100275
+    ]
   },
   {
     "Id": 66,
@@ -762,7 +949,10 @@
     "ActionTextId": 51000609,
     "AltTextId": 51000610,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   },
   {
     "Id": 67,
@@ -779,7 +969,13 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": [
+      1100283,
+      1100284
+    ]
   },
   {
     "Id": 68,
@@ -796,6 +992,9 @@
     "ActionTextId": 0,
     "AltTextId": 0,
     "LaterTitleTextId": 0,
-    "LaterCaptionTextId": 0
+    "LaterCaptionTextId": 0,
+    "StepTextIds": [],
+    "StepSounds": [],
+    "LaterSounds": []
   }
 ]

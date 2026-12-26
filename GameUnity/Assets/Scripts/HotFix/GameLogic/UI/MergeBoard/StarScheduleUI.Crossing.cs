@@ -47,7 +47,6 @@ namespace GameLogic
             m_openFrame = Time.frameCount;
             m_crossing = true;
             m_seconds = -m_lead;
-            if (m_lead > 0) Sound(SOUND_POP);
             m_btnStarSkip.gameObject.SetActive(false);
             m_imgCrossScene.sprite = scene;
             m_rimgCrossBoard.texture = m_rimgCrossBar.texture = m_rimgCrossStill.texture = m_boardShot;

@@ -47,6 +47,9 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
         LaterTitleTextId_Ref = null;
         LaterCaptionTextId = _buf.ReadInt();
         LaterCaptionTextId_Ref = null;
+        {int n0 = _buf.ReadSize(); StepTextIds = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); StepTextIds.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); StepSounds = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); StepSounds.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); LaterSounds = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); LaterSounds.Add(_e0);}}
     }
 
     public static MergeShotConfig DeserializeMergeShotConfig(ByteBuf _buf)
@@ -125,6 +128,21 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
     /// </summary>
     public int LaterCaptionTextId;
     public TextConfig LaterCaptionTextId_Ref;
+    /// <summary>
+    /// 分步文字：训练和副歌是三个动作名，点亮是三段灯海进度
+    /// </summary>
+    public System.Collections.Generic.List<int> StepTextIds;
+    public System.Collections.Generic.List<TextConfig> StepTextIds_Ref;
+    /// <summary>
+    /// 分步音效，与动作一一对应
+    /// </summary>
+    public System.Collections.Generic.List<int> StepSounds;
+    public System.Collections.Generic.List<SoundConfig> StepSounds_Ref;
+    /// <summary>
+    /// 镜头开始之后才响的音效，按响起先后排列；时刻在代码和 StarShowSettings
+    /// </summary>
+    public System.Collections.Generic.List<int> LaterSounds;
+    public System.Collections.Generic.List<SoundConfig> LaterSounds_Ref;
 
     public const int __ID__ = 465762580;
     public override int GetTypeId() => __ID__;
@@ -142,6 +160,15 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
         AltTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(AltTextId);
         LaterTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(LaterTitleTextId);
         LaterCaptionTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(LaterCaptionTextId);
+        StepTextIds_Ref = new System.Collections.Generic.List<TextConfig>();
+        foreach (var _v in StepTextIds) { StepTextIds_Ref.Add(tables.TbTextConfig.GetOrDefaultNoStatic(_v)); }
+
+        StepSounds_Ref = new System.Collections.Generic.List<SoundConfig>();
+        foreach (var _v in StepSounds) { StepSounds_Ref.Add(tables.TbSoundConfig.GetOrDefaultNoStatic(_v)); }
+
+        LaterSounds_Ref = new System.Collections.Generic.List<SoundConfig>();
+        foreach (var _v in LaterSounds) { LaterSounds_Ref.Add(tables.TbSoundConfig.GetOrDefaultNoStatic(_v)); }
+
     }
 
     private void CopyToBase(MergeShotConfig other)
@@ -161,6 +188,9 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
         other.AltTextId = AltTextId;
         other.LaterTitleTextId = LaterTitleTextId;
         other.LaterCaptionTextId = LaterCaptionTextId;
+        other.StepTextIds = StepTextIds == null ? null : new System.Collections.Generic.List<int>(StepTextIds);
+        other.StepSounds = StepSounds == null ? null : new System.Collections.Generic.List<int>(StepSounds);
+        other.LaterSounds = LaterSounds == null ? null : new System.Collections.Generic.List<int>(LaterSounds);
     }
 
 
@@ -203,6 +233,9 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
         + "AltTextId:" + AltTextId + ","
         + "LaterTitleTextId:" + LaterTitleTextId + ","
         + "LaterCaptionTextId:" + LaterCaptionTextId + ","
+        + "StepTextIds:" + Luban.StringUtil.CollectionToString(StepTextIds) + ","
+        + "StepSounds:" + Luban.StringUtil.CollectionToString(StepSounds) + ","
+        + "LaterSounds:" + Luban.StringUtil.CollectionToString(LaterSounds) + ","
         + "}";
     }
 }

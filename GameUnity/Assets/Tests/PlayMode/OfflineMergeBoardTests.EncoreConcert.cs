@@ -245,7 +245,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         float start = Time.unscaledTime;
         yield return CoversScreen(run, "light", true);
-        int caption = EncoreShot(MergeShotStage.LightUp).CaptionTextId;
+        var zones = EncoreShot(MergeShotStage.LightUp).StepTextIds;
         // 每段灯海各取一条只有自己的横带；近区那条混着前景荧光棒，只看有没有亮。
         var seen = new List<int[]>();
         foreach (float at in new[] { .5f, 1.2f, 2.2f })
@@ -256,11 +256,11 @@ public sealed partial class OfflineMergeBoardTests
             var image = ReadTarget(run.Target);
             seen.Add(new[] { LitPixels(image, 1990, 2110, light), LitPixels(image, 1742, 1850, light), LitPixels(image, 1420, 1620, light) });
             Object.Destroy(image);
-            Assert.That(Shown("m_textSceneCaption"), Is.EqualTo(G.R(caption + seen.Count - 1)), $"{at} 秒的灯海进度");
+            Assert.That(Shown("m_textSceneCaption"), Is.EqualTo(G.R(zones[seen.Count - 1])), $"{at} 秒的灯海进度");
             if (Shooting)
                 yield return run.Shot("light" + seen.Count, "m_btnStarSkip");
         }
-        string lit = string.Join("；", seen.Select(zones => string.Join("、", zones)));
+        string lit = string.Join("；", seen.Select(counts => string.Join("、", counts)));
         Assert.That(seen[0][0], Is.GreaterThan(100), $"0.5 秒近区已亮：{lit}");
         Assert.That(seen[0][2] + seen[1][2], Is.LessThan(20), $"1.2 秒前远区没亮：{lit}");
         Assert.That(seen[1][1], Is.GreaterThan(3 * seen[0][1] + 100), $"1.2 秒中区亮起：{lit}");
@@ -276,7 +276,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return CoversScreen(run, "chorus", true);
         SpansScreen(run, "m_rimgVocal");
         string Clip(int id) => SoundConfigMgr.Instance.GetOrDefault(id).Location;
-        string cheer = Clip(EncoreShot(MergeShotStage.Chorus).Sound), confetti = "StarEncore_confetti", reach = "StarEncore_move2";
+        var chorus = EncoreShot(MergeShotStage.Chorus);
+        string cheer = Clip(chorus.Sound), confetti = "StarEncore_confetti", reach = "StarEncore_move2";
         var frames = new List<(float At, int Cell, string Line, string[] Sounds)>();
         var shots = new Queue<float>(new[] { .5f, 1.5f, 1.8f, 2.5f, 3.5f });
         while (Exists("m_rimgVocal"))
@@ -298,7 +299,7 @@ public sealed partial class OfflineMergeBoardTests
             var part = frames.Where(frame => frame.At > from + .05f && frame.At < to - .05f).ToArray();
             Assert.That(part, Is.Not.Empty, $"{from}～{to} 秒有画面");
             Assert.That(part.Select(frame => frame.Cell).Distinct(), Is.EqualTo(new[] { cell }), $"{from}～{to} 秒是第 {cell + 1} 格");
-            string name = move < 0 ? "" : $"0{move + 1}   {G.R(StarScheduleUI.TEXT_MOVE + move)}";
+            string name = move < 0 ? "" : $"0{move + 1}   {G.R(chorus.StepTextIds[move])}";
             Assert.That(part.Select(frame => frame.Line).Distinct(), Is.EqualTo(new[] { name }), $"{from}～{to} 秒的动作名");
         }
         Holds(0, 1, 0, 0);

@@ -9,8 +9,6 @@ namespace GameLogic
     // 第 1 天首演：后台 → 选色 → 点亮 → 登台、独唱、对唱、合唱 → 取景。坐标和颜色取自策划版 index.html 里的首演脚本，时刻和移动多少在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        // 点亮途中远处传来的欢呼。镜头表一个镜头只有一个音效，阶段内后来响起的写在这里。
-        private const int SOUND_FAR_FANS = 1100370;
         // 后台三件道具的间隔、大小，和它们在订单里的先后：第二、三、一单。
         private const float LOOK_GAP = 169, LOOK_SIZE = 117;
         // 取景的“换色重演”。
@@ -145,8 +143,8 @@ namespace GameLogic
             m_rig.Concert(frame, m_clock, false);
             m_audience.Concert(frame, m_clock, true);
 
-            // 登台镜头的音效是迸发，合唱镜头的是欢呼，都不在镜头开头响。
-            if (m_stage == Stage.Ignite) Cue(motion.FarFansAt, SOUND_FAR_FANS);
+            // 点亮途中远处传来欢呼。登台镜头的音效是迸发，合唱镜头的是欢呼，都不在镜头开头响。
+            if (m_stage == Stage.Ignite) Cue(motion.FarFansAt, m_current.LaterSounds[0]);
             else if (m_stage == Stage.Intro) Cue(motion.BurstAt, m_current.Sound);
             else if (m_stage == Stage.Duet) Cue(motion.FansAt, Shot(Stage.Live).Sound);
         }

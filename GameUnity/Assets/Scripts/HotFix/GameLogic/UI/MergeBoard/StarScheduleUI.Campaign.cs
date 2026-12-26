@@ -9,7 +9,6 @@ namespace GameLogic
     // 第 4 天：快闪店（转场）→ 片名和对白 → 试色 → 试香 → 喷雾 → 取景。坐标取自策划版 index.html 里第 4 天的演出脚本，时刻在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        private const int SOUND_MIST = 1100376;
         // 转场里响起片名的提示音；对白快完时翻到试色；喷洒后水雾散开。都从各自镜头开始算起。
         private const float SHOP_CHIME = .61f, FITTING_FLIP = 3.59f, MIST_AT = .68f;
         private const int MIRROR_WIDTH = StarLipColor.MIRROR_WIDTH, MIRROR_HEIGHT = StarLipColor.MIRROR_HEIGHT;
@@ -172,7 +171,7 @@ namespace GameLogic
                     float pressed = style.Press.Smooth(t) * (1 - style.Release.Smooth(t));
                     m_imgScene.rectTransform.anchoredPosition = m_sceneOrigin + Vector2.down * (style.PressDepth * pressed);
                     m_mist.Show(style, t, m_clock);
-                    Cue(MIST_AT, SOUND_MIST);
+                    Cue(MIST_AT, m_current.LaterSounds[0]);
                     break;
                 case Stage.Campaign:
                     float width = 1 + (m_fadesIn ? style.SettleZoom * (1 - style.Settle.Out(t)) : 0);

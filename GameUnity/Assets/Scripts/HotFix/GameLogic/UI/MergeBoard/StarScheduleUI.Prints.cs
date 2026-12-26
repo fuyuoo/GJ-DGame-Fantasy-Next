@@ -178,8 +178,8 @@ namespace GameLogic
             };
             if (m_snapped)
             {
-                Cue(motion.GlitterAt, SOUND_GLITTER);
-                Cue(motion.RewardAt, SOUND_REWARD);
+                Cue(motion.GlitterAt, m_current.LaterSounds[0]);
+                Cue(motion.RewardAt, m_current.LaterSounds[1]);
             }
             float sticker = m_photo != null ? motion.Sticker.Linear(t) : 0;
             m_imgDiaryCollected.gameObject.SetActive(sticker > 0);

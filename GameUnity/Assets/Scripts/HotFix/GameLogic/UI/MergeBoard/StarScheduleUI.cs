@@ -42,8 +42,6 @@ namespace GameLogic
         internal const int TEXT_DAY = 51000635;
         internal const int TEXT_BACK_TO_ALBUM = 51000636;
         private const int TEXT_BACK_TO_RESULT = 51000640;
-        private const int SOUND_CHIME = 1100221;
-        private const int SOUND_PAGE = 1100399;
 
         readonly MergeIconCache m_assets = new();
         StarScheduleData m_data;
@@ -253,7 +251,7 @@ namespace GameLogic
 
         AudioSourceAgent Effect(int id)
         {
-            var agent = SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
+            var agent = MergeSounds.Play(id, DGame.AudioType.UISound, false, false);
             // 声道播完会接着给别的音效用，之前的登记随之作废，免得停旧的时候停掉新的。
             if (agent == m_sound) m_sound = null;
             if (agent == m_tune) m_tune = null;
@@ -294,12 +292,11 @@ namespace GameLogic
             else if (m_lead == 0) Music(shot.Music);
             m_syncing = false;
             if (OwnsFrame) StopOverlays();
-            if (!sounded) Sound(album ? SOUND_PAGE : stage switch
+            if (!sounded) Sound(album ? MergeSounds.PageFlip : stage switch
             {
                 // 登台、合唱、咖啡馆片名、第 3 天对白、签名页和第 4 天片名、试色的声音不在镜头开头，见 DrawConcert、DrawPicnic、DrawSigning、DrawCampaign。
                 Stage.Result or Stage.Cheers or Stage.Intro or Stage.Live or Stage.Cafe or Stage.Fan or Stage.Reveal or Stage.Fitting => 0,
                 Stage.Sign when IsSigning => 0,
-                Stage.Choose => SOUND_CHIME,
                 _ => shot.Sound
             });
             // 杯音的尾韵和快门叠播，快门不会截断碰杯。
@@ -675,19 +672,19 @@ namespace GameLogic
             {
                 StopOverlays();
                 Enter(Stage.Fitting);
-                Sound(SOUND_RETRY);
+                Sound(MergeSounds.Retry);
             }
             else if (IsEncore && m_stage == Stage.Selfie)
             {
                 Enter(Stage.SideStage);
-                Overlay(SOUND_RETRY);
+                Overlay(MergeSounds.Retry);
             }
             else if (m_stage is Stage.Sign or Stage.Selfie) ResetSignature();
             else if (m_stage == Stage.Camera)
             {
                 Music(Shot(Stage.Backstage).Music);
                 Enter(Stage.Choose, sounded: true);
-                Sound(SOUND_RETRY);
+                Sound(MergeSounds.Retry);
             }
             else if (Settling) Grid(true);
         }

@@ -8,13 +8,8 @@ namespace GameLogic
     // 人气爆棚演唱会：训练室跟三拍 → 侧台选应援棒颜色 → 点亮 → 副歌 → 取景。坐标和时刻取自策划版 performance.js 的 training、sideStage、lightShow、chorus。
     public partial class StarScheduleUI
     {
+        // 训练和副歌的动作数、点亮的灯海段数，镜头表的分步文字和音效按它填，由 StarScheduleConfigTests 查个数。
         internal const int BEATS = 3;
-        // 三个动作的名字和声音，各自连号；三段灯海的进度从点亮镜头的说明起连号。都由 StarScheduleConfigTests 查齐。
-        internal const int TEXT_MOVE = 51000755;
-        internal const int SOUND_MOVE = 1100265;
-        private const int SOUND_TICK = 1100264;
-        private const int SOUND_PASS = 1100268;
-        private const int SOUND_CONFETTI = 1100275;
 
         bool IsEncore => m_row.Template == MergeScheduleTemplate.EncoreConcert;
         StarLights.EncoreFrame m_encore;
@@ -46,12 +41,12 @@ namespace GameLogic
                     ShowColors();
                     break;
                 case Stage.LightUp:
-                    m_step = 0;
+                    m_step = -1;
                     break;
                 case Stage.Chorus:
                     if (!OpenGrid(m_current)) return;
                     m_step = -1;
-                    Overlay(SOUND_MOVE);
+                    Overlay(m_current.StepSounds[0]);
                     break;
                 case Stage.Selfie:
                     if (FrameSelfie()) PlaceSelfie();
@@ -105,12 +100,12 @@ namespace GameLogic
                 // 每个整秒响一下，开场的 3 秒里也响。
                 if ((int)t == m_ticks) return;
                 m_ticks = (int)t;
-                Overlay(SOUND_TICK);
+                Overlay(m_current.LaterSounds[0]);
             }
             else if (!m_passed && sinceHit >= .2f)
             {
                 m_passed = true;
-                Overlay(SOUND_PASS);
+                Overlay(m_current.LaterSounds[1]);
             }
         }
 
@@ -122,12 +117,11 @@ namespace GameLogic
             float lit = StarLights.Ease(1.43f, 2.29f, t), zoom = 1 + .08f * lit, bright = Mathf.Min(1, .15f + .95f * lit);
             Cast(540, 1188 - 238 * zoom, 1040 * zoom);
             m_imgCast.color = new Color(bright, bright, bright);
-            // 三段的进度文字在文本表里连号。
-            int zone = Mathf.Min(2, (int)(t / StarLights.ZONE_DELAY));
+            int zone = Mathf.Min(BEATS - 1, (int)(t / StarLights.ZONE_DELAY));
             if (zone != m_step)
             {
                 m_step = zone;
-                m_textSceneCaption.text = ShotText(m_current.CaptionTextId + zone);
+                m_textSceneCaption.text = ShotText(m_current.StepTextIds[zone]);
             }
             Cue(.8f, m_row.Tunes[m_choice]);
             Cue(1.6f, m_row.Tunes[m_choice]);
@@ -148,12 +142,12 @@ namespace GameLogic
             {
                 m_step = move;
                 // 屏幕更宽时画面放大，动作名跟着画面下边走，不压在人物脚上。
-                if (move < BEATS) Say($"0{move + 1}   {G.R(TEXT_MOVE + move)}", m_frame.Top + m_frame.Height + 160);
+                if (move < BEATS) Say($"0{move + 1}   {G.R(m_current.StepTextIds[move])}", m_frame.Top + m_frame.Height + 160);
                 else Tell("", 1680);
             }
-            Cue(1, SOUND_MOVE + 1);
-            Cue(StarLights.CONFETTI_START, SOUND_CONFETTI);
-            Cue(2, SOUND_MOVE + 2);
+            Cue(1, m_current.StepSounds[1]);
+            Cue(StarLights.CONFETTI_START, m_current.LaterSounds[0]);
+            Cue(2, m_current.StepSounds[2]);
             m_encoreFlash = .72f * Mathf.Max(0, 1 - 6 * t, 1 - 8 * Mathf.Abs(t - 2));
         }
 
@@ -201,7 +195,7 @@ namespace GameLogic
                 button.interactable = i == beat;
                 // 点过的拍点数字换成勾，见 StarLights.Beats。
                 PlaceOption(button, label, new Rect(235 + i * 305, 1875, 265, 276), 1877,
-                    $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(TEXT_MOVE + i)}", 44,
+                    $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(m_current.StepTextIds[i])}", 44,
                     i == beat ? new Color32(101, 52, 82, 255) : Color.white);
             }
             if (m_encore.Open) Tell(ShotText(done ? m_current.LaterTitleTextId : m_current.NoteTextId), TipY());
@@ -220,7 +214,7 @@ namespace GameLogic
         void HitBeat(int index)
         {
             if (!m_encore.Open || index != m_encore.Beat) return;
-            Overlay(SOUND_MOVE + index);
+            Overlay(m_current.StepSounds[index]);
             m_encore.Beat++;
             m_hitAt = m_clock;
             ShowBeats();

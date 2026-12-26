@@ -942,7 +942,7 @@ namespace GameLogic
             design.sizeDelta = new Vector2(design.sizeDelta.x, window.rect.height / design.localScale.y);
     }
 
-    /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID；各窗口独有的留在窗口里）与播放入口。</summary>
+    /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID 和日程窗口不随镜头变的两条；各窗口独有的留在窗口里，日程随镜头变的在日程镜头表）与播放入口。</summary>
     internal static class MergeSounds
     {
         /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。应援弹窗的按钮也用它，与策划版的点击音是同一段。</summary>
@@ -956,15 +956,19 @@ namespace GameLogic
         public const int PopupOpen = 1100046;
         /// <summary>弹窗关闭：详情页（含链卡数量角标）、进度弹窗。</summary>
         public const int PopupClose = 1100044;
+        /// <summary>日程相册点开照片。</summary>
+        public const int PageFlip = 1100399;
+        /// <summary>日程窗口回头重来：重新试色、换色重演、重签和重写。</summary>
+        public const int Retry = 1100285;
 
         /// <summary>按界面音效播放。</summary>
         public static void PlayUI(int soundId) => Play(soundId, DGame.AudioType.UISound);
 
         /// <summary>按给定类型播放，发起时在 <see cref="MergeFeedbackOutput.SoundRecorded"/> 记一条 <see cref="MergeSoundCause.Window"/>。</summary>
-        public static AudioSourceAgent Play(int soundId, DGame.AudioType type)
+        public static AudioSourceAgent Play(int soundId, DGame.AudioType type, bool isAsync = true, bool isInPool = true)
         {
             MergeFeedbackOutput.RecordWindow(soundId);
-            return SoundConfigMgr.Instance.Play(soundId, type);
+            return SoundConfigMgr.Instance.Play(soundId, type, isAsync, isInPool);
         }
     }
 }

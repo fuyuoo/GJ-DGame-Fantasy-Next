@@ -5334,38 +5334,6 @@
     ]
   },
   {
-    "ID": 51000710,
-    "ArgNum": 0,
-    "Content": [
-      "首演彩排",
-      "Dress rehearsal"
-    ]
-  },
-  {
-    "ID": 51000711,
-    "ArgNum": 0,
-    "Content": [
-      "出门穿搭",
-      "Outfit picks"
-    ]
-  },
-  {
-    "ID": 51000712,
-    "ArgNum": 0,
-    "Content": [
-      "同款签售",
-      "Fan signing"
-    ]
-  },
-  {
-    "ID": 51000713,
-    "ArgNum": 0,
-    "Content": [
-      "品牌快闪",
-      "Pop-up shop"
-    ]
-  },
-  {
     "ID": 51000714,
     "ArgNum": 0,
     "Content": [
@@ -5419,14 +5387,6 @@
     "Content": [
       "第 {0} 天\u3000{1}",
       "Day {0}   {1}"
-    ]
-  },
-  {
-    "ID": 51000721,
-    "ArgNum": 4,
-    "Content": [
-      "第 {0} 天  ·  {1}    {2}/{3}",
-      "Day {0}  ·  {1}    {2}/{3}"
     ]
   },
   {

@@ -11,8 +11,6 @@ namespace GameLogic
     public partial class StarScheduleUI
     {
         private const int TEXT_OUTSIDE_POCKET = 51000678;
-        private const int SOUND_CLOTH_B = 1100371;
-        private const int SOUND_GOLD_INK = 1100372;
         // 转场里响起对白的提示音；对白快完时翻到签名页；一键签名描到爱心、描完。都从各自镜头开始算起。
         private const float TALK_CHIME = .55f, PAGE_FLIP = 4.16f, HEART_CLOTH = 1.29f, INK_DONE = 2.04f;
         // 对白时左上角那张昨天的照片。
@@ -92,7 +90,8 @@ namespace GameLogic
         {
             m_presetStart = -1;
             m_oddStroke = !m_oddStroke;
-            Sound(m_oddStroke ?Shot(Stage.Pen).Sound : IsFanMeeting ? SOUND_PAPER_B : SOUND_CLOTH_B);
+            var pen = Shot(Stage.Pen);
+            Sound(m_oddStroke ? pen.Sound : pen.LaterSounds[0]);
         }
 
         // 合影取景，和成片用同一张合成图。没有底片、签名日没有签名时进行不下去。
@@ -191,8 +190,8 @@ namespace GameLogic
             if (m_stage == Stage.Flower)
             {
                 m_pad.Reveal(q);
-                Cue(HEART_CLOTH, SOUND_CLOTH_B);
-                Cue(INK_DONE, SOUND_GOLD_INK);
+                Cue(HEART_CLOTH, m_current.LaterSounds[0]);
+                Cue(INK_DONE, m_current.LaterSounds[1]);
             }
             else if (page == Page.Blank) m_pad.Demo(t - m_hintStart, m_clock);
             else if (page == Page.Signed) frame.Sparkles = motion.Sparkles;
@@ -265,7 +264,7 @@ namespace GameLogic
         void FinishFlower()
         {
             // 掉帧时描完的声音可能还没响。
-            Cue(INK_DONE, SOUND_GOLD_INK);
+            Cue(INK_DONE, m_current.LaterSounds[1]);
             m_ink = ScheduleInk.Flower;
             Enter(Stage.Sign);
         }
@@ -280,7 +279,7 @@ namespace GameLogic
                 if (IsSigning) m_ink = null;
                 Enter(Stage.Sign);
             }
-            Sound(SOUND_RETRY);
+            Sound(MergeSounds.Retry);
         }
 
         void ReleaseSelfie()

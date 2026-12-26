@@ -167,8 +167,8 @@ namespace GameLogic
             m_glint.Polaroid(m_clock, ready, true);
             if (m_snapped)
             {
-                Cue(.45f, SOUND_GLITTER);
-                Cue(1.55f, SOUND_REWARD);
+                Cue(.45f, m_current.LaterSounds[0]);
+                Cue(1.55f, m_current.LaterSounds[1]);
             }
 
             void ShowButtons(bool open)

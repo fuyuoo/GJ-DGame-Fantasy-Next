@@ -47,8 +47,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         SaveTextId_Ref = null;
         RequiresInk = _buf.ReadBool();
         OrderBackdrop = _buf.ReadString();
-        OrderThemeTextId = _buf.ReadInt();
-        OrderThemeTextId_Ref = null;
         PreviewLineTextId = _buf.ReadInt();
         PreviewLineTextId_Ref = null;
         LobbyMusic = _buf.ReadInt();
@@ -156,11 +154,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// </summary>
     public string OrderBackdrop;
     /// <summary>
-    /// 订单区主题文本
-    /// </summary>
-    public int OrderThemeTextId;
-    public TextConfig OrderThemeTextId_Ref;
-    /// <summary>
     /// 换日预告对白
     /// </summary>
     public int PreviewLineTextId;
@@ -239,7 +232,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         PrizeTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PrizeTitleTextId);
         CollectTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(CollectTextId);
         SaveTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(SaveTextId);
-        OrderThemeTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(OrderThemeTextId);
         PreviewLineTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreviewLineTextId);
         LobbyMusic_Ref = tables.TbSoundConfig.GetOrDefaultNoStatic(LobbyMusic);
         PhotoTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PhotoTitleTextId);
@@ -267,7 +259,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.SaveTextId = SaveTextId;
         other.RequiresInk = RequiresInk;
         other.OrderBackdrop = OrderBackdrop;
-        other.OrderThemeTextId = OrderThemeTextId;
         other.PreviewLineTextId = PreviewLineTextId;
         other.LobbyMusic = LobbyMusic;
         other.PhotoTitleTextId = PhotoTitleTextId;
@@ -327,7 +318,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "SaveTextId:" + SaveTextId + ","
         + "RequiresInk:" + RequiresInk + ","
         + "OrderBackdrop:" + OrderBackdrop + ","
-        + "OrderThemeTextId:" + OrderThemeTextId + ","
         + "PreviewLineTextId:" + PreviewLineTextId + ","
         + "LobbyMusic:" + LobbyMusic + ","
         + "PhotoTitleTextId:" + PhotoTitleTextId + ","

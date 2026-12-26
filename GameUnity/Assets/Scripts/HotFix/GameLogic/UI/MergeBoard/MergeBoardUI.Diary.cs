@@ -11,7 +11,6 @@ namespace GameLogic
     {
         private const int TEXT_DIARY_PREVIEW = 51000722;
         internal const int TEXT_DIARY_REMAINING = 51000723;
-        private const int TEXT_DIARY_ALBUM = 51000613;
         private const int TEXT_DIARY_CONTINUE = 51000621;
 
         private CanvasGroup m_diaryDevelop;
@@ -197,7 +196,7 @@ namespace GameLogic
             m_textDiaryPreviewTitle.text = G.R(TEXT_DIARY_PREVIEW);
             m_textDiaryPreviewDay.text = data.Day.ToString();
             m_btnStarAlbum.gameObject.SetActive(m_viewLogic.CanOpenAlbum);
-            m_textDiaryPreviewAlbum.text = G.R(TEXT_DIARY_ALBUM);
+            m_textDiaryPreviewAlbum.text = G.R(StarScheduleUI.TEXT_ALBUM);
             m_textDiaryPreviewLine.text = G.R(TEXT_DIARY_REMAINING, data.ProgressTotal - data.ProgressDone);
             m_textDiaryPreviewProgress.text = $"{data.ProgressDone}/{data.ProgressTotal}";
             m_imgDiaryPreviewFill.fillAmount = Mathf.Clamp01((float)data.ProgressDone / data.ProgressTotal);
