@@ -37,20 +37,23 @@ namespace GameLogic
         /// <summary>局内断线，第一轮没连上时提示一次。</summary>
         public const int CONNECTION_LOST = 51000471;
 
-        /// <summary>没连上服务器的原因。</summary>
+        /// <summary>没连上服务器的原因；同时有网络不可达和超时时，按没有可用网络说。</summary>
         /// <param name="deviceOffline">设备报告没有任何可用网络（Unity 的 internetReachability 为 NotReachable）。</param>
         /// <param name="error">连接抛出的异常，沿 InnerException 查找。</param>
         public static ESessionFailure OfConnect(bool deviceOffline, Exception error)
         {
-            if (ConnectFailure.IsNetworkUnavailable(deviceOffline, error))
+            if (deviceOffline)
                 return ESessionFailure.NetworkUnavailable;
+            var failure = ESessionFailure.EnterFailed;
             for (var e = error; e != null; e = e.InnerException)
             {
+                if (e is SocketException { SocketErrorCode: SocketError.NetworkUnreachable or SocketError.NetworkDown })
+                    return ESessionFailure.NetworkUnavailable;
                 if (e is TimeoutException or SocketException { SocketErrorCode: SocketError.TimedOut })
-                    return ESessionFailure.TimedOut;
+                    failure = ESessionFailure.TimedOut;
             }
 
-            return ESessionFailure.EnterFailed;
+            return failure;
         }
 
         /// <summary>等回包途中断开的原因：断网按超时说，服务器主动断开和其余情况按没说明原因说。</summary>

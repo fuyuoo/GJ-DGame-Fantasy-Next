@@ -69,7 +69,6 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
     <!-- 认证入口解析与客户端同一份；Binary 写回器与部署工具（InviteDeploy）同一份。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/AuthEntry.cs" Link="Client/AuthEntry.cs" />
-    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/DataCenter/ConnectFailure.cs" Link="Client/ConnectFailure.cs" />
     <!-- 整版热更提示与内测演练两组文本的行 ID。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/Patch/PatchTexts.cs" Link="Client/PatchTexts.cs" />
     <!-- 开场视频的流程规则：只依赖基础类库。 -->
