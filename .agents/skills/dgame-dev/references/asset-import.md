@@ -46,7 +46,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 - 序列帧迁入：帧图放 `AssetArt/Effects/Textures/`，导入设置照来源（Sprite / Multiple，切片 rect 与 internalID 照来源 `.meta`）；来源 `SpriteRenderer` 节点改成 UGUI `Image`（不接射线）加 `GameLogic.SpriteAnim`，帧序与 `fps` 照来源 Prefab 的 `SpriteAnim` 序列化值，`sizeDelta` 按来源画面大小换算（如格子遮罩翻开 `tablecloth_01`，16 帧、25 fps）。`SpriteAnim` 在 Prefab 上默认不启用，由代码 `PlayOnce` / `Stop`。
 - 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
 - Spine 多页图集用 `SkeletonGraphic` 绘制时，`TexturesMultipleCanvasRenderers` 只增不减：核对本帧画了哪些页，贴图列表截到 `MaterialsMultipleCanvasRenderers.Length`，后面是旧页。
-- 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。编辑模式下取图时，刚激活的 UIParticle 第一次 `Camera.Render` 画不出来，先空渲染一遍再取（#383）。
+- 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `OfflineMergeBoardTests.ParticlesPlaying`（看有没有活粒子），启用当帧为 0，等一帧再断言。显隐切整个特效实例。编辑模式下取图时，刚激活的 UIParticle 第一次 `Camera.Render` 画不出来，先空渲染一遍再取（#383）。
 - 界面层的缩放只缩 X、Y，Z 一直是 1。挂在 UIParticle 下的粒子若节点绕 X 轴转了 ±90°、缩放模式又是 `Hierarchy`，画面的高会取没缩过的 Z，图案被压窄；`Hierarchy` 还会把父级缩放乘两次。这类粒子把缩放模式设成 `Local`，并放大渲染器的 `Max Particle Size`（默认值会截断尺寸），再在屏幕上量宽高比，不靠调节点缩放去凑。
 
 ### TMP 迁入

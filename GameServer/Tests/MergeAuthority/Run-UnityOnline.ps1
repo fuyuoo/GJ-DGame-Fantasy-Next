@@ -409,7 +409,7 @@ $exercise = {
             try { [IO.Directory]::Move($shots, $away) }
             catch { throw "blocked: 取图目录挪不开（$($_.Exception.InnerException.Message)）：$shots，关掉占用它的程序后重跑" }
             $parkedShots = $away
-            "取图目录已挪开，本轮不取图：$away"
+            "取图目录已挪开，本轮不存截图（Library 下的 DGame.PartyCapture、DGame.ToolSample、DGame.AssistCapture 不挪，存在时照样录制、放慢）：$away"
         }
 
         & $enter 'PlayMode'
