@@ -48,35 +48,27 @@ public sealed class C2G_LoginRequestHandler : MessageRPC<C2G_LoginRequest, G2C_L
 
         // 内存里没有就从数据库载入，库里也没有就创建。
         var playerData = await scene.GetComponent<PlayerManagerComponent>().Create(accountId, request.ServerID);
-        if (session.IsDisposed)
+        if (session.IsDisposed || session.GetComponent<PlayerDataFlagComponent>() != null)
         {
-            // 载入期间连接已断开：没有会话来触发下线，在这里安排；期间已有别的会话登录时到点不会下线。
-            await playerData.Offline(TbFuncParamConfig.DelayOfflineTime);
+            // 载入期间连接已断开，或这条连接已经登录过（重复登录、换区服、换账号、被顶号后再登录）：不绑定会话。
+            // 玩家没有有效会话时，不会有会话来触发下线，在这里安排。
+            if (!playerData.Session.IsValid)
+            {
+                await playerData.Offline(TbFuncParamConfig.DelayOfflineTime);
+            }
+            response.ErrorCode = ErrorCode.LOGIN_ACCOUNT_ALREADY_ONLINE;
             return;
         }
 
         playerData.CancelOfflineTimeout();
         var oldSession = playerData.Session.Value;
-        if (oldSession == session)
-        {
-            // 同一个客户端发送重复登录请求
-            response.ErrorCode = ErrorCode.LOGIN_ACCOUNT_ALREADY_ONLINE;
-            return;
-        }
-
         if (oldSession != null)
         {
             // 断线重连或顶号：通知旧客户端，旧会话关闭时不再触发下线。
             oldSession.GetComponent<PlayerDataFlagComponent>()?.SetPlayerData(null);
             oldSession.Send(G2C_RepeatLogin.Create());
             // 稍后再关闭旧连接，给重复登录通知留出发送的时间。
-            scene.TimerScheduler.OnceTimer(TbFuncParamConfig.OldSessionLifeTime, () =>
-            {
-                if (!oldSession.IsDisposed)
-                {
-                    oldSession.Dispose();
-                }
-            });
+            oldSession.SetLifeTime(TbFuncParamConfig.OldSessionLifeTime);
         }
 
         // 载入之后先绑定会话再写库：正在进行的下线写完后看到会话有效就不移除，写库期间断线也会触发下线。

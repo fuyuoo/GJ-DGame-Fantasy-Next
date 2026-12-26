@@ -17,12 +17,14 @@ public sealed class PlayerDataFlagComponentDestroySystem : DestroySystem<PlayerD
     protected override void Destroy(PlayerDataFlagComponent self)
     {
         PlayerData playerData = self.playerData;
+        // 组件会回到对象池，不留着玩家的引用。
+        self.playerData = default;
         if (playerData == null)
         {
             return;
         }
 
-        // 执行下线操作 延迟5秒下线
+        // 满延迟下线时间后下线
         playerData.Offline(TbFuncParamConfig.DelayOfflineTime).Coroutine();
     }
 }

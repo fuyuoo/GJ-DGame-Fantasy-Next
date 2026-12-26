@@ -115,7 +115,14 @@ public static class PlayerDataSystem
         }
 
         // 保存当前账号数据到数据库
+        var peerId = self.PeerId;
         await scene.World.Database.Save(self);
+        // 写库期间已被另一次下线移除，实例可能已被别的玩家复用。
+        if (self.PeerId != peerId)
+        {
+            return;
+        }
+
         // 写库期间玩家重新登录了，不移除；重登后又断线时已经重新计时，由那一次下线来移除。
         if (self.Session.IsValid || self.OfflineTimerId != 0)
         {
