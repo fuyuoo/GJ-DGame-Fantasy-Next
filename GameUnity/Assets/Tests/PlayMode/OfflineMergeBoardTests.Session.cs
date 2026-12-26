@@ -95,6 +95,12 @@ public sealed partial class OfflineMergeBoardTests
             var session = scope.Open();
             session.Load();
             inner = session;
+            yield return Throws();
+        }
+
+        // 再套一层才抛：直接抛异常的那层会当场执行自己的 using，不会被丢下。
+        static IEnumerator Throws()
+        {
             yield return null;
             throw new InvalidOperationException("故意失败");
         }
