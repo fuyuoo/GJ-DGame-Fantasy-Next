@@ -3793,8 +3793,8 @@
     "ID": 51000236,
     "ArgNum": 0,
     "Content": [
-      "无法同步棋盘，请检查网络或玩法版本",
-      "Board sync failed. Check your connection and game version."
+      "暂时读不到你的进度，请稍后重试",
+      "We can't load your progress right now. Please try again later."
     ]
   },
   {
@@ -4131,6 +4131,30 @@
     "Content": [
       "已恢复服务器进度，如有未同步的操作请重做，等待新版本开放",
       "Progress restored. Redo any unsynced actions and wait for the new version."
+    ]
+  },
+  {
+    "ID": 51000470,
+    "ArgNum": 0,
+    "Content": [
+      "进入服务器失败，请重试",
+      "Couldn't enter the server. Please try again."
+    ]
+  },
+  {
+    "ID": 51000471,
+    "ArgNum": 0,
+    "Content": [
+      "连接已断开",
+      "Connection lost"
+    ]
+  },
+  {
+    "ID": 51000472,
+    "ArgNum": 0,
+    "Content": [
+      "进度与当前版本对不上，请重启游戏更新后再登录",
+      "Your progress doesn't match this version. Restart the game to update, then log in."
     ]
   },
   {
