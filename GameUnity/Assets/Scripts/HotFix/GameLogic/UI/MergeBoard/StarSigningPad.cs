@@ -197,9 +197,9 @@ namespace GameLogic
                         float x = i == 0 ? pocket.xMin : pocket.xMax;
                         float y = i == 0 ? pocket.yMin : pocket.yMax;
                         for (float a = pocket.xMin; a + 18 < pocket.xMax; a += 34)
-                            Quad(mesh, new Vector2(a,y), new Vector2(a+18,y), 2.5f, Guide);
+                            Dash(mesh, new Vector2(a,y), new Vector2(a+18,y));
                         for (float b = pocket.yMin; b + 18 < pocket.yMax; b += 34)
-                            Quad(mesh, new Vector2(x,b), new Vector2(x,b+18), 2.5f, Guide);
+                            Dash(mesh, new Vector2(x,b), new Vector2(x,b+18));
                     }
                 }
                 DrawDemo(mesh);

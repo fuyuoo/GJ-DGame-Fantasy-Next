@@ -133,20 +133,23 @@ namespace GameLogic
             Outline(OnPaper ? 1.6f : 2, OnPaper ? new Color(.95f, .72f, .35f, .55f * alpha) : StarLights.Rgb(0xffd28c, .55f * alpha));
         }
 
-        // 连续的带子，拐点共用顶点，半透明时不会叠出深色的接缝。
+        // 直着的一条短线。
+        void Dash(VertexHelper mesh, Vector2 from, Vector2 to)
+        {
+            m_line.Clear();
+            m_line.Add(from);
+            m_line.Add(to);
+            Ribbon(mesh, m_line, 2.5f, Guide);
+        }
+
+        // 连续的带子，两侧渐隐；拐点共用顶点，半透明时不会叠出深色的接缝。
         static void Ribbon(VertexHelper mesh, List<Vector2> line, float radius, Color color)
         {
-            int first = mesh.currentVertCount;
+            int rail = -1;
             for (int i = 0; i < line.Count; i++)
             {
                 var along = line[Mathf.Min(i + 1, line.Count - 1)] - line[Mathf.Max(i - 1, 0)];
-                var normal = Vector2.Perpendicular(along).normalized * radius;
-                mesh.AddVert(Local(line[i] - normal), color, Vector2.zero);
-                mesh.AddVert(Local(line[i] + normal), color, Vector2.zero);
-                if (i == 0) continue;
-                int n = first + 2 * i;
-                mesh.AddTriangle(n - 2, n - 1, n);
-                mesh.AddTriangle(n - 1, n, n + 1);
+                rail = Rail(mesh, line[i], Vector2.Perpendicular(along).normalized, radius, color, rail);
             }
         }
     }

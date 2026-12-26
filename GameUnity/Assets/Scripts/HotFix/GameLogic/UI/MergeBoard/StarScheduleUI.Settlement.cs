@@ -17,6 +17,7 @@ namespace GameLogic
         // 还原相纸、奖励和两个按钮原样的步骤，开窗时按 Prefab 记下。
         readonly List<Action> m_cardRest = new();
         StarLights m_sheet, m_glint;
+        StarPhotoEdge m_photoEdge;
         // 刚拍完进的结算才有相纸升起、闪光声和领奖声；重进和从相册回来直接停好，不再响。
         bool m_snapped;
         // 相纸还在动，不能领取也不能进相册。
@@ -40,6 +41,7 @@ namespace GameLogic
             m_stamp = m_rectStamp.gameObject.AddComponent<StarLights>();
             m_sheet.raycastTarget = m_glint.raycastTarget = m_stamp.raycastTarget = false;
             m_stamp.Stamp(1, StarLights.StampFace.Album);
+            m_photoEdge = m_rimgPhotograph.gameObject.AddComponent<StarPhotoEdge>();
             InitializePrints();
             foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStamp, m_textStarAction, m_textStarAlt,
                          m_imgPrize0, m_imgPrize1, m_imgPrize2, m_textPrize0, m_textPrize1, m_textPrize2 })
@@ -79,10 +81,11 @@ namespace GameLogic
             bool polaroid = Polaroid;
             m_rectGlint.gameObject.SetActive(polaroid);
             m_stamp.gameObject.SetActive(!polaroid);
+            float scale = polaroid ? PolaroidScale(1) : m_stage == Stage.Fan ? YESTERDAY_SCALE : Pose.Scale;
+            m_photoEdge.Fit(scale);
             if (!polaroid)
             {
-                m_sheet.Paper(m_stage == Stage.Fan ? YESTERDAY_SCALE : Pose.Scale, InAlbum && m_row.Day == Session.State.Day,
-                    Framed ? StarLights.Rgb(ResultLook.Plate) : default);
+                m_sheet.Paper(scale, InAlbum && m_row.Day == Session.State.Day, Framed ? StarLights.Rgb(ResultLook.Plate) : default);
                 if (!InAlbum) InkCard();
                 return;
             }
@@ -132,6 +135,9 @@ namespace GameLogic
             ShowPrizes(visible);
         }
 
+        // 第 5、6 天的相纸升起时宽 945，停好后宽 819。
+        static float PolaroidScale(float ready) => (945 - 126 * ready) / 900;
+
         // 相纸从屏幕下方升起，照片显影，再缩小让出奖励；标题和奖励淡入，最后出现按钮。
         void DrawPolaroid()
         {
@@ -139,7 +145,8 @@ namespace GameLogic
             float rise = 1 - Mathf.Pow(1 - Mathf.Clamp01((t - .03f) / .93f), 3), ready = StarLights.Ease(REWARD_AT, 1.65f, t);
             var card = m_imgPrint.rectTransform;
             card.anchoredPosition = Vector2.up * (1200 - Mathf.Lerp(2880, 1136, rise) + 207 * ready);
-            card.localScale = Vector3.one * ((945 - 126 * ready) / 900);
+            float scale = PolaroidScale(ready);
+            card.localScale = Vector3.one * scale;
             card.localRotation = Quaternion.Euler(0, 0, (.36f - .41f * rise + .1f * ready) * Mathf.Rad2Deg);
             m_rimgPhotograph.color = new Color(1, 1, 1, StarLights.Ease(.22f, .88f, t));
             if (m_snapped && m_cuedTo < REWARD_AT && t >= REWARD_AT)
@@ -156,7 +163,7 @@ namespace GameLogic
             foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(ready);
             m_frame.Header = ready;
             m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth;
-            m_sheet.Polaroid(m_clock, 1, false);
+            m_sheet.Polaroid(m_clock, 1, false, scale);
             m_glint.Polaroid(m_clock, ready, true);
             if (m_snapped)
             {

@@ -5,7 +5,7 @@ using Stroke = DGame.SharedGameplay.ScheduleInk.Stroke;
 
 namespace GameLogic
 {
-    // 边缘平滑的笔画：连续的带子加圆头圆角，边缘渐隐到透明。只由 Smooth 打开，关着时仍是原来的画法。
+    // 边缘平滑的笔画：连续的带子加圆头圆角，边缘渐隐到透明。只由 Smooth 打开，关着时仍是原来的画法。示范线、钢笔和虚线框一直用这里的带子。
     public sealed partial class StarSigningPad
     {
         /// <summary>笔画边缘平滑，照策划版画布的抗锯齿。</summary>
