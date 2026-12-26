@@ -5,6 +5,7 @@ using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace GameLogic
@@ -363,10 +364,10 @@ namespace GameLogic
                 // 同一指针没抬手又按下（上次抬手没有送到）：先中断上次手势，拿起的棋子回到原格。
                 if (m_pointer.Owns(pointer.pointerId))
                     CancelGesture();
-                if (!m_pointer.Down(pointer.pointerId, index, pointer.position.x, pointer.position.y,
-                        BoardGestureConfigMgr.Instance.Config.DragThresholdPixels))
+                int threshold = BoardGestureConfigMgr.Instance.Config.DragThresholdPixels;
+                if (!m_pointer.Down(pointer.pointerId, index, pointer.position.x, pointer.position.y, threshold))
                     return;
-                m_pointer.StartHold(Time.unscaledTimeAsDouble);
+                m_pointer.StartHold(Time.unscaledTimeAsDouble, HoldThreshold(pointer, threshold));
                 if (!m_pointer.Holding)
                     return;
                 cell.PressEmitter(m_holdSettings.Press);
@@ -390,6 +391,20 @@ namespace GameLogic
                 if (pointer.button == PointerEventData.InputButton.Left)
                     OnPointerUp(cell, host, pointer);
             });
+        }
+
+        /// <summary>
+        /// 长按时的起拖阈值（屏幕像素）：触屏放宽到 <see cref="MergeEmitterHoldSettings.TouchDragDistance"/>，手指按住时难免滑动
+        /// （策划版 input.js 的 aim）；鼠标仍是 <paramref name="threshold"/>。
+        /// </summary>
+        private int HoldThreshold(PointerEventData pointer, int threshold)
+        {
+            if (pointer is not ExtendedPointerEventData { pointerType: UIPointerType.Touch })
+                return threshold;
+            var camera = pointer.pressEventCamera;
+            var from = RectTransformUtility.WorldToScreenPoint(camera, m_tfFly.TransformPoint(Vector3.zero));
+            var to = RectTransformUtility.WorldToScreenPoint(camera, m_tfFly.TransformPoint(Vector3.right * m_holdSettings.TouchDragDistance));
+            return Mathf.Max(threshold, Mathf.RoundToInt(to.x - from.x));
         }
 
         private void OnPointerMove(MergeBoardCell cell, PointerEventData pointer)

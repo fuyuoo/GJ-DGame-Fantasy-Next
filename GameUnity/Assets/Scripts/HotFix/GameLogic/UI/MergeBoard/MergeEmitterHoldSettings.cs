@@ -14,6 +14,8 @@ namespace GameLogic
         [SerializeField] private float m_delaySeconds = 0.18f;
         [SerializeField] private float m_fillSeconds = 0.42f;
         [SerializeField] private float m_repeatSeconds = 0.18f;
+        [Header("触屏按住发射器时滑多远才算拖动，连发后滑多远就停（设计像素，屏宽 1080）；鼠标和其他棋子用棋盘操作配置表的起拖阈值")]
+        [SerializeField] private float m_touchDragDistance = 30;
         [Header("进度圈：淡入的秒数，走动的快慢（横轴时间、纵轴圈的比例），直径和离棋子中心的距离（一格为 1，最右一列横向取反）")]
         [SerializeField] private float m_fadeSeconds = 0.055f;
         [SerializeField] private AnimationCurve m_fillCurve = new(new Keyframe(0, 0, 0.6f, 0.6f), new Keyframe(1, 1, 0.6f, 0.6f));
@@ -25,7 +27,8 @@ namespace GameLogic
             new Keyframe(0.205f, 0.97f, 0, 0), new Keyframe(0.31f, 1, 0, 0));
 
         internal MergeHoldTimes Times => new(m_delaySeconds, m_fillSeconds, m_repeatSeconds);
-        public float FillSeconds => m_fillSeconds;
+        public float TouchDragDistance => m_touchDragDistance;
+        public float FillSeconds=> m_fillSeconds;
         public float FadeSeconds => m_fadeSeconds;
         public AnimationCurve FillCurve => m_fillCurve;
         public float RingSize => m_ringSize;

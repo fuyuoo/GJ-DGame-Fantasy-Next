@@ -15,6 +15,7 @@ MonoBehaviour:
   m_delaySeconds: 0.18
   m_fillSeconds: 0.42
   m_repeatSeconds: 0.18
+  m_touchDragDistance: 30
   m_fadeSeconds: 0.055
   m_fillCurve:
     serializedVersion: 2

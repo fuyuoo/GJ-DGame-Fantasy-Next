@@ -102,10 +102,13 @@ namespace GameLogic
         public double HoldProgress { get; private set; }
 
         /// <summary>按下之后调用：按着的是可用的手动发射器时从 <paramref name="time"/> 开始计时，否则没有作用。</summary>
-        public void StartHold(double time)
+        /// <param name="thresholdPixels">开始计时后这次手势改用的起拖阈值（屏幕像素），连发时移开多远算停也是它。</param>
+        public void StartHold(double time, int thresholdPixels)
         {
             m_held = m_logic.HoldTarget(Cell);
             m_holdStart = time;
+            if (Holding)
+                m_threshold = thresholdPixels;
         }
 
         /// <summary>
