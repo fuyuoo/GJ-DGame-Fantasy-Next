@@ -9,7 +9,6 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 /// <summary>
 /// 背包按钮的柜门与光效（spec #382 A3–A7，票 #385）：拖着棋子悬停在背包上时开门、悬停光效在播；移开、松手、中断后关门、光效收起；
@@ -283,34 +282,6 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         yield return OnEveryScreen("bag-fx", target => OnPointerBoard(_ => BagGlowScreenSteps(target), ArrangeBagFxBoard));
-    }
-
-    /// <summary>
-    /// 依次在每档屏幕上把全部相机画到 RenderTexture（名为 <c>{prefix}-{宽}x{高}</c>）并执行 <paramref name="steps"/>；
-    /// 每档结束先执行 <paramref name="cleanup"/>，再还原相机、释放纹理。
-    /// </summary>
-    internal static IEnumerator OnEveryScreen(string prefix, Func<RenderTexture, IEnumerator> steps, Action cleanup = null)
-    {
-        foreach (var size in s_boardScreens)
-        {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"{prefix}-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return steps(target);
-            }
-            finally
-            {
-                cleanup?.Invoke();
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
-        }
     }
 
     private static IEnumerator BagGlowScreenSteps(RenderTexture target)

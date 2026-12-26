@@ -48,7 +48,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(claim.IsInteractable(), Is.False, "open 组动画轨道播完之前不能点领取");
 
         // 采样时看：open 组结束前不可点，结束后（留一帧余量）可点；烟花时段里烟花粒子在播。
-        var fireworks = Find("fx_minecart_board_firework").GetComponentsInChildren<ParticleSystem>(true);
+        var fireworks = Find("fx_minecart_board_firework");
         bool sawLocked = false, sawUnlocked = false, sawFireworks = false;
         double Sample()
         {
@@ -63,7 +63,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(claim.IsInteractable(), Is.True, $"Timeline {time:0.00}s，open 组 {openEnd:0.00}s 播完后可以点领取");
                 sawUnlocked = true;
             }
-            if (time > fireworkStart + 0.2 && time < fireworkEnd && fireworks.Any(ps => ps.particleCount > 0))
+            if (time > fireworkStart + 0.2 && time < fireworkEnd && ParticlesPlaying(fireworks))
                 sawFireworks = true;
             return time;
         }
@@ -340,8 +340,8 @@ public sealed partial class OfflineMergeBoardTests
         var callbacks = CountRewardPopupCallbacks();
         var director = Find("m_goPopupDirector").GetComponent<PlayableDirector>();
         var timeline = (TimelineAsset)director.playableAsset;
-        var fireworks = Find("fx_minecart_board_firework").GetComponentsInChildren<ParticleSystem>(true);
-        yield return WaitFor(() => fireworks.Any(ps => ps.particleCount > 0), "入场烟花在播");
+        var fireworks = Find("fx_minecart_board_firework");
+        yield return WaitFor(() => ParticlesPlaying(fireworks), "入场烟花在播");
         Assert.That(director.state, Is.EqualTo(PlayState.Playing), "入场还在播");
 
         SimulatePause(true);

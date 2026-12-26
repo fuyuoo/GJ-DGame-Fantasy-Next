@@ -167,39 +167,28 @@ public sealed partial class OpeningVideoTests
     {
         foreach (var size in s_boardScreens)
         {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"opening-video-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                LoginSaveData.Get.OpeningVideoPlayed = 0;
-                Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True);
-                yield return WaitFor(Playing, $"{target.name}：开场视频出画面", 20);
-                yield return null;
-                var video = Find("m_rimgOpeningVideo");
-                var eye = video.GetComponentInParent<GraphicRaycaster>().eventCamera;
-                var shown = ScreenRect(video, eye);
-                Assert.That(shown.xMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：左边铺满");
-                Assert.That(shown.yMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：下边铺满");
-                Assert.That(shown.xMax, Is.GreaterThanOrEqualTo(target.width - 0.5f), $"{target.name}：右边铺满");
-                Assert.That(shown.yMax, Is.GreaterThanOrEqualTo(target.height - 0.5f), $"{target.name}：上边铺满");
-                var player = Player();
-                Assert.That(shown.width / shown.height, Is.EqualTo((float)player.width / player.height).Within(0.01f),
-                    $"{target.name}：按视频比例等比放大，不拉伸");
-                yield return CaptureTarget(target, target.name);
-            }
-            finally
-            {
-                GameModule.UIModule.CloseWindow<OpeningVideoUI>();
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
+            yield return OnScreen(size, $"opening-video-{size.x}x{size.y}", FillsScreen, () => GameModule.UIModule.CloseWindow<OpeningVideoUI>());
             yield return WaitFor(() => Player() == null, $"{size}：关闭后视频已释放", 5);
         }
+    }
+
+    private static IEnumerator FillsScreen(RenderTexture target)
+    {
+        LoginSaveData.Get.OpeningVideoPlayed = 0;
+        Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True);
+        yield return WaitFor(Playing, $"{target.name}：开场视频出画面", 20);
+        yield return null;
+        var video = Find("m_rimgOpeningVideo");
+        var eye = video.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var shown = ScreenRect(video, eye);
+        Assert.That(shown.xMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：左边铺满");
+        Assert.That(shown.yMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：下边铺满");
+        Assert.That(shown.xMax, Is.GreaterThanOrEqualTo(target.width - 0.5f), $"{target.name}：右边铺满");
+        Assert.That(shown.yMax, Is.GreaterThanOrEqualTo(target.height - 0.5f), $"{target.name}：上边铺满");
+        var player = Player();
+        Assert.That(shown.width / shown.height, Is.EqualTo((float)player.width / player.height).Within(0.01f),
+            $"{target.name}：按视频比例等比放大，不拉伸");
+        yield return CaptureTarget(target, target.name);
     }
 
     internal static bool Present() => GameModule.UIModule.GetWindow<OpeningVideoUI>() != null;

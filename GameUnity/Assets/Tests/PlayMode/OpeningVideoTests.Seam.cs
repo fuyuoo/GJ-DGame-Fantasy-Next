@@ -36,15 +36,16 @@ public sealed partial class OpeningVideoTests
         yield return LoadLogin();
         using var opening = new OpeningVideoScope();
         using var scope = new SessionScope();
-        var frames = new List<(string Name, float Time)>();
-        // 相机临时画到 1080×2400 的纹理，不改 Game 视图分辨率；取图都存这张纹理。
-        var target = new RenderTexture(1080, 2400, 24) { name = "opening-seam-1080x2400" };
-        var cameras = Camera.allCameras;
-        try
+        // 取图都存这张纹理。
+        yield return OnScreen(new Vector2Int(1080, 2400), "opening-seam-1080x2400", Steps, () =>
         {
-            foreach (var camera in cameras)
-                camera.targetTexture = target;
-            yield return null;
+            GameModule.UIModule.CloseWindow<OpeningVideoUI>();
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+        });
+
+        IEnumerator Steps(RenderTexture target)
+        {
+            var frames = new List<(string Name, float Time)>();
             var session = ShotsSession(scope, "seam-shots");
             scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -94,15 +95,6 @@ public sealed partial class OpeningVideoTests
             yield return CaptureSettled("seam-closed", target: target);
             if (Shooting)
                 ReportSeamFrames(frames);
-        }
-        finally
-        {
-            foreach (var camera in cameras.Where(camera => camera != null))
-                camera.targetTexture = null;
-            target.Release();
-            UnityEngine.Object.Destroy(target);
-            GameModule.UIModule.CloseWindow<OpeningVideoUI>();
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
         }
     }
 

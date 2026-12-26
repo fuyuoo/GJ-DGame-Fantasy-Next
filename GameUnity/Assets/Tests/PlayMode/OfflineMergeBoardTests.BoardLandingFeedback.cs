@@ -11,7 +11,6 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 /// <summary>
 /// 三档特殊产物落地（spec #274 BoardLandingFeedback，票 #279）：在真实棋盘页上，按起飞时的发射器与产物在有效落地处查一次档位，
@@ -267,25 +266,9 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardLandingScreenSteps()
     {
         yield return LoadLogin();
-        foreach (var size in new[] { new Vector2Int(1220, 2656), new Vector2Int(1080, 1920) })
-        {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"board-landing-screen-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnLandingBoard((session, log, landings) => BoardLandingScreenStep(session, landings, target), false);
-            }
-            finally
-            {
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
-        }
+        yield return OnEveryScreen("board-landing-screen",
+            target => OnLandingBoard((session, log, landings) => BoardLandingScreenStep(session, landings, target), false),
+            sizes: new Vector2Int[] { new(1220, 2656), new(1080, 1920) });
     }
 
     private static IEnumerator BoardLandingScreenStep(IMergeBoardSession session, LandingLog landings, RenderTexture target)

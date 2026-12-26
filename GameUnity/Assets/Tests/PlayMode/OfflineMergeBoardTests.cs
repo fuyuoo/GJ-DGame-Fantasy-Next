@@ -1783,7 +1783,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Find("m_goProgressAllDone").transform.localScale.x > 0.99f, "完成长条展开完毕");
         var claimGlow = Find(Find("MergeProgressCard"), "m_goProgressGlow");
         Assert.That(claimGlow.activeInHierarchy, Is.True, "进度卡可领取时礼包发光");
-        yield return WaitFor(() => Particles(claimGlow) > 0, "礼包发光粒子在播放", 1);
+        yield return WaitFor(() => ParticlesPlaying(claimGlow), "礼包发光粒子在播放", 1);
         yield return Capture($"{prefix}-day-reward-entry");
         // 未领取期间棋盘照常可用。
         var idle = session.State;
@@ -2387,7 +2387,14 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary><paramref name="root"/>（格子或棋子节点）下的特效节点，没创建过为空。</summary>
     internal static GameObject EffectIn(GameObject root, string effect) => Exists(root, effect) ? Find(root, effect) : null;
 
-    /// <summary>特效实例下的活粒子数；UIParticle 下 <c>isPlaying</c> 恒为假，“在播放”按粒子数判定，启用当帧为 0。</summary>
+    /// <summary>
+    /// 特效实例下有粒子在播，判断“在播”都用它。UIParticle 自己推进粒子模拟，它下面的 <c>isPlaying</c> 恒为假，所以看有没有活着的粒子；
+    /// 激活当帧还没发射、粒子数为 0，等一帧或用 <see cref="WaitFor"/> 等，不在激活当帧断言。没激活的节点不算在播。
+    /// 断言一次性特效“播完收起”另看 <c>IsAlive</c>（<see cref="Alive"/>）：起播延迟里没有粒子，但还没播完。
+    /// </summary>
+    internal static bool ParticlesPlaying(GameObject effect) => Particles(effect) > 0;
+
+    /// <summary>特效实例下的活粒子数。</summary>
     internal static int Particles(GameObject effect) =>
         effect.GetComponentsInChildren<ParticleSystem>().Sum(particle => particle.particleCount);
 

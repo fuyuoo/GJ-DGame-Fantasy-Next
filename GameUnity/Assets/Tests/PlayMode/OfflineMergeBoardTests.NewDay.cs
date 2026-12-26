@@ -403,8 +403,8 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>等 Control 轨道把粒子放出来（片段 0.08 秒起）。</summary>
     private static IEnumerator WaitForNewDayParticles()
     {
-        var particles = Find("fx_newday_group_001").GetComponentsInChildren<ParticleSystem>(true);
-        yield return WaitFor(() => particles.Any(ps => ps.particleCount > 0), "新一天粒子在播");
+        var particles = Find("fx_newday_group_001");
+        yield return WaitFor(() => ParticlesPlaying(particles), "新一天粒子在播");
         Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.True, "弹窗还在播");
     }
 

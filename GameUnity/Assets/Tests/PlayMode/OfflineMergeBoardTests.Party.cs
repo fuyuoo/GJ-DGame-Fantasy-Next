@@ -470,12 +470,12 @@ public sealed partial class OfflineMergeBoardTests
             var language = GameModule.LocalizationModule.CurrentLanguage;
             try
             {
-                foreach (var size in s_boardScreens)
-                    yield return OnScreen(size, "");
+                yield return OnEveryScreen("party", OnTarget);
                 if (Shooting)
                 {
                     GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
-                    yield return OnScreen(s_boardScreens[^1], "-en");
+                    var size = s_boardScreens[^1];
+                    yield return OnScreen(size, $"party-{size.x}x{size.y}-en", OnTarget);
                 }
             }
             finally
@@ -484,25 +484,7 @@ public sealed partial class OfflineMergeBoardTests
             }
         }
 
-        IEnumerator OnScreen(Vector2Int size, string suffix)
-        {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"party-{size.x}x{size.y}{suffix}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnPartyBoard(null, session => ScreenSteps(session, target));
-            }
-            finally
-            {
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
-        }
+        IEnumerator OnTarget(RenderTexture target) => OnPartyBoard(null, session => ScreenSteps(session, target));
 
         IEnumerator ScreenSteps(IMergeBoardSession session, RenderTexture target)
         {

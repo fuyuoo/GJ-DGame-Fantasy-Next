@@ -216,8 +216,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(main.isActiveAndEnabled, Is.True);
         Assert.That(main.sprite.name, Is.EqualTo("MelodyEnergyBolt"));
         var glow = Find(popup, "fx_shop_diamond_glow");
-        yield return WaitFor(() => glow.GetComponentsInChildren<ParticleSystem>().Any(p => p.particleCount > 0),
-            "闪电背后的粒子光效在播");
+        yield return WaitFor(() => ParticlesPlaying(glow), "闪电背后的粒子光效在播");
         yield return CaptureSettled("stamina-popup-glow");
     }
 
@@ -236,25 +235,9 @@ public sealed partial class OfflineMergeBoardTests
                 int minutes = locale == LocalAreaType.EN ? 7 : 2;
                 int amount = locale == LocalAreaType.EN ? 135 : 80;
                 foreach (var size in s_boardScreens)
-                {
-                    var target = new RenderTexture(size.x, size.y, 24) { name = $"stamina-{size.x}x{size.y}-{locale}" };
-                    var cameras = Camera.allCameras;
-                    try
-                    {
-                        foreach (var camera in cameras)
-                            camera.targetTexture = target;
-                        yield return null;
-                        yield return OnStaminaBoardWithRecovery(shop => StaminaShop(shop, 1, perPurchase: amount), 0,
-                            (session, emitter) => CheckStaminaScreen(session, emitter, target, amount, minutes), minutes * 60);
-                    }
-                    finally
-                    {
-                        foreach (var camera in cameras.Where(c => c != null))
-                            camera.targetTexture = null;
-                        target.Release();
-                        UnityEngine.Object.Destroy(target);
-                    }
-                }
+                    yield return OnScreen(size, $"stamina-{size.x}x{size.y}-{locale}", target =>
+                        OnStaminaBoardWithRecovery(shop => StaminaShop(shop, 1, perPurchase: amount), 0,
+                            (session, emitter) => CheckStaminaScreen(session, emitter, target, amount, minutes), minutes * 60));
             }
         }
         finally

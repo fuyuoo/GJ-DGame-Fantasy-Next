@@ -184,97 +184,12 @@ public sealed partial class OfflineMergeBoardTests
             foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
             {
                 GameModule.LocalizationModule.SetLanguage(locale);
-                var target = new RenderTexture(size.x, size.y, 24) { name = $"shop-{size.x}x{size.y}-{locale}" };
-                var targets = Camera.allCameras.ToDictionary(camera => camera, camera => camera.targetTexture);
-                try
-                {
-                    foreach (var camera in targets.Keys)
-                        camera.targetTexture = target;
-                    yield return null;
-                    var source = scope.Create(unlocked);
-                    var session = new ShelfPreview(source);
-                    GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
-                    yield return OpenBoard(session);
-                    yield return OpenShop("m_btnShop");
-                    Assert.That(Shown("m_textDay"), Is.EqualTo("1"));
-                    Assert.That(session.State.ShelfRevision, Is.Zero);
-                    Assert.That(Shown("m_canvasGroupEnergyTitle"), Is.EqualTo(G.R(TEXT_SHOP_ENERGY)));
-                    AssertShopStage(false);
-                    AssertShopViewport(target);
-                    var shop = Find(nameof(MergeShopUI));
-                    yield return ClickDetailButton(Find("m_btnStaminaAdd"));
-                    Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
-                    Assert.That(session.State.ShelfRevision, Is.Zero);
-                    AssertShopStage(false);
-                    yield return CaptureTarget(target, $"{target.name}-zero");
-
-                    Assert.That(source.TrySubmit(MergeCommand.SettleShop(), out var result) && result == MergeRejection.None, Is.True);
-                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(session);
-                    yield return WaitForShelf(session);
-                    yield return null;
-                    Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
-                    AssertShopStage(true);
-                    AssertShelfCards(session);
-                    var slotCenter = ScreenCenter(Find(ShelfSlot(0), "m_btnBuyShelf"));
-                    Assert.That(RaycastTop(slotCenter).transform.IsChildOf(ShelfSlot(0).transform), Is.True);
-                    yield return CaptureTarget(target, $"{target.name}-shelf");
-
-                    var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
-                    using var touch = new VirtualTouch();
-                    yield return SwipeShelf(touch, "m_btnBuyShelf", 500);
-                    if (scroll.content.rect.height > scroll.viewport.rect.height)
-                        Assert.That(scroll.verticalNormalizedPosition, Is.EqualTo(0).Within(0.01f), "滚动到末尾");
-                    var refresh = Find("m_btnRefreshShelf");
-                    var refreshCenter = ScreenCenter(refresh);
-                    Assert.That(RaycastTop(refreshCenter).transform.IsChildOf(refresh.transform), Is.True, "到底后刷新按钮可达");
-                    foreach (int slot in new[] { 3, 4, 5 })
+                yield return OnScreen(size, $"shop-{size.x}x{size.y}-{locale}",
+                    target => ShopStageScreen(scope.Create(unlocked), locked, locale, target), () =>
                     {
-                        var buy = Find(ShelfSlot(slot), "m_btnBuyShelf");
-                        Assert.That(RaycastTop(ScreenCenter(buy)).transform.IsChildOf(buy.transform), Is.True, "末行价格可达");
-                    }
-                    yield return CaptureTarget(target, $"{target.name}-bottom");
-                    yield return ClickDetailButton(Find("m_btnStaminaAdd"));
-                    yield return ClickDetailButton(Find("m_btnStaminaAdd"));
-                    Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
-                    Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
-                    Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(0).Within(1), "店内体力加号滚回舞台");
-                    AssertShopStage(true);
-
-                    // 同一批、同一个显示日，换成解锁日 2 的规则，再恢复并重开。
-                    session.Rules = locked;
-                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
-                    yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "恢复时商城关闭");
-                    yield return OpenShop("m_btnShop");
-                    Assert.That(Shown("m_textDay"), Is.EqualTo("1"));
-                    Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
-                    AssertShopStage(false);
-                    foreach (var center in new[] { slotCenter, refreshCenter })
-                    {
-                        var hit = RaycastTop(center);
-                        Assert.That(hit.transform.IsChildOf(Find(nameof(MergeShopUI)).transform), Is.True, "原货架位置仍被商城遮挡");
-                        Assert.That(hit.GetComponentInParent<Button>(), Is.Null, "隐藏后原货架位置不再响应按钮");
-                    }
-                    yield return CaptureTarget(target, $"{target.name}-locked");
-
-                    var other = locale == LocalAreaType.CN ? LocalAreaType.EN : LocalAreaType.CN;
-                    GameModule.LocalizationModule.SetLanguage(other);
-                    session.Rules = unlocked;
-                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(session);
-                    yield return WaitForShelf(session);
-                    Assert.That(Shown("PiecesTitle"), Is.EqualTo(G.R(TEXT_PIECES)), "隐藏期间切换语言后重新显示");
-                    GameModule.LocalizationModule.SetLanguage(locale);
-                    yield return null;
-                    Assert.That(Shown("PiecesTitle"), Is.EqualTo(G.R(TEXT_PIECES)), "货架可见时切换语言");
-                }
-                finally
-                {
-                    GameModule.UIModule.CloseWindow<MergeShopUI>();
-                    GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-                    foreach (var camera in targets.Keys.Where(camera => camera != null))
-                        camera.targetTexture = targets[camera];
-                    target.Release();
-                    UnityEngine.Object.Destroy(target);
-                }
+                        GameModule.UIModule.CloseWindow<MergeShopUI>();
+                        GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+                    });
                 yield return null;
             }
         }
@@ -282,6 +197,84 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.LocalizationModule.SetLanguage(language);
         }
+    }
+
+    private static IEnumerator ShopStageScreen(OfflineMergeBoardSession source, MergeRules locked, LocalAreaType locale, RenderTexture target)
+    {
+        var unlocked = source.Rules;
+        var session = new ShelfPreview(source);
+        GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+        yield return OpenBoard(session);
+        yield return OpenShop("m_btnShop");
+        Assert.That(Shown("m_textDay"), Is.EqualTo("1"));
+        Assert.That(session.State.ShelfRevision, Is.Zero);
+        Assert.That(Shown("m_canvasGroupEnergyTitle"), Is.EqualTo(G.R(TEXT_SHOP_ENERGY)));
+        AssertShopStage(false);
+        AssertShopViewport(target);
+        var shop = Find(nameof(MergeShopUI));
+        yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+        Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        Assert.That(session.State.ShelfRevision, Is.Zero);
+        AssertShopStage(false);
+        yield return CaptureTarget(target, $"{target.name}-zero");
+
+        Assert.That(source.TrySubmit(MergeCommand.SettleShop(), out var result) && result == MergeRejection.None, Is.True);
+        DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(session);
+        yield return WaitForShelf(session);
+        yield return null;
+        Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
+        AssertShopStage(true);
+        AssertShelfCards(session);
+        var slotCenter = ScreenCenter(Find(ShelfSlot(0), "m_btnBuyShelf"));
+        Assert.That(RaycastTop(slotCenter).transform.IsChildOf(ShelfSlot(0).transform), Is.True);
+        yield return CaptureTarget(target, $"{target.name}-shelf");
+
+        var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
+        using var touch = new VirtualTouch();
+        yield return SwipeShelf(touch, "m_btnBuyShelf", 500);
+        if (scroll.content.rect.height > scroll.viewport.rect.height)
+            Assert.That(scroll.verticalNormalizedPosition, Is.EqualTo(0).Within(0.01f), "滚动到末尾");
+        var refresh = Find("m_btnRefreshShelf");
+        var refreshCenter = ScreenCenter(refresh);
+        Assert.That(RaycastTop(refreshCenter).transform.IsChildOf(refresh.transform), Is.True, "到底后刷新按钮可达");
+        foreach (int slot in new[] { 3, 4, 5 })
+        {
+            var buy = Find(ShelfSlot(slot), "m_btnBuyShelf");
+            Assert.That(RaycastTop(ScreenCenter(buy)).transform.IsChildOf(buy.transform), Is.True, "末行价格可达");
+        }
+        yield return CaptureTarget(target, $"{target.name}-bottom");
+        yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+        yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+        Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
+        Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(0).Within(1), "店内体力加号滚回舞台");
+        AssertShopStage(true);
+
+        // 同一批、同一个显示日，换成解锁日 2 的规则，再恢复并重开。
+        session.Rules = locked;
+        DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "恢复时商城关闭");
+        yield return OpenShop("m_btnShop");
+        Assert.That(Shown("m_textDay"), Is.EqualTo("1"));
+        Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
+        AssertShopStage(false);
+        foreach (var center in new[] { slotCenter, refreshCenter })
+        {
+            var hit = RaycastTop(center);
+            Assert.That(hit.transform.IsChildOf(Find(nameof(MergeShopUI)).transform), Is.True, "原货架位置仍被商城遮挡");
+            Assert.That(hit.GetComponentInParent<Button>(), Is.Null, "隐藏后原货架位置不再响应按钮");
+        }
+        yield return CaptureTarget(target, $"{target.name}-locked");
+
+        var other = locale == LocalAreaType.CN ? LocalAreaType.EN : LocalAreaType.CN;
+        GameModule.LocalizationModule.SetLanguage(other);
+        session.Rules = unlocked;
+        DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(session);
+        yield return WaitForShelf(session);
+        Assert.That(Shown("PiecesTitle"), Is.EqualTo(G.R(TEXT_PIECES)), "隐藏期间切换语言后重新显示");
+        GameModule.LocalizationModule.SetLanguage(locale);
+        yield return null;
+        Assert.That(Shown("PiecesTitle"), Is.EqualTo(G.R(TEXT_PIECES)), "货架可见时切换语言");
     }
 
     private static IEnumerator SwipeShelf(VirtualTouch touch, string node, float distance)
@@ -321,22 +314,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OnShortShopScreen(Func<RenderTexture, IEnumerator> steps)
     {
         yield return LoadLogin();
-        var targets = Camera.allCameras.ToDictionary(camera => camera, camera => camera.targetTexture);
-        var target = new RenderTexture(1080, 1920, 24);
-        try
-        {
-            foreach (var camera in targets.Keys)
-                camera.targetTexture = target;
-            yield return null;
-            yield return steps(target);
-        }
-        finally
-        {
-            foreach (var camera in targets.Keys.Where(camera => camera != null))
-                camera.targetTexture = targets[camera];
-            target.Release();
-            UnityEngine.Object.Destroy(target);
-        }
+        // 取图不用纹理名，纹理一直不起名。
+        yield return OnScreen(new Vector2Int(1080, 1920), "", steps);
     }
 
     private static IEnumerator ShopSwipeSteps(IMergeBoardSession session, int emitter)

@@ -100,8 +100,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return Capture("board-merge-again-01");
         yield return Capture("board-merge-again-02");
         // 来源光晕粒子带 0–0.13 秒的随机起播延迟。
-        yield return WaitFor(() => ParticleCount(REBOUND_B, "m_goMergeHalo") > 0, "光晕在发射", 0.3f);
-        yield return WaitFor(() => ParticleCount(REBOUND_B, "m_goMergeBurst") > 0, "爆发在发射", 0.3f);
+        yield return WaitFor(() => ParticlesPlaying(CellNode(REBOUND_B, "m_goMergeHalo")), "光晕在发射", 0.3f);
+        yield return WaitFor(() => ParticlesPlaying(CellNode(REBOUND_B, "m_goMergeBurst")), "爆发在发射", 0.3f);
         yield return WaitForIdle();
         float idle = Time.time - started;
         Assert.That(idle, Is.LessThan(MERGE_TAIL_HALO - 0.2f), "回弹播完即空闲，不等尾效");
@@ -234,9 +234,6 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(halos.Length, Is.EqualTo(5), "来源光晕五个粒子");
         Assert.That(halos.Where(particle => particle.main.loop), Is.Empty, "光晕五处循环覆盖为关");
     }
-
-    private static int ParticleCount(int cell, string effect) =>
-        CellNode(cell, effect).GetComponentsInChildren<ParticleSystem>(true).Sum(particle => particle.particleCount);
 
     /// <summary>激活着光晕或爆发的格子与特效名。</summary>
     private static string[] ActiveMergeEffects()

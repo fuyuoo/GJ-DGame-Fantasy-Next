@@ -112,7 +112,7 @@ public sealed partial class OfflineMergeBoardTests
             if (float.IsNaN(shown) && effects.All(effect => effect.activeSelf))
                 shown = Time.realtimeSinceStartup;
             for (int i = 0; i < effects.Length; i++)
-                played[i] |= effects[i].activeSelf && Particles(effects[i]) > 0;
+                played[i] |= effects[i].activeSelf && ParticlesPlaying(effects[i]);
             shook |= body.localScale != Vector3.one;
             jumped |= button.gameObject.activeSelf && !Mathf.Approximately(button.localScale.y, 1f);
             yield return null;

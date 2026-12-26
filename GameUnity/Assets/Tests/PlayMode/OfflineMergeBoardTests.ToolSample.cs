@@ -118,14 +118,11 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OnToolSampleBoard(string name, Func<MergeRules, MergeRules> rules,
         Func<IMergeBoardSession, RenderTexture, IEnumerator> steps)
     {
-        var screen = new RenderTexture(1080, 2400, 24) { name = $"tool-{name}" };
-        var cameras = Camera.allCameras;
         using var scope = new SessionScope();
-        try
+        yield return OnScreen(new Vector2Int(1080, 2400), $"tool-{name}", Steps, () => GameModule.UIModule.CloseWindow<GmMergeBoardUI>());
+
+        IEnumerator Steps(RenderTexture screen)
         {
-            foreach (var camera in cameras)
-                camera.targetTexture = screen;
-            yield return null;
             var session = scope.Open(rules(SessionScope.ProductionRules));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -135,14 +132,6 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(show.Playing, Is.False, "播完后表现收起");
             Assert.That(show.Load.Particles, Is.Zero, "没有残留粒子");
             AssertBoard(session.State);
-        }
-        finally
-        {
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            foreach (var camera in cameras.Where(camera => camera != null))
-                camera.targetTexture = null;
-            screen.Release();
-            Object.Destroy(screen);
         }
     }
 

@@ -187,22 +187,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator AtScreenSize(Vector2Int size, Func<RenderTexture, IEnumerator> body)
     {
         yield return LoadLogin();
-        var target = new RenderTexture(size.x, size.y, 24) { name = $"screen-{size.x}x{size.y}" };
-        var cameras = Camera.allCameras;
-        try
-        {
-            foreach (var camera in cameras)
-                camera.targetTexture = target;
-            yield return null;
-            yield return body(target);
-        }
-        finally
-        {
-            foreach (var camera in cameras.Where(camera => camera != null))
-                camera.targetTexture = null;
-            target.Release();
-            UnityEngine.Object.Destroy(target);
-        }
+        yield return OnScreen(size, $"screen-{size.x}x{size.y}", body);
     }
 
     /// <summary>角色骨骼图形的屏幕包围盒上沿（相机像素）。</summary>
