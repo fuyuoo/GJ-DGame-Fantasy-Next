@@ -27,7 +27,7 @@ RectTransform:
   m_GameObject: {fileID: 6491089004954190676}
   m_LocalRotation: {x: -0.7071068, y: -0.0000000037252907, z: -0, w: 0.7071068}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 10, y: 10, z: 10}
+  m_LocalScale: {x: 5.1, y: 5.1, z: 5.1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2671199862955377438}
@@ -112,7 +112,7 @@ ParticleSystem:
       m_RotationOrder: 4
   moveWithTransform: 0
   moveWithCustomTransform: {fileID: 0}
-  scalingMode: 0
+  scalingMode: 1
   randomSeed: -1896236361
   InitialModule:
     serializedVersion: 3
@@ -991,7 +991,7 @@ ParticleSystem:
         m_Curve:
         - serializedVersion: 3
           time: 0
-          value: 0.6
+          value: 0.775
           inSlope: 0.27370635
           outSlope: 0.27370635
           tangentMode: 0
@@ -1009,7 +1009,7 @@ ParticleSystem:
           outWeight: 0.33333334
         - serializedVersion: 3
           time: 1
-          value: 0.6
+          value: 0.775
           inSlope: -0.13402885
           outSlope: -0.13402885
           tangentMode: 0
@@ -4824,7 +4824,7 @@ ParticleSystemRenderer:
   m_MeshDistribution: 0
   m_SortMode: 0
   m_MinParticleSize: 0
-  m_MaxParticleSize: 5
+  m_MaxParticleSize: 1000
   m_CameraVelocityScale: 0
   m_VelocityScale: 0
   m_LengthScale: -2
@@ -4879,7 +4879,7 @@ RectTransform:
   m_GameObject: {fileID: 6870604909451434937}
   m_LocalRotation: {x: -0.7071068, y: -0.0000000037252907, z: -0, w: 0.7071068}
   m_LocalPosition: {x: 0, y: 0, z: -0}
-  m_LocalScale: {x: 7, y: 7, z: 7}
+  m_LocalScale: {x: 4.86, y: 4.86, z: 4.86}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 2671199862955377438}
@@ -4964,7 +4964,7 @@ ParticleSystem:
       m_RotationOrder: 4
   moveWithTransform: 0
   moveWithCustomTransform: {fileID: 0}
-  scalingMode: 0
+  scalingMode: 1
   randomSeed: -1896236361
   InitialModule:
     serializedVersion: 3
@@ -5143,8 +5143,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 22
-      minScalar: 10
+      scalar: 26.4
+      minScalar: 12
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -9667,7 +9667,7 @@ ParticleSystemRenderer:
   m_MeshDistribution: 0
   m_SortMode: 0
   m_MinParticleSize: 0
-  m_MaxParticleSize: 5
+  m_MaxParticleSize: 1000
   m_CameraVelocityScale: 0
   m_VelocityScale: 0
   m_LengthScale: -2
