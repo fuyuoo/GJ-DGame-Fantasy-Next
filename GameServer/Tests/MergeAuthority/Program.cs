@@ -415,10 +415,25 @@ Client.Run(async () =>
         var (saveGate, saveRole) = await NewAccount(suffix, scene);
         await check(saveGate, saveRole, version, rules);
     }
+
+    // 玩家下线（#635）。
+    await new OfflineCheck(args[1], version, async (suffix, register) =>
+    {
+        using var player = await Authenticate(suffix, "下线", register);
+        return GateLogin(player.Token, player.ServerInfoList[0].ServerID);
+    }).Run();
 });
 
-// 另用一个账号进入 Gate（默认先注册），返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
+// 另用一个账号进入 Gate（默认先注册），返回 Gate 会话和角色 ID。
 async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene, bool register = true)
+{
+    using var account = await Authenticate(suffix, scene, register);
+    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
+    return (gate, await LoginGate(gate, account));
+}
+
+// 登录认证服，可先注册。认证服务登录后会断开会话，所以进 Gate 要另连一次。
+async FTask<A2C_LoginResponse> Authenticate(string suffix, string scene, bool register)
 {
     var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
     if (register)
@@ -426,10 +441,9 @@ async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene, b
         using var registered = await authentication.Call(Register(userName + suffix, password));
         Require(registered is A2C_RegisterResponse { ErrorCode: 0 }, $"{scene}-另注册新账号");
     }
-    using var loginResponse = await authentication.Call(Login(userName + suffix, password));
-    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-账号认证");
-    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
-    return (gate, await LoginGate(gate, (A2C_LoginResponse)loginResponse!));
+    var response = await authentication.Call(Login(userName + suffix, password));
+    Require(response is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-账号认证");
+    return (A2C_LoginResponse)response!;
 }
 
 // 有效手写签名（#438）：另注册账号，客户端确认账本按纯生产选步走到签名日，签名换成满额手写笔迹（MaxBytes 字节）。

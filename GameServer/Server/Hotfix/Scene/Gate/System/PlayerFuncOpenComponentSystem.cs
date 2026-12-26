@@ -7,7 +7,8 @@ using GameProto;
 
 namespace Hotfix;
 
-public sealed class PlayerFuncOpenComponentDestroySystem : DestroySystem<PlayerFuncOpenComponent>
+[Entity("Gate")]
+public sealed class PlayerFuncOpenComponentDestroySystem: DestroySystem<PlayerFuncOpenComponent>
 {
     protected override void Destroy(PlayerFuncOpenComponent self)
     {

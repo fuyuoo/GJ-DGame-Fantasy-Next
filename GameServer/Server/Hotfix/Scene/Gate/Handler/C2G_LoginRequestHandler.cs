@@ -46,73 +46,51 @@ public sealed class C2G_LoginRequestHandler : MessageRPC<C2G_LoginRequest, G2C_L
             return;
         }
 
-        var playerManagerComponent = scene.GetComponent<PlayerManagerComponent>();
-
-        if (playerManagerComponent.TryGet(accountId, request.ServerID, out var playerData))
+        // 内存里没有就从数据库载入，库里也没有就创建。
+        var playerData = await scene.GetComponent<PlayerManagerComponent>().Create(accountId, request.ServerID);
+        if (session.IsDisposed)
         {
-            // 只要发送了登录协议 就取消账号实体的延迟下线操作
-            playerData.CancelOfflineTimeout();
+            // 载入期间连接已断开：没有会话来触发下线，在这里安排；期间已有别的会话登录时到点不会下线。
+            await playerData.Offline(TbFuncParamConfig.DelayOfflineTime);
+            return;
+        }
 
-            var oldSession = playerData.Session.Value;
-            if (oldSession == session)
-            {
-                // 1.同一个客户端发送重复登录请求
-                response.ErrorCode = ErrorCode.LOGIN_ACCOUNT_ALREADY_ONLINE;
-                return;
-            }
+        playerData.CancelOfflineTimeout();
+        var oldSession = playerData.Session.Value;
+        if (oldSession == session)
+        {
+            // 同一个客户端发送重复登录请求
+            response.ErrorCode = ErrorCode.LOGIN_ACCOUNT_ALREADY_ONLINE;
+            return;
+        }
 
-            if (oldSession != null)
+        if (oldSession != null)
+        {
+            // 断线重连或顶号：通知旧客户端，旧会话关闭时不再触发下线。
+            oldSession.GetComponent<PlayerDataFlagComponent>()?.SetPlayerData(null);
+            oldSession.Send(G2C_RepeatLogin.Create());
+            // 稍后再关闭旧连接，给重复登录通知留出发送的时间。
+            scene.TimerScheduler.OnceTimer(TbFuncParamConfig.OldSessionLifeTime, () =>
             {
-                var oldPlayerDataFlagComponent = oldSession.GetComponent<PlayerDataFlagComponent>();
-                // 2.客户端断线重连
-                // 3.顶号
-                // 先给旧的客户端通知重登消息 再给
-                // 旧客户端连接设置一个延迟销毁
-                oldPlayerDataFlagComponent?.SetPlayerData(null);
-                oldSession.Send(G2C_RepeatLogin.Create());
-                // 稍后再关闭旧连接，给重复登录通知留出发送的时间。
-                session.Scene.TimerScheduler.OnceTimer(TbFuncParamConfig.OldSessionLifeTime, () =>
+                if (!oldSession.IsDisposed)
                 {
-                    if (!oldSession.IsDisposed)
-                    {
-                        oldSession.Dispose();
-                    }
-                });
-
-                var newPlayerDataFlagComponent = session.AddComponent<PlayerDataFlagComponent>();
-                newPlayerDataFlagComponent.SetPlayerData(playerData);
-            }
-            else
-            {
-                session.AddComponent<PlayerDataFlagComponent>().SetPlayerData(playerData);
-            }
-        }
-        else
-        {
-            // 如果缓存中不存在
-            // 首先先到数据库查询是否存在
-            // 没有就要创建并保存到数据库
-            playerData = await playerManagerComponent.Create(accountId, request.ServerID);
-            // 执行上线操作
-            await playerData.Online();
+                    oldSession.Dispose();
+                }
+            });
         }
 
-        response.ErrorCode = ErrorCode.SUCCESS;
+        // 载入之后先绑定会话再写库：正在进行的下线写完后看到会话有效就不移除，写库期间断线也会触发下线。
+        playerData.RecordSession(session);
+        session.AddComponent<PlayerDataFlagComponent>().SetPlayerData(playerData);
+
         var newOpenFuncList = playerData.RefreshOpenFuncState();
-        if (newOpenFuncList.Count > 0)
-        {
-            await playerData.SaveDatabase();
-        }
+        response.ErrorCode = ErrorCode.SUCCESS;
         response.PlayerData = playerData.ToCSPlayerData();
         // 记录玩家上线时间
         playerData.LastLoginTime = TimeHelper.Now;
-        // 记录客户端的Session
-        playerData.RecordSession(session);
-
-        if (session.GetComponent<PlayerDataFlagComponent>() == null)
+        if (newOpenFuncList.Count > 0)
         {
-            // 给当前客户端的Session添加一个组件 当Session异常断开的时候 进行玩家账号数据下线逻辑
-            session.AddComponent<PlayerDataFlagComponent>().SetPlayerData(playerData);
+            await playerData.SaveDatabase();
         }
     }
 }

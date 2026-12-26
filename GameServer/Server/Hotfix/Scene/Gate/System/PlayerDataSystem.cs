@@ -10,7 +10,8 @@ using GameProto;
 
 namespace Hotfix;
 
-public sealed class PlayerDataDestroySystem : DestroySystem<PlayerData>
+[Entity("Gate")]
+public sealed class PlayerDataDestroySystem: DestroySystem<PlayerData>
 {
     protected override void Destroy(PlayerData self)
     {
@@ -62,15 +63,6 @@ public static class PlayerDataSystem
         {
             self.OfflineTimerId = 0;
         }
-    }
-
-    /// <summary>
-    /// 账号上线逻辑
-    /// </summary>
-    /// <param name="self"></param>
-    public static async FTask Online(this PlayerData self)
-    {
-        await FTask.CompletedTask;
     }
 
     /// <summary>
