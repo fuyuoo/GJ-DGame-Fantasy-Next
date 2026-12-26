@@ -1,10 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
-/// <summary>时钟：PlayMode 用例改倍速和等待的唯一入口（spec #673，票 #674）。</summary>
+/// <summary>时钟：PlayMode 用例改倍速的唯一入口，新写或改到的等待也用这里的（spec #673，票 #674）。</summary>
 public sealed partial class OfflineMergeBoardTests
 {
     // 交付、奖励入场、领取表现这些共用链路只为走到被测时点、不受断言约束，临时按 4 倍速走（#410；联机夹具全程也是 4 倍速）；
@@ -49,16 +50,18 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
     }
 
+    // 期限可能被一次整段卡顿用完，这时界面还没机会响应：到期后再给两帧，一帧让计时器走完卡掉的时间，一帧让 Destroy 生效。
+    private const int GRACE_FRAMES = 2;
+
     /// <summary>
-    /// 逐帧等 <paramref name="ready"/>，<paramref name="seconds"/> 秒（真实时间）内不成立即失败。
-    /// 期限可能被一次整段卡顿用完，这时界面还没机会响应：到期后再给两帧，一帧让计时器走完卡掉的时间，一帧让 Destroy 生效。
+    /// 逐帧等 <paramref name="ready"/>，<paramref name="seconds"/> 秒（真实时间）内不成立，再给 <see cref="GRACE_FRAMES"/> 帧仍不成立即失败。
     /// </summary>
     internal static IEnumerator WaitFor(Func<bool> ready, string expected, float seconds = 15)
     {
         var deadline = Time.realtimeSinceStartup + seconds;
         while (!ready() && Time.realtimeSinceStartup < deadline)
             yield return null;
-        for (int frame = 0; frame < 2 && !ready(); frame++)
+        for (int frame = 0; frame < GRACE_FRAMES && !ready(); frame++)
             yield return null;
         AssertTraced(ready(), Is.True, expected);
     }
@@ -97,6 +100,39 @@ public sealed partial class OfflineMergeBoardTests
         DisposeAbandoned();
         Assert.That(restored, Is.EqualTo(new[] { outer }), "内层先还原到外层的倍速");
         Assert.That(Time.timeScale, Is.EqualTo(entered), "全部清完回到进入前的倍速");
+    }
+
+    /// <summary>清理自己又抛异常：里外两层的清理各抛一个，中间和外面的倍速作用域照样还原，两个异常都报出来，没有留下没清的层。</summary>
+    [Test]
+    public void AFailingCleanupStillCleansTheOtherLayers()
+    {
+        float entered = Time.timeScale;
+
+        static IEnumerator BreaksOnCleanup(string message, IEnumerator steps)
+        {
+            try
+            {
+                yield return steps;
+            }
+            finally
+            {
+                throw new InvalidOperationException(message);
+            }
+        }
+
+        static IEnumerator Fails()
+        {
+            yield return null;
+            throw new InvalidOperationException("故意失败");
+        }
+
+        AbandonOnThrow(Run(AtTimeScale(entered + 1,
+            BreaksOnCleanup("外层清理失败", AtTimeScale(entered + 2, BreaksOnCleanup("内层清理失败", Fails()))))));
+
+        var errors = Assert.Throws<AggregateException>(DisposeAbandoned);
+        Assert.That(errors.InnerExceptions.Select(error => error.Message), Is.EqualTo(new[] { "内层清理失败", "外层清理失败" }));
+        Assert.That(Time.timeScale, Is.EqualTo(entered), "清理失败的层外面照样还原");
+        Assert.That(s_running, Is.Empty, "没有留给后面用例的层");
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using DG.Tweening;
 using DGame.SharedGameplay;
@@ -82,20 +83,37 @@ public sealed partial class OfflineMergeBoardTests
         s_running.Pop();
     }
 
-    /// <summary>从内到外 Dispose 失败时丢下的协程，执行它们挂起处外层的 finally；用例已经结束时什么也不做。</summary>
+    /// <summary>
+    /// 从内到外 Dispose 失败时丢下的协程，执行它们挂起处外层的 finally；用例已经结束时没有协程要清。
+    /// 某一层清理抛异常时，剩下的照样清完，再抛出来让用例失败；不止一个就合成 <see cref="AggregateException"/>。
+    /// </summary>
     internal static void DisposeAbandoned()
     {
-        try
+        var errors = new List<Exception>();
+        while (s_running.Count > 0)
         {
-            while (s_running.Count > 0)
-                (s_running.Pop() as IDisposable)?.Dispose();
+            var layer = s_running.Pop() as IDisposable;
+            Clean(() => layer?.Dispose());
         }
-        finally
-        {
-            CloseErrorWindow();
+        Clean(CloseErrorWindow);
 #if UNITY_EDITOR
-            Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储");
+        Clean(() => Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储"));
 #endif
+        if (errors.Count == 1)
+            ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors.Count > 1)
+            throw new AggregateException(string.Join("\n", errors.Select(error => error.Message)), errors);
+
+        void Clean(Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception error)
+            {
+                errors.Add(error);
+            }
         }
     }
 
@@ -128,7 +146,8 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            m_orderRoles.Dispose();
+            // SetUp 中途失败时还没赋值，不能再报空引用盖掉真实错误。
+            m_orderRoles?.Dispose();
             Diagnostics.Stop();
         }
     }
