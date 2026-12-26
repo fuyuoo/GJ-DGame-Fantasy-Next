@@ -11,7 +11,7 @@ using GameProto;
 namespace Hotfix;
 
 [Entity("Gate")]
-public sealed class PlayerDataDestroySystem: DestroySystem<PlayerData>
+public sealed class PlayerDataDestroySystem : DestroySystem<PlayerData>
 {
     protected override void Destroy(PlayerData self)
     {

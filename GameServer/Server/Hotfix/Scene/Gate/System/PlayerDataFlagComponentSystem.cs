@@ -12,7 +12,7 @@ namespace Hotfix;
 /// 会话标记组件销毁时的玩家下线逻辑。
 /// </summary>
 [Entity("Gate")]
-public sealed class PlayerDataFlagComponentDestroySystem: DestroySystem<PlayerDataFlagComponent>
+public sealed class PlayerDataFlagComponentDestroySystem : DestroySystem<PlayerDataFlagComponent>
 {
     protected override void Destroy(PlayerDataFlagComponent self)
     {

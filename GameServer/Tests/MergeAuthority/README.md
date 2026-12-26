@@ -14,6 +14,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
 - **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
+- **生命周期系统漏标**：MergeContract 不起 Fantasy，遍历 `Entity`、`Hotfix` 两个业务程序集里的全部实体生命周期系统（实现 `IEntitySystem` 的类，含 Awake、Update、Destroy、Deserialize 和传送），没标 `[Entity]` 的列出类名并失败（`EntitySystemCases.cs`，#666）；框架对漏标的系统不注册也不报错。
 - **玩法模块**：先核对服务端输出只在 `gameplay/` 带玩法模块；再由 MergeContract 直接装载（`GameplayModuleCases.cs`）：宿主程序集不引用模块，两份隔离配置各装一版且与先后无关，缺表、错表、缺程序集和坏档都明确失败、不影响已装载的版本，卸载后上下文能回收。改过的配置和模块副本留在 `contract/gameplay-module/`。
 - **玩法执行**：MergeContract 不起 Fantasy 和数据库，对装载的玩法版本核对接受、拒绝（GM、时间超前与倒退）和不认识的指令各自的回执与状态（`MergePlayCases.cs`）。
 - **玩法路由**：MergeContract 不起 Fantasy 核对换版（`GameplayRouteCases.cs`，#305）：在途批次用旧版做完才卸载，连续换版 8 次后弱引用证实旧上下文全部回收，读不出或读出别的状态的版本被存档核对拒绝，激活指针损坏即报。

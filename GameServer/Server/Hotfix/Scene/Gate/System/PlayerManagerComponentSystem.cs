@@ -13,6 +13,7 @@ using GameProto;
 
 namespace Hotfix;
 
+[Entity("Gate")]
 public sealed class PlayerManagerComponentDestroySystem : DestroySystem<PlayerManagerComponent>
 {
     protected override void Destroy(PlayerManagerComponent self)
