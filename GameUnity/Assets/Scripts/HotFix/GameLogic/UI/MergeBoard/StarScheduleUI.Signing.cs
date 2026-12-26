@@ -118,7 +118,7 @@ namespace GameLogic
             foreach (var photo in Session.State.Photos)
             {
                 if (photo.Day != m_day - 1) continue;
-                var row = TbMergeScheduleConfig.DataMap[Session.Rules.Schedules[photo.Day].Id];
+                var row = StarScheduleBook.OnDay(Session, photo.Day);
                 m_photo = GetPrint(photo, row);
                 if (m_photo == null) return;
                 m_rimgPhotograph.texture = m_photo;

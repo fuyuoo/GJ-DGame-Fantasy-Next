@@ -428,6 +428,7 @@ namespace GameLogic
             data.Assist = m_assist = MergeAssistView.Of(m_session.Rules, now, m_shown.Day, m_shown.AllDaysCompleted,
                 m_queue.PendingStars, m_assist);
             ShowProgress(data);
+            ShowSchedule(data, state);
             ShowOrders(data, now);
             var rules = m_session.Rules;
             var settings = rules.Settings;
@@ -1196,11 +1197,6 @@ namespace GameLogic
                 popup.Rewards = days[m_shown.Day - 1].Rewards;
 
             data.ProgressCard = ProgressCard;
-            var schedules = m_session.Rules.Schedules;
-            data.OrderDayHasSchedule = schedules.ContainsKey(m_shown.Day);
-            data.ProgressHasSchedule = data.ProgressCard == MergeProgressCard.Released
-                ? schedules.ContainsKey(m_session.State.Day)
-                : data.OrderDayHasSchedule;
             data.ProgressDone = done;
             data.ProgressTotal = m_shown.Done.Length;
             if (data.ProgressCard == MergeProgressCard.Released)
@@ -1209,6 +1205,21 @@ namespace GameLogic
                 data.ProgressTotal = days[m_session.State.Day - 1].OrderIds.Count;
             }
         }
+
+        /// <summary>换景、日程入口、大厅曲各跟哪个日程，入口是否接着未领取的照片，能否开相册。用到进度卡状态，在它之后填。</summary>
+        private void ShowSchedule(MergeBoardViewData data, IMergeQuery state)
+        {
+            int shown = ScheduleOn(m_shown.Day), latest = ScheduleOn(state.Day);
+            data.OrderDayHasSchedule = shown != 0;
+            data.SceneryScheduleId = data.ProgressCard == MergeProgressCard.Released ? latest : shown;
+            data.ProgressHasSchedule = data.SceneryScheduleId != 0;
+            data.EntryScheduleId = data.ProgressCard == MergeProgressCard.Schedule ? shown : 0;
+            data.LobbyScheduleId = latest;
+            data.EntryResumesPhoto = MergeGame.HasPendingPhoto(state);
+            data.CanOpenAlbum = m_session.PendingCount == 0 && state.Photos.Count > (data.EntryResumesPhoto ? 1 : 0);
+        }
+
+        private int ScheduleOn(int day) => m_session.Rules.Schedules.TryGetValue(day, out var schedule) ? schedule.Id : 0;
 
         /// <summary>
         /// 点进度卡：进行中与已完结打开进度弹窗；可领取时提交领取日奖励（不可提交时无效）；领取中、已放行无效。
@@ -1718,22 +1729,20 @@ namespace GameLogic
             DepotTakes.Launch(item.Target, item.Piece, tool, times, () => landed(tool));
         }
 
+        /// <summary>按下快门：日程入口开着时提交当天的照片。</summary>
+        public bool Photograph(int day, int choice, ScheduleInk ink = null) => ProgressCard == MergeProgressCard.Schedule && CanInteract &&
+            Submit(MergeCommand.RecordSchedulePhoto(day, choice, ink));
+
+        /// <summary>领取日程照片和日奖励：等照片得到确认后才提交。</summary>
+        public bool ClaimSchedule() => ProgressCard == MergeProgressCard.Schedule && CanInteract &&
+            m_session.PendingCount == 0 && Submit(MergeCommand.ClaimDayReward());
+
         /// <summary>
         /// 玩家指令的唯一提交入口：可操作（有状态、可提交、无模态，见 <see cref="AcceptsOperation"/>）且涉及的格子都不在播放时，
         /// 清掉快照恢复提示、提交，被拒绝时按原因提示；阿律的对话显示着时，满盘既不提示也不响（策划版 base.js 的 command）。
         /// 被挡下的不算操作，提示保留。返回指令是否被接受。
         /// </summary>
         /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
-        public bool Photograph(int day, int choice, ScheduleInk ink = null) => ProgressCard == MergeProgressCard.Schedule && CanInteract &&
-            Submit(MergeCommand.RecordSchedulePhoto(day, choice, ink));
-
-        public bool ClaimSchedule() => ProgressCard == MergeProgressCard.Schedule && CanInteract &&
-            m_session.PendingCount == 0 && Submit(MergeCommand.ClaimDayReward());
-
-        /// <summary>有已经收藏的日程照片、没有未确认的操作时可以打开相册；当天待领取的那张不算收藏。</summary>
-        public bool CanOpenAlbum => m_session.PendingCount == 0 && m_session.State is { } state &&
-            state.Photos.Count > (MergeGame.HasPendingPhoto(state) ? 1 : 0);
-
         private bool Submit(MergeCommand command, params int[] cells) => Submit(command, out _, cells);
 
         /// <inheritdoc cref="Submit(MergeCommand, int[])"/>

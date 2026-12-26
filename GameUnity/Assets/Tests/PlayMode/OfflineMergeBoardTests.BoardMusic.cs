@@ -239,13 +239,9 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>当天棋盘音乐的资源名（取自镜头表的结算行）。</summary>
-    private static string LobbyClip(IMergeBoardSession session)
-    {
-        int schedule = session.Rules.Schedules[session.State.Day].Id;
-        return SoundConfigMgr.Instance.GetOrDefault(TbMergeShotConfig.DataList
-            .Single(shot => shot.ScheduleId == schedule && shot.Stage == MergeShotStage.Result).Music).Location;
-    }
+    /// <summary>当天棋盘音乐的资源名（日程表的大厅曲）。</summary>
+    private static string LobbyClip(IMergeBoardSession session) => SoundConfigMgr.Instance
+        .GetOrDefault(TbMergeScheduleConfig.DataMap[session.Rules.Schedules[session.State.Day].Id].LobbyMusic).Location;
 
     /// <summary>装着当天棋盘音乐的音源，暂停时也找得到；没有时为 null。</summary>
     internal static AudioSource Lobby(IMergeBoardSession session)

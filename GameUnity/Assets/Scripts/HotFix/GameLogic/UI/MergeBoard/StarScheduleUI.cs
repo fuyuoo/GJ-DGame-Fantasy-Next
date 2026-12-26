@@ -204,8 +204,8 @@ namespace GameLogic
 
         void Load(int id)
         {
-            m_row = TbMergeScheduleConfig.DataMap[id];
-            m_shots = TbMergeShotConfig.DataList.Where(s => s.ScheduleId == id).OrderBy(s => s.Id).ToArray();
+            m_row = StarScheduleBook.Row(id);
+            m_shots = StarScheduleBook.Shots(id);
             m_tones = m_row.Tones.Select(StarPhotoComposer.Hue).ToArray();
             m_lights = m_row.Lights.Select(StarPhotoComposer.Hue).ToArray();
             m_deeps = m_row.Deeps.Select(StarPhotoComposer.Hue).ToArray();
