@@ -43,22 +43,32 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 第一轮故意留下正在循环的和刚发起加载的两条音效，第二轮开头查现场干净，过几帧再查一次。
-    /// 两轮之间只有公共 SetUp，漏清就失败，不取决于前面跑过哪些用例。
+    /// 两轮之间只有公共 SetUp，漏清就失败，不取决于前面跑过哪些用例。第二轮单跑时自己先留下声音，再调一次公共 SetUp 用的
+    /// <see cref="StartSilent"/>，照样查。
     /// </summary>
     [UnityTest]
     public IEnumerator EveryTestStartsWithAnEmptySoundPool([Values(1, 2)] int round) => Run(EveryTestStartsSilentSteps(round));
 
     private static IEnumerator EveryTestStartsSilentSteps(int round)
     {
-        if (round == 2)
+        if (round == 1)
         {
-            Assert.That(s_soundsLeft, Is.True, "第一轮留下了声音；两轮要一起跑");
-            s_soundsLeft = false;
-            AssertSilent("用例开始");
-            yield return Frames(10);
-            AssertSilent("过几帧");
+            yield return LeaveSounds();
             yield break;
         }
+        if (!s_soundsLeft)
+        {
+            yield return LeaveSounds();
+            StartSilent();
+        }
+        s_soundsLeft = false;
+        AssertSilent("用例开始");
+        yield return Frames(10);
+        AssertSilent("过几帧");
+    }
+
+    private static IEnumerator LeaveSounds()
+    {
         yield return LoadLogin();
         SoundConfigMgr.Instance.Play(SOUND_LEFT_LOOPING, DGame.AudioType.UISound).IsLoop = true;
         yield return WaitFor(() => PlayingClip(SOUND_LEFT_LOOPING), "音效循环播放", 5);
