@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameProto;
@@ -29,7 +30,7 @@ namespace GameLogic
         // 签名镜头的文字分两组：未落笔取签名镜头，落笔后取落笔镜头。
         MergeShotConfig SignShot(ScheduleInk ink) => Shot(ink == null ? Stage.Sign : Stage.Pen);
 
-        void PrepareSigning()
+        internal void PrepareSigning()
         {
             m_btnStarSkip.gameObject.SetActive(m_stage is Stage.Terrace or Stage.Fan);
             if (m_stage != Stage.Selfie) ReleaseSelfie();
@@ -45,7 +46,7 @@ namespace GameLogic
                     break;
                 case Stage.Sign:
                 case Stage.Flower:
-                    OpenPad(StarLights.Rgb(0xfff9d2, .86f), TEXT_OUTSIDE_POCKET);
+                    OpenPad(StarLights.Rgb(0xfff9d2, .86f), TEXT_OUTSIDE_POCKET, false, SignatureChanged);
                     m_hintExpires = 0;
                     // 顺着演出进来的，等画面淡入完再示范。
                     m_hintStart = m_fadesIn ? m_show.Signing.DemoAt : 0;
@@ -69,17 +70,18 @@ namespace GameLogic
             }
         }
 
-        void OpenPad(Color32 guide, int outsideText)
+        /// <param name="onCard">签在纪念卡上：笔迹边缘平滑，写到签名区外就抬笔；为假时签在布上。</param>
+        void OpenPad(Color32 guide, int outsideText, bool onCard, Action<ScheduleInk> changed)
         {
             if (m_pad != null) return;
             m_pad = m_rectSigning.gameObject.AddComponent<StarSigningPad>();
             m_pad.Areas = StarSigningPrint.Areas(m_row.InkAreas);
             m_pad.Tones = m_row.InkTones.Select(tone => (Color32)StarPhotoComposer.Hue(tone)).ToArray();
             m_pad.Widths = m_row.InkWidths;
-            m_pad.Smooth = m_pad.LiftsPen = m_pad.OnPaper = IsFanMeeting;
+            m_pad.Smooth = m_pad.LiftsPen = m_pad.OnPaper = onCard;
             m_pad.Guide = guide;
             m_pad.OutsideText = outsideText;
-            m_pad.Changed = IsFanMeeting ? CardSigned : SignatureChanged;
+            m_pad.Changed = changed;
             m_pad.Hint = SigningHint;
             m_pad.PenSound = PenSound;
             m_pad.CanWrite = CanTap;
@@ -97,7 +99,7 @@ namespace GameLogic
         // 合影取景，和成片用同一张合成图。没有底片、签名日没有签名时进行不下去。
         bool FrameSelfie()
         {
-            var plate = m_assets.Get(m_row.Photo);
+            var plate = Art(m_row.Photo);
             if (plate == null || m_row.RequiresInk && m_ink == null)
             {
                 MissingArt();
@@ -134,7 +136,7 @@ namespace GameLogic
             }
         }
 
-        void DrawSigning(float t, float q)
+        internal void DrawSigning(float t, float q)
         {
             var motion = m_show.Signing;
             var frame = new StarLights.SigningFrame { Stage = m_stage.Value };

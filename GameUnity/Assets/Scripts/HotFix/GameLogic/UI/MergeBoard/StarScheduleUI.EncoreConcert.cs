@@ -19,7 +19,7 @@ namespace GameLogic
         int m_ticks, m_step;
         float m_hitAt, m_encoreFlash;
 
-        void PrepareEncore()
+        internal void PrepareEncore()
         {
             PrepareFrame(m_stage is Stage.Training or Stage.LightUp or Stage.Chorus);
             m_encore = new StarLights.EncoreFrame { Tones = m_tones, Lights = m_lights, Deeps = m_deeps, Pick = m_picked ? m_choice : -1 };
@@ -51,7 +51,7 @@ namespace GameLogic
             }
         }
 
-        void DrawEncore(float t)
+        internal void DrawEncore(float t)
         {
             switch (m_stage)
             {
@@ -151,7 +151,7 @@ namespace GameLogic
         // 2×2 四格图铺成横贯屏幕的主画面。
         bool OpenGrid(MergeShotConfig shot)
         {
-            var sprite = m_assets.Get(shot.Image);
+            var sprite = Art(shot.Image);
             if (sprite == null)
             {
                 MissingArt();

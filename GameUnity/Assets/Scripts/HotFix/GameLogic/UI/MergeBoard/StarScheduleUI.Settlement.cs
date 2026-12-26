@@ -83,7 +83,7 @@ namespace GameLogic
             m_photoEdge.Fit(scale);
             if (!polaroid)
             {
-                m_sheet.Paper(scale, InAlbum && m_row.Day == Session.State.Day, Framed ? StarLights.Rgb(ResultLook.Plate) : default);
+                m_sheet.Paper(scale, InAlbum && m_row.Day == Session.State.Day, Framed ? StarLights.Rgb(m_template.Result.Plate) : default);
                 if (!InAlbum) InkCard();
                 return;
             }

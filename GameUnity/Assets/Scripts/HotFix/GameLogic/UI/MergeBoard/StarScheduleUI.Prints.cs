@@ -1,36 +1,14 @@
 using System.Collections.Generic;
 using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GameLogic
 {
     // 第 1～4 天的结算：相纸升起、显影、扫光、盖章、缩小让位，领取后停留一会儿再回棋盘。
-    // 位置、字号和颜色取自策划版 index.html 里各天脚本的 result，时刻、位移和彩带数在 StarShowSettings。
+    // 位置、字号和颜色在 StarTemplate.Result，取自策划版 index.html 里各天脚本的 result；时刻、位移和彩带数在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        /// <summary>一天结算的摆法，1080 × 2400 设计坐标。</summary>
-        readonly struct ResultStyle
-        {
-            /// <summary>照片显影前露出的底色，奖励标题的颜色。</summary>
-            public readonly int Plate, PrizeTone;
-            public readonly int CaptionY, CaptionSize, PrizeY, PrizeSize, CountY, CountSize, ActionY, LinkY;
-            /// <summary>标题两侧的星星离标题中心的位置。</summary>
-            public readonly Vector2 LeftStar, RightStar;
-            public readonly StarLights.StampFace Stamp;
-
-            public ResultStyle(int plate, int captionY, int captionSize, int prizeY, int prizeSize, int prizeTone, int countY, int countSize, int actionY, int linkY,
-                float left, float right, float drop, in StarLights.StampFace stamp)
-            {
-                (Plate, PrizeTone) = (plate, prizeTone);
-                (CaptionY, CaptionSize, PrizeY, PrizeSize) = (captionY, captionSize, prizeY, prizeSize);
-                (CountY, CountSize, ActionY, LinkY) = (countY, countSize, actionY, linkY);
-                (LeftStar, RightStar) = (new Vector2(left, 0), new Vector2(right, drop));
-                Stamp = stamp;
-            }
-        }
-
         const int LINK_SIZE = 44;
 
         StarLights m_shine, m_flare, m_cometGlow, m_cometSpark, m_actionSpark;
@@ -45,17 +23,6 @@ namespace GameLogic
         bool Framed => Settling && !OwnsFrame;
         bool Staying => m_stayAt >= 0;
         StarShowSettings.Settlement Motion => m_show.SettlementOf(m_row.Template);
-
-        ResultStyle ResultLook => m_row.Template switch
-        {
-            MergeScheduleTemplate.Concert => new ResultStyle(0x342043, 358, 43, 1518, 48, 0xffebce, 1661, 55, 1892, 2116, -284, 284, 9,
-                new StarLights.StampFace(232, 84, 12, 4, StarLights.Rgb(0x311034, .635f), StarLights.Rgb(0xffebc1))),
-            MergeScheduleTemplate.Toast => new ResultStyle(0x302346, 364, 46, 1520, 46, 0xffeba9, 1665, 52, 1894, 2118, -291, 291, -11,
-                new StarLights.StampFace(248, 88, 13, 5, StarLights.Rgb(0x3e3428, .44f), StarLights.Rgb(0xffebb8))),
-            MergeScheduleTemplate.Signing => new ResultStyle(0x362334, 360, 47, 1530, 49, 0xffeaa9, 1662, 62, 1893, 2118, -318, 318, 9,
-                new StarLights.StampFace(232, 88, 12, 5, StarLights.Rgb(0x491637, .525f), StarLights.Rgb(0xffefb8))),
-            _ => new ResultStyle(0x103d49, 359, 45, 1529, 48, 0xffeec9, 1663, 51, 1892, 2112, -310, 311, 8, StarLights.StampFace.Album)
-        };
 
         void InitializePrints()
         {
@@ -113,7 +80,7 @@ namespace GameLogic
         void PreparePrint()
         {
             TintAction();
-            var look = ResultLook;
+            var look = m_template.Result;
             Place(m_textSceneCaption, 540, look.CaptionY, look.CaptionSize);
             m_textSceneCaption.color = Color.white;
             m_textSceneCaption.GetComponent<Outline>().enabled = false;
@@ -139,7 +106,7 @@ namespace GameLogic
         void DrawPrint(float t)
         {
             var motion = Motion;
-            var look = ResultLook;
+            var look = m_template.Result;
             float ready = motion.Settle.Smooth(t), stay = Staying ? m_seconds - m_stayAt : 0;
             float away = Staying ? motion.Bar.Smooth(stay) : 0, rest = ready * (1 - away);
             var pose = PoseAt(t);

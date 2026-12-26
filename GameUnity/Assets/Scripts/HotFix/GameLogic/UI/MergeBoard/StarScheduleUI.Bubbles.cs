@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,13 +10,6 @@ namespace GameLogic
     {
         // 当前镜头里放在框里的文字。
         readonly List<Text> m_seated = new();
-
-        Color BubbleInk => StarLights.Rgb(m_row.Template switch
-        {
-            MergeScheduleTemplate.Toast => 0x355747,
-            MergeScheduleTemplate.Signing => 0x673351,
-            _ => 0x15464c
-        });
 
         void SeatBubble(Text label, StarShowSettings.Bubble box, string text)
         {
@@ -56,9 +48,7 @@ namespace GameLogic
         {
             var at = box.At + Vector2.up * drop;
             m_audience.Bubbles.Add(new StarLights.Bubble { At = at, Size = box.Size, Tail = box.Tail, Scale = scale, Alpha = alpha });
-            var ink = BubbleInk;
-            ink.a = alpha;
-            label.color = ink;
+            label.color = StarLights.Rgb(m_template.BubbleInk, alpha);
             // 策划版框里的字比框的中心低 1。
             label.rectTransform.anchoredPosition = new Vector2(at.x - 540, 1200 - at.y - scale);
             label.rectTransform.localScale = Vector3.one * scale;

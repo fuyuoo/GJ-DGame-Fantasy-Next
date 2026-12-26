@@ -19,7 +19,7 @@ namespace GameLogic
         // 当前镜头开始时，从点亮算起已经过了多少秒。灯光的节拍跨镜头连续。
         float m_showLead;
 
-        void PrepareConcert()
+        internal void PrepareConcert()
         {
             m_textSceneTitle.color = m_textSceneLine.color = Color.white;
             StarFont.Size(m_textSceneNote, 48);
@@ -87,7 +87,7 @@ namespace GameLogic
         void ShowPill(float y, float width, float height, float thick, Color fill, Color edge, float alpha) => m_audience.Alt =
             new StarLights.Pill { Y = y, Width = width, Height = height, Thick = thick, Fill = fill, Edge = edge, Alpha = alpha };
 
-        void DrawConcert(float t, float q)
+        internal void DrawConcert(float t, float q)
         {
             float panel = Appear, show = m_showLead + t;
             var motion = m_show.Debut;

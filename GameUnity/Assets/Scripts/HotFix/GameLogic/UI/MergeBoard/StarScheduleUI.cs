@@ -47,6 +47,7 @@ namespace GameLogic
         StarScheduleData m_data;
         IMergeBoardSession Session => m_data.Board.Session;
         MergeScheduleConfig m_row;
+        StarTemplate m_template;
         MergeShotConfig[] m_shots;
         StarLights m_rig, m_audience;
         // 画面实际可见范围，单位为 1080 × 2400 设计坐标。按钮仍在安全构图内。
@@ -133,14 +134,7 @@ namespace GameLogic
             else if ((m_picked = m_data.Draft.Resume(m_row, out m_choice, out var camera)) || m_data.Draft.AtWings)
             {
                 m_ink = m_data.Draft.Ink;
-                var stage = m_row.Template switch
-                {
-                    MergeScheduleTemplate.EncoreConcert => camera ? Stage.Selfie : Stage.SideStage,
-                    MergeScheduleTemplate.Signing or MergeScheduleTemplate.FanMeeting => camera && m_ink != null ? Stage.Selfie : Stage.Sign,
-                    MergeScheduleTemplate.Toast => Stage.Toast,
-                    MergeScheduleTemplate.Campaign => camera ? Stage.Campaign : m_data.Draft.AtBottle ? Stage.Bottle : Stage.Fitting,
-                    _ => camera ? Stage.Camera : Stage.Choose
-                };
+                var stage = m_template.Resume(m_data.Draft, camera);
                 // 没有自己配乐的镜头接着放开场那首。
                 if (Shot(stage).Music == 0) Music(m_shots[0].Music);
                 Enter(stage);
@@ -177,17 +171,10 @@ namespace GameLogic
         void FitScene()
         {
             if (OwnsFrame) return; // 每帧自己铺背景，见 DrawFanMeeting、DrawEncore。
-            if (m_stage is Stage.Choose or Stage.Ignite or Stage.Sign or Stage.Flower or Stage.Bottle or Stage.Mist)
+            if (m_template.Focus(m_stage.Value) is var (focus, shake))
             {
-                Vector2 focus = m_stage switch
-                {
-                    Stage.Choose or Stage.Ignite => new Vector2(0, 647),
-                    Stage.Bottle or Stage.Mist => new Vector2(-42, 213),
-                    _ => Vector2.zero
-                };
                 var margin = new Vector2(Mathf.Abs(focus.x), Mathf.Abs(focus.y));
                 var design = new Vector2(1080, 2400);
-                float shake = m_stage is Stage.Bottle or Stage.Mist ? 6f : 0f;
                 float zoom = Mathf.Max((m_viewSize.x - 2 * margin.x) / (design.x - 2 * margin.x),
                     (m_viewSize.y + 2 * shake - 2 * margin.y) / (design.y - 2 * margin.y));
                 m_imgScene.rectTransform.sizeDelta = design * zoom;
@@ -205,6 +192,7 @@ namespace GameLogic
         void Load(int id)
         {
             m_row = StarScheduleBook.Row(id);
+            m_template = StarTemplate.Of(m_row.Template);
             m_shots = StarScheduleBook.Shots(id);
             m_tones = m_row.Tones.Select(StarPhotoComposer.Hue).ToArray();
             m_lights = m_row.Lights.Select(StarPhotoComposer.Hue).ToArray();
@@ -306,14 +294,8 @@ namespace GameLogic
             bool backstage = stage == Stage.Backstage, choose = stage == Stage.Choose;
             bool wings = choose || stage == Stage.Ignite;
             bool settling = print && view == StarView.Show;
-            bool concert = IsConcert && !wings && !backstage && !print && !camera;
             bool glasses = stage is Stage.Toast or Stage.Clink or Stage.Cheers;
-            var bg = IsCampaign ? (stage is Stage.Bottle or Stage.Mist or Stage.Reveal ? shot : Shot(Stage.Shop)) :
-                IsSigning ? (stage is Stage.Sign or Stage.Flower ? shot : Shot(Stage.Terrace)) :
-                IsPicnic ? Shot(Stage.Cafe) :
-                IsFanMeeting && stage == Stage.Sign || stage == Stage.Training ? shot :
-                wings ? Shot(Stage.Choose) : Shot(Stage.Stage);
-            m_imgScene.sprite = m_assets.Get(Framed || backstage || IsPicnic && print || IsSigning && stage == Stage.Selfie ? m_row.BlurBackdrop : bg.Image);
+            m_imgScene.sprite = Art(m_template.Scene(stage) is { } scene ? Shot(scene).Image : m_row.BlurBackdrop);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
             m_imgStarCover.color = wings || backstage ? new Color(.07f, .045f, .16f) : new Color(.3f, .22f, .4f);
             m_imgCast.color = stage == Stage.Intro ? Color.clear : Color.white;
@@ -324,11 +306,10 @@ namespace GameLogic
             m_imgScene.color = print && !Framed ? new Color(.37f, .28f, .48f) : Color.white;
             m_imgScene.rectTransform.localScale = Vector3.one;
             m_rimgJewel.gameObject.SetActive(wings);
-            m_imgCast.gameObject.SetActive(!IsCampaign && (IsSigning ? stage == Stage.Fan : IsPicnic ? stage == Stage.Chat :
-                IsFanMeeting ? stage == Stage.Welcome : IsEncore ? stage is Stage.SideStage or Stage.LightUp : !wings && !print));
-            if (m_imgCast.gameObject.activeSelf)
-                m_imgCast.sprite = m_assets.Get(backstage ? Shot(Stage.Huddle).Image : shot.Image);
-            if (view == StarView.Show && m_imgScene.sprite == null || m_imgCast.gameObject.activeSelf && m_imgCast.sprite == null)
+            var cast = m_template.Cast(stage);
+            m_imgCast.gameObject.SetActive(cast.HasValue);
+            if (cast.HasValue) m_imgCast.sprite = Art(Shot(cast.Value).Image);
+            if (view == StarView.Show && m_imgScene.sprite == null || cast.HasValue && m_imgCast.sprite == null)
             {
                 MissingArt();
                 return;
@@ -345,7 +326,7 @@ namespace GameLogic
             Place(m_textSceneLine, 540, print ? 1520 : 2010, 55);
             m_textSceneNote.text = ShotText(shot.NoteTextId);
             m_textSceneNote.rectTransform.anchoredPosition = Vector2.down * 960;
-            m_btnStarSkip.gameObject.SetActive(backstage || concert);
+            m_btnStarSkip.gameObject.SetActive(stage is Stage.Backstage or Stage.Intro or Stage.Solo or Stage.Duet or Stage.Live);
             m_btnStarAction.gameObject.SetActive(choose || camera || print);
             m_btnStarAction.transform.localPosition = Vector3.down * (print ? 720 : camera ? 818 : 896);
             m_textStarAction.text = settling ? G.R(m_row.CollectTextId) : print ? G.R(m_row.SaveTextId) : ShotText(shot.ActionTextId);
@@ -365,12 +346,7 @@ namespace GameLogic
             m_btnPump.gameObject.SetActive(stage == Stage.Bottle);
             m_rimgMist.gameObject.SetActive(stage == Stage.Mist);
             m_rimgMirror.gameObject.SetActive(stage == Stage.Fitting);
-            if (IsConcert) PrepareConcert();
-            if (IsCampaign) PrepareCampaign();
-            if (IsSigning) PrepareSigning();
-            if (IsFanMeeting) PrepareFanMeeting();
-            if (IsEncore) PrepareEncore();
-            if (IsPicnic && !print) PreparePicnic(shot, glasses);
+            m_template.Prepare(this);
             StyleTitles();
             if (m_stage == null) return;
             FitScene();
@@ -380,7 +356,20 @@ namespace GameLogic
             Draw();
         }
 
-        // 素材缺失：停在当前画面，只留返回按钮。
+        // 警告过的素材，每项是日程、阶段和图片地址。
+        readonly HashSet<(int, Stage, string)> m_missing = new();
+
+        /// <summary>演出离不开的图。缺失时返回空并记一条警告，同一处只记一次；<paramref name="row"/> 是图所属的日程，不填为当前这一天。</summary>
+        Sprite Art(string location, MergeScheduleConfig row = null)
+        {
+            var sprite = m_assets.Get(location);
+            int schedule = (row ?? m_row).Id;
+            if (sprite == null && m_missing.Add((schedule, m_current.Stage, location)))
+                DLogger.Warning($"明星日程素材缺失：日程 {schedule}，阶段 {m_current.Stage}，图片 {location}");
+            return sprite;
+        }
+
+        // 素材缺失：停在当前画面，只留返回按钮。缺的是哪张由 Art 记日志。
         void MissingArt()
         {
             m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
@@ -402,12 +391,7 @@ namespace GameLogic
             var stage = m_stage.Value;
             float q = shot.Duration > 0 ? Mathf.SmoothStep(0, 1, t * 1000 / shot.Duration) : Mathf.Clamp01(t / .61f);
             if (!OwnsFrame) m_textSceneLine.color = Color.white;
-            if (IsConcert) DrawConcert(t, q);
-            else if (IsCampaign && stage != Stage.Result) DrawCampaign(t);
-            else if (IsFanMeeting) DrawFanMeeting(t);
-            else if (IsEncore) DrawEncore(t);
-            else if (IsPicnic && stage != Stage.Result) DrawPicnic(t, q);
-            else if (IsSigning && stage != Stage.Result) DrawSigning(t, q);
+            if (stage != Stage.Result || m_template.DrawsResult) m_template.Draw(this, t, q);
             else
             {
                 m_rig.gameObject.SetActive(false);
@@ -490,7 +474,7 @@ namespace GameLogic
         {
             var image = m_prints.Of(record);
             if (image != null) return image;
-            var plate = m_assets.Get(row.Photo);
+            var plate = Art(row.Photo, row);
             if (plate == null) return null;
             image = m_composer.Compose(plate, row, record);
             m_prints.Add(record, image);

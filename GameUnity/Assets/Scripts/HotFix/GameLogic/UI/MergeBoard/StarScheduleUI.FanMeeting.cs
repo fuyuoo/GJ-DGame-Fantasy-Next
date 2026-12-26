@@ -13,7 +13,7 @@ namespace GameLogic
 
         bool IsFanMeeting => m_row.Template == MergeScheduleTemplate.FanMeeting;
         // 第 5、6 天每帧自己铺背景、标题区和遮罩，不走前四天的布局。
-        bool OwnsFrame => IsFanMeeting || IsEncore;
+        bool OwnsFrame => m_template.OwnsFrame;
         StarLights.ShowFrame m_frame;
         // m_cuedTo：阶段内这一刻之前该响的都响过了，见 Cue。
         float m_hintStart, m_presetStart, m_presetDuration, m_cuedTo;
@@ -46,7 +46,7 @@ namespace GameLogic
             if (m_stage == Stage.Result) PrepareSettlement();
         }
 
-        void PrepareFanMeeting()
+        internal void PrepareFanMeeting()
         {
             PrepareFrame(m_stage == Stage.Welcome);
             m_presetStart = -1;
@@ -57,7 +57,7 @@ namespace GameLogic
                     m_textSceneLine.text = "";
                     break;
                 case Stage.Sign:
-                    OpenPad(new Color32(230, 185, 149, 255), TEXT_OUTSIDE_CARD);
+                    OpenPad(new Color32(230, 185, 149, 255), TEXT_OUTSIDE_CARD, true, CardSigned);
                     m_hintStart = 0;
                     m_pad.Show(m_ink);
                     CardSigned(m_ink);
@@ -78,7 +78,7 @@ namespace GameLogic
             m_frame.Pills = new[] { (540f, 383f) };
         }
 
-        void DrawFanMeeting(float t)
+        internal void DrawFanMeeting(float t)
         {
             switch (m_stage)
             {

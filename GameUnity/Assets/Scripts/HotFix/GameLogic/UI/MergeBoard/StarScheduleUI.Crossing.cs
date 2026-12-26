@@ -37,7 +37,7 @@ namespace GameLogic
             Enter(first, forward: true);
             // 素材缺失时不转场，直接露出返回按钮。
             if (m_stage == null) return;
-            var scene = m_assets.Get(m_shots[0].Image);
+            var scene = Art(m_shots[0].Image);
             if (scene == null)
             {
                 MissingArt();

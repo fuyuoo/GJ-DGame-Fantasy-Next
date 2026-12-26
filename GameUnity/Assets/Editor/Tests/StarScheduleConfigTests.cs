@@ -411,7 +411,8 @@ namespace DGame.Tests
             var previous = RenderTexture.active;
             try
             {
-                StarSigningPrint.Paint(brush, mesh, Texture2D.whiteTexture, image, ScheduleInk.Create(strokes), row);
+                StarSigningPrint.Paint(brush, mesh, Texture2D.whiteTexture, image, ScheduleInk.Create(strokes), row,
+                    row.Template == MergeScheduleTemplate.FanMeeting);
                 RenderTexture.active = image;
                 copy.ReadPixels(new Rect(0, 0, 440, 300), 0, 0);
                 return copy.GetPixels32();

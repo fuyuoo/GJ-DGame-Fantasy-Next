@@ -93,7 +93,7 @@ namespace GameLogic
                         : MergeIcons.Resource(reward.Type).NameTextId));
                     continue;
                 }
-                var look = ResultLook;
+                var look = m_template.Result;
                 prize.ShowIcon(sprite, new Vector2(-71, 0), 130);
                 prize.ShowCount(reward.Count, new Vector2(71, 1655 - look.CountY + StarFont.CountRise(look.CountSize)), look.CountSize);
                 prize.ShowName(null);

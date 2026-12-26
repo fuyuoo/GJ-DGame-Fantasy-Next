@@ -1,5 +1,4 @@
 using System.Linq;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 using Stage = GameProto.MergeShotStage;
@@ -13,7 +12,6 @@ namespace GameLogic
         private const float SHOP_CHIME = .61f, FITTING_FLIP = 3.59f, MIST_AT = .68f;
         private const int MIRROR_WIDTH = StarLipColor.MIRROR_WIDTH, MIRROR_HEIGHT = StarLipColor.MIRROR_HEIGHT;
 
-        bool IsCampaign => m_row.Template == MergeScheduleTemplate.Campaign;
         // 涂好的试妆图和它的色号，换色时画在同一张上，留到结算。
         RenderTexture m_lips;
         int m_lipShade;
@@ -29,7 +27,7 @@ namespace GameLogic
             if (m_stage == Stage.Bottle && !m_submitting && CanTap()) Enter(Stage.Mist);
         }
 
-        void PrepareCampaign()
+        internal void PrepareCampaign()
         {
             m_btnStarSkip.gameObject.SetActive(m_stage == Stage.Reveal);
             m_textSceneTitle.color = m_textSceneCaption.color = Color.white;
@@ -60,10 +58,8 @@ namespace GameLogic
                     if (m_stage == Stage.Bottle) ShowRetry(2241, 345);
                     break;
                 case Stage.Campaign:
-                    var plate = m_assets.Get(m_row.Photo);
-                    var backdrop = m_assets.Get(m_row.BlurBackdrop);
-                    if (plate == null || backdrop == null) { MissingArt(); return; }
-                    m_imgScene.sprite = m_imgStarCover.sprite = backdrop;
+                    var plate = Art(m_row.Photo);
+                    if (plate == null) { MissingArt(); return; }
                     m_preview = m_composer.Compose(plate, m_row, m_row.Choices[m_choice], null);
                     m_rimgSelfie.texture = m_preview;
                     m_rimgSelfie.rectTransform.anchoredPosition = Vector2.up * (1200 - StarLights.PHOTO_Y);
@@ -107,7 +103,7 @@ namespace GameLogic
 
         void PrepareFitting()
         {
-            if (m_assets.Get(m_current.Image) == null) { MissingArt(); return; }
+            if (Art(m_current.Image) == null) { MissingArt(); return; }
             m_shadeTops ??= m_row.SwatchGradients.Select(shade => StarPhotoComposer.Hue(shade.Top)).ToArray();
             m_shadeMiddles ??= m_row.SwatchGradients.Select(shade => StarPhotoComposer.Hue(shade.Middle)).ToArray();
             m_shadeBottoms ??= m_row.SwatchGradients.Select(shade => StarPhotoComposer.Hue(shade.Bottom)).ToArray();
@@ -131,7 +127,7 @@ namespace GameLogic
             Draw();
         }
 
-        void DrawCampaign(float t)
+        internal void DrawCampaign(float t)
         {
             var style = m_show.PopUp;
             var frame = new StarLights.CampaignFrame { Stage = m_stage.Value, Age = t, Panel = Appear, Pick = m_choice, Style = style };

@@ -19,7 +19,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 前六天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片用自己的返回按钮，也没有。
-    /// 素材缺失、演出进行不下去时有，点它能离开。
+    /// 素材缺失时的返回按钮见 <see cref="StarScheduleWarnsAboutMissingArt"/>。
     /// </summary>
     [UnityTest]
     public IEnumerator StarScheduleShowsNoExitDuringTheShow() => Run(NoExitSteps());
@@ -28,8 +28,6 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), NoExitTour);
-        yield return MissingArtCanLeave(false);
-        yield return MissingArtCanLeave(true);
     }
 
     private static IEnumerator NoExitTour(IMergeBoardSession session)
@@ -312,12 +310,26 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(fill.Select(i => Hex(colors[i])).Distinct().Count(), Is.EqualTo(1), $"{at}：单色");
     }
 
-    /// <summary>第 1 天缺底图：<paramref name="settling"/> 为假时缺开场背景，为真时缺结算照片的底片（领取按钮点不了）。</summary>
-    private static IEnumerator MissingArtCanLeave(bool settling)
+    /// <summary>
+    /// 图片地址不存在时，演出停在当前画面，记一条带日程编号、阶段和地址的警告（停着也不再重复），返回按钮能离开（spec #658 V6）。
+    /// 第 1 天缺两处：<paramref name="settling"/> 为假时缺开场背景，为真时缺结算照片的底片（领取按钮点不了）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleWarnsAboutMissingArt([Values] bool settling) => Run(MissingArtSteps(settling));
+
+    private static IEnumerator MissingArtSteps(bool settling)
     {
+        yield return LoadLogin();
+        var warnings = new List<string>();
+        void OnLog(string message, string stack, LogType type)
+        {
+            if (type == LogType.Warning && message.Contains(MISSING_ART))
+                warnings.Add(message);
+        }
         var row = TbMergeScheduleConfig.DataList.Single(item => item.Day == 1);
         var opening = TbMergeShotConfig.DataList.Where(shot => shot.ScheduleId == row.Id).OrderBy(shot => shot.Id).First();
         string plate = row.Photo, image = opening.Image;
+        Application.logMessageReceived += OnLog;
         try
         {
             LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(MISSING_ART)));
@@ -330,22 +342,29 @@ public sealed partial class OfflineMergeBoardTests
                 FastForwardTo(session, 1, ForwardStop.AllOrders);
                 if (settling)
                     TakePhoto(session);
-            }, session => LeaveMissingArt(settling));
+            }, session => LeaveMissingArt(settling, () =>
+            {
+                Assert.That(warnings, Has.Count.EqualTo(1), "停在缺素材的画面上只警告一次");
+                Assert.That(warnings[0], Does.Contain($"日程 {row.Id}，").And.Contain($"阶段 {(settling ? MergeShotStage.Result : opening.Stage)}，"));
+            }));
         }
         finally
         {
+            Application.logMessageReceived -= OnLog;
             row.Photo = plate;
             opening.Image = image;
         }
     }
 
-    private static IEnumerator LeaveMissingArt(bool settling)
+    private static IEnumerator LeaveMissingArt(bool settling, Action warned)
     {
         if (!settling)
             yield return PressStar("m_btnStarEntry");
         yield return WaitFor(() => Exists("m_btnStarExit"), settling ? "结算底片缺失时有返回按钮" : "开场背景缺失时有返回按钮");
         if (settling)
             Assert.That(Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), Is.False, "没有成片时不能领取");
+        yield return WaitRealSeconds(.5);
+        warned();
         yield return PressStar("m_btnStarExit");
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从缺素材的画面离开");
     }

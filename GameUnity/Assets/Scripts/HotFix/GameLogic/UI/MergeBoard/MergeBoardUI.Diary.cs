@@ -206,18 +206,7 @@ namespace GameLogic
                 return;
             ReleaseDiaryPortrait();
             m_diaryPortraitId = schedule.Id;
-            // 头像取该日程某个镜头的原画（镜头表），裁切位置和底色是入口卡片的版式。Left、Span 是横向起点和宽度占原画的比例，默认整幅。
-            (MergeShotStage? Stage, float Left, float Span, float Top, float Size, Color32 Tint) look = schedule.Template switch
-            {
-                MergeScheduleTemplate.Concert => (MergeShotStage.Huddle, 0, 1, .215f, 629f, new Color32(239, 229, 255, 255)),
-                MergeScheduleTemplate.Toast => (MergeShotStage.Chat, 0, 1, .308f, 629f, new Color32(255, 240, 223, 255)),
-                MergeScheduleTemplate.Signing => (MergeShotStage.Fan, 0, 1, .251f, 550f, new Color32(255, 231, 241, 255)),
-                MergeScheduleTemplate.Campaign => (MergeShotStage.Reveal, 0, 1, .208f, 550f, new Color32(231, 247, 255, 255)),
-                MergeScheduleTemplate.FanMeeting => (MergeShotStage.Welcome, 0, 1, .13f, 629f, new Color32(255, 231, 241, 255)),
-                // 四格排练图左上格的三张脸，图片 1256 见方。
-                MergeScheduleTemplate.EncoreConcert => (MergeShotStage.Huddle, 70 / 1256f, 520 / 1256f, 8 / 1256f, 629f, new Color32(239, 229, 255, 255)),
-                _ => (null, 0, 1, 0f, 629f, new Color32(239, 229, 255, 255))
-            };
+            var look = StarTemplate.Of(schedule.Template).Entry;
             var asset = Array.Find(StarScheduleBook.Shots(schedule.Id), shot => shot.Stage == look.Stage)?.Image;
             m_diaryPortrait = string.IsNullOrEmpty(asset) ? null : GameModule.ResourceModule.LoadAsset<Sprite>(asset);
             SetDiaryPortrait(m_rimgDiaryPortrait, m_imgDiaryTint, m_imgDiaryFade, look.Left, look.Span, look.Top, look.Size, look.Tint);
