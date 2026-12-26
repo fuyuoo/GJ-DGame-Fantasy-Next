@@ -15,6 +15,7 @@ internal static class EmitterHoldCases
         (nameof(EmitterHoldReleasedEarlyIsATap), EmitterHoldReleasedEarlyIsATap),
         (nameof(EmitterHoldReleasedAfterFiringDoesNotTap), EmitterHoldReleasedAfterFiringDoesNotTap),
         (nameof(EmitterHoldMovedEarlyIsADragAndMovedLaterStops), EmitterHoldMovedEarlyIsADragAndMovedLaterStops),
+        (nameof(EmitterHoldWidensTheThresholdOnlyWhileHolding), EmitterHoldWidensTheThresholdOnlyWhileHolding),
         (nameof(EmitterHoldStopsWhenTheBoardIsFull), EmitterHoldStopsWhenTheBoardIsFull),
         (nameof(EmitterHoldStopsWithoutStamina), EmitterHoldStopsWithoutStamina),
         (nameof(EmitterHoldStopsWhenItCharges), EmitterHoldStopsWhenItCharges),
@@ -39,11 +40,11 @@ internal static class EmitterHoldCases
     }
 
     /// <summary>在 0 时刻按下一格并开始计时。</summary>
-    internal static MergeBoardPointer Press(Board board, int cell = 0)
+    internal static MergeBoardPointer Press(Board board, int cell = 0, int holdThreshold = Threshold)
     {
         var pointer = new MergeBoardPointer(board.Logic);
         pointer.Down(1, cell, X, Y, Threshold);
-        pointer.StartHold(0);
+        pointer.StartHold(0, holdThreshold);
         return pointer;
     }
 
@@ -132,6 +133,28 @@ internal static class EmitterHoldCases
         Check.True(!pointer.Lifted && !pointer.Holding, "手势结束");
         Check.Equal(MergePointerStep.Ignored, pointer.Up(1), "之后的松手无效");
         Check.Equal(1, Emits(board), "移开后不再发");
+    }
+
+    /// <summary>长按给了更大的起拖距离：没到它仍能走满连发，连发中也不停，到了才拖动或停止；不能长按的棋子仍用原来的距离。</summary>
+    private static void EmitterHoldWidensTheThresholdOnlyWhileHolding()
+    {
+        const int wide = 30;
+        var board = Open("20N 5N 0E 0E 0E 0E 0E 0E 0E");
+        var pointer = Press(board, holdThreshold: wide);
+        Check.Equal(MergePointerStep.Held, pointer.Move(1, X + wide - 1, Y), "走满前没到放宽的距离");
+        Check.Equal(MergeHoldStep.Emitted, pointer.Hold(Full, Times), "照常发出");
+        Check.Equal(MergePointerStep.Held, pointer.Move(1, X, Y + wide - 1), "连发中没到放宽的距离");
+        Check.Equal(MergeHoldStep.Emitted, pointer.Hold(1, Times), "接着发");
+        Check.Equal(MergePointerStep.Ignored, pointer.Move(1, X + wide, Y), "到了就停");
+        Check.True(!pointer.Holding, "停止");
+
+        pointer = Press(board, holdThreshold: wide);
+        Check.Equal(MergePointerStep.Lifted, pointer.Move(1, X + wide, Y), "走满前到了就拿起");
+        pointer.Up(1);
+
+        pointer = Press(board, 1, wide);
+        Check.Equal(MergePointerStep.Lifted, pointer.Move(1, X + Threshold, Y), "普通棋子仍按原来的距离拿起");
+        pointer.Up(1);
     }
 
     /// <summary>发出最后一件后棋盘满了：当场停止并提示一次；一开始就是满的，走满时提示，一件不发。声音和点按时相同。</summary>

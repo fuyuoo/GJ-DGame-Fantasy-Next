@@ -21,6 +21,63 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator EmitterHoldFiresRepeatedlyAndStopsThroughTheInputModule() => Run(OnPointerBoard(EmitterHoldSteps, ArrangeHoldBoard));
 
+    /// <summary>
+    /// 触屏按住发射器滑 25 设计像素仍能连发、连发中也不停，滑过 30 停止；走满前滑过 30 是拖动。
+    /// 触屏的普通棋子和鼠标按住的发射器仍按棋盘操作配置表的起拖阈值拿起。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator EmitterHoldToleratesFingerDriftOnTouchOnly() => Run(OnPointerBoard(EmitterHoldDriftSteps));
+
+    private static IEnumerator EmitterHoldDriftSteps(IMergeBoardSession session)
+    {
+        // 策划版的数值（#651）：触屏按住发射器 30 设计像素起拖，屏宽按 1080 算。
+        float pixel = Screen.width / 1080f;
+        Vector2 inside = Vector2.up * (25 * pixel), outside = Vector2.up * (32 * pixel);
+        int threshold = BoardGestureConfigMgr.Instance.Config.DragThresholdPixels;
+        int stamina = session.State.Stamina, cost = session.Rules.Settings.EmitterStaminaCost;
+        int Emits() => (stamina - session.State.Stamina) / cost;
+        var emitter = CellCenter(POINTER_EMITTER);
+        using (var touch = new VirtualTouch())
+        {
+            yield return touch.Press(1, emitter);
+            yield return touch.Move(1, emitter + inside);
+            yield return WaitFor(() => Emits() == 1, "滑 25 仍发出第一件", 5);
+            yield return touch.Move(1, emitter - inside);
+            yield return WaitFor(() => Emits() == 2, "连发中滑 25 接着发", 5);
+            yield return touch.Move(1, emitter + outside);
+            int fired = Emits();
+            Assert.That(HoldRingShown(), Is.False, "滑过 30 停止");
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return touch.Release(1);
+            Assert.That(Emits(), Is.EqualTo(fired), "停止后不再发");
+            yield return WaitForIdle();
+
+            yield return touch.Press(1, emitter);
+            yield return touch.Move(1, emitter + inside);
+            Assert.That(HoldLifted(POINTER_EMITTER), Is.False, "走满前滑 25 没拿起");
+            yield return touch.Move(1, emitter + outside);
+            Assert.That(HoldLifted(POINTER_EMITTER), Is.True, "走满前滑过 30 是拖动");
+            yield return touch.Release(1);
+            yield return WaitSettled();
+
+            var product = CellCenter(POINTER_A);
+            yield return touch.Press(1, product);
+            yield return touch.Move(1, product + Vector2.up * threshold);
+            Assert.That(HoldLifted(POINTER_A), Is.True, "普通棋子的起拖距离不变");
+            yield return touch.Release(1);
+            yield return WaitSettled();
+        }
+
+        var mouse = ScreenPointer.Press(emitter, Find($"MergeCell{POINTER_EMITTER}"));
+        mouse.MoveTo(emitter + Vector2.up * threshold);
+        Assert.That(HoldLifted(POINTER_EMITTER), Is.True, "鼠标按住发射器的起拖距离不变");
+        mouse.Release();
+        yield return WaitSettled();
+    }
+
+    /// <summary>拿起的棋子挂在飞行层，不在自己的格子里。</summary>
+    private static bool HoldLifted(int cell) => !Exists(Find($"MergeCell{cell}"), "m_rectItem");
+
     private static void ArrangeHoldBoard(MergeRules production, MergeRuleSources tables)
     {
         int emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece => piece.Emitter?.Mode == EmitMode.Manual).Id;
@@ -84,7 +141,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(HoldRingShown, "进度圈出现", 2);
             yield return touch.Move(1, center + Vector2.up * 40);
             Assert.That(HoldRingShown(), Is.False, "拿起时收起进度圈");
-            Assert.That(CellLifted(HOLD_EMITTER), Is.True, "拿起棋子");
+            Assert.That(HoldLifted(HOLD_EMITTER), Is.True, "拿起棋子");
             yield return touch.Move(1, center);
             yield return touch.Release(1);
             yield return WaitSettled();
@@ -124,7 +181,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => emits.Count > 0, "发出一件", 5);
             yield return touch.Move(1, right + Vector2.up * 40);
             fired = emits.Count;
-            Assert.That(CellLifted(HOLD_RIGHTMOST) || HoldRingShown(), Is.False, "移开后停止，不拿起");
+            Assert.That(HoldLifted(HOLD_RIGHTMOST) || HoldRingShown(), Is.False, "移开后停止，不拿起");
             yield return new WaitForSecondsRealtime((float)times.Repeat * 2);
             yield return touch.Release(1);
             Assert.That(emits, Has.Count.EqualTo(fired), "移开后不再发");
@@ -145,9 +202,5 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.ResourceModule.UnloadAsset(settings);
-        }
-
-        // 拿起的棋子挂在飞行层，不在自己的格子里。
-        static bool CellLifted(int cell) => !Exists(Find($"MergeCell{cell}"), "m_rectItem");
-    }
+        }    }
 }
