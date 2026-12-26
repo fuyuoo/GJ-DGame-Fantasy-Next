@@ -242,11 +242,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(EmitterStars(auto) && !EmitterStamina(auto), Is.True, "重开后自动发射器仍只有星星");
             yield return WaitFor(() => ParticlesPlaying(EmitterStarNode(auto)), "星星粒子在闪", 5);
             // 星星一闪一闪，隔 0.3 秒连拍三张。
-            for (int shot = 1; shot <= 3; shot++)
-            {
-                yield return Capture($"auto-emitter-stars-{shot}");
-                yield return new WaitForSeconds(0.3f);
-            }
+            yield return CaptureSequence("auto-emitter-stars", 3, 0.3f, numbering: "0");
 
             // 合成掉落：再放一个次顶级拖到次顶级上，合成出的链顶掉落一件资源链顶，落地时不播光环。
             yield return WaitForIdle();

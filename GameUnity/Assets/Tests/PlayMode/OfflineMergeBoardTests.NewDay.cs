@@ -123,12 +123,9 @@ public sealed partial class OfflineMergeBoardTests
         SimulatePause(true);
         SimulatePause(false);
         // 保留真实时间：弹窗预制体按真实时间异步加载，timeScale 加速不了，只能等够加载时长。
-        var until = Time.realtimeSinceStartup + 3.2f;
-        while (Time.realtimeSinceStartup < until)
-        {
-            Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "加载中被打断的弹窗加载完也不打开");
-            yield return null;
-        }
+        void NotOpened() => Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "加载中被打断的弹窗加载完也不打开");
+        NotOpened();
+        yield return ObserveFrames(WaitRealSeconds(3.2f), NotOpened);
         Assert.That(finished(), Is.EqualTo(0), "打断后不回报");
         Assert.That(Exists("fx_newday_group_001", false), Is.False, "粒子不留下");
 
