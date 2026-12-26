@@ -186,19 +186,23 @@ public sealed partial class OfflineMergeBoardTests
         var shown = new List<(int Frame, string Stamina)>();
         var flights = new List<Flight>();
         // 0.2 倍速播放，第一枚出现起每 0.4 秒连拍一张，盖过起飞到落地。
-        Time.timeScale = REWARD_FLY_TIME_SCALE;
-        yield return Click(Find("m_btnBuyShopStamina"));
-        yield return TrackFlightsWhileShooting(session, flights, () =>
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndTrack());
+
+        IEnumerator BuyAndTrack()
         {
-            shown.Add((Time.frameCount, Shown("m_textStamina")));
-            // 最后一枚到达的那一帧排序已复原，图标要到帧末才销毁：只核对排序打开期间的层次。
-            if (FlyingIcons().Length == 0 || !flyCanvas.overrideSorting)
-                return;
-            Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
-                "飞行层在顶栏之上、顶栏在商城之上");
-            above = true;
-        }, () => FlyingIcons().Length > 0, "shop-stamina-fly", 20, 0.4f);
-        Time.timeScale = 1f;
+            yield return Click(Find("m_btnBuyShopStamina"));
+            yield return TrackFlights(session, flights, () =>
+            {
+                shown.Add((Time.frameCount, Shown("m_textStamina")));
+                // 最后一枚到达的那一帧排序已复原，图标要到帧末才销毁：只核对排序打开期间的层次。
+                if (FlyingIcons().Length == 0 || !flyCanvas.overrideSorting)
+                    return;
+                Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
+                    "飞行层在顶栏之上、顶栏在商城之上");
+                above = true;
+            }, new Burst("shop-stamina-fly", 20, 0.4f, () => FlyingIcons().Length > 0));
+        }
+
         Assert.That(above, Is.True, "飞行期间奖励飞行层排到顶栏与商城之上");
         Assert.That(Exists(nameof(MergeShopUI)), Is.True, "买成功后商城不关");
         var texture = RewardFlyTexture(RewardType.Stamina);

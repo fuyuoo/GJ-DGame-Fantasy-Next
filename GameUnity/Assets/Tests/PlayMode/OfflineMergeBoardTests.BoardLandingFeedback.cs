@@ -11,7 +11,6 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
-using Object = UnityEngine.Object;
 
 /// <summary>
 /// 三档特殊产物落地（spec #274 BoardLandingFeedback，票 #279）：在真实棋盘页上，按起飞时的发射器与产物在有效落地处查一次档位，
@@ -131,7 +130,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 三档按中文、英文各连拍一次（Time.timeScale 0.5，每 0.22 秒真实时间一帧 ≈ 游戏 0.11 秒，同来源基准的慢放间隔）：
+    /// 三档按中文、英文各发射一次，核对档位与文字；取图时各连拍一次（倍速 0.5，每 0.22 秒真实时间一帧 ≈ 游戏 0.11 秒，同来源基准的慢放间隔）：
     /// 起飞前、飞行、落地、飘字放大与粒子、飘字停留与渐隐，命名 board-landing-tier{档}-{语言}-NN，供与 src-47-01/02/03 并排。
     /// 英文为 Magical、So Lucky、Unbelievable，文字不截断。
     /// </summary>
@@ -152,17 +151,9 @@ public sealed partial class OfflineMergeBoardTests
                 {
                     yield return SelectEmitter(emitter);
                     landings.Records.Clear();
-                    Time.timeScale = 0.5f;
-                    try
-                    {
-                        PressCell(emitter, false).Release();
-                        yield return CaptureSequence($"board-landing-tier{tier}-{name}", 14, 0.22f);
-                    }
-                    finally
-                    {
-                        Time.timeScale = 1f;
-                    }
-                    yield return WaitFor(() => landings.Records.Count == 1, $"{name} {tier} 档落地");
+                    PressCell(emitter, false).Release();
+                    yield return ObserveFrames(() => landings.Records.Count == 1, null, $"{name} {tier} 档落地",
+                        burst: new Burst($"board-landing-tier{tier}-{name}", 14, 0.22f, timeScale: 0.5f));
                     Assert.That(landings.Records.Single().Tier, Is.EqualTo(tier), $"{name}：{tier} 档");
                     var tip = LandingTips().LastOrDefault();
                     if (tip != null)
@@ -177,7 +168,6 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            Time.timeScale = 1f;
             GameModule.LocalizationModule.SetLanguage(language);
         }
     }
@@ -270,25 +260,9 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardLandingScreenSteps()
     {
         yield return LoadLogin();
-        foreach (var size in new[] { new Vector2Int(1220, 2656), new Vector2Int(1080, 1920) })
-        {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"board-landing-screen-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnLandingBoard((session, log, landings) => BoardLandingScreenStep(session, landings, target), false);
-            }
-            finally
-            {
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
-        }
+        yield return OnEveryScreen("board-landing-screen",
+            target => OnLandingBoard((session, log, landings) => BoardLandingScreenStep(session, landings, target), false),
+            sizes: new Vector2Int[] { new(1220, 2656), new(1080, 1920) });
     }
 
     private static IEnumerator BoardLandingScreenStep(IMergeBoardSession session, LandingLog landings, RenderTexture target)

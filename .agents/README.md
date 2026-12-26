@@ -36,7 +36,7 @@ Unity 日常查询、对象/资源操作、编译和测试使用已加载的原�
 
 - Unity 工程是 `GameUnity/`，版本以 [ProjectVersion.txt](../GameUnity/ProjectSettings/ProjectVersion.txt) 为准。
 - CLI 指定版本以 [tool-versions.json](scripts/tool-versions.json) 为准。直接 CLI 使用 `GameUnity/Tools/unity.exe`；项目 CLI 缺失时按该版本准备项目副本，并检查版本和命令能力。MCP 可执行文件的版本核对用于接入或排障，普通已加载工具调用不重复查询客户端配置。
-- Pipeline 版本取 [package.json](../GameUnity/Packages/com.unity.pipeline/package.json)，能力以本工程实时注册命令为准。包里有本地改动（搜 `DGame 本地改动`：外来命令出错只打警告，不让正在跑的用例失败；编译没过时 `test run` 直接报错），升级包时重做。
+- Pipeline 版本取 [package.json](../GameUnity/Packages/com.unity.pipeline/package.json)，能力以本工程实时注册命令为准。包里有本地改动（搜 `DGame 本地改动`：外来命令出错只打警告，不让正在跑的用例失败；编译没过时 `test run` 直接报错；PlayMode 测试没跑完 Play 就被停掉时，`test status` 变成 `error` 并写明最后开始的用例，不用重启 Editor 就能再跑），升级包时重做。
 - Workflow 需要 Python 3.11+；按需准备 Git、.NET SDK、Unity 生成的 `GameUnity.sln` 和相关领域依赖，见 [Workflow 依赖](scripts/requirements.txt)及 [Luban 依赖](skills/luban-dev/scripts/requirements.txt)。脚本不会自动安装工具。
 
 CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序不同。安装与验收见 [unity-cli 操作规程](skills/unity-cli/references/operations.md)的对应章节；动态 beta/latest 渠道不能保证指定版本。
@@ -110,7 +110,7 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
 4. `unity-compile`：调 `Run-UnityOnline.ps1 -Mode CompileOnly` 编译并等域重载，取 `codeLoadCount`。退出码 1 为 failed；2（Editor 未连接、不是本工程、活动平台不是 `StandaloneWindows64`、已有测试在跑、有未保存场景、期限用尽）为 blocked。编译 failed 或 blocked 时后两步记 blocked。
 5. `unity-editmode`：先 `-Mode PrecheckOnly`，再经项目 CLI 跑全部 EditMode。失败、跳过、零用例或执行数与 `test list` 不符为 failed；`test list` 出错或 `test run` 没有结果为 blocked。
-6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed。
+6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；测试没跑完（如 Play 被停掉）为 blocked，原因里写明最后开始的用例。取图目录 `GameUnity/Library/DGame.MergeBoard.Screenshots` 存在时先改名挪开，结束时（含失败和 blocked）挪回，期间又出现同名目录就两份都留；进程被强行终止时来不及挪回，按打印的路径自己改回。
 7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下已跟踪文件被删为 failed（常见原因见 dgame-dev [asset-import](skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步的同名图）。
 
 第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明引用的 run-id；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用。

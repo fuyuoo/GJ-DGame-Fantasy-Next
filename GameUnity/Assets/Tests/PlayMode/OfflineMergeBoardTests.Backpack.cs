@@ -21,27 +21,11 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         var language = GameModule.LocalizationModule.CurrentLanguage;
-        foreach (var size in s_boardScreens)
+        yield return OnEveryScreen("bag", target => OnPointerBoard(session => CheckBackpackScreen(session, target), ArrangeBag), () =>
         {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"bag-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnPointerBoard(session => CheckBackpackScreen(session, target), ArrangeBag);
-            }
-            finally
-            {
-                GameModule.UIModule.CloseWindow<MergeBackpackUI>();
-                GameModule.LocalizationModule.SetLanguage(language);
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
-        }
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+            GameModule.LocalizationModule.SetLanguage(language);
+        });
     }
 
     private static void ArrangeBag(MergeRules production, MergeRuleSources tables)

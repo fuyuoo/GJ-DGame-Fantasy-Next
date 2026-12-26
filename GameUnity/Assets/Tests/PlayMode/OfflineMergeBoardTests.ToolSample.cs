@@ -102,19 +102,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         if (!Directory.Exists(TOOL_SAMPLE_DIRECTORY))
         {
-            yield return OnToolSampleBoard(name, rules, (session, _) => Quick(session));
+            yield return OnToolSampleBoard(name, rules, (session, _) => AtTimeScale(4, PlayToolSample(session, use, null)));
             yield break;
         }
         foreach (string pass in new[] { "first", "again" })
             yield return OnToolSampleBoard(name, rules, (session, _) => MeasureToolSample(session, $"{name}-{pass}", use));
         yield return OnToolSampleBoard(name, rules, (session, screen) =>
             RecordToolSample(session, screen, Path.Combine(TOOL_SAMPLE_DIRECTORY, name), use));
-
-        IEnumerator Quick(IMergeBoardSession session)
-        {
-            Time.timeScale = 4;
-            yield return PlayToolSample(session, use, null);
-        }
     }
 
     private static IEnumerator OnToolSampleBoard(string name, int source, int target, int fill,
@@ -124,18 +118,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OnToolSampleBoard(string name, Func<MergeRules, MergeRules> rules,
         Func<IMergeBoardSession, RenderTexture, IEnumerator> steps)
     {
-        var screen = new RenderTexture(1080, 2400, 24) { name = $"tool-{name}" };
-        var cameras = Camera.allCameras;
-        var previous = s_sessionField.GetValue(null);
-        string slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        try
+        using var scope = new SessionScope();
+        yield return OnScreen(new Vector2Int(1080, 2400), $"tool-{name}", Steps, () => GameModule.UIModule.CloseWindow<GmMergeBoardUI>());
+
+        IEnumerator Steps(RenderTexture screen)
         {
-            foreach (var camera in cameras)
-                camera.targetTexture = screen;
-            yield return null;
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules(production));
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules(SessionScope.ProductionRules));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -144,17 +132,6 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(show.Playing, Is.False, "播完后表现收起");
             Assert.That(show.Load.Particles, Is.Zero, "没有残留粒子");
             AssertBoard(session.State);
-        }
-        finally
-        {
-            Time.timeScale = 1;
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
-            foreach (var camera in cameras.Where(camera => camera != null))
-                camera.targetTexture = null;
-            screen.Release();
-            Object.Destroy(screen);
         }
     }
 

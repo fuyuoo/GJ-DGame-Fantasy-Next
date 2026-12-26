@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -34,8 +33,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator AutoEmitterFillsNeighboursWhenTheBoardIsIdleSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         IMergeBoardSession session = null;
         var autoEmits = new List<(MergeCommitted Commit, bool BoxShown)>();
         int center = -1;
@@ -47,11 +45,10 @@ public sealed partial class OfflineMergeBoardTests
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = AutoEmitterRules(production);
             center = config.Center;
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var neighbours = NeighboursOf(session.State.Width, center);
@@ -112,8 +109,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -127,8 +122,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator AutoEmitWaitsForTheDraggedPieceSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         IMergeBoardSession session = null;
         var autoEmits = new List<MergeCommitted>();
         void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
@@ -139,11 +133,10 @@ public sealed partial class OfflineMergeBoardTests
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = AutoEmitterRules(production);
             int center = config.Center;
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             int width = session.State.Width;
@@ -190,8 +183,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -202,14 +193,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator JewelryBoxNineAndTenShowTheirIconsSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = AutoEmitterRules(production);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             int width = session.State.Width;
@@ -239,8 +228,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -254,8 +241,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator NewEmitterIconShowsTheFrameItLandsSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         IMergeBoardSession session = null;
         bool merging = false, autoEmitted = false;
         int center = -1, source = -1;
@@ -296,14 +282,13 @@ public sealed partial class OfflineMergeBoardTests
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             const int box = JEWELRY_BOX - 1;
             Assert.That(production.Pieces[box].MergeResultId, Is.EqualTo(JEWELRY_BOX), "803 + 803 合成 804");
             Assert.That(production.Pieces[box].Emitter?.Mode, Is.Not.EqualTo(EmitMode.Auto), "803 不会自己补位");
             var config = AutoEmitterRules(production);
             center = config.Center;
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            session = scope.Open(config.Rules);
             watch.Start();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -345,8 +330,6 @@ public sealed partial class OfflineMergeBoardTests
             Canvas.willRenderCanvases -= OnWillRender;
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -24,11 +23,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardCornersAndCenterAcceptScreenDragsSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var tables = ControlledTables(production, "board-drag-test");
             var product = production.Pieces.Values.OrderBy(piece => piece.Id)
                 .First(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0);
@@ -38,8 +36,7 @@ public sealed partial class OfflineMergeBoardTests
                 return new MergeInitialCell(cell.Id, cell.X, cell.Y, piece,
                     piece == 0 ? CellState.Empty : CellState.Normal, 0, Array.Empty<RewardEntry>());
             }).ToArray();
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(MergeRules.FromTables(tables));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -102,8 +99,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -118,8 +113,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator CellMarksAndEmitterEffectsFollowTheBoardSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         IMergeBoardSession session = null;
         var emits = new List<MergeCommitted>();
         var merges = new List<MergeCommitted>();
@@ -133,10 +127,9 @@ public sealed partial class OfflineMergeBoardTests
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = CellMarkRules(production);
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -196,7 +189,7 @@ public sealed partial class OfflineMergeBoardTests
                 putEmitter == MergeRejection.None, Is.True, "GM 放手动发射器");
             yield return WaitForPresentation(session);
             Assert.That(EmitterStars(center) && EmitterStamina(center), Is.True, "手动发射器显示星星和体力闪电");
-            yield return WaitFor(() => StarParticles(center).particleCount > 0, "星星粒子在闪", 5);
+            yield return WaitFor(() => ParticlesPlaying(EmitterStarNode(center)), "星星粒子在闪", 5);
             yield return Capture("emitter-badge-manual");
 
             // 点击发射器：产物落地后该格光环在播，播完收起。
@@ -207,9 +200,8 @@ public sealed partial class OfflineMergeBoardTests
             int landed = emits[0].Events.Single(item => item.Kind == MergeEventKind.PieceSpawned).Target;
             Assert.That(LandingRingActive(landed), Is.False, "落地前没有光环");
             yield return WaitFor(() => LandingRingActive(landed), "产物落地后播光环");
-            // UIParticle 自己推进粒子模拟，isPlaying 读不出在播：看有没有活着的粒子。启用当帧还没发射，下一帧起有。
             var ring = LandingRing(landed).GetComponentInChildren<ParticleSystem>();
-            yield return WaitFor(() => ring.particleCount > 0, "光环粒子在播放", 1);
+            yield return WaitFor(() => ParticlesPlaying(ring.gameObject), "光环粒子在播放", 1);
             // 截图取光环放大到一半的时刻。
             yield return WaitFor(() => ring.time >= 0.15f, "光环播到一半", 1);
             yield return Capture("emitter-landing-ring");
@@ -248,13 +240,9 @@ public sealed partial class OfflineMergeBoardTests
                 "重开后资源满级光效按状态重建");
             yield return WaitFor(() => MaxResourceGlowPlaying(CellNode(resourceTop, "m_rectItem")), "重开后满级光效在播放", 2);
             Assert.That(EmitterStars(auto) && !EmitterStamina(auto), Is.True, "重开后自动发射器仍只有星星");
-            yield return WaitFor(() => StarParticles(auto).particleCount > 0, "星星粒子在闪", 5);
+            yield return WaitFor(() => ParticlesPlaying(EmitterStarNode(auto)), "星星粒子在闪", 5);
             // 星星一闪一闪，隔 0.3 秒连拍三张。
-            for (int shot = 1; shot <= 3; shot++)
-            {
-                yield return Capture($"auto-emitter-stars-{shot}");
-                yield return new WaitForSeconds(0.3f);
-            }
+            yield return CaptureSequence("auto-emitter-stars", 3, 0.3f, numbering: "0");
 
             // 合成掉落：再放一个次顶级拖到次顶级上，合成出的链顶掉落一件资源链顶，落地时不播光环。
             yield return WaitForIdle();
@@ -275,8 +263,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -318,14 +304,12 @@ public sealed partial class OfflineMergeBoardTests
 
     // 两层各自有活着的粒子才算在播放。
     private static bool MaxResourceGlowPlaying(GameObject item) =>
-        s_maxResourceLayers.All(layer => Particles(Find(item, layer)) > 0);
+        s_maxResourceLayers.All(layer => ParticlesPlaying(Find(item, layer)));
 
     private static GameObject LandingRing(int cell) => CellNode(cell, "m_goLandingRing");
 
     // 产物飞入中棋子节点挂在飞行层、不在格子下面：这时还没落地，光环不算在播。
     private static bool LandingRingActive(int cell) => CellEffect(cell, "m_goLandingRing") is { activeInHierarchy: true };
-
-    private static ParticleSystem StarParticles(int cell) => EmitterStarNode(cell).GetComponent<ParticleSystem>();
 
     /// <summary>
     /// 三档屏幕：发射器角标的体力闪电和星星按屏幕像素量都与原图同比例（原图是正方形），静止、点按回弹、拖起时都一样；

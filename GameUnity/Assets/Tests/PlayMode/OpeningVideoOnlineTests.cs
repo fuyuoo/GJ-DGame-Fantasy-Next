@@ -170,20 +170,15 @@ public sealed class OpeningVideoOnlineTests
 
     private static IEnumerator RunUnplayed(OnlineFixture online, Func<OnlineFixture, IEnumerator> scenario)
     {
-        var save = LoginSaveData.Get;
-        int marker = save.OpeningVideoPlayed;
-        var audio = GameModule.AudioModule;
-        float volume = audio.MusicVolume;
+        using var opening = new OpeningVideoScope();
         try
         {
-            save.OpeningVideoPlayed = 0;
+            LoginSaveData.Get.OpeningVideoPlayed = 0;
             yield return scenario(online);
         }
         finally
         {
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
-            audio.MusicVolume = volume;
-            save.OpeningVideoPlayed = marker;
         }
     }
 
@@ -198,11 +193,7 @@ public sealed class OpeningVideoOnlineTests
     }
 
     /// <summary>截图目录存在时连拍三帧：第一帧就是当前可见帧。</summary>
-    private static IEnumerator Shoot(string prefix)
-    {
-        if (Shooting)
-            yield return CaptureSequence(prefix, 3, 0.1f);
-    }
+    private static IEnumerator Shoot(string prefix) => CaptureSequence(prefix, 3, 0.1f);
 
     private static IEnumerator PressAndRelease(Vector2 point, string what, bool covered = true)
     {
@@ -226,6 +217,9 @@ public sealed class OpeningVideoOnlineTests
         for (int i = 0; i < frames; i++)
             yield return null;
     }
+
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
 
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();

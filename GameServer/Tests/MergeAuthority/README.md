@@ -197,7 +197,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 输出首行是 `运行目录：<路径>`：给了 `-RunDirectory` 就用它，否则新建 `.agents/runs/merge-authority-<32 位十六进制>/`；服务日志、`database/`、`diagnostics.json` 和每段的 `results-<段号>.json`（该段 `test status` 的逐例结果与耗时，未通过时另有 `--detail failures`）都在这里。首个 `blocked:` 行是 `blocked: [阶段] 原因。已知状态：…。下一步：…`，阶段为预检、编译、编译后核对、服务启动、服务启动后核对或 PlayMode，下一步列出要核对的 Editor 路径、测试状态、场景、夹具和保留目录。之后一行 `阶段诊断：` 每个阶段四项，依次是耗时、轮询数、查询失败数（只读查询非零退出或输出无法解析，含场景响应）、到期数（某次等待超过期限，含状态文件等待），零值照列；通过和失败时也打印。同样的数连同结局（`passed`、`failed`、`blocked`）、运行模式（`mode`）、`script recompile` 调用次数（`scriptRecompileCalls`，`SkipCompile` 与 `PrecheckOnly` 为 0）、编译完成后的 `codeLoadCount`（`PrecheckOnly` 为 null）和最后一次失败查询（查询名、退出码、CLI 错误首行）写进运行目录的 `diagnostics.json`，三种结局都写。输出与诊断文件都不含 CLI 命令行和原始输出。
 
-票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；多个用例用 `|` 分隔并加引号（`-TestFilter "A|B"`），逐段运行后合计。编译后、起服务前先核对每一段，有零匹配的段就以退出码 1 失败并列出全部写错的段（`[Explicit]` 用例不算匹配）；合并门槛不加此参数。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
+票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；多个用例用 `|` 分隔并加引号（`-TestFilter "A|B"`），逐段运行后合计。编译后、起服务前先核对每一段，有零匹配的段就以退出码 1 失败并列出全部写错的段（`[Explicit]` 用例不算匹配）；合并门槛不加此参数。不带过滤时，取图目录 `GameUnity/Library/DGame.MergeBoard.Screenshots` 存在就先改名挪开、结束时挪回；进程被强行终止时来不及挪回，按打印的路径自己改回。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
 
 ### 弱网、切网与断网
 

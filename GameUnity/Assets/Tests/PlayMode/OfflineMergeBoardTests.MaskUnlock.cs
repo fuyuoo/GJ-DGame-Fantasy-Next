@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -27,8 +26,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator MaskUnlockPlaysTheTableclothFramesSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slots = new List<string>();
+        using var scope = new SessionScope();
         IMergeBoardSession session = null;
         var commits = new List<MergeCommitted>();
         void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
@@ -41,10 +39,7 @@ public sealed partial class OfflineMergeBoardTests
         // 新开一局正式规则的 GM 离线棋盘，拖第一对可合成的棋子，返回被解开的第一个普通遮罩格，等它的帧动画开始。
         IEnumerator MergeNextToANormalMask(Action<int> unmasked)
         {
-            var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-            slots.Add(slot);
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
-            s_sessionField.SetValue(null, session);
+            session = scope.Open();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -101,9 +96,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            foreach (var slot in slots)
-                DeleteGmSaves(slot);
         }
     }
 

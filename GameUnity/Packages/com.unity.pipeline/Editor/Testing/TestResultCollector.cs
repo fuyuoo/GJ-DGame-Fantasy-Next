@@ -58,11 +58,14 @@ namespace Unity.Pipeline.Editor.Testing
             Debug.Log($"[TestResultCollector] Run started: {testsToRun.TestCaseCount} test(s)");
         }
 
-        /// <summary>ICallbacks hook: a single test has started. No-op.</summary>
+        /// <summary>DGame 本地改动：Full name of the last (non-suite) test that started, or null.</summary>
+        public string LastStartedTest { get; private set; }
+
+        /// <summary>ICallbacks hook: a single test has started.</summary>
         /// <param name="test">The test about to run.</param>
         public void TestStarted(ITestAdaptor test)
         {
-            // No action needed for test start
+            if (!IsCancelled && !test.IsSuite) LastStartedTest = test.FullName;
         }
 
         /// <summary>ICallbacks hook: a single (non-suite) test has finished.</summary>

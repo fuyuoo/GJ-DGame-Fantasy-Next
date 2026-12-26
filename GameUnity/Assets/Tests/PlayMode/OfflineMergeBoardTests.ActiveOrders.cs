@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -30,17 +29,16 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator FullOrderBarSteps(RenderTexture target)
     {
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            var session = scope.Create();
             var rules = session.Rules;
             int limit = rules.Settings.ActiveOrderLimit;
             int day = rules.Days.First(item => item.OrderIds.Count > limit).Day;
             FastForwardTo(session, day);
             MakeRoom(session, CurrentOrder(session, rules.Days[day - 1].OrderIds[0]));
-            s_sessionField.SetValue(null, session);
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -85,8 +83,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

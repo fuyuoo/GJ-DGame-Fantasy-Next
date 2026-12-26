@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -33,14 +32,12 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static IEnumerator PopGmBubbleOverOnlineBoard(IMergeBoardSession online)
     {
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{System.Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         var ui = GameModule.UIModule;
         try
         {
             var config = ProductionRules(online.Rules);
-            var gm = (IMergeBoardSession)System.Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, gm);
+            var gm = scope.Open(config.Rules);
             // 与开发环境 F9 相同的入口。在线棋盘仍在窗口栈中，格子和按钮按 GM 窗口查找。
             ui.ShowWindowAsync<GMPanel>();
             yield return SelectGmBoard();
@@ -72,8 +69,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             ui.CloseWindow<GMPanel>();
             ui.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

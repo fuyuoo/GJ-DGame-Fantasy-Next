@@ -141,8 +141,8 @@ public sealed partial class OfflineMergeBoardTests
         public bool Full;
         public int Day;
         public MergeScheduleConfig Row;
-        /// <summary>GM 离线存档目录（每局独立）。</summary>
-        public string SaveDirectory;
+        /// <summary>这一局的会话作用域，带独立的 GM 离线存档目录。</summary>
+        public SessionScope Scope;
         public string Export;
         /// <summary>拍照时的成片（取景预览或结算图），整局那档领取后与相册、导出比对。</summary>
         public byte[] Print;
@@ -231,20 +231,19 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ScheduleScreen(int day, RenderTexture target, Func<ScheduleRun, IEnumerator> operate,
         Func<ScheduleRun, IEnumerator> afterClaim)
     {
-        var previous = s_sessionField.GetValue(null);
-        string saves = Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}");
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
+        using var scope = new SessionScope();
+        var session = scope.Create();
         var run = new ScheduleRun
         {
             Session = session, Target = target, Full = target.width == 1080 && target.height == 2400, Day = day,
-            Row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[day].Id], SaveDirectory = saves, Export = saves + ".photos"
+            Row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[day].Id], Scope = scope, Export = scope.Saves + ".photos"
         };
         try
         {
             StarScheduleUI.ExportDirectoryForTests = run.Export;
             FastForwardTo(session, day, run.Full ? ForwardStop.LastOrder : ForwardStop.AllOrders);
             Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(Enumerable.Range(1, day - 1)), "快进留下此前每个日程日的照片");
-            s_sessionField.SetValue(null, session);
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             if (run.Full)
@@ -298,14 +297,10 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            Time.timeScale = 1;
             StarScheduleUI.ExportDirectoryForTests = null;
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            if (Directory.Exists(saves))
-                Directory.Delete(saves, true);
             if (Directory.Exists(run.Export))
                 Directory.Delete(run.Export, true);
         }
@@ -442,12 +437,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ReloadSchedule(ScheduleRun run)
     {
         yield return Click(Find("m_btnSave"));
-        yield return WaitFor(() => File.Exists(GmSlot(run.SaveDirectory, run.Session.Rules)), "写入独立存档");
+        yield return WaitFor(() => File.Exists(GmSlot(run.Scope.Saves, run.Session.Rules)), "写入独立存档");
         GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
         yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
-        run.Session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, run.SaveDirectory, null);
-        s_sessionField.SetValue(null, run.Session);
-        s_sessionType.GetMethod("Load").Invoke(run.Session, null);
+        var session = run.Scope.Open();
+        session.Load();
+        run.Session = session;
         GameModule.UIModule.ShowWindow<GmMergeBoardUI>(run.Session);
         yield return OpenBoard(run.Session, "读档后重新打开棋盘页");
     }
@@ -631,20 +626,19 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator DiaryScreen(RenderTexture target)
     {
-        var previous = s_sessionField.GetValue(null);
-        string saves = Path.Combine(Application.temporaryCachePath, $"diary-{Guid.NewGuid():N}");
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
+        using var scope = new SessionScope();
+        var session = scope.Create();
         var run = new ScheduleRun
         {
             Session = session, Target = target, Full = target.width == 1080 && target.height == 2400, Day = 1,
-            Row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[1].Id], SaveDirectory = saves, Export = saves + ".photos"
+            Row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[1].Id], Scope = scope, Export = scope.Saves + ".photos"
         };
         var ids = session.Rules.Days[0].OrderIds;
         try
         {
             StarScheduleUI.ExportDirectoryForTests = run.Export;
             Assert.That(ids.Count, Is.GreaterThan(1), "首日至少两单：一单看爱心 +1，一单看相机出纸");
-            s_sessionField.SetValue(null, session);
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             Assert.That(Exists("m_btnProgressGift"), Is.False, "有日程的经营日进度卡显示相机");
@@ -699,9 +693,6 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            if (Directory.Exists(saves))
-                Directory.Delete(saves, true);
             if (Directory.Exists(run.Export))
                 Directory.Delete(run.Export, true);
         }

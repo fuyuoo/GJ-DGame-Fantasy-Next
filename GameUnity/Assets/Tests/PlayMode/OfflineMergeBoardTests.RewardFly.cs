@@ -44,10 +44,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !DOTween.IsTweening(cardRect), "订单卡刚变为可交付的抖动结束");
         var rewardIcon = Find(Find(card, "m_itemReward0"), "m_imgIcon").transform.position;
         var cardCenter = cardRect.position;
-        Time.timeScale = REWARD_FLY_TIME_SCALE;
-        yield return Click(Find(card, "m_btnDeliver"));
-        yield return TrackFlights(session, flights, () => shown.Add((Time.frameCount, Shown("m_textGold"))));
-        Time.timeScale = 1f;
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, DeliverAndTrack());
+
+        IEnumerator DeliverAndTrack()
+        {
+            yield return Click(Find(card, "m_btnDeliver"));
+            yield return TrackFlights(session, flights, () => shown.Add((Time.frameCount, Shown("m_textGold"))));
+        }
 
         var coins = flights.Where(flight => flight.Layer == "m_tfRewardFly").ToArray();
         Assert.That(coins, Has.Length.EqualTo(reward), "金币 3 飞 3 枚");
@@ -90,12 +93,15 @@ public sealed partial class OfflineMergeBoardTests
         // 连拍附件（只为取图，截图目录存在时才交付大订单）：大订单的金币飞行（第一枚出现起，0.2 倍速每 0.4 秒一张）。
         if (!Shooting)
             yield break;
-        Time.timeScale = REWARD_FLY_TIME_SCALE;
-        yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-        yield return WaitFor(() => FlyingIcons().Any(icon => icon.parent.name == "m_tfRewardFly"), "大订单的奖励开始飞行", 30);
-        yield return CaptureSequence("reward-fly-order-coin", 15, 0.4f);
-        Time.timeScale = 1f;
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, DeliverAndCapture());
         yield return WaitForPresentation(session);
+
+        static IEnumerator DeliverAndCapture()
+        {
+            yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
+            yield return WaitFor(() => FlyingIcons().Any(icon => icon.parent.name == "m_tfRewardFly"), "大订单的奖励开始飞行", 30);
+            yield return CaptureSequence("reward-fly-order-coin", 15, 0.4f);
+        }
     }
 
     /// <summary>
@@ -131,14 +137,16 @@ public sealed partial class OfflineMergeBoardTests
         int before = Depot().Count;
         Assert.That(before, Is.EqualTo(0), "仓初始为空（“将到”只在空仓时可见）");
         var flights = new List<Flight>();
-        Time.timeScale = REWARD_FLY_TIME_SCALE;
-        yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-        // 0.2 倍速逐帧记录（断言需要）；截图目录存在时同时在奖励棋子图标出现后连拍“将到”前后（每 0.3 秒一张，盖过到达）。
-        yield return TrackFlightsWhileShooting(session, flights, () => depots.Add(Depot()),
-            () => FlyingIcons().Any(flying => flying.parent.name == "m_tfRewardFly" &&
-                                              flying.GetComponent<Image>().sprite.name == icon),
-            "reward-fly-depot-incoming", 16, 0.3f);
-        Time.timeScale = 1f;
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, DeliverAndTrack());
+
+        IEnumerator DeliverAndTrack()
+        {
+            yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
+            // 0.2 倍速逐帧记录（断言需要）；截图目录存在时同时在奖励棋子图标出现后连拍“将到”前后（每 0.3 秒一张，盖过到达）。
+            yield return TrackFlights(session, flights, () => depots.Add(Depot()), new Burst("reward-fly-depot-incoming", 16, 0.3f,
+                () => FlyingIcons().Any(flying => flying.parent.name == "m_tfRewardFly" &&
+                                                  flying.GetComponent<Image>().sprite.name == icon)));
+        }
 
         var pieces = flights.Where(flight => flight.Layer == "m_tfRewardFly" && flight.Icon == icon).ToArray();
         Assert.That(pieces, Has.Length.EqualTo(Mathf.Clamp(rewardPiece.Count, 1, 4)),

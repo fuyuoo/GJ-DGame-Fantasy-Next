@@ -100,26 +100,24 @@ public sealed partial class OnlineMergeBoardTests
         // GM 清空只动本地档，不影响云端进度。
         LoginNetMgr.Instance.ReturnToLogin();
         yield return WaitFor(() => Exists("m_btnOpenLogin") && Exists("m_btnGm"), "回到登录页");
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        var scope = new SessionScope();
         try
         {
-            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+            scope.Open();
             yield return OpenGmBoard(Find("m_btnGm"));
             var gm = GameModule.OfflineMergeBoard;
             yield return MergeNext(gm);
             yield return Click(Find("m_btnSave"));
             yield return Click(Find("m_btnClear"));
             yield return Click(Find("m_btnClear"));
-            Assert.That(File.Exists(GmSlot(slot, gm.Rules)), Is.False, "GM 确认清空");
+            Assert.That(File.Exists(GmSlot(scope.Saves, gm.Rules)), Is.False, "GM 确认清空");
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists(nameof(GmMergeBoardUI)) && Exists("m_btnOpenLogin"), "GM 返回登录页");
         }
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
+            scope.Dispose();
         }
         yield return online.SignIn();
         yield return WaitFor(() => Exists("MergeCell0"), "GM 清空后重新登录");

@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using DGame;
 using GameLogic;
 using GameProto;
@@ -160,39 +159,21 @@ public sealed class OpeningVideoGuestTests
     [UnityTest]
     public IEnumerator GuestEntryFitsTheLoginPageOnEveryScreen() => Run(OnLogin(FitsEveryScreen));
 
-    private static IEnumerator FitsEveryScreen()
+    private static IEnumerator FitsEveryScreen() => OnEveryScreen("login-guest", FitsScreen);
+
+    private static IEnumerator FitsScreen(RenderTexture target)
     {
-        foreach (var size in s_boardScreens)
-        {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"login-guest-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return null;
-                var guest = Find("m_btnGuestEnter");
-                var login = Find("m_btnOpenLogin");
-                var eye = guest.GetComponentInParent<GraphicRaycaster>().eventCamera;
-                var guestRect = ScreenRect(guest, eye);
-                var loginRect = ScreenRect(login, eye);
-                Assert.That(guestRect.xMin >= -0.5f && guestRect.yMin >= -0.5f && guestRect.xMax <= target.width + 0.5f &&
-                            guestRect.yMax <= target.height + 0.5f, Is.True, $"{target.name}：游客进入在画面内 {guestRect}");
-                Assert.That(guestRect.yMax, Is.LessThanOrEqualTo(loginRect.yMin), $"{target.name}：游客进入在登录按钮之下");
-                yield return CaptureTarget(target, target.name);
-            }
-            finally
-            {
-                foreach (var camera in cameras)
-                {
-                    if (camera != null)
-                        camera.targetTexture = null;
-                }
-                target.Release();
-                UnityEngine.Object.Destroy(target);
-            }
-        }
+        // 登录页早已打开，画布适配后再等一帧，让按钮的布局跟上。
+        yield return null;
+        var guest = Find("m_btnGuestEnter");
+        var login = Find("m_btnOpenLogin");
+        var eye = guest.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var guestRect = ScreenRect(guest, eye);
+        var loginRect = ScreenRect(login, eye);
+        Assert.That(guestRect.xMin >= -0.5f && guestRect.yMin >= -0.5f && guestRect.xMax <= target.width + 0.5f &&
+                    guestRect.yMax <= target.height + 0.5f, Is.True, $"{target.name}：游客进入在画面内 {guestRect}");
+        Assert.That(guestRect.yMax, Is.LessThanOrEqualTo(loginRect.yMin), $"{target.name}：游客进入在登录按钮之下");
+        yield return CaptureTarget(target, target.name);
     }
 
     private static IEnumerator Guest()
@@ -241,19 +222,15 @@ public sealed class OpeningVideoGuestTests
     private static IEnumerator OnLogin(Func<IEnumerator> scenario, bool inviteOnly = false)
     {
         yield return LoadLogin();
-        var save = LoginSaveData.Get;
-        int marker = save.OpeningVideoPlayed;
-        var audio = GameModule.AudioModule;
-        float volume = audio.MusicVolume;
+        var opening = new OpeningVideoScope();
+        var scope = new SessionScope();
         var config = TbFuncParamConfig.Instance.Data;
         bool savedInvite = config.InviteOnly;
         var language = GameModule.LocalizationModule.CurrentLanguage;
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         try
         {
-            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
-            save.OpeningVideoPlayed = 0;
+            scope.Open();
+            LoginSaveData.Get.OpeningVideoPlayed = 0;
             if (inviteOnly)
             {
                 config.InviteOnly = true;
@@ -266,16 +243,18 @@ public sealed class OpeningVideoGuestTests
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
-            audio.MusicVolume = volume;
+            // 登录页要在全部还原之后重开，所以这里自己释放。
+            scope.Dispose();
+            opening.Dispose();
             config.InviteOnly = savedInvite;
             GameModule.LocalizationModule.SetLanguage(language);
-            save.OpeningVideoPlayed = marker;
             GameModule.UIModule.CloseWindow<MainLoginUI>();
             GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
         }
     }
+
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
 
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();

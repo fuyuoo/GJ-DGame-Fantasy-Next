@@ -46,15 +46,16 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(duration, Is.InRange(2.7, 2.9), "来源 fx_newday_group_timeline 约 2.83 秒");
         float openedAt = Time.realtimeSinceStartup - (float)director.time;
 
-        var sequence = CaptureSequence("new-day", NEW_DAY_FRAMES, NEW_DAY_FRAME_SECONDS);
-        while (sequence.MoveNext())
+        // 弹窗开着的每一帧都仍是旧的一天，直到它按 Timeline 播完自己关掉。
+        float closedAt = 0;
+        yield return ObserveFrames(() => closedAt > 0, () =>
         {
             if (Exists(nameof(MergeNewDayPopupUI)))
                 AssertStillTheOldDay(session, day);
-            yield return sequence.Current;
-        }
-        yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "Timeline 播完后弹窗关闭");
-        Assert.That(Time.realtimeSinceStartup - openedAt, Is.InRange(duration - 0.05, duration + 0.5),
+            else if (closedAt == 0)
+                closedAt = Time.realtimeSinceStartup;
+        }, "Timeline 播完后弹窗关闭", burst: new Burst("new-day", NEW_DAY_FRAMES, NEW_DAY_FRAME_SECONDS));
+        Assert.That(closedAt - openedAt, Is.InRange(duration - 0.05, duration + 0.5),
             $"按 Timeline 时长（{duration:0.00}s）关窗");
 
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗结束后新一天的订单入场");
@@ -122,12 +123,9 @@ public sealed partial class OfflineMergeBoardTests
         SimulatePause(true);
         SimulatePause(false);
         // 保留真实时间：弹窗预制体按真实时间异步加载，timeScale 加速不了，只能等够加载时长。
-        var until = Time.realtimeSinceStartup + 3.2f;
-        while (Time.realtimeSinceStartup < until)
-        {
-            Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "加载中被打断的弹窗加载完也不打开");
-            yield return null;
-        }
+        void NotOpened() => Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "加载中被打断的弹窗加载完也不打开");
+        NotOpened();
+        yield return ObserveFrames(WaitRealSeconds(3.2f), NotOpened);
         Assert.That(finished(), Is.EqualTo(0), "打断后不回报");
         Assert.That(Exists("fx_newday_group_001", false), Is.False, "粒子不留下");
 
@@ -297,7 +295,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Click(skip.gameObject);
         yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "点跳过后弹窗关闭", 0.5f);
         // 音效由 Director 按游戏时间触发：按游戏时间等过 1.833 秒那一刻。
-        yield return WaitGameSeconds(DAY_START_TIME + 0.5);
+        yield return AtChainSpeed(WaitGameSeconds(DAY_START_TIME + 0.5));
         Assert.That(sounds, Is.Empty, "0.6 秒前跳过：两个音效都不播，也不补播");
         yield return WaitForIdle();
     }
@@ -403,8 +401,8 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>等 Control 轨道把粒子放出来（片段 0.08 秒起）。</summary>
     private static IEnumerator WaitForNewDayParticles()
     {
-        var particles = Find("fx_newday_group_001").GetComponentsInChildren<ParticleSystem>(true);
-        yield return WaitFor(() => particles.Any(ps => ps.particleCount > 0), "新一天粒子在播");
+        var particles = Find("fx_newday_group_001");
+        yield return WaitFor(() => ParticlesPlaying(particles), "新一天粒子在播");
         Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.True, "弹窗还在播");
     }
 
@@ -414,7 +412,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     private static IEnumerator AssertNewDayPopupLeftNothing(TimelineAsset timeline, bool[] mutes, Func<int> finished)
     {
-        yield return WaitGameSeconds(timeline.duration + 0.3);
+        yield return AtChainSpeed(WaitGameSeconds(timeline.duration + 0.3));
         Assert.That(finished(), Is.EqualTo(0), "打断后不回报");
         Assert.That(UnityEngine.Object.FindObjectsOfType<PlayableDirector>(true).Where(item => item.playableAsset == timeline),
             Is.Empty, "没有留下播新一天 Timeline 的 Director");

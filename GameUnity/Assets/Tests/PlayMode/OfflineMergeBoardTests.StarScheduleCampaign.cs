@@ -161,14 +161,14 @@ public sealed partial class OfflineMergeBoardTests
         }
         if (full)
         {
-            yield return EachFrame(WaitFor(() => Time.unscaledTime - start >= .7f, "星光散开"), CountMist);
+            yield return ObserveFrames(() => Time.unscaledTime - start >= .7f, CountMist, "星光散开");
             Assert.That(Exists("m_btnStarAction"), Is.False, "按钮已经收掉");
             // 每颗星光的光晕四个顶点。
             Assert.That(SparkCount("m_rimgMist", 0xfffae0), Is.GreaterThan(4 * 12), "星光从喷口散开");
         }
         yield return film.Shoot("mist", start, .8f, 1.1f, 1.4f);
 
-        yield return EachFrame(WaitFor(() => Exists("m_btnShutter"), "取景"), CountMist);
+        yield return ObserveFrames(() => Exists("m_btnShutter"), CountMist, "取景");
         if (full)
             Assert.That(most, Is.InRange(1000, 2500), "喷雾任一帧的顶点数");
         start = Time.unscaledTime;
@@ -241,7 +241,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarEntry");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone0"), "试色");
-        yield return WaitRealtime(.8f);
+        yield return WaitRealSeconds(.8f);
 
         // 逐帧记下抹到哪里，和那一帧的画面。
         IEnumerator Wipe(int shade, List<(float Edge, Color32 Left, Color32 Right)> seen)
@@ -575,7 +575,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return log.Heard(PressStar("m_btnStarEntry"));
         yield return log.Heard(PressStar("m_btnStarSkip"));
         yield return log.Until(() => Exists("m_btnTone0") && FadeColor().a == 0, "跳过到试色");
-        yield return log.Heard(WaitRealtime(.3f));
+        yield return log.Heard(WaitRealSeconds(.3f));
         Assert.That(log.Count(flip), Is.Zero, "跳过对白时不翻页");
     }
 }

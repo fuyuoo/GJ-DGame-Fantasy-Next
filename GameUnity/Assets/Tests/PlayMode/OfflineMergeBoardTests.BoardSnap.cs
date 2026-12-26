@@ -254,8 +254,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return touch.Move(1, CellCenter(SNAP_HALF));
         var effect = CellNode(SNAP_HALF, "m_goCanMerge");
         Assert.That(effect.activeInHierarchy, Is.True, "半遮罩合成提示");
-        yield return WaitFor(() => effect.GetComponentsInChildren<ParticleSystem>().Count(ps => ps.particleCount > 0) > 0,
-            "提示粒子在播", 2);
+        yield return WaitFor(() => ParticlesPlaying(effect), "提示粒子在播", 2);
         Assert.That(effect.GetComponentsInChildren<ParticleSystem>(true).Select(ps => ps.main.loop).ToArray(), Has.Length.EqualTo(6).And.All.True,
             "来源 BoardItemCanMergeEffect 的六个循环粒子");
         var wobble = DOTween.TweensByTarget(piece).OfType<Sequence>().Single();

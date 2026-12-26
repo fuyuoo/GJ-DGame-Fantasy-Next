@@ -526,6 +526,36 @@ namespace Unity.Pipeline.Editor.Testing
             }
         }
 
+        /// <summary>
+        /// DGame 本地改动：Play 在测试结束前被停掉时，Test Framework 不发 RunFinished，test status 会一直是 running。
+        /// 这里把这一轮记为 error 并清掉请求文件，下一轮不用重启 Editor。各阶段的区分：
+        /// - 正常结束：RunFinished 在 Play 里同步写完状态、删掉请求文件，之后才退出 Play，走到这里时已没有请求。
+        /// - 进入 Play 的域重载：只有 ExitingEditMode 和 EnteredPlayMode，没有 EnteredEditMode；enteredPlay 存在请求文件里，重载后仍在。
+        /// - EditMode 测试（含 'all' 的前半）自己进出 Play：mode 不是 PlayMode，不处理。
+        /// - 请求已写入、这一轮还没进 Play：没有 enteredPlay，此时回到编辑状态的是别的 Play，不处理。
+        /// </summary>
+        internal static void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            var request = ReadRequest();
+            if (request == null || request.mode != TestMode.PlayMode.ToString() || string.IsNullOrEmpty(request.runId))
+                return;
+
+            if (state == PlayModeStateChange.ExitingEditMode)
+            {
+                request.enteredPlay = true;
+                File.WriteAllText(TestRequestFile, JsonConvert.SerializeObject(request));
+            }
+            else if (state == PlayModeStateChange.EnteredEditMode && request.enteredPlay && !File.Exists(TestStatusFile))
+            {
+                var last = m_ActiveCollector?.LastStartedTest;
+                var message = "Play mode ended before the test run finished. " +
+                              (last == null ? "No test had started." : $"Last started test: {last}");
+                InvalidatePreviousRun();
+                FinishAsyncRun(JObject.FromObject(new { status = "error", message }));
+                Debug.LogWarning($"[PipelineTestRunner] {message}");
+            }
+        }
+
         #region Utility Methods
 
         private struct ParsedTestMode
@@ -1012,6 +1042,8 @@ namespace Unity.Pipeline.Editor.Testing
             public bool allModes;
             /// <summary>The Test Framework's id for the run (TestRunnerApi.Execute), for cancelling it.</summary>
             public string runId;
+            /// <summary>DGame 本地改动：This run has started entering play mode, so returning to edit mode ends it.</summary>
+            public bool enteredPlay;
         }
     }
 }

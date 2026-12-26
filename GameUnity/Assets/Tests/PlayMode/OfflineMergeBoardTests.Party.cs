@@ -150,7 +150,7 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator PartySettlesWhenTheStateIsRestored() => Run(OnPartyBoard(FastParty(), session =>
     {
         ClickButton(Find("m_btnSave").GetComponent<Button>());
-        return PartyInterruptSteps(session, "读档恢复", () => s_sessionType.GetMethod("Load").Invoke(session, null));
+        return PartyInterruptSteps(session, "读档恢复", () => ((OfflineMergeBoardSession)session).Load());
     }));
 
     /// <summary>派对中关页：画面和派对的声音都收起。</summary>
@@ -419,49 +419,40 @@ public sealed partial class OfflineMergeBoardTests
             // 声波到达源格的时刻落在掉落飞行中途，或落在掉落本该起飞之前不远。
             StartDelaySeconds = 0.48f, WaveStartSeconds = flying ? 0.2f : 1.3f, WaveSeconds = 0.6f, SwapDelaySeconds = 0.2f,
             TotalSeconds = flying ? 1.9f : 3
-        }, session => PartyLateDropSteps(session, flying),
+        }, session => AtTimeScale(0.3f, PartyLateDropSteps(session, flying)),
         new Dictionary<int, (int, CellState)>
         {
             [PARTY_FROM] = (306, CellState.Normal), [PARTY_AT] = (306, CellState.Normal), [38] = (404, CellState.Normal),
             [24] = (404, flying ? CellState.Normal : CellState.RewardMask), [32] = (404, flying ? CellState.Normal : CellState.NormalMask)
         }, drop: 501));
 
+    // 调用方放慢游戏时间，载入画面占的真实时间不会把声波推迟到掉落落地之后。
     private static IEnumerator PartyLateDropSteps(IMergeBoardSession session, bool flying)
     {
-        float scale = Time.timeScale;
-        try
+        var board = StartParty(session);
+        Assert.That(session.State.Cells[PARTY_FROM], Is.EqualTo(503), "掉落的一件升级");
+        Vector2 center = Find($"MergeCell{PARTY_FROM}").transform.position;
+        float half = Vector2.Distance(center, Find($"MergeCell{PARTY_AT}").transform.position) / 2;
+        bool flew = false, jumped = false;
+        while (!board.Idle)
         {
-            // 放慢游戏时间，载入画面占的真实时间不会把声波推迟到掉落落地之后。
-            Time.timeScale = 0.3f;
-            var board = StartParty(session);
-            Assert.That(session.State.Cells[PARTY_FROM], Is.EqualTo(503), "掉落的一件升级");
-            Vector2 center = Find($"MergeCell{PARTY_FROM}").transform.position;
-            float half = Vector2.Distance(center, Find($"MergeCell{PARTY_AT}").transform.position) / 2;
-            bool flew = false, jumped = false;
-            while (!board.Idle)
-            {
-                var flights = Object.FindObjectsOfType<Image>().Where(image => image.name == "m_imgPiece" &&
-                    image.GetComponentsInParent<Transform>().All(node => !node.name.StartsWith("MergeCell"))).ToArray();
-                jumped |= PartyPieces().Length > 0;
-                flew |= flights.Length > 0;
-                if (jumped)
-                    Assert.That(flights, Is.Empty, "声波到达后没有掉落在飞");
-                // 落回后棋盘格显示升级后的棋子，派对画面里同样的一件叠在上面渐隐，算同一件。
-                string shown = IconName(PARTY_FROM);
-                var drawn = shown == TbMergePieceIcon(503) ? flights : PartyPieces().Concat(flights);
-                int near = drawn.Count(image => Vector2.Distance(image.transform.position, center) < half) + (shown == null ? 0 : 1);
-                Assert.That(near, Is.LessThanOrEqualTo(1), $"派对 {board.Party?.Age:0.000} 秒源格上最多一件棋子");
-                Assert.That(shown, Is.Not.EqualTo(TbMergePieceIcon(501)), "掉落没有在声波到达前落地");
-                yield return null;
-            }
-            Assert.That(jumped, Is.True, "源格的棋子由派对画面画过");
-            Assert.That(flew, Is.EqualTo(flying), "掉落是否起飞过");
-            AssertPartyGone(session, "播完后");
+            var flights = Object.FindObjectsOfType<Image>().Where(image => image.name == "m_imgPiece" &&
+                image.GetComponentsInParent<Transform>().All(node => !node.name.StartsWith("MergeCell"))).ToArray();
+            jumped |= PartyPieces().Length > 0;
+            flew |= flights.Length > 0;
+            if (jumped)
+                Assert.That(flights, Is.Empty, "声波到达后没有掉落在飞");
+            // 落回后棋盘格显示升级后的棋子，派对画面里同样的一件叠在上面渐隐，算同一件。
+            string shown = IconName(PARTY_FROM);
+            var drawn = shown == TbMergePieceIcon(503) ? flights : PartyPieces().Concat(flights);
+            int near = drawn.Count(image => Vector2.Distance(image.transform.position, center) < half) + (shown == null ? 0 : 1);
+            Assert.That(near, Is.LessThanOrEqualTo(1), $"派对 {board.Party?.Age:0.000} 秒源格上最多一件棋子");
+            Assert.That(shown, Is.Not.EqualTo(TbMergePieceIcon(501)), "掉落没有在声波到达前落地");
+            yield return null;
         }
-        finally
-        {
-            Time.timeScale = scale;
-        }
+        Assert.That(jumped, Is.True, "源格的棋子由派对画面画过");
+        Assert.That(flew, Is.EqualTo(flying), "掉落是否起飞过");
+        AssertPartyGone(session, "播完后");
     }
 
     /// <summary>
@@ -479,12 +470,12 @@ public sealed partial class OfflineMergeBoardTests
             var language = GameModule.LocalizationModule.CurrentLanguage;
             try
             {
-                foreach (var size in s_boardScreens)
-                    yield return OnScreen(size, "");
+                yield return OnEveryScreen("party", OnTarget);
                 if (Shooting)
                 {
                     GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
-                    yield return OnScreen(s_boardScreens[^1], "-en");
+                    var size = s_boardScreens[^1];
+                    yield return OnScreen(size, $"party-{size.x}x{size.y}-en", OnTarget);
                 }
             }
             finally
@@ -493,25 +484,7 @@ public sealed partial class OfflineMergeBoardTests
             }
         }
 
-        IEnumerator OnScreen(Vector2Int size, string suffix)
-        {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"party-{size.x}x{size.y}{suffix}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnPartyBoard(null, session => ScreenSteps(session, target));
-            }
-            finally
-            {
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
-        }
+        IEnumerator OnTarget(RenderTexture target) => OnPartyBoard(null, session => ScreenSteps(session, target));
 
         IEnumerator ScreenSteps(IMergeBoardSession session, RenderTexture target)
         {

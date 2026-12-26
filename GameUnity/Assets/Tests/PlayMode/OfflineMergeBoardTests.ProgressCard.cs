@@ -205,7 +205,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(EnabledGraphic<Text>(Find(card, "m_textProgress")).text, Is.EqualTo($"{orderIds.Count}/{orderIds.Count}"));
         Assert.That(EnabledGraphic<Image>(gift.gameObject).sprite.name, Is.EqualTo("MelodyGift"));
         Assert.That(glow.activeInHierarchy, Is.True, "可领取时礼盒发光");
-        yield return WaitFor(() => Particles(glow) > 0, "发光粒子在播", 1);
+        yield return WaitFor(() => ParticlesPlaying(glow), "发光粒子在播", 1);
         Assert.That(gift.IsPlaying(GIFT_IDLE), Is.True, "礼盒循环片段在播");
         Assert.That(gift[GIFT_IDLE].wrapMode == WrapMode.Loop || gift.wrapMode == WrapMode.Loop, Is.True, "礼盒片段循环");
         yield return WaitFor(() => allDone.transform.localScale.x > 0.99f, "完成长条展开完毕", 1);
@@ -235,15 +235,15 @@ public sealed partial class OfflineMergeBoardTests
         var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
         DeliverAll(session, orderIds.Take(orderIds.Count - 1));
         yield return WaitForPresentation(session);
-        session.GetType().GetMethod("Save").Invoke(session, null);
+        ((OfflineMergeBoardSession)session).Save();
         DeliverAll(session, orderIds.Skip(orderIds.Count - 1));
         yield return WaitFor(ProgressClaimable, "订单动画全部结束后进度卡变为可领取", 30);
         var card = Find("MergeProgressCard");
         var gift = Find(card, "m_btnProgressGift");
-        yield return WaitFor(() => gift.GetComponent<Animation>().IsPlaying(GIFT_IDLE) && Particles(Find(card, "m_goProgressGlow")) > 0,
+        yield return WaitFor(() => gift.GetComponent<Animation>().IsPlaying(GIFT_IDLE) && ParticlesPlaying(Find(card, "m_goProgressGlow")),
             "礼盒循环与发光在播", 1);
 
-        session.GetType().GetMethod("Load").Invoke(session, null);
+        ((OfflineMergeBoardSession)session).Load();
         Assert.That(session.State.DayRewardReady, Is.False, "恢复回交付最后一单之前");
         yield return WaitFor(() => !ProgressClaimable(), "恢复后进度卡不再可领取", 1);
         AssertProgressCard($"{orderIds.Count - 1}/{orderIds.Count}", "恢复回进行中");

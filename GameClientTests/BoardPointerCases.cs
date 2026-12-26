@@ -1,6 +1,7 @@
 using DGame.SharedGameplay;
 using GameLogic;
 using static ControlledRules;
+using static PressPoint;
 
 /// <summary>
 /// 棋盘手势（spec #266 输入与显示、票 #269）：首指独占，相对按下点的屏幕距离有实际位移且达到阈值才越过阈值，越过时能拖才拿起；
@@ -19,9 +20,6 @@ internal static class BoardPointerCases
         (nameof(BoardPointerLockedAndMaskedCellsCannotLift), BoardPointerLockedAndMaskedCellsCannotLift),
         (nameof(BoardPointerCancelIgnoresTheOldPointer), BoardPointerCancelIgnoresTheOldPointer)
     ];
-
-    private const float X = 100, Y = 200;
-    private const int Threshold = 10;
 
     /// <summary>
     /// 低于、等于和高于 10 的三组阈值：差一像素不拿起，刚达到和超过都拿起；斜向按直线距离（3-4-5）算。

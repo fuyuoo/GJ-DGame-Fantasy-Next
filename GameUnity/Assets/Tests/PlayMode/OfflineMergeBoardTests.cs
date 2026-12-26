@@ -3,7 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using DG.Tweening;
 using DGame.SharedGameplay;
@@ -19,10 +19,6 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
-    internal static readonly FieldInfo s_sessionField =
-        typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic); // redline-ok: 反射只用于注入离线棋盘会话，不用于断言
-    internal static readonly Type s_sessionType =
-        typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
     // 截图与取样报告的输出目录：存在时才写，作为验收附件。
     internal const string SCREENSHOT_DIRECTORY ="Library/DGame.MergeBoard.Screenshots";
 
@@ -87,20 +83,37 @@ public sealed partial class OfflineMergeBoardTests
         s_running.Pop();
     }
 
-    /// <summary>从内到外 Dispose 失败时丢下的协程，执行它们挂起处外层的 finally；用例已经结束时什么也不做。</summary>
+    /// <summary>
+    /// 从内到外 Dispose 失败时丢下的协程，执行它们挂起处外层的 finally；用例已经结束时没有协程要清。
+    /// 某一层清理抛异常时，剩下的照样清完，再抛出来让用例失败；不止一个就合成 <see cref="AggregateException"/>。
+    /// </summary>
     internal static void DisposeAbandoned()
     {
-        try
+        var errors = new List<Exception>();
+        while (s_running.Count > 0)
         {
-            while (s_running.Count > 0)
-                (s_running.Pop() as IDisposable)?.Dispose();
+            var layer = s_running.Pop() as IDisposable;
+            Clean(() => layer?.Dispose());
         }
-        finally
-        {
-            CloseErrorWindow();
+        Clean(CloseErrorWindow);
 #if UNITY_EDITOR
-            Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储");
+        Clean(() => Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储"));
 #endif
+        if (errors.Count == 1)
+            ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors.Count > 1)
+            throw new AggregateException(string.Join("\n", errors.Select(error => error.Message)), errors);
+
+        void Clean(Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception error)
+            {
+                errors.Add(error);
+            }
         }
     }
 
@@ -133,7 +146,8 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            m_orderRoles.Dispose();
+            // SetUp 中途失败时还没赋值，不能再报空引用盖掉真实错误。
+            m_orderRoles?.Dispose();
             Diagnostics.Stop();
         }
     }
@@ -157,8 +171,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(GameClient.Instance.IsStatusEnter, Is.False);
         Assert.That(Exists("OnlineMergeEntry"), Is.False);
         var commits = new List<MergeCommitted>();
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        var previous = s_sessionField.GetValue(null);
+        using var scope = new SessionScope();
         IMergeBoardSession session = null;
         void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
         {
@@ -167,7 +180,7 @@ public sealed partial class OfflineMergeBoardTests
         }
         try
         {
-            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+            scope.Open();
             var hits = new List<RaycastResult>();
             float timeout = Time.realtimeSinceStartup + 3;
             do
@@ -225,12 +238,12 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(commits, Has.Count.EqualTo(1));
 
             yield return ClickDetailButton(Find("m_btnSave"));
-            var file = GmSlot(slot, session.Rules);
+            var file = GmSlot(scope.Saves, session.Rules);
             Assert.That(File.Exists(file), Is.True);
             var page = Find("GmMergeBoardUI");
             yield return Click(Find("m_btnCloseBoard"));
             Assert.That(page == null, Is.True);
-            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+            scope.Open();
             yield return OpenGmBoard(gm);
             session = GameModule.OfflineMergeBoard;
             Assert.That(Find("GmMergeBoardUI"), Is.Not.SameAs(page));
@@ -257,8 +270,6 @@ public sealed partial class OfflineMergeBoardTests
                 GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -367,12 +378,11 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         var gm = Find("m_btnGm");
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}");
+        using var scope = new SessionScope();
         try
         {
-            var rules = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var file = GmSlot(slot, rules);
+            var rules = SessionScope.ProductionRules;
+            var file = GmSlot(scope.Saves, rules);
             byte[] state = MergeGame.Create(rules, DateTimeOffset.UtcNow.ToUnixTimeSeconds()).SaveState();
             var unreadable = new (string Name, string[] Rows)[]
             {
@@ -382,9 +392,9 @@ public sealed partial class OfflineMergeBoardTests
             };
             foreach (var (name, rows) in unreadable)
             {
-                Directory.CreateDirectory(slot);
+                Directory.CreateDirectory(scope.Saves);
                 File.WriteAllLines(file, rows);
-                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                scope.Open();
                 LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘读档失败"));
                 yield return OpenGmBoard(gm, $"{name}：仍能打开棋盘页");
                 var session = GameModule.OfflineMergeBoard;
@@ -414,7 +424,7 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 Assert.That(File.ReadAllBytes(file), Is.EqualTo(original), $"{name}：清空失败保留原件");
                 yield return Click(Find("m_btnCloseBoard"));
-                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                scope.Open();
                 LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘读档失败"));
                 yield return OpenGmBoard(gm, $"{name}：重新打开核对原件");
                 session = GameModule.OfflineMergeBoard;
@@ -436,18 +446,18 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Saved)));
                 var saved = session.State;
                 yield return Click(Find("m_btnCloseBoard"));
-                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                scope.Open();
                 yield return OpenGmBoard(gm, $"{name}：重新打开棋盘页");
                 session = GameModule.OfflineMergeBoard;
                 Assert.That(session.State.Cells, Is.EqualTo(saved.Cells), $"{name}：新存档读回进度");
                 Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.GmSaveUnreadable)));
                 AssertBoard(session.State);
                 yield return Click(Find("m_btnCloseBoard"));
-                DeleteGmSaves(slot);
+                DeleteGmSaves(scope.Saves);
             }
 
             // 写入失败：原档不变，重新打开读回失败前保存的进度。
-            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+            scope.Open();
             yield return OpenGmBoard(gm, "写入失败：打开新档");
             var current = GameModule.OfflineMergeBoard;
             yield return Click(Find("m_btnSave"));
@@ -464,7 +474,7 @@ public sealed partial class OfflineMergeBoardTests
             }
             Assert.That(File.ReadAllBytes(file), Is.EqualTo(savedBytes), "写入失败不动原档");
             yield return Click(Find("m_btnCloseBoard"));
-            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+            scope.Open();
             yield return OpenGmBoard(gm, "写入失败后重新打开");
             Assert.That(GameModule.OfflineMergeBoard.State.Cells, Is.EqualTo(savedCells), "读回写入失败前保存的进度");
             yield return Click(Find("m_btnCloseBoard"));
@@ -473,8 +483,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -486,12 +494,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator DraggedPieceFollowsThePointerAndReturnsToItsCellSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var opening = session.State;
@@ -575,8 +581,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -594,16 +598,14 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ProductionPresentsOutputBubbleCollectAndClaimWhenTheyLandSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        var pricedSlot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
+        using var pricedScope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = ProductionRules(production, skipChargePrices: new[] { 0 });
             var rules = config.Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var settings = rules.Settings;
@@ -696,8 +698,7 @@ public sealed partial class OfflineMergeBoardTests
             // 跳过价格按剩余秒数计算、每秒变一次：价格数字变了，钻石精灵仍紧跟在价格后面。
             config = ProductionRules(production, skipChargePrices: Array.Empty<int>(), skipChargeFactor: 600);
             rules = config.Rules;
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, pricedSlot, rules);
-            s_sessionField.SetValue(null, session);
+            session = pricedScope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return Tap(emitter);
@@ -720,9 +721,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
-            File.Delete(pricedSlot);
         }
     }
 
@@ -737,15 +735,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator IdleBoardTicksTheCountdownWithoutRedrawingOtherCellsSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         Sprite sentinel = null;
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = ProductionRules(production, stamina: 0, staminaRecoverSeconds: 600);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             Assert.That(session.State.Stamina, Is.LessThan(config.Rules.Settings.StaminaMax));
@@ -766,8 +762,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
             UnityEngine.Object.Destroy(sentinel);
         }
     }
@@ -779,15 +773,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator AMoveRedrawsOnlyTheCellsItTouchesSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         Sprite sentinel = null;
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = ProductionRules(production);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             int source = UnrelatedCell(session);
@@ -806,8 +798,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
             UnityEngine.Object.Destroy(sentinel);
         }
     }
@@ -822,14 +812,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ConsecutiveRejectionsShowTheLatestTipSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = ProductionRules(production);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             // 受控发射器每层 2 次：点两次产出，之后进入充能。
@@ -852,8 +840,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<TipsUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -869,11 +855,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ResourceRewardsFlyToTheirTopBarIconsSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = DisposalRules(production);
             var tables = ControlledTables(config.Rules, "fly-target-test");
             int orderId = production.Days[0].OrderIds[0];
@@ -885,8 +870,7 @@ public sealed partial class OfflineMergeBoardTests
                     order.Rewards.Append(new RewardEntry(RewardType.Diamond, 0, 10)).ToArray())
                 : order).ToArray();
             var rules = MergeRules.FromTables(tables);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var flights = new List<Flight>();
@@ -965,8 +949,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -998,14 +980,18 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 逐帧记录两个飞行层里的飞行图标，直到表现任务全部落地、飞行图标都消失。<paramref name="onFrame"/> 每帧在记录后调用一次，
-    /// 供用例同一帧读取顶栏数值等显示。
+    /// 供用例同一帧读取顶栏数值等显示。取图时同时拍 <paramref name="burst"/>，落地后连拍没拍完的部分不再记录。
     /// </summary>
-    private static IEnumerator TrackFlights(IMergeBoardSession session, List<Flight> flights, Action onFrame = null)
+    private static IEnumerator TrackFlights(IMergeBoardSession session, List<Flight> flights, Action onFrame = null, Burst burst = null)
     {
         var seen = new Dictionary<int, Flight>();
-        var deadline = Time.realtimeSinceStartup + 30;
-        while (true)
+        bool landed = false;
+        return ObserveFrames(() => landed, Track, "表现任务全部落地", 30, burst);
+
+        void Track()
         {
+            if (landed)
+                return;
             var flying = FlyingIcons();
             foreach (var child in flying)
             {
@@ -1025,35 +1011,7 @@ public sealed partial class OfflineMergeBoardTests
                 flight.Path.Add((Time.frameCount, child.position, Mathf.DeltaAngle(0f, child.localEulerAngles.z)));
             }
             onFrame?.Invoke();
-            if (flying.Length == 0 && PresentationLanded(session))
-                yield break;
-            Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "表现任务全部落地");
-            yield return null;
-        }
-    }
-
-    /// <summary>
-    /// <see cref="TrackFlights"/> 逐帧记录的同时，截图目录存在时从 <paramref name="shootWhen"/> 首次成立起用
-    /// <see cref="CaptureSequence"/> 连拍，记录和连拍都结束才返回；截图目录不存在时只记录。
-    /// </summary>
-    private static IEnumerator TrackFlightsWhileShooting(IMergeBoardSession session, List<Flight> flights, Action onFrame,
-        Func<bool> shootWhen, string prefix, int count, float interval)
-    {
-        var track = TrackFlights(session, flights, onFrame);
-        IEnumerator shots = null;
-        bool tracking = true, shooting = Shooting;
-        while (tracking || shooting)
-        {
-            if (tracking)
-                tracking = track.MoveNext();
-            if (shooting && shots == null && shootWhen())
-                shots = CaptureSequence(prefix, count, interval);
-            if (shots != null && shooting && (shooting = shots.MoveNext()))
-                yield return shots.Current;
-            else if (tracking)
-                yield return null;
-            else
-                shooting = false;
+            landed = flying.Length == 0 && PresentationLanded(session);
         }
     }
 
@@ -1095,15 +1053,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator DisposalLandsSaleGoldAndBackpackUpdatesAtOnceSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = DisposalRules(production);
             var rules = config.Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             int sellCell = config.SellCell, deleteCell = config.DeleteCell;
@@ -1179,8 +1135,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1194,15 +1148,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BagRefreshRedrawsOnlyTheSlotsThatChangedSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         Sprite sentinel = null;
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = DisposalRules(production);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             int sold = session.State.Cells[config.SellCell];
@@ -1239,8 +1191,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
             UnityEngine.Object.Destroy(sentinel);
         }
     }
@@ -1259,15 +1209,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopupSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var rules = OrderRules(production, oneOrderFirstDay: true).Rules;
             Assert.That(rules.Orders.Keys.Intersect(production.Orders.Keys), Is.Empty, "受控订单不在正式订单表里");
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             Assert.That(session.State.Day, Is.EqualTo(MergeGame.FirstDay));
@@ -1281,9 +1229,8 @@ public sealed partial class OfflineMergeBoardTests
             var claimed = session.State;
             yield return Click(Find("m_btnSave"));
             yield return Click(Find("m_btnCloseBoard"));
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
-            s_sessionType.GetMethod("Load").Invoke(session, null);
+            session = scope.Open(rules);
+            session.Load();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session, "重新打开棋盘页");
             Assert.That(session.State.Day, Is.EqualTo(claimed.Day));
@@ -1307,8 +1254,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1323,14 +1268,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator GmQuickItemPutsTheMissingOrderPiecesOfTheDaySteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var (rules, big, small) = OrderRules(production);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var row = TbGmConfig.DataList.Single(item => item.GmOrder == "merge_put_orders");
@@ -1360,8 +1303,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1376,16 +1317,14 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator MaskUnlockDayAndRewardCountFollowTheRulesPassedInSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             foreach (int offset in new[] { 3, 6 })
             {
                 var config = MaskRules(production, offset);
-                var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-                s_sessionField.SetValue(null, session);
+                var session = scope.Open(config.Rules);
                 GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
                 yield return OpenBoard(session);
                 Assert.That(CellNode(config.DayCell, "m_goDayMask").activeInHierarchy, Is.True, "经营日遮罩显示解锁日");
@@ -1413,8 +1352,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1454,14 +1391,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator RestoringWhileOrderCardsSlideRebuildsTheOrderBarFromTheFullStateSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = OrderRules(production);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             PutOrderPieces(session, config.Big);
@@ -1478,7 +1413,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
             Assert.That(sliding.anchoredPosition.x, Is.Not.EqualTo(midway), "第二张卡正在滑动补位");
 
-            s_sessionType.GetMethod("Load").Invoke(session, null);
+            session.Load();
             yield return null;
             Assert.That(FlyingIcons(), Is.Empty, "没播完的飞行表现被丢弃：两个飞行层都没有飞行图标");
             AssertOrderBar(session);
@@ -1500,8 +1435,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1516,15 +1449,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator RefreshingWhileAnOrderCardSlidesKeepsItsArrivalTimeSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        float savedTimeScale = Time.timeScale;
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = OrderRules(production);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             PutOrderPieces(session, config.Big);
@@ -1536,7 +1466,6 @@ public sealed partial class OfflineMergeBoardTests
             var card = (RectTransform)Find("MergeOrder0").transform;
             float front = float.NaN;
             yield return WaitFor(() => front == (front = card.anchoredPosition.x), "第一张订单卡停稳");
-            Time.timeScale = 0.2f;
 
             // 交付第一张订单卡：它消失后第二张卡向左滑动补位，量到达原位用了多久（游戏时间）；超过 limit 停止刷新。
             float seconds = 0f;
@@ -1565,25 +1494,26 @@ public sealed partial class OfflineMergeBoardTests
                     trace.Report(Mathf.Abs(sliding.anchoredPosition.x - front) <= 0.01f));
             }
 
-            yield return DeliverAndTimeTheSlide(false, 5f);
-            float alone = seconds;
-            s_sessionType.GetMethod("Load").Invoke(session, null);
-            yield return null;
-            Assert.That(session.State.OrderDone, Is.All.False, "读回交付之前的进度");
-            yield return WaitForIcons(session);
-            // 从头重开时每帧刷新都让卡片停不下来；容差取四分之一用时，吸收帧间隔。
-            yield return DeliverAndTimeTheSlide(true, alone * 2);
-            Assert.That(seconds, Is.LessThanOrEqualTo(alone * 1.25f), "刷新没有让滑动从头重开");
-            Time.timeScale = savedTimeScale;
+            IEnumerator CompareTheSlides()
+            {
+                yield return DeliverAndTimeTheSlide(false, 5f);
+                float alone = seconds;
+                session.Load();
+                yield return null;
+                Assert.That(session.State.OrderDone, Is.All.False, "读回交付之前的进度");
+                yield return WaitForIcons(session);
+                // 从头重开时每帧刷新都让卡片停不下来；容差取四分之一用时，吸收帧间隔。
+                yield return DeliverAndTimeTheSlide(true, alone * 2);
+                Assert.That(seconds, Is.LessThanOrEqualTo(alone * 1.25f), "刷新没有让滑动从头重开");
+            }
+
+            yield return AtTimeScale(0.2f, CompareTheSlides());
             yield return WaitForPresentation(session);
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
-            Time.timeScale = savedTimeScale;
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1597,13 +1527,11 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator PausingUnderTheRewardPopupRebuildsTheNextDayFromTheFullStateSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, OrderRules(production).Rules);
-            s_sessionField.SetValue(null, session);
+            var production = SessionScope.ProductionRules;
+            var session = scope.Open(OrderRules(production).Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             int day = session.State.Day;
@@ -1632,8 +1560,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1648,13 +1574,11 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ClosingTheBoardUnderTheRewardPopupRebuildsTheNextDayFromTheFullStateSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, OrderRules(production).Rules);
-            s_sessionField.SetValue(null, session);
+            var production = SessionScope.ProductionRules;
+            var session = scope.Open(OrderRules(production).Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return DeliverDayAndOpenRewardPopup(session);
@@ -1678,8 +1602,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -1856,7 +1778,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Find("m_goProgressAllDone").transform.localScale.x > 0.99f, "完成长条展开完毕");
         var claimGlow = Find(Find("MergeProgressCard"), "m_goProgressGlow");
         Assert.That(claimGlow.activeInHierarchy, Is.True, "进度卡可领取时礼包发光");
-        yield return WaitFor(() => Particles(claimGlow) > 0, "礼包发光粒子在播放", 1);
+        yield return WaitFor(() => ParticlesPlaying(claimGlow), "礼包发光粒子在播放", 1);
         yield return Capture($"{prefix}-day-reward-entry");
         // 未领取期间棋盘照常可用。
         var idle = session.State;
@@ -2460,7 +2382,14 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary><paramref name="root"/>（格子或棋子节点）下的特效节点，没创建过为空。</summary>
     internal static GameObject EffectIn(GameObject root, string effect) => Exists(root, effect) ? Find(root, effect) : null;
 
-    /// <summary>特效实例下的活粒子数；UIParticle 下 <c>isPlaying</c> 恒为假，“在播放”按粒子数判定，启用当帧为 0。</summary>
+    /// <summary>
+    /// 特效实例下有粒子在播，判断“在播”都用它。UIParticle 自己推进粒子模拟，它下面的 <c>isPlaying</c> 恒为假，所以看有没有活着的粒子；
+    /// 激活当帧还没发射、粒子数为 0，等一帧或用 <see cref="WaitFor"/> 等，不在激活当帧断言。没激活的节点不算在播。
+    /// 断言一次性特效“播完收起”另看 <c>IsAlive</c>（<see cref="Alive"/>）：起播延迟里没有粒子，但还没播完。
+    /// </summary>
+    internal static bool ParticlesPlaying(GameObject effect) => Particles(effect) > 0;
+
+    /// <summary>特效实例下的活粒子数。</summary>
     internal static int Particles(GameObject effect) =>
         effect.GetComponentsInChildren<ParticleSystem>().Sum(particle => particle.particleCount);
 
@@ -2677,28 +2606,14 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static string Feedback() => Find("m_textFeedback").GetComponent<Text>().text;
 
-    /// <summary>
-    /// 逐帧等 <paramref name="ready"/>，<paramref name="seconds"/> 秒（真实时间）内不成立即失败。
-    /// 期限可能被一次整段卡顿用完，这时界面还没机会响应：到期后再给两帧，一帧让计时器走完卡掉的时间，一帧让 Destroy 生效。
-    /// </summary>
-    internal static IEnumerator WaitFor(Func<bool> ready, string expected, float seconds = 15)
-    {
-        var deadline = Time.realtimeSinceStartup + seconds;
-        while (!ready() && Time.realtimeSinceStartup < deadline)
-            yield return null;
-        for (int frame = 0; frame < 2 && !ready(); frame++)
-            yield return null;
-        AssertTraced(ready(), Is.True, expected);
-    }
-
     /// <summary>模拟切后台（<paramref name="paused"/> 为 true）或回到前台：框架的驱动脚本把 OnApplicationPause 转给注册的监听。</summary>
     internal static void SimulatePause(bool paused) =>
         UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(driver => driver.GetType().Name == "MainMonoBehaviour")
             .SendMessage("OnApplicationPause", paused);
 
     /// <summary>
-    /// 截图目录 Library/DGame.MergeBoard.Screenshots 存在：取图票临时建、跑完删。只为取图的连拍和降速只在这时执行；
-    /// 断言需要的采样按帧或事件进行，不借连拍的间隔，也不为取图降速。
+    /// 截图目录 Library/DGame.MergeBoard.Screenshots 存在：取图票临时建、跑完删。只为取图的连拍和降速只在这时执行，
+    /// 由 <see cref="ObserveFrames"/>、<see cref="CaptureSequence"/> 判断；用例只在有别的取图步骤时才自己看它。
     /// </summary>
     internal static bool Shooting => Directory.Exists(SCREENSHOT_DIRECTORY);
 
@@ -2729,24 +2644,6 @@ public sealed partial class OfflineMergeBoardTests
         if (playing.Length > 0)
             throw new TimeoutException($"等动效结束超时（{seconds} 秒），仍在播：{string.Join("；", playing)}");
         yield return target == null ? Capture(name) : CaptureTarget(target, name);
-    }
-
-    /// <summary>
-    /// 按真实时间间隔连拍 <paramref name="count"/> 帧，存为 <c>{prefix}-01</c>、<c>{prefix}-02</c>……；
-    /// 第一帧立即拍。截图目录不存在时仍按间隔等、只是不存图，所以只为取图的连拍（连同为它降的速）由调用方在
-    /// <see cref="Shooting"/> 时才执行；连拍期间顺带采样的用例，不取图时改为逐帧采样。
-    /// 相机都画到 <paramref name="target"/> 时（如固定分辨率的取图）传它，存的是纹理而不是 Game 视图。
-    /// </summary>
-    internal static IEnumerator CaptureSequence(string prefix, int count, float interval, RenderTexture target = null)
-    {
-        var start = Time.realtimeSinceStartup;
-        for (int i = 0; i < count; i++)
-        {
-            while (Time.realtimeSinceStartup < start + i * interval)
-                yield return null;
-            Debug.Log($"[CaptureSequence] {prefix}-{i + 1:00} t={Time.realtimeSinceStartup - start:0.000}s");
-            yield return target == null ? Capture($"{prefix}-{i + 1:00}") : CaptureTarget(target, $"{prefix}-{i + 1:00}");
-        }
     }
 
     /// <summary>在播且不是无限循环的补间（写目标与进度）和在播的帧动画（写节点），供等待和超时报错使用。</summary>
@@ -2824,7 +2721,7 @@ public sealed partial class OfflineMergeBoardTests
             return ScreenPointer.Press(center, target);
 
         var board = Find("m_gridBoard");
-        Diagnostics.Moved($"MergeCell{cell} 被盖住时按下前", center);
+        Diagnostics.Pointer($"MergeCell{cell} 被盖住时按下前", center);
         AssertTraced(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
         return ScreenPointer.Press(center, target, beneath: board);
     }
@@ -2890,7 +2787,7 @@ public sealed partial class OfflineMergeBoardTests
         public void MoveTo(Vector2 position)
         {
             var data = Data;
-            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 移动", position);
+            Diagnostics.Pointer($"ScreenPointer#{data.pointerId} 移动", position);
             data.delta = position - data.position;
             data.position = position;
             data.pointerCurrentRaycast = Raycast(position, m_beneath);
@@ -2919,7 +2816,7 @@ public sealed partial class OfflineMergeBoardTests
         public void Release()
         {
             var data = Data;
-            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 抬手", data.position);
+            Diagnostics.Pointer($"ScreenPointer#{data.pointerId} 抬手", data.position);
             data.pointerCurrentRaycast = Raycast(data.position, m_beneath);
             var current = data.pointerCurrentRaycast.gameObject;
             bool isClick = data.pointerClick != null && data.eligibleForClick &&

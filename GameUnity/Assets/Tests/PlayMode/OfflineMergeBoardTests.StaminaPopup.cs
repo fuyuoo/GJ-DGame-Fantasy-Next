@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -49,15 +48,13 @@ public sealed partial class OfflineMergeBoardTests
         Func<IMergeBoardSession, int, IEnumerator> steps, int? recoverSeconds)
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = ProductionRules(production, stamina: 0, diamond: diamond, shop: shop(production.Shop),
                 staminaRecoverSeconds: recoverSeconds);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return steps(session, config.Emitter);
@@ -70,8 +67,6 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<TipsUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -221,8 +216,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(main.isActiveAndEnabled, Is.True);
         Assert.That(main.sprite.name, Is.EqualTo("MelodyEnergyBolt"));
         var glow = Find(popup, "fx_shop_diamond_glow");
-        yield return WaitFor(() => glow.GetComponentsInChildren<ParticleSystem>().Any(p => p.particleCount > 0),
-            "闪电背后的粒子光效在播");
+        yield return WaitFor(() => ParticlesPlaying(glow), "闪电背后的粒子光效在播");
         yield return CaptureSettled("stamina-popup-glow");
     }
 
@@ -241,25 +235,9 @@ public sealed partial class OfflineMergeBoardTests
                 int minutes = locale == LocalAreaType.EN ? 7 : 2;
                 int amount = locale == LocalAreaType.EN ? 135 : 80;
                 foreach (var size in s_boardScreens)
-                {
-                    var target = new RenderTexture(size.x, size.y, 24) { name = $"stamina-{size.x}x{size.y}-{locale}" };
-                    var cameras = Camera.allCameras;
-                    try
-                    {
-                        foreach (var camera in cameras)
-                            camera.targetTexture = target;
-                        yield return null;
-                        yield return OnStaminaBoardWithRecovery(shop => StaminaShop(shop, 1, perPurchase: amount), 0,
-                            (session, emitter) => CheckStaminaScreen(session, emitter, target, amount, minutes), minutes * 60);
-                    }
-                    finally
-                    {
-                        foreach (var camera in cameras.Where(c => c != null))
-                            camera.targetTexture = null;
-                        target.Release();
-                        UnityEngine.Object.Destroy(target);
-                    }
-                }
+                    yield return OnScreen(size, $"stamina-{size.x}x{size.y}-{locale}", target =>
+                        OnStaminaBoardWithRecovery(shop => StaminaShop(shop, 1, perPurchase: amount), 0,
+                            (session, emitter) => CheckStaminaScreen(session, emitter, target, amount, minutes), minutes * 60));
             }
         }
         finally
@@ -515,23 +493,20 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_imgStaminaStrike") || Exists("m_textStaminaOriginalPrice"), Is.False,
             "连续同价，当前虽非末档但价格已等于末档");
         var button = Find("m_btnBuyStamina");
-        float previousTimeScale = Time.timeScale;
         var flights = new List<Flight>();
         var readings = new List<(int Frame, string Stamina)>();
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndTrack());
+
+        IEnumerator BuyAndTrack()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             ScreenPointer.Press(ScreenCenter(button), button).Release();
             Assert.That(Shown("m_textDiamond"), Is.EqualTo("40"), "点击时立即扣钻");
             Assert.That(Shown("m_textStamina"), Is.EqualTo("0"));
-            yield return TrackFlightsWhileShooting(session, flights,
+            yield return TrackFlights(session, flights,
                 () => readings.Add((Time.frameCount, Shown("m_textStamina"))),
-                () => FlyingIcons().Length > 0, "stamina-paid-fly", 20, 0.4f);
+                new Burst("stamina-paid-fly", 20, 0.4f, () => FlyingIcons().Length > 0));
         }
-        finally
-        {
-            Time.timeScale = previousTimeScale;
-        }
+
         Assert.That(flights.Count, Is.EqualTo(4));
         int first = flights.Min(icon => icon.LastFrame);
         int last = flights.Max(icon => icon.LastFrame);
@@ -565,10 +540,10 @@ public sealed partial class OfflineMergeBoardTests
         var flights = new List<Flight>();
         var readings = new List<(int Frame, string Stamina)>();
         // 0.2 倍速播放，第一枚出现起每 0.4 秒连拍一张，盖过弹窗收起与起飞到落地。
-        float previousTimeScale = Time.timeScale;
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndTrack());
+
+        IEnumerator BuyAndTrack()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             var buy = Find("m_btnBuyStamina");
             ScreenPointer.Press(ScreenRect(buy, camera).center, buy).Release();
             Assert.That(Exists("m_textStaminaFree") && !Exists("m_imgStaminaPriceDiamond"), Is.True,
@@ -577,7 +552,7 @@ public sealed partial class OfflineMergeBoardTests
             ScreenPointer.Press(ScreenRect(buy, camera).center, buy).Release();
             Assert.That((session.State.StaminaFreeUsed, session.State.StaminaPriceTier, session.State.Diamond),
                 Is.EqualTo((1, 0, 50)));
-            yield return TrackFlightsWhileShooting(session, flights, () =>
+            yield return TrackFlights(session, flights, () =>
             {
                 readings.Add((Time.frameCount, Shown("m_textStamina")));
                 if (popupCanvas != null && FlyingIcons().Length > 0)
@@ -586,12 +561,9 @@ public sealed partial class OfflineMergeBoardTests
                         "弹窗收起期间奖励飞行层排在弹窗之上");
                     aboveWhilePopupShown = true;
                 }
-            }, () => FlyingIcons().Length > 0, "stamina-popup-fly", 20, 0.4f);
+            }, new Burst("stamina-popup-fly", 20, 0.4f, () => FlyingIcons().Length > 0));
         }
-        finally
-        {
-            Time.timeScale = previousTimeScale;
-        }
+
         Assert.That(aboveWhilePopupShown, Is.True, "飞行开始时弹窗还在收起");
         Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False, "买成功后弹窗关闭");
         var texture = RewardFlyTexture(RewardType.Stamina);
@@ -622,16 +594,14 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static IEnumerator BuyGmStaminaOverOnlineBoard(IMergeBoardSession online)
     {
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         var ui = GameModule.UIModule;
         try
         {
             int amount = online.Rules.Shop.StaminaPerPurchase == 37 ? 41 : 37;
             var shop = StaminaShop(online.Rules.Shop, 0, new[] { 13, 20 }, amount);
             var config = ProductionRules(online.Rules, stamina: 0, diamond: 20, shop: shop);
-            var gm = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, gm);
+            var gm = scope.Open(config.Rules);
             ui.ShowWindowAsync<GMPanel>();
             yield return SelectGmBoard();
             yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 棋盘已打开");
@@ -658,8 +628,6 @@ public sealed partial class OfflineMergeBoardTests
             ui.CloseWindow<MergeStaminaPopupUI>();
             ui.CloseWindow<GMPanel>();
             ui.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

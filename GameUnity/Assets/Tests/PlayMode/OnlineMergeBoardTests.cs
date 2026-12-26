@@ -890,20 +890,17 @@ public sealed partial class OnlineMergeBoardTests
         // 第二件在飞行时放行一条确认摘要冲突的回执，客户端应按服务器真实存档恢复。
         online.HoldFirstConfirmation = true;
         online.CorruptHeldDigest = true;
-        float speed = Time.timeScale;
-        try
+        yield return AtTimeScale(0.05f, RestoreDuringTheSecondFlight());
+
+        IEnumerator RestoreDuringTheSecondFlight()
         {
-            Time.timeScale = 0.05f;
             yield return ClickDetailButton(Find(ChainCard(nextPiece), "m_btnDetailCardBuy"));
             yield return WaitFor(() => online.HeldConfirmation != null, "暂扣第二笔购买确认");
             Assert.That(FlyingIcons(), Has.Length.EqualTo(1));
             Release(ref online.HeldConfirmation);
             yield return WaitForRestoredPresentation(online, session, 0);
         }
-        finally
-        {
-            Time.timeScale = speed;
-        }
+
         Assert.That(session.NeedsReplay, Is.True);
         Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False);
         Assert.That(Find("m_tfRewardFly").GetComponent<Canvas>().overrideSorting, Is.False);
@@ -1024,6 +1021,9 @@ public sealed partial class OnlineMergeBoardTests
         yield return ClickDetailButton(Find("m_btnCloseBubble"));
         Assert.That(BubbleActive(cell), Is.True);
     }
+
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
 
     /// <summary>失败路径也执行 <see cref="PlayOnline"/> 和沿途协程的 finally，见 <see cref="OfflineMergeBoardTests.Run"/>。</summary>
     [TearDown]

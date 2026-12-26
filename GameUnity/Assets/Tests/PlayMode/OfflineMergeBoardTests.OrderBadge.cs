@@ -94,23 +94,27 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(ShownBadges(), Is.Not.Empty, "开始前有底板");
         yield return CaptureTarget(target, "order-badge-wind-before");
         Submit(session, MergeCommand.UseStyler(MergeToolSampleData.Source, MergeToolSampleData.Target, MergeToolSampleData.Target), "双风");
-        Time.timeScale = Shooting ? 1 : 4;
-        float start = Time.time, next = 0.5f;
-        while (!board.Idle)
+        yield return AtTimeScale(Shooting ? 1 : 4, WatchTheWind());
+
+        IEnumerator WatchTheWind()
         {
-            foreach (var (cell, _) in ShownBadges())
-                Assert.That(IconName(cell), Is.EqualTo(TbMergePieceConfig.DataMap[session.State.Cells[cell]].Icon),
-                    $"第 {Time.time - start:0.00} 秒：格 {cell} 有标记，显示的就是逻辑上的棋子");
-            if (Shooting && Time.time - start >= next)
+            float start = Time.time, next = 0.5f;
+            while (!board.Idle)
             {
-                yield return CaptureTarget(target, $"order-badge-wind-{next:0.0}");
-                next += 1;
+                foreach (var (cell, _) in ShownBadges())
+                    Assert.That(IconName(cell), Is.EqualTo(TbMergePieceConfig.DataMap[session.State.Cells[cell]].Icon),
+                        $"第 {Time.time - start:0.00} 秒：格 {cell} 有标记，显示的就是逻辑上的棋子");
+                if (Shooting && Time.time - start >= next)
+                {
+                    yield return CaptureTarget(target, $"order-badge-wind-{next:0.0}");
+                    next += 1;
+                }
+                yield return null;
             }
-            yield return null;
+            Assert.That(ShownBadges().Select(badge => badge.Item1),
+                Is.EqualTo(MergeOrders.Reserve(session.Rules, session.State).Cells.OrderBy(cell => cell)), "播完后就是订单保留的格子");
+            yield return CaptureTarget(target, "order-badge-wind-after");
         }
-        Assert.That(ShownBadges().Select(badge => badge.Item1),
-            Is.EqualTo(MergeOrders.Reserve(session.Rules, session.State).Cells.OrderBy(cell => cell)), "播完后就是订单保留的格子");
-        yield return CaptureTarget(target, "order-badge-wind-after");
     }
 
     private static void ArrangeBadgeBoard(MergeRules production, MergeRuleSources tables)

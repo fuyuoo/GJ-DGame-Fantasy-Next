@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using DGame;
 using GameLogic;
@@ -168,39 +167,28 @@ public sealed partial class OpeningVideoTests
     {
         foreach (var size in s_boardScreens)
         {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"opening-video-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                LoginSaveData.Get.OpeningVideoPlayed = 0;
-                Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True);
-                yield return WaitFor(Playing, $"{target.name}：开场视频出画面", 20);
-                yield return null;
-                var video = Find("m_rimgOpeningVideo");
-                var eye = video.GetComponentInParent<GraphicRaycaster>().eventCamera;
-                var shown = ScreenRect(video, eye);
-                Assert.That(shown.xMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：左边铺满");
-                Assert.That(shown.yMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：下边铺满");
-                Assert.That(shown.xMax, Is.GreaterThanOrEqualTo(target.width - 0.5f), $"{target.name}：右边铺满");
-                Assert.That(shown.yMax, Is.GreaterThanOrEqualTo(target.height - 0.5f), $"{target.name}：上边铺满");
-                var player = Player();
-                Assert.That(shown.width / shown.height, Is.EqualTo((float)player.width / player.height).Within(0.01f),
-                    $"{target.name}：按视频比例等比放大，不拉伸");
-                yield return CaptureTarget(target, target.name);
-            }
-            finally
-            {
-                GameModule.UIModule.CloseWindow<OpeningVideoUI>();
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
+            yield return OnScreen(size, $"opening-video-{size.x}x{size.y}", FillsScreen, () => GameModule.UIModule.CloseWindow<OpeningVideoUI>());
             yield return WaitFor(() => Player() == null, $"{size}：关闭后视频已释放", 5);
         }
+    }
+
+    private static IEnumerator FillsScreen(RenderTexture target)
+    {
+        LoginSaveData.Get.OpeningVideoPlayed = 0;
+        Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True);
+        yield return WaitFor(Playing, $"{target.name}：开场视频出画面", 20);
+        yield return null;
+        var video = Find("m_rimgOpeningVideo");
+        var eye = video.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var shown = ScreenRect(video, eye);
+        Assert.That(shown.xMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：左边铺满");
+        Assert.That(shown.yMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：下边铺满");
+        Assert.That(shown.xMax, Is.GreaterThanOrEqualTo(target.width - 0.5f), $"{target.name}：右边铺满");
+        Assert.That(shown.yMax, Is.GreaterThanOrEqualTo(target.height - 0.5f), $"{target.name}：上边铺满");
+        var player = Player();
+        Assert.That(shown.width / shown.height, Is.EqualTo((float)player.width / player.height).Within(0.01f),
+            $"{target.name}：按视频比例等比放大，不拉伸");
+        yield return CaptureTarget(target, target.name);
     }
 
     internal static bool Present() => GameModule.UIModule.GetWindow<OpeningVideoUI>() != null;
@@ -222,23 +210,15 @@ public sealed partial class OpeningVideoTests
     private static IEnumerator OnBoard(Func<IEnumerator> scenario, bool play = true, int? skipDelay = null, string address = null)
     {
         yield return LoadLogin();
-        var save = LoginSaveData.Get;
-        int marker = save.OpeningVideoPlayed;
-        var audio = GameModule.AudioModule;
-        float volume = audio.MusicVolume;
-        float timeScale = Time.timeScale;
+        using var opening = new OpeningVideoScope();
+        using var scope = new SessionScope();
         var data = TbFuncParamConfig.Instance.Data;
-        string originalAddress = data.OpeningVideoAddress;
-        int originalDelay = data.OpeningVideoSkipDelay;
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         try
         {
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            save.OpeningVideoPlayed = 0;
+            LoginSaveData.Get.OpeningVideoPlayed = 0;
             if (skipDelay.HasValue)
                 data.OpeningVideoSkipDelay = skipDelay.Value;
             if (address != null)
@@ -252,17 +232,34 @@ public sealed partial class OpeningVideoTests
         }
         finally
         {
-            Time.timeScale = timeScale;
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
-            audio.MusicVolume = volume;
-            data.OpeningVideoAddress = originalAddress;
-            data.OpeningVideoSkipDelay = originalDelay;
-            save.OpeningVideoPlayed = marker;
         }
     }
+
+    /// <summary>
+    /// 开场视频的现场：记下进入时的“已播放”标记、音乐音量和视频配置，释放时还原。声明在 <see cref="SessionScope"/> 之前，会话先还原。
+    /// 视频窗口由用例在 <c>finally</c> 里先关掉：关窗自己会恢复音量。
+    /// </summary>
+    internal sealed class OpeningVideoScope : IDisposable
+    {
+        private readonly int m_played = LoginSaveData.Get.OpeningVideoPlayed;
+        private readonly float m_volume = GameModule.AudioModule.MusicVolume;
+        private readonly string m_address = TbFuncParamConfig.Instance.Data.OpeningVideoAddress;
+        private readonly int m_skipDelay = TbFuncParamConfig.Instance.Data.OpeningVideoSkipDelay;
+
+        public void Dispose()
+        {
+            GameModule.AudioModule.MusicVolume = m_volume;
+            var data = TbFuncParamConfig.Instance.Data;
+            data.OpeningVideoAddress = m_address;
+            data.OpeningVideoSkipDelay = m_skipDelay;
+            LoginSaveData.Get.OpeningVideoPlayed = m_played;
+        }
+    }
+
+    [SetUp]
+    public void StartSilentTest() => StartSilent();
 
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();

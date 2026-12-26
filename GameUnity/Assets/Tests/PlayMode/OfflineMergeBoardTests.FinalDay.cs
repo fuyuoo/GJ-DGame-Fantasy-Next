@@ -86,8 +86,8 @@ public sealed partial class OfflineMergeBoardTests
         AssertTopBar(session.State);
         Assert.That(Exists("MergeRewardDepot"), Is.EqualTo(depot > 0), "奖励棋子在临时奖励仓");
         // 走过领取表现原本会播完的时间。
-        yield return EachFrame(WaitGameSeconds(5), () =>
-            Assert.That(Exists(nameof(StarScheduleUI)), Is.False, "切后台回来不自动打开相册"));
+        yield return AtChainSpeed(ObserveFrames(WaitGameSeconds(5), () =>
+            Assert.That(Exists(nameof(StarScheduleUI)), Is.False, "切后台回来不自动打开相册")));
         Assert.That(Exists("m_btnStarEntry"), Is.False, "没有日程入口");
     }
 

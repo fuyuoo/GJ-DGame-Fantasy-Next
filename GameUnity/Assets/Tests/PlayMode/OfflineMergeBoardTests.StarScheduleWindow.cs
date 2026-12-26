@@ -70,9 +70,9 @@ public sealed partial class OfflineMergeBoardTests
                 frames++;
                 check(day);
             }
-            yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
+            yield return ObserveFrames(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
                 PhotoInk(schedule))), Frame);
-            yield return EachFrame(WaitForSettlement(), Frame);
+            yield return ObserveFrames(WaitForSettlement(), Frame);
             Assert.That(frames, Is.GreaterThan(10), $"第 {day} 天逐帧核对过窗口");
             settled(day);
         }
@@ -421,8 +421,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>正式规则，只把第 <paramref name="day"/> 天的日奖励换成钻石、棋子、体力里的前 <paramref name="count"/> 项。</summary>
     private static MergeRules ScheduleRewardRules(int day, int count)
     {
-        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType,
-            Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}"), null)).Rules;
+        var production = SessionScope.ProductionRules;
         int piece = production.Pieces.Values.Where(item => item.Kind == PieceKind.Product).Min(item => item.Id);
         var rewards = new[]
         {
@@ -473,9 +472,9 @@ public sealed partial class OfflineMergeBoardTests
             var own = s_settlementSounds;
             var heard = new HashSet<int>();
             void Listen() => heard.UnionWith(own.Where(PlayingClip));
-            yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule))), Listen);
-            yield return EachFrame(WaitForSettlement(), Listen);
-            yield return EachFrame(WaitFor(() => heard.Count == own.Length && !own.Any(PlayingClip), $"第 {day} 天结算的音效都响过并播完"), Listen);
+            yield return ObserveFrames(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule))), Listen);
+            yield return ObserveFrames(WaitForSettlement(), Listen);
+            yield return ObserveFrames(() => heard.Count == own.Length && !own.Any(PlayingClip), Listen, $"第 {day} 天结算的音效都响过并播完");
             yield return null;
             TapStar("m_btnStarAction");
             yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), $"第 {day} 天领取后日程窗口关闭");
@@ -514,8 +513,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>正式规则，棋盘只留 <see cref="CH_EMITTER"/> 一个手动发射器，点一次就充能。</summary>
     private static MergeRules SilentBoardRules()
     {
-        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType,
-            Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}"), null)).Rules;
+        var production = SessionScope.ProductionRules;
         var tables = ControlledTables(production, "star-silent-board");
         ArrangeChargeBoard(production, tables);
         tables.Schedules = production.Schedules.Values.ToArray();
@@ -635,11 +633,7 @@ public sealed partial class OfflineMergeBoardTests
             AssertLabelSeats(false, $"第 {day} 天{at}");
             Assert.That((Find("m_rimgPhotograph").GetComponent<RawImage>().color.a, RendererAlpha("m_textSceneTitle"), Exists("m_btnStarAlt"), Exists("m_rectSweep")),
                 Is.EqualTo((1f, 1f, true, false)), $"第 {day} 天{at}：直接停好");
-            for (float until = Time.realtimeSinceStartup + 1.9f; Time.realtimeSinceStartup < until;)
-            {
-                yield return null;
-                Listen();
-            }
+            yield return ObserveFrames(WaitRealSeconds(1.9f), Listen);
             yield return WaitForSettlement();
         }
     }
@@ -664,7 +658,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator SavedNote(ScheduleRun run, int day, RenderTexture target)
     {
-        string export = run.SaveDirectory + ".photos";
+        string export = run.Scope.Saves + ".photos";
         try
         {
             StarScheduleUI.ExportDirectoryForTests = export;
@@ -695,49 +689,27 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OnStarBoard(MergeRules rules, Action<IMergeBoardSession> prepare,
         Func<IMergeBoardSession, IEnumerator> steps) => OnStarRun(rules, prepare, run => steps(run.Session));
 
-    /// <summary>同 <see cref="OnStarBoard"/>，交给 <paramref name="steps"/> 的一局带存档目录，可以 <see cref="ReloadSchedule"/>。</summary>
+    /// <summary>同 <see cref="OnStarBoard"/>，交给 <paramref name="steps"/> 的一局带会话作用域，可以 <see cref="ReloadSchedule"/>。</summary>
     private static IEnumerator OnStarRun(MergeRules rules, Action<IMergeBoardSession> prepare, Func<ScheduleRun, IEnumerator> steps)
     {
-        var previous = s_sessionField.GetValue(null);
-        string saves = Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}");
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, rules);
+        using var scope = new SessionScope();
+        var session = scope.Create(rules);
         try
         {
             prepare(session);
-            s_sessionField.SetValue(null, session);
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            yield return steps(new ScheduleRun { Session = session, SaveDirectory = saves });
+            yield return steps(new ScheduleRun { Session = session, Scope = scope });
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
         }
         finally
         {
-            Time.timeScale = 1;
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            if (Directory.Exists(saves))
-                Directory.Delete(saves, true);
-        }
-    }
-
-    /// <summary>照常跑 <paramref name="steps"/>（含嵌套步骤），每次让出一帧之后调一次 <paramref name="check"/>。</summary>
-    private static IEnumerator EachFrame(IEnumerator steps, Action check)
-    {
-        try
-        {
-            while (steps.MoveNext())
-            {
-                yield return steps.Current is IEnumerator nested ? EachFrame(nested, check) : steps.Current;
-                check();
-            }
-        }
-        finally
-        {
-            (steps as IDisposable)?.Dispose();
         }
     }
 

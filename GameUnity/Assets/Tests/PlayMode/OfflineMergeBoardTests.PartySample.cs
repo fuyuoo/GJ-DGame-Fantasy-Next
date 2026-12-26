@@ -34,32 +34,16 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator PartySamplePlaysOnTheFixedBoard()
     {
         bool capturing = Directory.Exists(PARTY_CAPTURE);
-        var target = capturing ? new RenderTexture(1080, 2400, 24) { name = "party-sample" } : null;
-        var cameras = Camera.allCameras;
         return Run(Steps());
 
         IEnumerator Steps()
         {
             yield return LoadLogin();
-            try
-            {
-                cameras = Camera.allCameras;
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnPointerBoard(session => PartySampleSteps(session, target), ArrangePartyBoard);
-            }
-            finally
-            {
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                if (target != null)
-                {
-                    target.Release();
-                    UnityEngine.Object.Destroy(target);
-                }
-            }
+            // 不录制时照 Game 视图画，不切屏幕。
+            yield return capturing ? OnScreen(new Vector2Int(1080, 2400), "party-sample", OnTarget) : OnTarget(null);
         }
+
+        IEnumerator OnTarget(RenderTexture target) => OnPointerBoard(session => PartySampleSteps(session, target), ArrangePartyBoard);
     }
 
     /// <summary>

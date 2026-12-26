@@ -1,10 +1,10 @@
 using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using DG.Tweening;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -35,23 +35,34 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OrderCardScreenSteps(Vector2Int size, bool measure) =>
         AtScreenSize(size, target => OrderCardSteps(size, measure, target));
 
+    /// <summary>
+    /// 空棋盘，第 1 天有日程和三张订单：各要 1 种棋子 1 枚、只给金币，所以每张卡一条金币奖励条，加日程日的心形条。
+    /// 首单的订单 ID 对应角色表的第一个角色（见 <see cref="ControlledOrderRole"/>）。
+    /// </summary>
+    private static void ArrangeOrderCards(MergeRules production, MergeRuleSources tables)
+    {
+        int firstId = TbMergeOrderRoleConfig.DataList.Count * 100000;
+        tables.Settings = BagSettings(production.Settings, production.Settings.BackpackInitialSlots, production.Settings.BackpackMaxSlots,
+            production.Settings.InitialDiamond, orderGold: 3);
+        tables.Orders = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Level == 1).OrderBy(piece => piece.Id)
+            .Take(3).Select((piece, index) => new MergeOrder(firstId + index, new[] { new PieceCount(piece.Id, 1) }, Array.Empty<RewardEntry>()))
+            .ToArray();
+        tables.Days = new[] { new MergeDay(1, new[] { new RewardEntry(RewardType.Gold, 0, 1) }, tables.Orders.Select(order => order.Id).ToArray()) };
+        var schedule = production.Schedules.Values.First();
+        tables.Schedules = new[] { new MergeSchedule(schedule.Id, 1, schedule.Choices, schedule.RequiresInk) };
+        ArrangeCells(production, tables, _ => (0, CellState.Empty));
+    }
+
     private static IEnumerator OrderCardSteps(Vector2Int size, bool measure, RenderTexture target)
     {
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"order-card-{Guid.NewGuid():N}");
+        using var scope = new SessionScope();
         string name = $"order-card-{size.x}x{size.y}";
         try
         {
-            // 正式订单与日程，只清出 4 个空格给摆需求棋子用。
-            var production = new OfflineMergeBoardSession(slot).Rules;
+            var production = SessionScope.ProductionRules;
             var tables = ControlledTables(production, "order-card-layout");
-            var emptied = Enumerable.Range(0, production.InitialBoard.Count)
-                .Where(index => production.InitialBoard[index].State == CellState.NormalMask).Take(4).ToArray();
-            tables.InitialCells = production.InitialBoard.Select((cell, index) => emptied.Contains(index)
-                ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards) : cell).ToArray();
-            tables.Schedules = production.Schedules.Values.ToArray();
-            var session = new OfflineMergeBoardSession(slot, MergeRules.FromTables(tables));
-            s_sessionField.SetValue(null, session);
+            ArrangeOrderCards(production, tables);
+            var session = scope.Open(MergeRules.FromTables(tables));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -129,8 +140,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -192,22 +201,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator AtScreenSize(Vector2Int size, Func<RenderTexture, IEnumerator> body)
     {
         yield return LoadLogin();
-        var target = new RenderTexture(size.x, size.y, 24) { name = $"screen-{size.x}x{size.y}" };
-        var cameras = Camera.allCameras;
-        try
-        {
-            foreach (var camera in cameras)
-                camera.targetTexture = target;
-            yield return null;
-            yield return body(target);
-        }
-        finally
-        {
-            foreach (var camera in cameras.Where(camera => camera != null))
-                camera.targetTexture = null;
-            target.Release();
-            UnityEngine.Object.Destroy(target);
-        }
+        yield return OnScreen(size, $"screen-{size.x}x{size.y}", body);
     }
 
     /// <summary>角色骨骼图形的屏幕包围盒上沿（相机像素）。</summary>

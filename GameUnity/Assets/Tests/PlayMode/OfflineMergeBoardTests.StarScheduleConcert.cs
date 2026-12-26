@@ -71,7 +71,7 @@ public sealed partial class OfflineMergeBoardTests
         }
 
         yield return WaitFor(() => Exists("m_btnTone0") && FadeColor().a == 0, "选色");
-        yield return WaitRealtime(.5f);
+        yield return WaitRealSeconds(.5f);
         var row = TbMergeScheduleConfig.DataList.Single(item => item.Day == 1);
         var faces = new HashSet<Texture>();
         foreach (int pick in new[] { 1, 2, 0 })
@@ -80,7 +80,7 @@ public sealed partial class OfflineMergeBoardTests
             float picked = Time.unscaledTime;
             if (pick == 1)
                 yield return film.Shoot("spread", picked, .1f, .25f, .45f);
-            yield return WaitRealtime(Shooting ? .8f : .05f);
+            yield return WaitRealSeconds(Shooting ? .8f : .05f);
             film.Take("pick" + pick);
             faces.Add(Find("m_rimgJewel").GetComponent<RawImage>().texture);
             for (int i = 0; i < 3; i++)
@@ -219,7 +219,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarEntry");
         yield return log.Heard(PressStar("m_btnStarSkip"));
         yield return log.Until(() => Exists("m_btnTone0"), "跳到选色");
-        yield return log.Heard(WaitRealtime(.6f));
+        yield return log.Heard(WaitRealSeconds(.6f));
         Assert.That((log.Count(1100221), log.On(SOUND_BACKBEAT)), Is.EqualTo((0, true)), "跳过对白不响 chime，配乐照放");
     }
 
@@ -247,7 +247,7 @@ public sealed partial class OfflineMergeBoardTests
             m_playing.UnionWith(now.Keys);
         }
 
-        public IEnumerator Heard(IEnumerator steps) => EachFrame(steps, Listen);
+        public IEnumerator Heard(IEnumerator steps) => ObserveFrames(steps, Listen);
         public IEnumerator Until(Func<bool> ready, string what, float seconds = 10) => Heard(WaitFor(ready, what, seconds));
         public bool On(int id) => m_playing.Contains(Names[id]);
         public int Count(int id) => Starts.Count(item => item.Clip == Names[id]);
@@ -274,7 +274,7 @@ public sealed partial class OfflineMergeBoardTests
                 log.Listen();
                 Assert.That(ids.Take(3).Where(On).Select(id => names[id]), Is.Empty, $"{at}没有配乐");
             }
-            yield return EachFrame(WaitRealtime(.6f), Quiet);
+            yield return ObserveFrames(WaitRealSeconds(.6f), Quiet);
         }
 
         yield return WaitForIdle();

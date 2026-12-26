@@ -30,24 +30,87 @@ public sealed partial class OfflineMergeBoardTests
         Action<MergeRules, MergeRuleSources> arrange = null)
     {
         yield return LoadLogin();
-        foreach (var size in s_boardScreens)
+        yield return OnEveryScreen("board-screen",
+            target => OnPointerBoard(session => steps(session, target), arrange ?? ArrangeSnapBoard));
+    }
+
+    /// <summary>
+    /// 依次在每档屏幕上（<paramref name="sizes"/> 不传时是 <see cref="s_boardScreens"/>）按 <see cref="OnScreen"/> 执行
+    /// <paramref name="steps"/>，纹理名为 <c>{prefix}-{宽}x{高}</c>。
+    /// </summary>
+    internal static IEnumerator OnEveryScreen(string prefix, Func<RenderTexture, IEnumerator> steps, Action cleanup = null,
+        Vector2Int[] sizes = null)
+    {
+        foreach (var size in sizes ?? s_boardScreens)
+            yield return OnScreen(size, $"{prefix}-{size.x}x{size.y}", steps, cleanup);
+    }
+
+    /// <summary>
+    /// 切屏幕的唯一入口：把此刻启用的全部相机改画到 <paramref name="size"/> 的 RenderTexture（名为 <paramref name="name"/>，
+    /// 取图常用它作文件名），等一帧让画布按它适配，再执行 <paramref name="steps"/>。要先进登录页、后打开被测界面，界面才按这个尺寸排版。
+    /// 结束时（含失败）先执行 <paramref name="cleanup"/>，再把相机还原到改之前的 <c>targetTexture</c>（已销毁的跳过）、释放纹理；
+    /// <paramref name="cleanup"/> 抛异常也照样还原。
+    /// </summary>
+    internal static IEnumerator OnScreen(Vector2Int size, string name, Func<RenderTexture, IEnumerator> steps, Action cleanup = null)
+    {
+        var target = new RenderTexture(size.x, size.y, 24) { name = name };
+        var entered = Camera.allCameras.Select(camera => (Camera: camera, Texture: camera.targetTexture)).ToArray();
+        try
         {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"board-screen-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
+            foreach (var (camera, _) in entered)
+                camera.targetTexture = target;
+            yield return null;
+            yield return steps(target);
+        }
+        finally
+        {
             try
             {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnPointerBoard(session => steps(session, target), arrange ?? ArrangeSnapBoard);
+                cleanup?.Invoke();
             }
             finally
             {
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
+                foreach (var (camera, texture) in entered)
+                {
+                    if (camera != null)
+                        camera.targetTexture = texture;
+                }
                 target.Release();
                 Object.Destroy(target);
             }
+        }
+    }
+
+    /// <summary>步骤失败后，收尾的 cleanup 又抛异常：异常照样报出来，相机还原、纹理释放。</summary>
+    [Test]
+    public void OnScreenRestoresTheCamerasWhenCleanupFails()
+    {
+        var node = new GameObject(nameof(OnScreenRestoresTheCamerasWhenCleanupFails));
+        try
+        {
+            var camera = node.AddComponent<Camera>();
+            RenderTexture screen = null;
+
+            IEnumerator Fails(RenderTexture target)
+            {
+                screen = target;
+                target.Create();
+                Assert.That(camera.targetTexture, Is.SameAs(target), "相机改画到纹理上");
+                yield return null;
+                throw new InvalidOperationException("故意失败");
+            }
+
+            AbandonOnThrow(Run(OnScreen(new Vector2Int(64, 64), "failing-cleanup", Fails,
+                () => throw new InvalidOperationException("关窗失败"))));
+
+            var error = Assert.Throws<InvalidOperationException>(DisposeAbandoned);
+            Assert.That(error.Message, Is.EqualTo("关窗失败"));
+            Assert.That(camera.targetTexture == null, Is.True, "相机还原");
+            Assert.That(screen.IsCreated(), Is.False, "纹理已释放");
+        }
+        finally
+        {
+            Object.DestroyImmediate(node);
         }
     }
 

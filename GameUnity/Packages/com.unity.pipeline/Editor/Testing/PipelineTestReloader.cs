@@ -22,6 +22,18 @@ namespace Unity.Pipeline.Editor.Testing
         static PipelineTestReloader()
         {
             EditorApplication.delayCall += CheckForPendingTests;
+            // DGame 本地改动：Play 中途被停时收尾，见 PipelineTestRunner.OnPlayModeStateChanged。
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (File.Exists(PipelineTestRunner.TestRequestFile)) NotifyPlayModeState(state);
+            };
+        }
+
+        // Non-inlined for the same reason as ResumePendingTests.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void NotifyPlayModeState(PlayModeStateChange state)
+        {
+            PipelineTestRunner.OnPlayModeStateChanged(state);
         }
 
         private static void CheckForPendingTests()
