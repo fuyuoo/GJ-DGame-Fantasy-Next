@@ -58,6 +58,9 @@
     <!-- 规则切换的客户端进度：另依赖协议枚举（生成文件里只有枚举）。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeSwitchProgress.cs" Link="Client/MergeSwitchProgress.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterEnum.cs" Link="Client/OuterEnum.cs" />
+    <!-- 登录页与棋盘页共用的失败原因：另依赖上面的协议枚举和 Fantasy 的断开原因枚举。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/SessionFailure.cs" Link="Client/SessionFailure.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/Fantasy-Next.Unity/Runtime/Core/Network/Session/SessionDisconnectReason.cs" Link="Client/SessionDisconnectReason.cs" />
     <!-- 正式规则：与 GameHeadless 一样编译服务端的 Luban 生成代码、ByteBuf 运行时和表转换。 -->
     <Compile Include="../GameServer/Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />
@@ -66,7 +69,6 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
     <!-- 认证入口解析与客户端同一份；Binary 写回器与部署工具（InviteDeploy）同一份。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/AuthEntry.cs" Link="Client/AuthEntry.cs" />
-    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/DataCenter/ConnectFailure.cs" Link="Client/ConnectFailure.cs" />
     <!-- 整版热更提示与内测演练两组文本的行 ID。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/Patch/PatchTexts.cs" Link="Client/PatchTexts.cs" />
     <!-- 开场视频的流程规则：只依赖基础类库。 -->

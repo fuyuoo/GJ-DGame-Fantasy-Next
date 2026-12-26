@@ -32,6 +32,7 @@ namespace GameLogic
         public string Notice { get; private set; }
         // 本地会话没有连接和待确认指令：一直可提交，没有可重试的失败，读档和清空后不显示恢复提示。
         public EMergeSessionStatus Status => EMergeSessionStatus.Ready;
+        public ESessionFailure Failure => ESessionFailure.None;
         public bool CanSubmit => true;
         public bool SkipBubbleConfirmation { get; set; }
         public bool CanRetry => false;
