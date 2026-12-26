@@ -152,6 +152,7 @@ public sealed partial class OfflineMergeBoardTests
         public IMergeQuery Project() => m_source.Project();
         public bool CanSubmit => false;
         public EMergeSessionStatus Status => EMergeSessionStatus.Ready;
+        public ESessionFailure Failure => ESessionFailure.None;
         public bool SkipBubbleConfirmation { get; set; }
         public bool CanRetry => false;
         public int PendingCount => 0;

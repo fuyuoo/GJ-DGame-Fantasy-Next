@@ -77,7 +77,7 @@ sequenceDiagram
     end
 ```
 
-[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 返回玩家数据后，客户端先调用 `OpenForLoginAsync`。首次快照校验成功才调用 `SetCurPlayerData` 激活角色并派发 `OnLoginGateSuccess`，棋盘页沿用已同步的会话。失败会断开 Gate，保留认证和选服供重试：版本处置各有提示（`PatchTexts.UPDATE_RELOGIN`、`UPGRADE_HOST`、`VERSION_UNKNOWN`），其余按同步失败（51000236）提示。`LoginNetMgr` 订阅 `G2C_MergeSwitchNotify`，转给本次登录的联机会话。
+[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 返回玩家数据后，客户端先调用 `OpenForLoginAsync`。首次快照校验成功才调用 `SetCurPlayerData` 激活角色并派发 `OnLoginGateSuccess`，棋盘页沿用已同步的会话。失败会断开 Gate，保留认证和选服供重试，并按原因提示：失败原因和版本处置到文本的判断都在 [SessionFailure](../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/SessionFailure.cs)，登录页和棋盘页共用。首次进入 Gate 等回包途中，因心跳超时或网络错误断开时直接提示登录超时；服务器主动断开时重新认证一次。`LoginNetMgr` 订阅 `G2C_MergeSwitchNotify`，转给本次登录的联机会话。
 
 下文的房间协议和处理器均为历史示例。旧版 `C2G_CreateRoomRequestHandler` 检查会话玩家和当前房间，从可信玩家状态组装内网请求。客户端不能决定自己的身份或目标 Game。
 

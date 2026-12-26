@@ -621,6 +621,63 @@ public sealed partial class OnlineMergeBoardTests
         }
     }
 
+    /// <summary>登录要先结清而服务器答“还不能结清”、没给裁决或回错误：都请玩家稍后重试。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchLoginWithoutARulingAsksToTryLater() =>
+        Run(PlayOnline(online => Switching(online, gameplay => LoginWithoutARuling(online, gameplay))));
+
+    private static IEnumerator LoginWithoutARuling(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return ReturnToLoginUnsettled(online, gameplay);
+        var cases = new (string What, Action<G2C_MergeSettleResponse> Tamper)[]
+        {
+            ("还不能结清", response => response.Disposition = MergeSettleDisposition.NotYet),
+            ("没给裁决", response => response.Disposition = MergeSettleDisposition.Unknown),
+            ("回错误", response => response.ErrorCode = 1)
+        };
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var (what, tamper) = cases[i];
+            online.TamperRuling = tamper;
+            if (i == 0)
+                yield return online.SignIn();
+            else
+                yield return online.Enter();
+            yield return ExpectLoginStops(what, PatchTexts.VERSION_UNKNOWN);
+            online.TamperRuling = null;
+        }
+    }
+
+    /// <summary>登录要先结清而服务器一直没有答复：等满 8 秒期限后提示登录超时。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchLoginWithoutAReplyTimesOut() =>
+        Run(PlayOnline(online => Switching(online, gameplay => LoginWithoutAReply(online, gameplay))));
+
+    private static IEnumerator LoginWithoutAReply(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return ReturnToLoginUnsettled(online, gameplay);
+        online.LoseRulings = 1;
+        yield return online.SignIn();
+        yield return ExpectLoginStops("没有答复", Texts.LoginTimeout);
+    }
+
+    /// <summary>整批放行前回到登录页，再登录时要先向服务器问裁决；之前的提示已消失。</summary>
+    private static IEnumerator ReturnToLoginUnsettled(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return RecoverColdLogin(online, gameplay);
+        yield return ReturnToLogin();
+        yield return WaitFor(() => TipText() == null, "之前的提示消失", 4);
+    }
+
+    /// <summary>登录停下：登录页提示 <paramref name="text"/>，不打开棋盘；等提示消失后返回。</summary>
+    private static IEnumerator ExpectLoginStops(string what, int text)
+    {
+        yield return WaitFor(() => TipText() != null, $"{what}：登录页有提示", 15);
+        Assert.That(TipText(), Is.EqualTo(G.R(text)), what);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, $"{what}：不打开棋盘");
+        yield return WaitFor(() => TipText() == null, "提示消失", 4);
+    }
+
     /// <summary>冷登录结清后整批取消：再登录照常进入，进度不变。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator SwitchCancelledAfterAColdLoginReopensTheBoard() =>

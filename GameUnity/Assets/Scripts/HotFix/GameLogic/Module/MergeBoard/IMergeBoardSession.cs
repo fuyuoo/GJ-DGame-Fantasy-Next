@@ -56,6 +56,8 @@ namespace GameLogic
         bool TrySubmit(MergeCommand command, out MergeRejection rejection);
 
         EMergeSessionStatus Status { get; }
+        /// <summary>首次开局失败的原因，只在 <see cref="EMergeSessionStatus.OpenFailed"/> 时有值。</summary>
+        ESessionFailure Failure { get; }
         /// <summary>现在能不能提交指令。</summary>
         bool CanSubmit { get; }
         /// <summary>仅本次登录或本次 GM 试玩生效，重连保留，不入存档。</summary>

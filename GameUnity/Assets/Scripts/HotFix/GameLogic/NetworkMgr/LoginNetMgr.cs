@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Cysharp.Threading.Tasks;
 using DGame;
 using Fantasy;
 using Fantasy.Network;
@@ -25,15 +26,13 @@ namespace GameLogic
         private const uint WRONG_PASSWORD = 1006;
         // 登录页对账号错误只给一句提示，不区分原因。
         private const uint TEXT_WRONG_ACCOUNT = 51000400;
-        private const uint TEXT_LOGIN_EXPIRED = 51000235;
-        private const uint TEXT_BOARD_SYNC_FAILED = 51000236;
-        private const uint TEXT_LOGIN_TIMEOUT = 51000402;
 
         /// <summary>登录一步（连接、发一次请求、等回包）的结果。</summary>
         private enum LoginStep
         {
             Replied,
             Unreachable,
+            /// <summary>等满期限；<c>showFailure</c> 为真时，最后一次等回包途中断网也算，为假时断网算 <see cref="Dropped"/>。</summary>
             TimedOut,
             /// <summary>拿到回包前连接断开。</summary>
             Dropped,
@@ -81,7 +80,7 @@ namespace GameLogic
         internal void ExpireLogin()
         {
             ReturnToLogin();
-            GameModule.UIModule.ShowErrorTipsUI(TEXT_LOGIN_EXPIRED);
+            GameModule.UIModule.ShowErrorTipsUI(G.R(SessionFailure.TextOf(ESessionFailure.LoginExpired)));
         }
 
         /// <summary>规则切换途中邀请被撤销：回到登录页，没同步完的操作不再提交。</summary>
@@ -132,7 +131,7 @@ namespace GameLogic
         /// 连上服务器、发一次请求、等回包，合计不超过 <see cref="GameClient.RPC_TIMEOUT"/>。拿到回包前连接断开时，在期限内最多试 <paramref name="attempts"/> 次。
         /// 没有拿到回包时连接已断开；已放弃时由放弃的一方断开，这里不碰连接，免得断掉新的一次。
         /// </summary>
-        /// <param name="showFailure">提示连不上和超时；连接断开由调用方决定怎么处理。</param>
+        /// <param name="showFailure">提示连不上、超时和断网；其余的连接断开由调用方决定怎么处理。</param>
         private static async FTask<(IResponse Response, LoginStep Step)> RequestAsync<T>(string address, int port, T request,
             GameClientStatus status, bool showFailure, int attempts, Func<bool> abandoned) where T : IRequest
         {
@@ -169,10 +168,20 @@ namespace GameLogic
                         return (response, LoginStep.Replied);
                 }
 
-                if (timedOut)
+                // 断开的原因比空回包晚到，让出一帧再读；局内重连不看原因，不等。
+                bool outage = false;
+                if (!timedOut && showFailure && attempts <= 1)
+                {
+                    await UniTask.Yield();
+                    if (abandoned())
+                        return (null, LoginStep.Abandoned);
+                    outage = SessionFailure.IsOutage(client.DropReason);
+                }
+
+                if (timedOut || outage)
                 {
                     if (showFailure)
-                        GameModule.UIModule.ShowTipsUI(TEXT_LOGIN_TIMEOUT);
+                        GameClient.ShowFailure(ESessionFailure.TimedOut);
                     return (null, LoginStep.TimedOut);
                 }
 
@@ -218,7 +227,7 @@ namespace GameLogic
                 if (TryGetAuthEntry(out var entry))
                     (response, step) = await RequestAsync(entry.Address, entry.Port, request, status, showFailure: true, attempts, Cancelled);
                 if (step == LoginStep.Dropped)
-                    GameClient.ShowEnterFailed();
+                    GameClient.ShowFailure(ESessionFailure.EnterFailed);
                 return response;
             }
             finally
@@ -310,20 +319,12 @@ namespace GameLogic
                 }
                 else
                 {
-                    // 先取失败原因再释放会话：版本处置各有提示，其余按同步失败。
-                    uint reason = board.Status switch
-                    {
-                        EMergeSessionStatus.UpdateRequired => PatchTexts.UPDATE_RELOGIN,
-                        EMergeSessionStatus.HostUpgradeRequired => PatchTexts.UPGRADE_HOST,
-                        EMergeSessionStatus.SwitchSettled => PatchTexts.SETTLED_AWAIT_BATCH,
-                        // 登录时的“提示重连”是服务器正在换规则、暂不开局：稍后再来。
-                        EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired => PatchTexts.VERSION_UNKNOWN,
-                        _ => TEXT_BOARD_SYNC_FAILED
-                    };
-                    var lines = PatchTexts.SwitchLines(board, (int)reason);
+                    // 先取文字再释放会话。会话没有停在失败上，是刚打开就断线。
+                    string reason = SessionFailure.Describe(board, G.R)
+                        ?? G.R(SessionFailure.TextOf(ESessionFailure.TimedOut));
                     GameModule.ResetOnlineMergeBoard();
                     GameClient.Instance.Disconnect();
-                    GameModule.UIModule.ShowTipsUI(string.Join("\n", Array.ConvertAll(lines, text => G.R(text))));
+                    GameModule.UIModule.ShowTipsUI(reason);
                 }
             }
             finally
@@ -336,10 +337,11 @@ namespace GameLogic
             bool Cancelled() => cancels != m_cancels;
         }
 
+        /// <summary>联机会话断线后重新进入 Gate。不弹提示：局内由会话处理，首次开局途中断线由登录流程按失败原因提示一次。</summary>
         /// <param name="abandoned">会话已经放弃这次重连（断开后要立即重来或已释放）：不再重新认证。</param>
-        internal async FTask<GateEntry> AuthenticateGateAsync(bool reconnecting, Func<bool> abandoned)
+        internal async FTask<GateEntry> AuthenticateGateAsync(Func<bool> abandoned)
         {
-            var (gateLogin, entry) = await RequestGateLoginAsync(quiet: reconnecting, abandoned);
+            var (gateLogin, entry) = await RequestGateLoginAsync(quiet: true, abandoned);
             using var login = gateLogin;
             if (login != null)
                 DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
@@ -347,7 +349,7 @@ namespace GameLogic
         }
 
         /// <summary>登录 Gate。授权不被接受时用本次登录的口令重新认证一次，再登录一次。</summary>
-        /// <param name="quiet">不弹提示（局内重连）。</param>
+        /// <param name="quiet">不弹提示（联机会话重新进入）。</param>
         /// <returns>进入时带 Gate 的响应。</returns>
         private async FTask<(G2C_LoginResponse Login, GateEntry Entry)> RequestGateLoginAsync(bool quiet, Func<bool> abandoned)
         {
@@ -359,7 +361,7 @@ namespace GameLogic
                 if (token == null)
                 {
                     if (!quiet)
-                        GameModule.UIModule.ShowTipsUI(TEXT_LOGIN_EXPIRED);
+                        GameClient.ShowFailure(ESessionFailure.LoginExpired);
                     return (null, GateEntry.Failed);
                 }
 
@@ -385,7 +387,7 @@ namespace GameLogic
                 using var refusal = response;
                 if (step == LoginStep.Replied)
                     client.Disconnect();
-                // 首次登录超时已经提示；重连时超时也再认证一次，断开通知可能丢了。
+                // 首次登录超时或途中断网已经提示；重连时超时也再认证一次，断开通知可能丢了。
                 if (step is LoginStep.Unreachable or LoginStep.Abandoned || step == LoginStep.TimedOut && !quiet)
                     return (null, GateEntry.Failed);
 
@@ -412,7 +414,7 @@ namespace GameLogic
             if (string.IsNullOrEmpty(username) || !TryGetAuthEntry(out var entry))
             {
                 if (!quiet)
-                    GameModule.UIModule.ShowTipsUI(TEXT_LOGIN_EXPIRED);
+                    GameClient.ShowFailure(ESessionFailure.LoginExpired);
                 return GateEntry.Failed;
             }
 
@@ -448,7 +450,7 @@ namespace GameLogic
         private static void ShowRefusal(uint errorCode)
         {
             if (errorCode == 0)
-                GameClient.ShowEnterFailed();
+                GameClient.ShowFailure(ESessionFailure.EnterFailed);
             else
                 GameModule.UIModule.ShowTipsUI(errorCode);
         }

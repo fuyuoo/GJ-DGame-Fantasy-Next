@@ -140,7 +140,7 @@ public sealed partial class OnlineMergeBoardTests
 
     private static IEnumerator FailTheFirstRounds(OnlineFixture online)
     {
-        string tip = G.R("连接已断开"), first = "断网续玩（待同步 0）", later = "网络不稳，正在重连（待同步 0）";
+        string tip = G.R(SessionFailure.CONNECTION_LOST), first = "断网续玩（待同步 0）", later = "网络不稳，正在重连（待同步 0）";
         yield return LoginWithAnEmptyCell(online);
         online.HoldOffline();
         double dropped = Time.realtimeSinceStartupAsDouble;

@@ -378,6 +378,7 @@ public sealed partial class OfflineMergeBoardTests
         /// <summary>提交过几次领取，含没提交出去的。</summary>
         public int Claims { get; private set; }
         public EMergeSessionStatus Status { get; set; } = EMergeSessionStatus.Ready;
+        public ESessionFailure Failure => ESessionFailure.None;
         public MergeRules Rules => m_source.Rules;
         public IMergeQuery State => m_source.State;
         public long LogicalTime => m_source.LogicalTime;

@@ -54,8 +54,6 @@ namespace GameLogic
     {
         /// <summary>等一个回包的期限（毫秒）；登录的一步（连接加等回包）也按它算。</summary>
         internal const long RPC_TIMEOUT = 8000;
-        /// <summary>设备没有可用网络时的连接失败提示：网络不可用，请联网后重试。</summary>
-        private const uint TEXT_NETWORK_UNAVAILABLE = 51000401;
         private const NetworkProtocolType ProtocolType = NetworkProtocolType.KCP;
 
         /// <summary>
@@ -84,6 +82,12 @@ namespace GameLogic
         /// 网络连接是否正常
         /// </summary>
         public bool IsStatusEnter => Status == GameClientStatus.StatusEnter;
+
+        /// <summary>
+        /// 最近一次连上的连接被动断开的原因；还没断开或由本地断开时为空，连上新连接时清空。
+        /// 断开时等待中的请求先以空结果返回，之后才记下原因：拿到空回包后要让出一帧再读。
+        /// </summary>
+        internal SessionDisconnectReason? DropReason { get; private set; }
 
         /// <summary>
         /// 是否打印每条收发消息的内容，只在 Debug 包和编辑器里生效。
@@ -233,12 +237,13 @@ namespace GameLogic
             if (error != null)
             {
                 DLogger.Info($"[GameClient] Connected to server fail: {error.Message}");
-                OnConnectFail(showProgress, ConnectFailure.IsNetworkUnavailable(
+                OnConnectFail(showProgress, SessionFailure.OfConnect(
                     Application.internetReachability == NetworkReachability.NotReachable, error));
                 return false;
             }
 
             m_session = session;
+            DropReason = null;
             session.Disconnected += OnConnectDisconnect;
             OnConnectComplete();
             return true;
@@ -309,20 +314,15 @@ namespace GameLogic
             DLogger.Info("[GameClient] Connected to server success");
         }
 
-        private void OnConnectFail(bool showProgress, bool networkUnavailable)
+        private void OnConnectFail(bool showProgress, ESessionFailure failure)
         {
             if (showProgress)
-            {
-                if (networkUnavailable)
-                    GameModule.UIModule.ShowTipsUI(TEXT_NETWORK_UNAVAILABLE);
-                else
-                    ShowEnterFailed();
-            }
+                ShowFailure(failure);
             Status = GameClientStatus.StatusClose;
         }
 
-        /// <summary>提示进入服务器失败。</summary>
-        internal static void ShowEnterFailed() => GameModule.UIModule.ShowTipsUI(G.R("进入服务器失败，请重试"));
+        /// <summary>按失败原因提示。</summary>
+        internal static void ShowFailure(ESessionFailure failure) => GameModule.UIModule.ShowTipsUI(G.R(SessionFailure.TextOf(failure)));
 
         private void OnConnectDisconnect(Session session, SessionDisconnectReason reason)
         {
@@ -333,6 +333,7 @@ namespace GameLogic
 
             m_session = null;
             m_unansweredRpcSession = null;
+            DropReason = reason;
 
             // 这里不提示，也不关登录的等待提示：登录途中断开时等待中的请求先以空结果返回，由登录流程处理；局内断线由联机会话处理。
             bool wasInGame = IsStatusEnter;
