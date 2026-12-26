@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -31,11 +30,10 @@ public sealed partial class OfflineMergeBoardTests
         int? juicePrice = null, bool scrollableBag = false)
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var initial = production.InitialBoard;
             juiceOrder |= juicePrice.HasValue;
             // 正式开局只有 3 个普通格：再借几个普通遮罩格揭开，看得见的格子全部清空后只摆这几颗，数量角标与提示只看它们。
@@ -77,8 +75,7 @@ public sealed partial class OfflineMergeBoardTests
                 ? new MergeInitialCell(cell.Id, cell.X, cell.Y, piece, CellState.Normal, 0, cell.Rewards)
                 : free.Contains(index) ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
                 : cell).ToArray();
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(MergeRules.FromTables(tables));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return steps(session, cells);
@@ -90,8 +87,6 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<TipsUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

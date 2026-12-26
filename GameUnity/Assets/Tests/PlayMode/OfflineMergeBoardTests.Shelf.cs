@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -173,8 +172,8 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         var language = GameModule.LocalizationModule.CurrentLanguage;
-        var save = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        var production = new OfflineMergeBoardSession(save).Rules;
+        using var scope = new SessionScope();
+        var production = SessionScope.ProductionRules;
         MergeRules Rules(int day) => ProductionRules(production,
             shop: ShelfShop(production.Shop, day, discountSlotWeights: new[] { 0, 0, 1 })).Rules;
         var unlocked = Rules(1);
@@ -192,7 +191,7 @@ public sealed partial class OfflineMergeBoardTests
                     foreach (var camera in targets.Keys)
                         camera.targetTexture = target;
                     yield return null;
-                    var source = new OfflineMergeBoardSession(save, unlocked);
+                    var source = scope.Create(unlocked);
                     var session = new ShelfPreview(source);
                     GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
                     yield return OpenBoard(session);
@@ -282,7 +281,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.LocalizationModule.SetLanguage(language);
-            DeleteGmSaves(save);
         }
     }
 
@@ -432,14 +430,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ShopHidesTheShelfBeforeUnlockDaySteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var save = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, save, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var rules = OrderRules(production, oneOrderFirstDay: true, shop: ShelfShop(production.Shop, 2)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, save, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
 
@@ -485,8 +481,6 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(save);
         }
     }
 

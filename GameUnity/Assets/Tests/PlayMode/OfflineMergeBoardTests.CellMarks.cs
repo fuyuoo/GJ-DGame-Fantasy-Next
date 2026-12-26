@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -24,11 +23,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardCornersAndCenterAcceptScreenDragsSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var tables = ControlledTables(production, "board-drag-test");
             var product = production.Pieces.Values.OrderBy(piece => piece.Id)
                 .First(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0);
@@ -38,8 +36,7 @@ public sealed partial class OfflineMergeBoardTests
                 return new MergeInitialCell(cell.Id, cell.X, cell.Y, piece,
                     piece == 0 ? CellState.Empty : CellState.Normal, 0, Array.Empty<RewardEntry>());
             }).ToArray();
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(MergeRules.FromTables(tables));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -102,8 +99,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -118,8 +113,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator CellMarksAndEmitterEffectsFollowTheBoardSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         IMergeBoardSession session = null;
         var emits = new List<MergeCommitted>();
         var merges = new List<MergeCommitted>();
@@ -133,10 +127,9 @@ public sealed partial class OfflineMergeBoardTests
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = CellMarkRules(production);
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -275,8 +268,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

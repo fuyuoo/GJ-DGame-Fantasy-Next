@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using DG.Tweening;
 using DGame.SharedGameplay;
@@ -37,21 +36,19 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator OrderCardSteps(Vector2Int size, bool measure, RenderTexture target)
     {
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"order-card-{Guid.NewGuid():N}");
+        using var scope = new SessionScope();
         string name = $"order-card-{size.x}x{size.y}";
         try
         {
             // 正式订单与日程，只清出 4 个空格给摆需求棋子用。
-            var production = new OfflineMergeBoardSession(slot).Rules;
+            var production = SessionScope.ProductionRules;
             var tables = ControlledTables(production, "order-card-layout");
             var emptied = Enumerable.Range(0, production.InitialBoard.Count)
                 .Where(index => production.InitialBoard[index].State == CellState.NormalMask).Take(4).ToArray();
             tables.InitialCells = production.InitialBoard.Select((cell, index) => emptied.Contains(index)
                 ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards) : cell).ToArray();
             tables.Schedules = production.Schedules.Values.ToArray();
-            var session = new OfflineMergeBoardSession(slot, MergeRules.FromTables(tables));
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(MergeRules.FromTables(tables));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -129,8 +126,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

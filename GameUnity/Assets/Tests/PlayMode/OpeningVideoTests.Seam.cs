@@ -34,12 +34,8 @@ public sealed partial class OpeningVideoTests
     private static IEnumerator SeamFramesSteps()
     {
         yield return LoadLogin();
-        var save = LoginSaveData.Get;
-        int marker = save.OpeningVideoPlayed;
-        var audio = GameModule.AudioModule;
-        float volume = audio.MusicVolume;
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var opening = new OpeningVideoScope();
+        using var scope = new SessionScope();
         var frames = new List<(string Name, float Time)>();
         // 相机临时画到 1080×2400 的纹理，不改 Game 视图分辨率；取图都存这张纹理。
         var target = new RenderTexture(1080, 2400, 24) { name = "opening-seam-1080x2400" };
@@ -49,14 +45,14 @@ public sealed partial class OpeningVideoTests
             foreach (var camera in cameras)
                 camera.targetTexture = target;
             yield return null;
-            var session = ShotsSession(slot, "seam-shots");
-            s_sessionField.SetValue(null, session);
+            var session = ShotsSession(scope, "seam-shots");
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var board = IntroBoard();
             yield return WaitForPlacement();
             var rest = IntroPose(board, session.State);
-            save.OpeningVideoPlayed = 1;
+            LoginSaveData.Get.OpeningVideoPlayed = 1;
             yield return CaptureSettled("seam-direct", target: target);
 
             ClientGM.Instance.HandleClientGm("opening_video_reset");
@@ -107,10 +103,6 @@ public sealed partial class OpeningVideoTests
             UnityEngine.Object.Destroy(target);
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
-            audio.MusicVolume = volume;
-            save.OpeningVideoPlayed = marker;
         }
     }
 

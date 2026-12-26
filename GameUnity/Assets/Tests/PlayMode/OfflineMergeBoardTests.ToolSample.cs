@@ -120,16 +120,13 @@ public sealed partial class OfflineMergeBoardTests
     {
         var screen = new RenderTexture(1080, 2400, 24) { name = $"tool-{name}" };
         var cameras = Camera.allCameras;
-        var previous = s_sessionField.GetValue(null);
-        string slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
             foreach (var camera in cameras)
                 camera.targetTexture = screen;
             yield return null;
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules(production));
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules(SessionScope.ProductionRules));
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -142,8 +139,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
             foreach (var camera in cameras.Where(camera => camera != null))
                 camera.targetTexture = null;
             screen.Release();

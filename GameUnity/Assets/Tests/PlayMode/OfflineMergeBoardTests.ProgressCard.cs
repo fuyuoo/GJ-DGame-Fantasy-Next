@@ -235,7 +235,7 @@ public sealed partial class OfflineMergeBoardTests
         var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
         DeliverAll(session, orderIds.Take(orderIds.Count - 1));
         yield return WaitForPresentation(session);
-        session.GetType().GetMethod("Save").Invoke(session, null);
+        ((OfflineMergeBoardSession)session).Save();
         DeliverAll(session, orderIds.Skip(orderIds.Count - 1));
         yield return WaitFor(ProgressClaimable, "订单动画全部结束后进度卡变为可领取", 30);
         var card = Find("MergeProgressCard");
@@ -243,7 +243,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => gift.GetComponent<Animation>().IsPlaying(GIFT_IDLE) && Particles(Find(card, "m_goProgressGlow")) > 0,
             "礼盒循环与发光在播", 1);
 
-        session.GetType().GetMethod("Load").Invoke(session, null);
+        ((OfflineMergeBoardSession)session).Load();
         Assert.That(session.State.DayRewardReady, Is.False, "恢复回交付最后一单之前");
         yield return WaitFor(() => !ProgressClaimable(), "恢复后进度卡不再可领取", 1);
         AssertProgressCard($"{orderIds.Count - 1}/{orderIds.Count}", "恢复回进行中");

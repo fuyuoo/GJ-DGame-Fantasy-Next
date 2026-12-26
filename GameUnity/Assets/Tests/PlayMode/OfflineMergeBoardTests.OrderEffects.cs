@@ -1,6 +1,4 @@
-using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -24,14 +22,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OrderCardGlowsWhenItBecomesDeliverableSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var (rules, _, order) = OrderRules(production, oneOrderFirstDay: true);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var card = Find("MergeOrder0");
@@ -69,7 +65,7 @@ public sealed partial class OfflineMergeBoardTests
 
             // 同一天内读档恢复：订单卡复用，两个特效收起、不补播，角色待机不笑，交付按钮照常显示。
             yield return Click(Find("m_btnSave"));
-            s_sessionType.GetMethod("Load").Invoke(session, null);
+            session.Load();
             yield return null;
             Assert.That(Find("MergeOrder0"), Is.SameAs(card), "同一天恢复后订单卡复用");
             Assert.That(ReadyEffects(card).Any(effect => effect.activeSelf), Is.False, "恢复后可交付特效收起");
@@ -78,9 +74,8 @@ public sealed partial class OfflineMergeBoardTests
 
             // 关闭重开：已可交付的卡不补播特效，交付按钮显示并跳动。
             yield return Click(Find("m_btnCloseBoard"));
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
-            s_sessionType.GetMethod("Load").Invoke(session, null);
+            session = scope.Open(rules);
+            session.Load();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session, "重新打开棋盘页");
             card = Find("MergeOrder0");
@@ -97,8 +92,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -146,14 +139,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ReadyOrderSlidesOverTheOthersSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var (rules, _, _) = OrderRules(production, extraFirstDayOrder: true);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -228,8 +219,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

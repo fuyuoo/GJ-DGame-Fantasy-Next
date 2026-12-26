@@ -164,14 +164,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OrderRoleSmileWaitsForItsRoleToLoadSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var (rules, _, small) = OrderRules(production, oneOrderFirstDay: true);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             var role = RoleOf(small.Id);
             int a = small.Requirements[0].PieceId;
 
@@ -216,8 +214,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -232,14 +228,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OrderRolesSmileOnlyWhenShownSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var (rules, big, small) = OrderRules(production, extraFirstDayOrder: true);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -283,7 +277,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(watches[0].Count + watches[1].Count, Is.EqualTo(2), "Big、Small 各笑一次");
 
             // 读档回到开局：三单都不可交付，角色都回待机。只摆 B：Extra 单独凑齐，排到最前并笑一次。
-            s_sessionType.GetMethod("Load").Invoke(session, null);
+            session.Load();
             yield return null;
             AssertNoRoleFeedbackLeft("读档后");
             int[] before = watches.Select(watch => watch.Count).ToArray();
@@ -299,8 +293,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -318,15 +310,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OrderRolesAcrossRoundsSteps(bool sample)
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         var report = PerfReport();
         var baseline = OrderRoleRefs();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, OrderRules(production).Rules);
-            s_sessionField.SetValue(null, session);
+            var production = SessionScope.ProductionRules;
+            var session = scope.Open(OrderRules(production).Rules);
             for (int round = 0; round < ROLE_ROUNDS; round++)
             {
                 GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -359,8 +349,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
             if (sample)
                 WritePerfReport("order-role-rounds-perf", report);
         }
@@ -454,7 +442,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return CompleteDayAndClaim(session, "order-role-load");
         yield return WaitForIdle();
         Assert.That(session.State.Day, Is.EqualTo(2), "进入第 2 天");
-        s_sessionType.GetMethod("Load").Invoke(session, null);
+        ((OfflineMergeBoardSession)session).Load();
         Assert.That(session.State.Day, Is.EqualTo(1), "读回第 1 天");
         whileLoading();
         yield return null;

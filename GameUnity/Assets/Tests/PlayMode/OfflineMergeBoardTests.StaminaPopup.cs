@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -49,15 +48,13 @@ public sealed partial class OfflineMergeBoardTests
         Func<IMergeBoardSession, int, IEnumerator> steps, int? recoverSeconds)
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var production = SessionScope.ProductionRules;
             var config = ProductionRules(production, stamina: 0, diamond: diamond, shop: shop(production.Shop),
                 staminaRecoverSeconds: recoverSeconds);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open(config.Rules);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return steps(session, config.Emitter);
@@ -70,8 +67,6 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<TipsUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 
@@ -616,16 +611,14 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static IEnumerator BuyGmStaminaOverOnlineBoard(IMergeBoardSession online)
     {
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         var ui = GameModule.UIModule;
         try
         {
             int amount = online.Rules.Shop.StaminaPerPurchase == 37 ? 41 : 37;
             var shop = StaminaShop(online.Rules.Shop, 0, new[] { 13, 20 }, amount);
             var config = ProductionRules(online.Rules, stamina: 0, diamond: 20, shop: shop);
-            var gm = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, gm);
+            var gm = scope.Open(config.Rules);
             ui.ShowWindowAsync<GMPanel>();
             yield return SelectGmBoard();
             yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 棋盘已打开");
@@ -652,8 +645,6 @@ public sealed partial class OfflineMergeBoardTests
             ui.CloseWindow<MergeStaminaPopupUI>();
             ui.CloseWindow<GMPanel>();
             ui.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 

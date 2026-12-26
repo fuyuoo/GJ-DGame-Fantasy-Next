@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -32,16 +31,15 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator AssistScreen(RenderTexture target, ForwardStop stop, Func<IMergeBoardSession, RenderTexture, IEnumerator> steps,
         Action<IMergeBoardSession> arrange = null)
     {
-        var previous = s_sessionField.GetValue(null);
-        string saves = Path.Combine(Application.temporaryCachePath, $"assist-{Guid.NewGuid():N}");
+        using var scope = new SessionScope();
         try
         {
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
+            var session = scope.Create();
             if (arrange == null)
                 FastForwardTo(session, session.Rules.Assist.UnlockDay, stop);
             else
                 arrange(session);
-            s_sessionField.SetValue(null, session);
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
@@ -51,8 +49,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<TipsUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(saves);
         }
     }
 

@@ -19,7 +19,7 @@ using static OfflineMergeBoardTests;
 /// </summary>
 public sealed partial class OpeningVideoTests
 {
-    private static IMergeBoardSession BoardSession() => (IMergeBoardSession)s_sessionField.GetValue(null);
+    private static IMergeBoardSession BoardSession() => SessionScope.Current;
 
     private static CanvasGroup OpeningGroup() => Find("m_canvasGroupOpening").GetComponent<CanvasGroup>();
 

@@ -150,7 +150,7 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator PartySettlesWhenTheStateIsRestored() => Run(OnPartyBoard(FastParty(), session =>
     {
         ClickButton(Find("m_btnSave").GetComponent<Button>());
-        return PartyInterruptSteps(session, "读档恢复", () => s_sessionType.GetMethod("Load").Invoke(session, null));
+        return PartyInterruptSteps(session, "读档恢复", () => ((OfflineMergeBoardSession)session).Load());
     }));
 
     /// <summary>派对中关页：画面和派对的声音都收起。</summary>

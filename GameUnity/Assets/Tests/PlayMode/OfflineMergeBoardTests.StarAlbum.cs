@@ -565,20 +565,19 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>前 <paramref name="photos"/> 天照片都已收藏的棋盘；超过正式天数的日子由 <paramref name="extra"/> 给日程。</summary>
     private static IEnumerator AlbumBoard(int photos, IReadOnlyList<MergeSchedule> extra, Func<IEnumerator> steps)
     {
-        var previous = s_sessionField.GetValue(null);
-        string saves = Path.Combine(Application.temporaryCachePath, $"album-{Guid.NewGuid():N}");
-        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null)).Rules;
+        using var scope = new SessionScope();
+        var production = SessionScope.ProductionRules;
         var tables = ControlledTables(production, "album-test");
         tables.Schedules = production.Schedules.Values.Concat(extra).ToArray();
         tables.Days = Enumerable.Range(1, 12).Select(day => day <= production.Days.Count
             ? production.Days[day - 1]
             : new MergeDay(day, Array.Empty<RewardEntry>(), production.Days[0].OrderIds)).ToArray();
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, MergeRules.FromTables(tables));
+        var session = scope.Create(MergeRules.FromTables(tables));
         try
         {
             FastForwardTo(session, photos + 1);
             Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(Enumerable.Range(1, photos)));
-            s_sessionField.SetValue(null, session);
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return steps();
@@ -587,9 +586,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            if (Directory.Exists(saves))
-                Directory.Delete(saves, true);
         }
     }
 

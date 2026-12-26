@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
@@ -315,19 +314,19 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator IntroBehindThePhotoPopupSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        string saves = Path.Combine(Application.temporaryCachePath, $"intro-{Guid.NewGuid():N}");
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
+        using var scope = new SessionScope();
+        var session = scope.Create();
+        string photos = scope.Saves + ".photos";
         try
         {
-            StarScheduleUI.ExportDirectoryForTests = saves + ".photos";
+            StarScheduleUI.ExportDirectoryForTests = photos;
             int day = session.Rules.Schedules.Keys.Min();
             FastForwardTo(session, day, ForwardStop.AllOrders);
             var schedule = session.Rules.Schedules[day];
             Submit(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], schedule.RequiresInk ? ScheduleInk.Flower : null),
                 "拍照");
             Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True, "有待领取的照片");
-            s_sessionField.SetValue(null, session);
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var board = IntroBoard();
@@ -346,9 +345,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(saves);
-            DeleteGmSaves(saves + ".photos");
+            DeleteGmSaves(photos);
         }
     }
 
@@ -381,9 +378,9 @@ public sealed partial class OfflineMergeBoardTests
     /// 取图用的受控棋盘（不含发射器与满级棋子，避免循环粒子相位不同）：发射器和没有下一级的棋子换成空格，前 12 个普通遮罩格也打开成空格，
     /// 再用 GM 在空格摆一批有下一级的产品棋子。
     /// </summary>
-    internal static IMergeBoardSession ShotsSession(string slot, string stateId)
+    internal static IMergeBoardSession ShotsSession(SessionScope scope, string stateId)
     {
-        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+        var production = SessionScope.ProductionRules;
         var tables = ControlledTables(production, stateId);
         var opened = production.InitialBoard.Select((cell, index) => (cell, index)).Where(item => item.cell.State == CellState.NormalMask)
             .Take(12).Select(item => item.index).ToHashSet();
@@ -391,7 +388,7 @@ public sealed partial class OfflineMergeBoardTests
             cell.State == CellState.Normal && !(cell.PieceId != 0 && production.Pieces[cell.PieceId] is { Emitter: null, MergeResultId: not 0 })
             ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
             : cell).ToArray();
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
+        var session = scope.Create(MergeRules.FromTables(tables));
         var products = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Emitter == null &&
                 piece.MergeResultId != 0).OrderBy(piece => piece.Id).Take(4).Select(piece => piece.Id).ToArray();
         var empties = EmptyCells(session.State).Take(10).ToArray();
@@ -404,12 +401,11 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator IntroShotsSteps()
     {
         yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        using var scope = new SessionScope();
         try
         {
-            var session = ShotsSession(slot, "intro-shots");
-            s_sessionField.SetValue(null, session);
+            var session = ShotsSession(scope, "intro-shots");
+            scope.Use(session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var board = IntroBoard();
@@ -432,8 +428,6 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 }

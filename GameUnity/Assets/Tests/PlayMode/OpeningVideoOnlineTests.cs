@@ -170,20 +170,15 @@ public sealed class OpeningVideoOnlineTests
 
     private static IEnumerator RunUnplayed(OnlineFixture online, Func<OnlineFixture, IEnumerator> scenario)
     {
-        var save = LoginSaveData.Get;
-        int marker = save.OpeningVideoPlayed;
-        var audio = GameModule.AudioModule;
-        float volume = audio.MusicVolume;
+        using var opening = new OpeningVideoScope();
         try
         {
-            save.OpeningVideoPlayed = 0;
+            LoginSaveData.Get.OpeningVideoPlayed = 0;
             yield return scenario(online);
         }
         finally
         {
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
-            audio.MusicVolume = volume;
-            save.OpeningVideoPlayed = marker;
         }
     }
 

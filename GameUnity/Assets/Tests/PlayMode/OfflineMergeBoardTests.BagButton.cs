@@ -422,7 +422,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return DragToBag(s_bagFxPieces[1]);
         yield return OpenBackpack("存入两枚后打开");
         AssertEntryCount(session, "2/3", "打开");
-        s_sessionType.GetMethod("Save").Invoke(session, null);
+        ((OfflineMergeBoardSession)session).Save();
 
         yield return ClickDetailButton(BagSlot(0, "m_btnPiece"));
         yield return WaitForPresentation(session);
@@ -430,7 +430,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(BagSlot(3, "m_btnExpand"));
         AssertEntryCount(session, "1/4", "扩容");
 
-        s_sessionType.GetMethod("Load").Invoke(session, null);
+        ((OfflineMergeBoardSession)session).Load();
         yield return null;
         yield return WaitForIdle();
         Assert.That(Exists(nameof(MergeBackpackUI)), Is.True, "纠正后背包仍在");

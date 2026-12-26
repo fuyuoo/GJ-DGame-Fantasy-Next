@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using System.IO;
 using System.Linq;
@@ -23,19 +22,18 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         Assert.That(Shown("m_textVersion"), Is.EqualTo(GameModule.ResourceModule.GetPackageVersion()), "登录页显示本进程实际装载的资源版本");
         var gm = Find("m_btnGm");
-        var previous = s_sessionField.GetValue(null);
-        var directory = Path.Combine(Application.temporaryCachePath, $"gm-{Guid.NewGuid():N}");
+        using var scope = new SessionScope();
         try
         {
-            var current = new OfflineMergeBoardSession(directory);
+            var current = scope.Create();
             var oldRules = MergeRules.FromTables(ControlledTables(current.Rules, "patch-gm-old"));
             Assert.That(oldRules.PlayVersion, Is.Not.EqualTo(current.Rules.PlayVersion), "受控旧规则是另一个玩法版本");
-            string oldSlot = GmSlot(directory, oldRules);
-            string newSlot = GmSlot(directory, current.Rules);
+            string oldSlot = GmSlot(scope.Saves, oldRules);
+            string newSlot = GmSlot(scope.Saves, current.Rules);
             string prompt = $"{G.R(Texts.GmSaveOtherVersion)}\n{G.R(Texts.GmSaveConfirmSeparate)}";
 
             // 旧版：合成一次并保存。
-            s_sessionField.SetValue(null, new OfflineMergeBoardSession(directory, oldRules));
+            scope.Open(oldRules);
             yield return OpenGmBoard(gm, "旧版打开 GM 棋盘");
             var session = GameModule.OfflineMergeBoard;
             Assert.That(Feedback(), Is.Not.EqualTo(prompt), "目录里没有其他版本的存档时不询问");
@@ -49,7 +47,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Click(Find("m_btnCloseBoard"));
 
             // 新版首次打开：本版本没有槽位、目录里有旧版存档，提示并等确认。
-            s_sessionField.SetValue(null, current);
+            scope.Use(current);
             yield return OpenGmBoard(gm, "新版打开 GM 棋盘");
             session = GameModule.OfflineMergeBoard;
             Assert.That(Feedback(), Is.EqualTo(prompt), "提示存档来自其他版本、原档保留，并询问是否另开");
@@ -82,7 +80,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Click(Find("m_btnCloseBoard"));
 
             // 同版重开：读回新版进度，不再询问。
-            s_sessionField.SetValue(null, new OfflineMergeBoardSession(directory));
+            scope.Open();
             yield return OpenGmBoard(gm, "同版重开");
             session = GameModule.OfflineMergeBoard;
             Assert.That(session.State.Cells, Is.EqualTo(newCells), "同版重开读回本版进度");
@@ -96,7 +94,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Click(Find("m_btnCloseBoard"));
 
             // 旧版重开：读回旧档，不询问。
-            s_sessionField.SetValue(null, new OfflineMergeBoardSession(directory, oldRules));
+            scope.Open(oldRules);
             yield return OpenGmBoard(gm, "旧版重开");
             session = GameModule.OfflineMergeBoard;
             Assert.That(session.State.Cells, Is.EqualTo(oldCells), "切回旧版读回旧档");
@@ -113,8 +111,6 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(directory);
         }
     }
 }

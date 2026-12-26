@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.IO;
 using DGame;
 using GameLogic;
 using GameProto;
@@ -241,19 +240,15 @@ public sealed class OpeningVideoGuestTests
     private static IEnumerator OnLogin(Func<IEnumerator> scenario, bool inviteOnly = false)
     {
         yield return LoadLogin();
-        var save = LoginSaveData.Get;
-        int marker = save.OpeningVideoPlayed;
-        var audio = GameModule.AudioModule;
-        float volume = audio.MusicVolume;
+        var opening = new OpeningVideoScope();
+        var scope = new SessionScope();
         var config = TbFuncParamConfig.Instance.Data;
         bool savedInvite = config.InviteOnly;
         var language = GameModule.LocalizationModule.CurrentLanguage;
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         try
         {
-            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
-            save.OpeningVideoPlayed = 0;
+            scope.Open();
+            LoginSaveData.Get.OpeningVideoPlayed = 0;
             if (inviteOnly)
             {
                 config.InviteOnly = true;
@@ -266,12 +261,11 @@ public sealed class OpeningVideoGuestTests
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
-            audio.MusicVolume = volume;
+            // 登录页要在全部还原之后重开，所以这里自己释放。
+            scope.Dispose();
+            opening.Dispose();
             config.InviteOnly = savedInvite;
             GameModule.LocalizationModule.SetLanguage(language);
-            save.OpeningVideoPlayed = marker;
             GameModule.UIModule.CloseWindow<MainLoginUI>();
             GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
         }

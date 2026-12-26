@@ -310,7 +310,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>先点空格取消选中，再选中格 <paramref name="emitter"/> 的发射器点一次产出、进入充能，等落定；给出截止秒。</summary>
     private static IEnumerator ChargeEmitter(int emitter, Action<long> end = null)
     {
-        var session = (IMergeBoardSession)s_sessionField.GetValue(null);
+        var session = SessionScope.Current;
         yield return Tap(CH_EMPTY);
         yield return Tap(emitter);
         int before = session.State.Cells.Count(piece => piece != 0);

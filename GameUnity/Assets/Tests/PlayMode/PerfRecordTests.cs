@@ -434,8 +434,7 @@ public sealed class PerfRecordTests
     private static IEnumerator OnBoard(PerfRecordTimings timings, Func<OfflineMergeBoardSession, string, IEnumerator> steps)
     {
         yield return LoadLogin();
-        string slot = Path.Combine(Application.temporaryCachePath, $"perf-{Guid.NewGuid():N}");
-        var previous = s_sessionField.GetValue(null);
+        using var scope = new SessionScope();
         var formal = PerfRecordRun.Timings;
         var memory = PerfRecordRun.MemoryReader;
         var save = LoginSaveData.Get;
@@ -443,13 +442,12 @@ public sealed class PerfRecordTests
         int rate = Application.targetFrameRate;
         try
         {
-            var session = new OfflineMergeBoardSession(slot);
-            s_sessionField.SetValue(null, session);
+            var session = scope.Open();
             PerfRecordRun.Timings = timings;
             Application.targetFrameRate = RESTING_FRAME_RATE;
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            yield return steps(session, slot);
+            yield return steps(session, scope.Saves);
         }
         finally
         {
@@ -460,8 +458,6 @@ public sealed class PerfRecordTests
             PerfRecordRun.MemoryReader = memory;
             Application.targetFrameRate = rate;
             save.OpeningVideoPlayed = marker;
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
         }
     }
 }
