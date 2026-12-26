@@ -128,9 +128,9 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(RendererAlpha("m_textSceneLine"), Is.EqualTo(title).Within(1e-3f), $"{at}：奖励和标题一起淡入");
             confetti = Mathf.Max(confetti, ConfettiCount());
         }
-        yield return EachFrame(PlayStep(session, PhotoStep(session)), Sample);
-        yield return EachFrame(WaitFor(() => first.ContainsKey("停好") && last > 0 && !Exists("m_rectSweep"), $"{at}停好"), Sample);
-        yield return EachFrame(WaitFor(() => first.ContainsKey("领奖声"), $"{at}领奖声"), Sample);
+        yield return ObserveFrames(PlayStep(session, PhotoStep(session)), Sample);
+        yield return ObserveFrames(() => first.ContainsKey("停好") && last > 0 && !Exists("m_rectSweep"), Sample, $"{at}停好");
+        yield return ObserveFrames(() => first.ContainsKey("领奖声"), Sample, $"{at}领奖声");
 
         float tolerance = .1f + frame;
         foreach (var (what, expected) in new[]
@@ -299,7 +299,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后关窗");
             if (day is 1 or 4)
                 Assert.That(new[] { 540 + landed.x, 1200 - landed.y }, Is.EqualTo(new[] { 144f, 442f }).Within(1), $"第 {day} 天奖励棋子落进临时奖励仓");
-            yield return WaitRealtime(.5f);
+            yield return WaitRealSeconds(.5f);
             Assert.That(claims, Is.EqualTo(1), $"第 {day} 天只领取一次");
             Assert.That(session.State.Day, Is.EqualTo(day + 1));
         }
@@ -314,7 +314,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForSettlement();
         TapStar("m_btnStarAction");
-        yield return WaitRealtime(.4f);
+        yield return WaitRealSeconds(.4f);
         Assert.That(Exists("m_goClaim"), Is.True, "正在停留");
     }
 
@@ -331,7 +331,7 @@ public sealed partial class OfflineMergeBoardTests
             var window = Find(nameof(StarScheduleUI));
             act();
             yield return WaitFor(() => window == null, $"停留中{what}关窗");
-            yield return EachFrame(WaitRealtime(1.2f),() => Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True, $"停留中{what}不领取"));
+            yield return ObserveFrames(WaitRealSeconds(1.2f), () => Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True, $"停留中{what}不领取"));
             yield return WaitForSettlement();
             Assert.That(Exists("m_goClaim"), Is.False, $"{what}后再进是没领取的结算");
         }
@@ -348,7 +348,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return HalfFarewell();
         session.Status = EMergeSessionStatus.Disconnected;
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "停留中掉线关窗");
-        yield return WaitRealtime(1.2f);
+        yield return WaitRealSeconds(1.2f);
         Assert.That((session.Claims, MergeGame.HasPendingPhoto(session.State)), Is.EqualTo((0, true)), "掉线不领取");
         session.Status = EMergeSessionStatus.Ready;
 

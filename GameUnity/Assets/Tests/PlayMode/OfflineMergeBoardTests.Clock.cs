@@ -41,9 +41,6 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
     }
 
-    /// <summary>旧名，只剩 <c>OfflineMergeBoardTests.StarSchedule*.cs</c> 在用，由 #681 换掉后删除。</summary>
-    private static IEnumerator WaitRealtime(float seconds) => WaitRealSeconds(seconds);
-
     /// <summary>按游戏时间等 <paramref name="seconds"/> 秒，倍速照当前的走；要快些等完就包一层 <see cref="AtChainSpeed"/>。</summary>
     internal static IEnumerator WaitGameSeconds(double seconds)
     {

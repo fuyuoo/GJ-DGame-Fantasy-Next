@@ -11,13 +11,6 @@ using UnityEngine.TestTools;
 /// <summary>离线会话：PlayMode 用例换当前离线会话、用隔离存档目录的唯一入口（spec #673，票 #675）。</summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    /// <summary>作用域之外只剩 <c>OfflineMergeBoardTests.StarSchedule*.cs</c> 在用，由 #681 换掉后移进 <see cref="SessionScope"/>。</summary>
-    internal static readonly FieldInfo s_sessionField =
-        typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic); // redline-ok: 反射只用于注入离线棋盘会话，不用于断言
-
-    /// <summary>只剩 <c>OfflineMergeBoardTests.StarSchedule*.cs</c> 在用，由 #681 换掉后删除。</summary>
-    internal static readonly Type s_sessionType = typeof(OfflineMergeBoardSession);
-
     /// <summary>
     /// 离线会话作用域：记下进入时的当前会话，给一个隔离存档目录；释放时还原进入时的会话（不是中途换上的）并删掉这个目录。
     /// 用 <c>using var</c> 声明在 <c>try</c> 之前，用例的 <c>finally</c> 先关窗，再轮到这里还原；关窗后还要重开界面的，在 <c>finally</c> 里自己调 <see cref="Dispose"/>。
@@ -25,6 +18,9 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     internal sealed class SessionScope : IDisposable
     {
+        private static readonly FieldInfo s_sessionField =
+            typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic); // redline-ok: 反射只用于注入离线棋盘会话，不用于断言
+
         private readonly object m_entered = s_sessionField.GetValue(null);
 
         /// <summary>本作用域的存档目录，第一次存档时才建出来。</summary>

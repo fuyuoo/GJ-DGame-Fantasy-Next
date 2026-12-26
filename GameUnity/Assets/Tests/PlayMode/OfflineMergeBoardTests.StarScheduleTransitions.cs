@@ -60,7 +60,7 @@ public sealed partial class OfflineMergeBoardTests
             if (color.a > 0)
                 Assert.That(Hex(color), Is.EqualTo(0xfff5df), $"第 {day} 天开场的暖白");
         }
-        yield return EachFrame(WaitFor(() => Exists("m_btnStarSkip") && peak > 0 && FadeColor().a == 0, $"第 {day} 天开场"), Check);
+        yield return ObserveFrames(() => Exists("m_btnStarSkip") && peak > 0 && FadeColor().a == 0, Check, $"第 {day} 天开场");
     }
 
     private static IEnumerator ShootCrossing(RenderTexture target, int day)
@@ -190,7 +190,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Exists("m_goCrossing"), Is.False, $"{at}不播转场");
             Assert.That(FadeColor().a, Is.Zero, $"{at}没有遮罩");
         }
-        yield return EachFrame(WaitFor(ready, at), Check);
+        yield return ObserveFrames(ready, Check, at);
     }
 
     // 台面、棋盘第一格、顶栏头像的位置和缩放。
@@ -272,7 +272,7 @@ public sealed partial class OfflineMergeBoardTests
                 widths.Add(width);
             swing = Mathf.Max(swing, Mathf.Abs(button.localScale.x - 1));
         }
-        yield return EachFrame(PlayWholeShow(day), Sample);
+        yield return ObserveFrames(PlayWholeShow(day), Sample);
 
         Assert.That(fades.Select(fade => fade.Color.ToString("x6")), Is.EqualTo(s_fades[day - 1].Select(fade => fade.Color.ToString("x6"))),
             $"第 {day} 天镜头首尾遮罩的颜色和次序");
@@ -299,11 +299,7 @@ public sealed partial class OfflineMergeBoardTests
         static IEnumerator Clear()
         {
             yield return WaitFor(() => FadeColor().a == 0, "跳过后遮罩退干净", 1);
-            for (float until = Time.realtimeSinceStartup + .3f; Time.realtimeSinceStartup < until;)
-            {
-                yield return null;
-                Assert.That(FadeColor().a, Is.Zero, "跳过后不再出现遮罩");
-            }
+            yield return ObserveFrames(WaitRealSeconds(.3f), () => Assert.That(FadeColor().a, Is.Zero, "跳过后不再出现遮罩"));
         }
     }
 

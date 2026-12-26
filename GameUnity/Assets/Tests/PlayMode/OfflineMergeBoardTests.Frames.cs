@@ -38,6 +38,27 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 照常跑完 <paramref name="steps"/>（含嵌套步骤），每次让出一帧之后调一次 <paramref name="onFrame"/>：
+    /// 采样期间还要操作界面，或只是采样一段固定时长时用。只等一个条件成立时用上面那个。
+    /// </summary>
+    internal static IEnumerator ObserveFrames(IEnumerator steps, Action onFrame)
+    {
+        try
+        {
+            while (steps.MoveNext())
+            {
+                yield return steps.Current is IEnumerator nested ? ObserveFrames(nested, onFrame) : steps.Current;
+                onFrame();
+            }
+        }
+        finally
+        {
+            // steps 由这里手工推进，Run 只记得到本层：失败时由本层把它清掉。
+            (steps as IDisposable)?.Dispose();
+        }
+    }
+
+    /// <summary>
     /// 只为取图的连拍：截图目录存在时拍完 <paramref name="count"/> 张才返回，不存在时立即返回、一帧也不等。
     /// 后面的断言要靠这段时间走到某个状态时，写明等到什么条件，不要指望连拍。
     /// </summary>
