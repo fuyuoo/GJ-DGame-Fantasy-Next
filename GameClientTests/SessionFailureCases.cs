@@ -1,0 +1,94 @@
+using Fantasy;
+using GameLogic;
+
+/// <summary>
+/// 失败原因与版本处置的提示（spec #668）：同一个原因在登录页和棋盘页是同一句，每种原因、每种处置都有下一步；
+/// 没有待确认操作时不说“有 0 项操作待确认”。
+/// </summary>
+internal static class SessionFailureCases
+{
+    public static (string Name, Action Run)[] All() =>
+    [
+        (nameof(SessionFailureNamesEveryReason), SessionFailureNamesEveryReason),
+        (nameof(SessionFailureReadsTheOpeningResult), SessionFailureReadsTheOpeningResult)
+    ];
+
+    private sealed record Row(EMergeSessionStatus Status, string Expected, ESessionFailure Failure = ESessionFailure.None,
+        int Pending = 0, bool Paused = false, bool Replay = false, bool Dropped = false);
+
+    // 文本编号取自 spec #668 的对照表和整版热更文本。
+    private static readonly Row[] s_rows =
+    [
+        new(EMergeSessionStatus.OpenFailed, "#51000401", ESessionFailure.NetworkUnavailable),
+        new(EMergeSessionStatus.OpenFailed, "#51000402", ESessionFailure.TimedOut),
+        new(EMergeSessionStatus.OpenFailed, "#51000470", ESessionFailure.EnterFailed),
+        new(EMergeSessionStatus.OpenFailed, "#51000235", ESessionFailure.LoginExpired),
+        new(EMergeSessionStatus.OpenFailed, "#51000236", ESessionFailure.ProgressUnavailable),
+        new(EMergeSessionStatus.OpenFailed, "#51000472", ESessionFailure.ProgressMismatch),
+        new(EMergeSessionStatus.OpenFailed, "#51000470"),
+        new(EMergeSessionStatus.VersionUnknown, "#51000430"),
+        new(EMergeSessionStatus.VersionUnknown, "#51000430", Pending: 2),
+        new(EMergeSessionStatus.HostUpgradeRequired, "#51000435"),
+        new(EMergeSessionStatus.HostUpgradeRequired, "#51000435", Pending: 2),
+        new(EMergeSessionStatus.ReconnectRequired, "#51000430"),
+        new(EMergeSessionStatus.ReconnectRequired, "#51000431(1)", Pending: 1),
+        new(EMergeSessionStatus.ReconnectRequired, "#51000431(3)", Pending: 3),
+        new(EMergeSessionStatus.UpdateRequired, "#51000434"),
+        new(EMergeSessionStatus.UpdateRequired, "#51000036\n#51000434", Paused: true, Replay: true),
+        new(EMergeSessionStatus.SwitchSettled, "#51000433", Paused: true),
+        new(EMergeSessionStatus.SwitchSettled, "#51000447", Paused: true, Replay: true),
+        new(EMergeSessionStatus.SwitchSettled, "#51000036\n#51000433", Paused: true, Replay: true, Dropped: true)
+    ];
+
+    // 这些状态不是失败，也不是版本处置：棋盘页用自己的说明行。
+    private static readonly EMergeSessionStatus[] s_quiet =
+    [
+        EMergeSessionStatus.Idle, EMergeSessionStatus.Opening, EMergeSessionStatus.Ready, EMergeSessionStatus.Disconnected,
+        EMergeSessionStatus.AwaitingCommandRetry, EMergeSessionStatus.Recovering, EMergeSessionStatus.RecoveryFailed
+    ];
+
+    private static void SessionFailureNamesEveryReason()
+    {
+        // 新增会话状态或失败原因时，必须在上面补一行。
+        Check.Sequence(Enum.GetValues<EMergeSessionStatus>().Order(), s_rows.Select(row => row.Status).Concat(s_quiet).Distinct().Order(), "列出每种会话状态");
+        Check.Sequence(Enum.GetValues<ESessionFailure>().Order(), s_rows.Select(row => row.Failure).Distinct().Order(), "列出每种失败原因");
+
+        var texts = new FakeTexts();
+        var board = new Board(ControlledRules.Build(2, "11B 0E"));
+        foreach (var row in s_rows)
+        {
+            var session = board.Session;
+            (session.Status, session.PendingCount) = (row.Status, row.Pending);
+            (session.SwitchPaused, session.NeedsReplay, session.DroppedPending) = (row.Paused, row.Replay, row.Dropped);
+            Check.Equal(row.Expected, SessionFailure.Describe(session, row.Failure, texts.Text), $"{row}");
+
+            // 棋盘页还没有接到这个模块：开局失败和没有待确认的提示重连仍是旧文字，#670 接线时去掉这个例外。
+            if (row.Status == EMergeSessionStatus.OpenFailed || row is { Status: EMergeSessionStatus.ReconnectRequired, Pending: 0 })
+                continue;
+            board.Logic.OnBoardChanged(session);
+            Check.Equal(row.Expected, board.View.Data.Description, $"棋盘页：{row}");
+        }
+
+        foreach (var status in s_quiet)
+        {
+            board.Session.Status = status;
+            Check.Equal(null, SessionFailure.Describe(board.Session, ESessionFailure.TimedOut, texts.Text), $"{status} 不归这里说");
+        }
+    }
+
+    private static void SessionFailureReadsTheOpeningResult()
+    {
+        foreach (var (replied, errorCode, status, expected) in new[]
+                 {
+                     (false, 0u, MergePlayStatus.Success, ESessionFailure.TimedOut),
+                     (false, 0u, MergePlayStatus.SaveUnavailable, ESessionFailure.TimedOut),
+                     (true, 0u, MergePlayStatus.NotAuthenticated, ESessionFailure.LoginExpired),
+                     (true, 0u, MergePlayStatus.SaveUnavailable, ESessionFailure.ProgressUnavailable),
+                     (true, 1u, MergePlayStatus.SaveUnavailable, ESessionFailure.ProgressUnavailable),
+                     (true, 1u, MergePlayStatus.Success, ESessionFailure.ProgressUnavailable),
+                     (true, 0u, MergePlayStatus.BranchClosed, ESessionFailure.ProgressUnavailable),
+                     (true, 0u, MergePlayStatus.Success, ESessionFailure.ProgressMismatch)
+                 })
+            Check.Equal(expected, SessionFailure.OfOpen(replied, errorCode, status), $"有回包 {replied}，错误码 {errorCode}，{status}");
+    }
+}

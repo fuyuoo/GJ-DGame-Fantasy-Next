@@ -11,8 +11,28 @@ internal static class ConnectFailureCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(ConnectFailureAsksToGoOnlineOnlyWhenTheNetworkIsUnavailable), ConnectFailureAsksToGoOnlineOnlyWhenTheNetworkIsUnavailable),
+        (nameof(ConnectFailureNamesThreeKinds), ConnectFailureNamesThreeKinds),
         (nameof(ConnectFailureNetworkTipIsExported), ConnectFailureNetworkTipIsExported)
     ];
+
+    /// <summary>没有可用网络、连接超时、其他三种分开说（spec #668）；设备没有网络时不管异常是什么都先提示联网。</summary>
+    private static void ConnectFailureNamesThreeKinds()
+    {
+        var unreachable = new SocketException((int)SocketError.NetworkUnreachable);
+        foreach (var (offline, error, expected, what) in new (bool, Exception, ESessionFailure, string)[]
+                 {
+                     (true, new TimeoutException(), ESessionFailure.NetworkUnavailable, "设备没有网络"),
+                     (false, new Exception("connect", unreachable), ESessionFailure.NetworkUnavailable, "包在外层异常里的网络不可达"),
+                     (false, new TimeoutException(), ESessionFailure.TimedOut, "连接或握手超时"),
+                     (false, new Exception("connect", new TimeoutException()), ESessionFailure.TimedOut, "包在外层异常里的超时"),
+                     (false, new SocketException((int)SocketError.TimedOut), ESessionFailure.TimedOut, "套接字超时"),
+                     (false, new SocketException((int)SocketError.ConnectionRefused), ESessionFailure.EnterFailed, "服务器拒绝连接"),
+                     (false, new ObjectDisposedException("Session"), ESessionFailure.EnterFailed, "握手完成前被断开"),
+                     (false, new SocketException((int)SocketError.HostNotFound), ESessionFailure.EnterFailed, "主机名解析失败"),
+                     (false, null, ESessionFailure.EnterFailed, "没有异常信息")
+                 })
+            Check.Equal(expected, SessionFailure.OfConnect(offline, error), what);
+    }
 
     private static void ConnectFailureAsksToGoOnlineOnlyWhenTheNetworkIsUnavailable()
     {
