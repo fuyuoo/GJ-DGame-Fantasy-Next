@@ -79,6 +79,7 @@ namespace GameLogic
     /// 音频首次用到时异步加载，加载绑定本页：<see cref="Cancel"/>（跳到终态）或关页后加载完也不播；加载过的留到关页再卸载，
     /// 之后同帧起播。界面音效声道占满时按音效表的优先级处理：成功类音效与普通界面音同级，拒播；四种被拒提示音（充能中、棋盘满、背包满、
     /// 不能购买）更优先，每次淡出一条普通界面音后起播，声道全被提示音占着时也拒播。拒播的不排队补播。
+    /// 日程窗口开着时（<see cref="StarScheduleUI.Showing"/>）不发起声音和触感，也不记录，关窗后不补。
     /// 棋盘页各窗口经 <see cref="MergeSounds"/> 播的其余音效也在 <see cref="SoundRecorded"/> 里记一条发起（<see cref="MergeSoundCause.Window"/>），不写日志。
     /// </summary>
     internal sealed class MergeFeedbackOutput : IDisposable
@@ -232,10 +233,10 @@ namespace GameLogic
             : feedback.Command == MergeCommandType.TapEmitter ? config.TapEmitHaptic
             : config.AutoEmitHaptic;
 
-        // 按界面音效播一条音效；音效配置关着或已关页时不发起。
+        // 按界面音效播一条音效；音效配置关着、已关页或日程窗口开着时不发起。
         private void PlaySound(BoardFeedbackSettings settings, SoundRequest request)
         {
-            if (m_disposed || !settings.Config.SoundEnabled)
+            if (m_disposed || !settings.Config.SoundEnabled || StarScheduleUI.Showing)
                 return;
             Record(request, MergeSoundOutcome.Requested);
             if (m_clips.TryGetValue(request.SoundId, out var clip))
@@ -244,11 +245,11 @@ namespace GameLogic
                 LoadAndStart(request, m_cancel.Token).Forget();
         }
 
-        // 按档位请求一次触感；档位为关时不请求，触感配置关着时请求结果为 Disabled、不碰设备。
+        // 按档位请求一次触感；档位为关或日程窗口开着时不请求，触感配置关着时请求结果为 Disabled、不碰设备。
         private static void Vibrate(BoardFeedbackSettings settings, BoardHapticLevel level, long operation)
         {
             var preset = settings.Haptic(level);
-            if (preset == null)
+            if (preset == null || StarScheduleUI.Showing)
                 return;
             var report = DeviceHaptics.Request(operation, level.ToString(), settings.Config.HapticsEnabled, preset.DurationMs,
                 preset.Amplitude);

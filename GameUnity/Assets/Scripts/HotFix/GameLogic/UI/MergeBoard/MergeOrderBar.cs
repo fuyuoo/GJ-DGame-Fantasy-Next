@@ -534,7 +534,7 @@ namespace GameLogic
                 x += CARD_WIDTH + GAP;
             }
             if (chimes)
-                MergeSounds.PlayUI(SOUND_ORDER_READY);
+                Chime(SOUND_ORDER_READY);
 
             var gone = new List<int>();
             foreach (var pair in m_cards)
@@ -576,7 +576,7 @@ namespace GameLogic
                     continue;
                 bool chime = !late && !card.Widget.Lit;
                 late |= chime;
-                card.Widget.PlayCameForward(reorder ?? 0f, chime ? () => MergeSounds.PlayUI(SOUND_ORDER_READY) : null);
+                card.Widget.PlayCameForward(reorder ?? 0f, chime ? () => Chime(SOUND_ORDER_READY) : null);
             }
         }
 
@@ -708,7 +708,7 @@ namespace GameLogic
 
             bool animate = m_rendered && m_progressCard != MergeProgressCard.Hidden;
             if (animate && done > m_progressDone && card != MergeProgressCard.Released)
-                MergeSounds.PlayUI(SOUND_PROGRESS);
+                Chime(SOUND_PROGRESS);
             if (diary != m_diary)
                 m_progress.ResetDiaryHit();
             m_progress.ShowProgress(done, data.ProgressTotal, diary);
@@ -717,7 +717,7 @@ namespace GameLogic
                 if (m_progressCard != MergeProgressCard.Claimable || !m_rendered)
                 {
                     if (animate)
-                        MergeSounds.PlayUI(SOUND_CLAIMABLE);
+                        Chime(SOUND_CLAIMABLE);
                     m_progress.ShowClaimable(true, animate);
                 }
             }
@@ -730,6 +730,13 @@ namespace GameLogic
             m_progressDone = done;
             m_progressTotal = data.ProgressTotal;
             m_diary = diary;
+        }
+
+        // 订单栏的提示音；日程窗口开着时不响，关窗后不补。
+        private static void Chime(int sound)
+        {
+            if (!StarScheduleUI.Showing)
+                MergeSounds.PlayUI(sound);
         }
 
         private Card CreateCard(MergeOrderViewData order, bool showHeartReward)

@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 namespace GameLogic
 {
-    /// <summary>仅保留拍照之前的选色和稳定节点。联机按区服与角色隔离，离线只随本次棋盘保留。</summary>
+    /// <summary>选色、签名和稳定节点，保留到领取成功：照片被服务器纠正后还能接着拍。联机按区服与角色隔离，离线只随本次棋盘保留。</summary>
     internal sealed class StarScheduleDraft
     {
         string m_key;
