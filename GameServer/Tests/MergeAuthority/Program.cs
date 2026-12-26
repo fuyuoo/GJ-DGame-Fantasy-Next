@@ -417,10 +417,11 @@ Client.Run(async () =>
     }
 
     // 玩家下线（#635）。
-    await new OfflineCheck(args[1], version, async (suffix, register) =>
+    var funcParam = new TbFuncParamConfig(ConfigSystem.CreateLoader(configRoot)("tbfuncparamconfig")).Data;
+    await new OfflineCheck(args[1], version, funcParam, async (suffix, register, zone) =>
     {
         using var player = await Authenticate(suffix, "下线", register);
-        return GateLogin(player.Token, player.ServerInfoList[0].ServerID);
+        return GateLogin(player.Token, player.ServerInfoList[zone].ServerID);
     }).Run();
 });
 
@@ -990,8 +991,12 @@ public sealed class SwitchNotifyHandler : Message<G2C_MergeSwitchNotify>
 [Message]
 public sealed class RepeatLoginHandler : Message<G2C_RepeatLogin>
 {
+    // 收到通知的旧会话。
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<Session> Received = new();
+
     protected override async FTask Run(Session session, G2C_RepeatLogin message)
     {
+        Received.Enqueue(session);
         Console.WriteLine("旧 Gate 会话收到重复登录通知");
         await FTask.CompletedTask;
     }
