@@ -245,7 +245,7 @@ public sealed partial class OfflineMergeBoardTests
     /// 离视口超过一屏的释放，滚回来再合成；关窗后全部释放。
     /// </summary>
     [UnityTest]
-    public IEnumerator StarAlbumKeepsEachDaysPrint() => Run(OnEveryScreen1080(target => EightPhotos(target)));
+    public IEnumerator StarAlbumKeepsEachDaysPrint() => Run(OnScreen1080(target => EightPhotos(target)));
 
     private static IEnumerator EightPhotos(RenderTexture target)
     {
@@ -568,12 +568,12 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>1080×2400 一档屏幕上，前四天照片都已收藏的 GM 离线棋盘。</summary>
     private static IEnumerator OnAlbumBoard(Func<RenderTexture, IEnumerator> steps) =>
-        OnEveryScreen1080(target => AlbumBoard(ALBUM_PHOTOS, Array.Empty<MergeSchedule>(), () => steps(target)));
+        OnScreen1080(target => AlbumBoard(ALBUM_PHOTOS, Array.Empty<MergeSchedule>(), () => steps(target)));
 
-    private static IEnumerator OnEveryScreen1080(Func<RenderTexture, IEnumerator> steps)
+    private static IEnumerator OnScreen1080(Func<RenderTexture, IEnumerator> steps)
     {
         yield return LoadLogin();
-        yield return OnEveryScreen("star-album", target => target.width == 1080 && target.height == 2400 ? steps(target) : null,
+        yield return OnScreen(new Vector2Int(1080, 2400), "star-album-1080x2400", steps,
             () => GameModule.UIModule.CloseWindow<StarScheduleUI>());
     }
 
@@ -662,7 +662,7 @@ public sealed partial class OfflineMergeBoardTests
     /// 显示着的时候释放，下一帧都照原样画回来；切后台再回来，结算还是那张照片；关窗后没有遗留。
     /// </summary>
     [UnityTest]
-    public IEnumerator StarPhotosComeBackWhenLost() => Run(OnEveryScreen1080(LostSteps));
+    public IEnumerator StarPhotosComeBackWhenLost() => Run(OnScreen1080(LostSteps));
 
     private static IEnumerator LostSteps(RenderTexture target)
     {
@@ -675,6 +675,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator LostInConcert(RenderTexture target)
     {
         yield return WaitForIdle();
+        var prints = new PrintWatch();
         yield return PressStar("m_btnStarEntry");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone1"), "选色");
@@ -696,12 +697,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForSettlement();
         Assert.That(SignedImage(), Is.EqualTo(photo), "回到前台，结算还是那张照片");
         yield return CaptureTarget(target, "lost-result-4-resumed");
-        yield return NothingLeft("第 1 天");
+        yield return NothingLeft("第 1 天", prints);
     }
 
     private static IEnumerator LostInCampaign(RenderTexture target)
     {
         yield return WaitForIdle();
+        var prints = new PrintWatch();
         yield return PressStar("m_btnStarEntry");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone2"), "试色");
@@ -712,26 +714,29 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnPump");
         yield return WaitFor(() => Exists("m_btnShutter"), "取景");
         yield return ComesBack(target, "selfie", Find("m_rimgSelfie"));
-        yield return NothingLeft("第 4 天");
+        yield return NothingLeft("第 4 天", prints);
     }
 
     private static IEnumerator LostInAlbum(RenderTexture target)
     {
         yield return AlbumEntry();
+        var prints = new PrintWatch();
         TapStar("m_btnStarAlbum");
         yield return WaitFor(() => AlbumShows(1, 2, 3, 4), "四张照片");
         yield return ComesBack(target, "album", Enumerable.Range(1, ALBUM_PHOTOS).Select(day => AlbumNode(day, "m_rimgSlotThumb")).ToArray());
         yield return PressAlbum(3);
         yield return ComesBack(target, "large", Find("m_rimgPhotograph"));
-        yield return NothingLeft("相册");
+        yield return NothingLeft("相册", prints);
     }
 
-    private static IEnumerator NothingLeft(string where)
+    /// <summary><paramref name="prints"/> 在打开日程窗口前建好；关窗前先确认它认得到画出来的图，关窗后一张不留。</summary>
+    private static IEnumerator NothingLeft(string where, PrintWatch prints)
     {
+        Assert.That(prints.Left, Is.GreaterThan(0), $"{where}：关窗前有画出来的图");
         GameModule.UIModule.CloseWindow<StarScheduleUI>();
         yield return null;
         yield return null;
-        Assert.That(PaintedAlive(), Is.Empty, $"{where}：关窗后不留");
+        Assert.That(prints.Left, Is.Zero, $"{where}：关窗后不留");
     }
 
     // 取图时存丢失前、丢失时、恢复后的画面，和恢复后的图本身。
@@ -767,11 +772,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureTarget(target, $"lost-{what}-3-after");
     }
 
-    // 日程窗口画的图没有名字：照片、试妆镜、水晶星。底片是带名字的资源，临时的由引擎起名。
-    private static RenderTexture[] PaintedAlive() => Resources.FindObjectsOfTypeAll<RenderTexture>()
-        .Where(texture => texture.name.Length == 0 && texture.width is 1254 or StarLipColor.MIRROR_WIDTH or 242).ToArray();
-
-    /// <summary>逐帧数新出现的成片：打开相册前没有、之后多出来的渲染纹理。相册开着时只有合成照片会新建渲染纹理。</summary>
+    /// <summary>
+    /// 数新出现的渲染纹理：建它时没有、之后多出来的，在打开日程窗口前建。相册里只有合成照片会新建，逐帧数的就是成片；
+    /// 演出里另有水晶星和试妆镜。
+    /// </summary>
     private sealed class PrintWatch
     {
         private readonly HashSet<RenderTexture> m_before = Alive();
