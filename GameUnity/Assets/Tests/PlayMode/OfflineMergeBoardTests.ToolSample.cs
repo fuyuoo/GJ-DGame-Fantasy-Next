@@ -102,19 +102,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         if (!Directory.Exists(TOOL_SAMPLE_DIRECTORY))
         {
-            yield return OnToolSampleBoard(name, rules, (session, _) => Quick(session));
+            yield return OnToolSampleBoard(name, rules, (session, _) => AtTimeScale(4, PlayToolSample(session, use, null)));
             yield break;
         }
         foreach (string pass in new[] { "first", "again" })
             yield return OnToolSampleBoard(name, rules, (session, _) => MeasureToolSample(session, $"{name}-{pass}", use));
         yield return OnToolSampleBoard(name, rules, (session, screen) =>
             RecordToolSample(session, screen, Path.Combine(TOOL_SAMPLE_DIRECTORY, name), use));
-
-        IEnumerator Quick(IMergeBoardSession session)
-        {
-            Time.timeScale = 4;
-            yield return PlayToolSample(session, use, null);
-        }
     }
 
     private static IEnumerator OnToolSampleBoard(string name, int source, int target, int fill,
@@ -147,7 +141,6 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            Time.timeScale = 1;
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             DeleteGmSaves(slot);

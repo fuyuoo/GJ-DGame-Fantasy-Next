@@ -152,16 +152,14 @@ public sealed partial class OfflineMergeBoardTests
                 {
                     yield return SelectEmitter(emitter);
                     landings.Records.Clear();
-                    Time.timeScale = 0.5f;
-                    try
+                    yield return AtTimeScale(0.5f, EmitAndCapture());
+
+                    IEnumerator EmitAndCapture()
                     {
                         PressCell(emitter, false).Release();
                         yield return CaptureSequence($"board-landing-tier{tier}-{name}", 14, 0.22f);
                     }
-                    finally
-                    {
-                        Time.timeScale = 1f;
-                    }
+
                     yield return WaitFor(() => landings.Records.Count == 1, $"{name} {tier} 档落地");
                     Assert.That(landings.Records.Single().Tier, Is.EqualTo(tier), $"{name}：{tier} 档");
                     var tip = LandingTips().LastOrDefault();
@@ -177,7 +175,6 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            Time.timeScale = 1f;
             GameModule.LocalizationModule.SetLanguage(language);
         }
     }

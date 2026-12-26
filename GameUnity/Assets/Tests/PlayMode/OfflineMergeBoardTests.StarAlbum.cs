@@ -657,7 +657,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), _ => LostInConcert(target));
         yield return OnStarBoard(null, session => FastForwardTo(session, 4, ForwardStop.AllOrders), _ => LostInCampaign(target));
-        yield return WaitRealtime(.2f);
+        yield return WaitRealSeconds(.2f);
         yield return AlbumBoard(ALBUM_PHOTOS, Array.Empty<MergeSchedule>(), () => LostInAlbum(target));
     }
 

@@ -40,7 +40,7 @@ public sealed partial class OnlineMergeBoardTests
 
     [UnityTest, Timeout(600_000)]
     public IEnumerator WeakNetProfilesReportTheirLoginTimings([Values] WeakNetGrade grade) =>
-        Run(PlayOnline(online => MeasureLogins(online, grade), WeakNetProfile.Of(grade)));
+        Run(PlayOnline(online => AtTimeScale(1, MeasureLogins(online, grade)), WeakNetProfile.Of(grade)));
 
     [UnityTest, Timeout(600_000)]
     public IEnumerator WeakNetProfilesReportTheirSwitchTimings(
@@ -169,10 +169,9 @@ public sealed partial class OnlineMergeBoardTests
         yield return AssertSettledOnce(online);
     }
 
-    /// <summary>从点“进入游戏”到棋盘空闲、可以提交操作；按正常速度播放，不加快动画。</summary>
+    /// <summary>从点“进入游戏”到棋盘空闲、可以提交操作；调用方按正常速度播放，不加快动画。</summary>
     private static IEnumerator MeasureLogins(OnlineFixture online, WeakNetGrade grade)
     {
-        Time.timeScale = 1;
         var report = new WeakNetReport("login", grade);
         for (int i = 0; i < (FullCount ? ROUNDS : 1); i++)
         {

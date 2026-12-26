@@ -515,12 +515,12 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_imgStaminaStrike") || Exists("m_textStaminaOriginalPrice"), Is.False,
             "连续同价，当前虽非末档但价格已等于末档");
         var button = Find("m_btnBuyStamina");
-        float previousTimeScale = Time.timeScale;
         var flights = new List<Flight>();
         var readings = new List<(int Frame, string Stamina)>();
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndTrack());
+
+        IEnumerator BuyAndTrack()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             ScreenPointer.Press(ScreenCenter(button), button).Release();
             Assert.That(Shown("m_textDiamond"), Is.EqualTo("40"), "点击时立即扣钻");
             Assert.That(Shown("m_textStamina"), Is.EqualTo("0"));
@@ -528,10 +528,7 @@ public sealed partial class OfflineMergeBoardTests
                 () => readings.Add((Time.frameCount, Shown("m_textStamina"))),
                 () => FlyingIcons().Length > 0, "stamina-paid-fly", 20, 0.4f);
         }
-        finally
-        {
-            Time.timeScale = previousTimeScale;
-        }
+
         Assert.That(flights.Count, Is.EqualTo(4));
         int first = flights.Min(icon => icon.LastFrame);
         int last = flights.Max(icon => icon.LastFrame);
@@ -565,10 +562,10 @@ public sealed partial class OfflineMergeBoardTests
         var flights = new List<Flight>();
         var readings = new List<(int Frame, string Stamina)>();
         // 0.2 倍速播放，第一枚出现起每 0.4 秒连拍一张，盖过弹窗收起与起飞到落地。
-        float previousTimeScale = Time.timeScale;
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndTrack());
+
+        IEnumerator BuyAndTrack()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             var buy = Find("m_btnBuyStamina");
             ScreenPointer.Press(ScreenRect(buy, camera).center, buy).Release();
             Assert.That(Exists("m_textStaminaFree") && !Exists("m_imgStaminaPriceDiamond"), Is.True,
@@ -588,10 +585,7 @@ public sealed partial class OfflineMergeBoardTests
                 }
             }, () => FlyingIcons().Length > 0, "stamina-popup-fly", 20, 0.4f);
         }
-        finally
-        {
-            Time.timeScale = previousTimeScale;
-        }
+
         Assert.That(aboveWhilePopupShown, Is.True, "飞行开始时弹窗还在收起");
         Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False, "买成功后弹窗关闭");
         var texture = RewardFlyTexture(RewardType.Stamina);

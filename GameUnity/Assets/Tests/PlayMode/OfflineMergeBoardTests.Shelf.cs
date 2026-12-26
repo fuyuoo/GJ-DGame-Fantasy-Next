@@ -482,7 +482,6 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            Time.timeScale = 1;
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
@@ -766,20 +765,23 @@ public sealed partial class OfflineMergeBoardTests
         var depots = new List<(int Frame, int Count)>();
         bool above = false, originKept = true;
         var flights = new List<Flight>();
-        Time.timeScale = REWARD_FLY_TIME_SCALE;
-        yield return Click(Find(ShelfSlot(slot), "m_btnBuyShelf"));
-        Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
-        yield return TrackFlightsWhileShooting(session, flights, () =>
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndTrack());
+
+        IEnumerator BuyAndTrack()
         {
-            depots.Add((Time.frameCount, DepotCount()));
-            originKept &= origin.activeInHierarchy && origin.GetComponent<Image>().sprite.name == icon;
-            if (FlyingIcons().Length == 0 || !flyCanvas.overrideSorting)
-                return;
-            Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
-                "飞行层在顶栏之上、顶栏在商城之上");
-            above = true;
-        }, () => FlyingIcons().Length > 0, "shelf-fly", 12, 0.4f);
-        Time.timeScale = 1f;
+            yield return Click(Find(ShelfSlot(slot), "m_btnBuyShelf"));
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
+            yield return TrackFlightsWhileShooting(session, flights, () =>
+            {
+                depots.Add((Time.frameCount, DepotCount()));
+                originKept &= origin.activeInHierarchy && origin.GetComponent<Image>().sprite.name == icon;
+                if (FlyingIcons().Length == 0 || !flyCanvas.overrideSorting)
+                    return;
+                Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
+                    "飞行层在顶栏之上、顶栏在商城之上");
+                above = true;
+            }, () => FlyingIcons().Length > 0, "shelf-fly", 12, 0.4f);
+        }
 
         var flight = flights.Single();
         Assert.That(flight.Layer, Is.EqualTo("m_tfRewardFly"));
@@ -812,10 +814,10 @@ public sealed partial class OfflineMergeBoardTests
         int before = DepotCount();
         int diamond = session.State.Diamond;
         var pieces = session.State.ShelfPieces.Take(2).ToArray();
-        var scale = Time.timeScale;
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyTwoThenRestore());
+
+        IEnumerator BuyTwoThenRestore()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             for (int slot = 0; slot < pieces.Length; slot++)
             {
                 var icon = Find(ShelfSlot(slot), "m_imgShelfIcon");
@@ -832,10 +834,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.State.RewardDepot.Skip(before), Is.EqualTo(pieces));
             DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
         }
-        finally
-        {
-            Time.timeScale = scale;
-        }
+
         yield return WaitFor(() => !Exists(nameof(MergeShopUI)) && FlyingIcons().Length == 0, "恢复时关闭商城、清理两条飞行");
         Assert.That(Find("m_tfRewardFly").GetComponent<Canvas>().overrideSorting, Is.False);
         Assert.That(DepotCount(), Is.EqualTo(before + 2), "按恢复后的状态显示两件");
@@ -859,10 +858,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => session.LogicalTime % interval is >= 2 and <= 5, "离刷新点还剩 3–6 秒");
         int revision = session.State.ShelfRevision;
         int before = DepotCount();
-        var scale = Time.timeScale;
-        try
+        yield return AtTimeScale(0.05f, BuyAcrossTheRefresh());
+
+        IEnumerator BuyAcrossTheRefresh()
         {
-            Time.timeScale = 0.05f;
             yield return ClickDetailButton(Find(ShelfSlot(0), "m_btnBuyShelf"));
             var purchased = session.State;
             Assert.That(purchased.RewardDepot.Count, Is.EqualTo(before + 1));
@@ -875,10 +874,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(DepotCount(), Is.EqualTo(before));
             Assert.That(Exists(nameof(MergeShopUI)), Is.True);
         }
-        finally
-        {
-            Time.timeScale = scale;
-        }
+
         yield return WaitForPresentation(session);
         yield return WaitFor(() => session.State.ShelfRevision == revision + 1, "首件落地后自动结算新一批");
         yield return WaitForShelf(session);

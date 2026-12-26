@@ -14,7 +14,7 @@
 - **PlayMode 时长**：单条 PlayMode 用例超过 20 秒，在票里写明原因（如受 RPC 超时、重连间隔或真实时间加载限制）。
 - **计时与提示断言不赌机器快慢**：量到的时长和引擎同一帧的实际帧间隔比，不和“固定时长加一帧”比；断言“没有提示”前，先等上一步留下的提示消失。
 - **取图不拖慢断言**：断言路径上不为取图降速；取图用的慢放与连拍只在截图目录存在时执行（测试辅助 `Shooting`），断言需要的采样按帧或事件进行。
-- **全局状态由夹具还原**：PlayMode 用例改动的 `Time.timeScale` 等全局状态，由夹具（如 `OnOrderRulesBoard`）在 `finally` 里还原。用例中途断言失败时，TearDown 的 `DisposeAbandoned`（`OfflineMergeBoardTests.cs`）从内到外 Dispose 被丢下的协程，夹具的 `finally` 照常执行；评审判断是否泄漏以此为准（#406 两轴评审曾对此结论相反）。
+- **全局状态由夹具还原**：倍速只经 `AtTimeScale`（`OfflineMergeBoardTests.Clock.cs`）改，作用域自己还原进入前的倍速，用例和夹具不写 `Time.timeScale`（联机夹具全程的 4 倍速除外）；等待用同一文件的 `WaitFor`、`WaitRealSeconds`、`WaitGameSeconds`。其他全局状态由改它的夹具在 `finally` 里还原。用例中途断言失败时，TearDown 的 `DisposeAbandoned`（`OfflineMergeBoardTests.cs`）从内到外 Dispose 被丢下的协程，作用域和夹具的 `finally` 照常执行；评审判断是否泄漏以此为准（#406 两轴评审曾对此结论相反）。
 
 ## 评审重点
 

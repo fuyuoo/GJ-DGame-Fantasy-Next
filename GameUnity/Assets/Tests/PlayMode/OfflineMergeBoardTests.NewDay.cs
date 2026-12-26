@@ -297,7 +297,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Click(skip.gameObject);
         yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "点跳过后弹窗关闭", 0.5f);
         // 音效由 Director 按游戏时间触发：按游戏时间等过 1.833 秒那一刻。
-        yield return WaitGameSeconds(DAY_START_TIME + 0.5);
+        yield return AtChainSpeed(WaitGameSeconds(DAY_START_TIME + 0.5));
         Assert.That(sounds, Is.Empty, "0.6 秒前跳过：两个音效都不播，也不补播");
         yield return WaitForIdle();
     }
@@ -414,7 +414,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     private static IEnumerator AssertNewDayPopupLeftNothing(TimelineAsset timeline, bool[] mutes, Func<int> finished)
     {
-        yield return WaitGameSeconds(timeline.duration + 0.3);
+        yield return AtChainSpeed(WaitGameSeconds(timeline.duration + 0.3));
         Assert.That(finished(), Is.EqualTo(0), "打断后不回报");
         Assert.That(UnityEngine.Object.FindObjectsOfType<PlayableDirector>(true).Where(item => item.playableAsset == timeline),
             Is.Empty, "没有留下播新一天 Timeline 的 Director");

@@ -1518,7 +1518,6 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        float savedTimeScale = Time.timeScale;
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
@@ -1536,7 +1535,6 @@ public sealed partial class OfflineMergeBoardTests
             var card = (RectTransform)Find("MergeOrder0").transform;
             float front = float.NaN;
             yield return WaitFor(() => front == (front = card.anchoredPosition.x), "第一张订单卡停稳");
-            Time.timeScale = 0.2f;
 
             // 交付第一张订单卡：它消失后第二张卡向左滑动补位，量到达原位用了多久（游戏时间）；超过 limit 停止刷新。
             float seconds = 0f;
@@ -1565,22 +1563,25 @@ public sealed partial class OfflineMergeBoardTests
                     trace.Report(Mathf.Abs(sliding.anchoredPosition.x - front) <= 0.01f));
             }
 
-            yield return DeliverAndTimeTheSlide(false, 5f);
-            float alone = seconds;
-            s_sessionType.GetMethod("Load").Invoke(session, null);
-            yield return null;
-            Assert.That(session.State.OrderDone, Is.All.False, "读回交付之前的进度");
-            yield return WaitForIcons(session);
-            // 从头重开时每帧刷新都让卡片停不下来；容差取四分之一用时，吸收帧间隔。
-            yield return DeliverAndTimeTheSlide(true, alone * 2);
-            Assert.That(seconds, Is.LessThanOrEqualTo(alone * 1.25f), "刷新没有让滑动从头重开");
-            Time.timeScale = savedTimeScale;
+            IEnumerator CompareTheSlides()
+            {
+                yield return DeliverAndTimeTheSlide(false, 5f);
+                float alone = seconds;
+                s_sessionType.GetMethod("Load").Invoke(session, null);
+                yield return null;
+                Assert.That(session.State.OrderDone, Is.All.False, "读回交付之前的进度");
+                yield return WaitForIcons(session);
+                // 从头重开时每帧刷新都让卡片停不下来；容差取四分之一用时，吸收帧间隔。
+                yield return DeliverAndTimeTheSlide(true, alone * 2);
+                Assert.That(seconds, Is.LessThanOrEqualTo(alone * 1.25f), "刷新没有让滑动从头重开");
+            }
+
+            yield return AtTimeScale(0.2f, CompareTheSlides());
             yield return WaitForPresentation(session);
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
-            Time.timeScale = savedTimeScale;
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             DeleteGmSaves(slot);
@@ -2676,20 +2677,6 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     internal static string Feedback() => Find("m_textFeedback").GetComponent<Text>().text;
-
-    /// <summary>
-    /// 逐帧等 <paramref name="ready"/>，<paramref name="seconds"/> 秒（真实时间）内不成立即失败。
-    /// 期限可能被一次整段卡顿用完，这时界面还没机会响应：到期后再给两帧，一帧让计时器走完卡掉的时间，一帧让 Destroy 生效。
-    /// </summary>
-    internal static IEnumerator WaitFor(Func<bool> ready, string expected, float seconds = 15)
-    {
-        var deadline = Time.realtimeSinceStartup + seconds;
-        while (!ready() && Time.realtimeSinceStartup < deadline)
-            yield return null;
-        for (int frame = 0; frame < 2 && !ready(); frame++)
-            yield return null;
-        AssertTraced(ready(), Is.True, expected);
-    }
 
     /// <summary>模拟切后台（<paramref name="paused"/> 为 true）或回到前台：框架的驱动脚本把 OnApplicationPause 转给注册的监听。</summary>
     internal static void SimulatePause(bool paused) =>

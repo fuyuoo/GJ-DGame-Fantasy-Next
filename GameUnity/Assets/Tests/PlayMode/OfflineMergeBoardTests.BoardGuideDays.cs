@@ -420,21 +420,17 @@ public sealed partial class OfflineMergeBoardTests
         float away = content.anchoredPosition.x;
         Assert.That(away, Is.LessThan(-100f), "玩家把订单栏滑走了");
 
-        float timeScale = Time.timeScale;
-        try
+        // 放慢，好在滑动途中按下。
+        yield return AtTimeScale(0.1f, PressWhileSliding());
+
+        IEnumerator PressWhileSliding()
         {
-            // 放慢，好在滑动途中按下。
-            Time.timeScale = 0.1f;
             PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds[0]]);
             yield return WaitFor(() => content.anchoredPosition.x > away + 1f, "开始滑回最前");
             yield return touch.Press(1, ScreenCenter(Find("m_rectOrderScroll")));
             Assert.That(content.anchoredPosition.x, Is.LessThan(-1f), "按下时还没滑到");
             yield return WaitFor(() => content.anchoredPosition.x > -1f, "按着也滑到最前", 6);
             yield return touch.Release(1);
-        }
-        finally
-        {
-            Time.timeScale = timeScale;
         }
     }
 

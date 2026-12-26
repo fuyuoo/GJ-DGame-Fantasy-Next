@@ -38,52 +38,55 @@ public sealed partial class OfflineMergeBoardTests
     {
         using var log = new CommitLog(session);
         var parts = CellParts();
-        float timeScale = Time.timeScale;
         var board = (RectTransform)Find("m_rectBoard").transform;
         var boardScale = board.localScale;
         try
         {
             yield return Tap(FLIGHT_EMITTER);
-            // 慢放采样期间每帧固定推进 1/CAPTURE_FPS 秒（再乘慢放倍率），机器卡一下也不漏采压缩的谷底。
-            Time.timeScale = FLIGHT_SLOW;
-            Time.captureDeltaTime = 1f / CAPTURE_FPS;
             var flights = new List<ProductFlight>();
-            int frame = 0, shots = 0;
             bool idleChecked = false;
-            while (flights.Count < 3 || flights.Any(flight => !flight.Bounced))
+            yield return AtTimeScale(FLIGHT_SLOW, EmitThree());
+
+            IEnumerator EmitThree()
             {
-                if (flights.Count < 3 && frame == flights.Count * 8)
+                // 慢放采样期间每帧固定推进 1/CAPTURE_FPS 秒（再乘慢放倍率），机器卡一下也不漏采压缩的谷底。
+                Time.captureDeltaTime = 1f / CAPTURE_FPS;
+                int frame = 0, shots = 0;
+                while (flights.Count < 3 || flights.Any(flight => !flight.Bounced))
                 {
-                    int commits = log.Commits.Count;
-                    PressCell(FLIGHT_EMITTER, false).Release();
-                    Assert.That(log.Commits.Count, Is.EqualTo(commits + 1), $"第 {flights.Count} 次点发射器产出");
-                    Assert.That(Shown("m_textStamina"), Is.EqualTo(session.State.Stamina.ToString()), "花费立即显示");
-                    var flight = new ProductFlight(parts, SpawnedBy(log));
-                    Assert.That(flight.Flying, Is.True, "提交当场起飞");
-                    Assert.That(PieceShown(flight.Target), Is.False, "落点格在落地前不显示");
-                    if (flights.Count > 0)
-                        Assert.That(flights.Count(other => other.Flying), Is.GreaterThanOrEqualTo(1), "飞行中可再点发射器");
-                    flights.Add(flight);
+                    if (flights.Count < 3 && frame == flights.Count * 8)
+                    {
+                        int commits = log.Commits.Count;
+                        PressCell(FLIGHT_EMITTER, false).Release();
+                        Assert.That(log.Commits.Count, Is.EqualTo(commits + 1), $"第 {flights.Count} 次点发射器产出");
+                        Assert.That(Shown("m_textStamina"), Is.EqualTo(session.State.Stamina.ToString()), "花费立即显示");
+                        var flight = new ProductFlight(parts, SpawnedBy(log));
+                        Assert.That(flight.Flying, Is.True, "提交当场起飞");
+                        Assert.That(PieceShown(flight.Target), Is.False, "落点格在落地前不显示");
+                        if (flights.Count > 0)
+                            Assert.That(flights.Count(other => other.Flying), Is.GreaterThanOrEqualTo(1), "飞行中可再点发射器");
+                        flights.Add(flight);
+                    }
+                    foreach (var flight in flights)
+                        flight.Sample();
+                    var last = flights.LastOrDefault();
+                    if (!idleChecked && flights.Count == 3 && flights.All(flight => flight.End >= 0f))
+                    {
+                        idleChecked = true;
+                        Assert.That(GameModule.UIModule.GetWindow<GmMergeBoardUI>() is MergeBoardUI { Idle: true }, Is.True,
+                            "最后一枚回中当帧棋盘空闲，不等落地回弹");
+                        Assert.That(flights.Any(flight => !flight.Bounced), Is.True, "此时回弹还在播");
+                    }
+                    if (shots < 8 && last != null && last.Flying && frame % 6 == 0)
+                        yield return Capture($"board-product-flight-{++shots:00}");
+                    else
+                        yield return null;
+                    frame++;
+                    Assert.That(frame, Is.LessThan(3000), "三枚都落地并回弹完");
                 }
-                foreach (var flight in flights)
-                    flight.Sample();
-                var last = flights.LastOrDefault();
-                if (!idleChecked && flights.Count == 3 && flights.All(flight => flight.End >= 0f))
-                {
-                    idleChecked = true;
-                    Assert.That(GameModule.UIModule.GetWindow<GmMergeBoardUI>() is MergeBoardUI { Idle: true }, Is.True,
-                        "最后一枚回中当帧棋盘空闲，不等落地回弹");
-                    Assert.That(flights.Any(flight => !flight.Bounced), Is.True, "此时回弹还在播");
-                }
-                if (shots < 8 && last != null && last.Flying && frame % 6 == 0)
-                    yield return Capture($"board-product-flight-{++shots:00}");
-                else
-                    yield return null;
-                frame++;
-                Assert.That(frame, Is.LessThan(3000), "三枚都落地并回弹完");
+                Time.captureDeltaTime = 0;
             }
-            Time.timeScale = timeScale;
-            Time.captureDeltaTime = 0;
+
             Assert.That(idleChecked, Is.True, "核对过落地当帧空闲");
             Assert.That(FlyingIcons(), Is.Empty, "产物不用临时飞行图标");
             foreach (var flight in flights)
@@ -130,20 +133,25 @@ public sealed partial class OfflineMergeBoardTests
             // 短屏：棋盘缩到 0.8 倍，落点格局部坐标里的轨迹不变，最终在格子中心。
             board.localScale = boardScale * 0.8f;
             yield return null;
-            Time.timeScale = FLIGHT_SLOW;
-            Time.captureDeltaTime = 1f / CAPTURE_FPS;
-            var shortFlight = new ProductFlight(parts, EmitOnce(log));
-            shots = 0;
-            while (!shortFlight.Bounced)
+            ProductFlight shortFlight = null;
+            yield return AtTimeScale(FLIGHT_SLOW, EmitOnTheShortScreen());
+
+            IEnumerator EmitOnTheShortScreen()
             {
-                shortFlight.Sample();
-                if (shots < 4 && shortFlight.Flying && shortFlight.Path.Count % 10 == 1)
-                    yield return Capture($"board-product-flight-short-{++shots:00}");
-                else
-                    yield return null;
+                Time.captureDeltaTime = 1f / CAPTURE_FPS;
+                shortFlight = new ProductFlight(parts, EmitOnce(log));
+                int shots = 0;
+                while (!shortFlight.Bounced)
+                {
+                    shortFlight.Sample();
+                    if (shots < 4 && shortFlight.Flying && shortFlight.Path.Count % 10 == 1)
+                        yield return Capture($"board-product-flight-short-{++shots:00}");
+                    else
+                        yield return null;
+                }
+                Time.captureDeltaTime = 0;
             }
-            Time.timeScale = timeScale;
-            Time.captureDeltaTime = 0;
+
             AssertEmitterFlight(shortFlight, "短屏");
             Assert.That(Vector3.Distance(shortFlight.Item.position, shortFlight.Home.position), Is.LessThan(0.01f), "短屏落在格子中心");
             yield return WaitForIdle();
@@ -152,7 +160,6 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            Time.timeScale = timeScale;
             Time.captureDeltaTime = 0;
             board.localScale = boardScale;
         }
@@ -171,32 +178,36 @@ public sealed partial class OfflineMergeBoardTests
     {
         using var log = new CommitLog(session);
         var parts = CellParts();
-        float timeScale = Time.timeScale;
         try
         {
-            Time.timeScale = FLIGHT_SLOW;
-            Time.captureDeltaTime = 1f / CAPTURE_FPS;
-            MergeRelease(DROP_A, DROP_B);
-            var spawned = log.Commits.Last().Events.Single(item => item.Kind == MergeEventKind.PieceSpawned);
-            Assert.That((spawned.Source, spawned.Target), Is.EqualTo((DROP_B, DROP_A)), "掉落从目标格飞回腾空的源格");
-            Assert.That(spawned.IsBubble, Is.True, "掉落带气泡");
-            Assert.That(PieceShown(DROP_A), Is.False, "合成落地当帧腾空的源格不显示掉落");
-            var drop = new ProductFlight(parts, DROP_A);
-            int shots = 0;
-            while (!drop.Bounced)
+            MergeEvent spawned = default;
+            ProductFlight drop = null;
+            yield return AtTimeScale(FLIGHT_SLOW, MergeAndDrop());
+
+            IEnumerator MergeAndDrop()
             {
-                drop.Sample();
-                if (!drop.Flying && drop.End < 0f)
-                    Assert.That(PieceShown(DROP_A), Is.False, "回弹中源格仍不显示掉落");
-                Assert.That(FlyingIcons(), Is.Empty, "掉落不用临时飞行图标");
-                if (shots < 6 && drop.Flying && drop.Path.Count % 8 == 1)
-                    yield return Capture($"board-product-drop-{++shots:00}");
-                else
-                    yield return null;
-                Assert.That(drop.Path.Count, Is.LessThan(3000), "掉落落地");
+                Time.captureDeltaTime = 1f / CAPTURE_FPS;
+                MergeRelease(DROP_A, DROP_B);
+                spawned = log.Commits.Last().Events.Single(item => item.Kind == MergeEventKind.PieceSpawned);
+                Assert.That((spawned.Source, spawned.Target), Is.EqualTo((DROP_B, DROP_A)), "掉落从目标格飞回腾空的源格");
+                Assert.That(spawned.IsBubble, Is.True, "掉落带气泡");
+                Assert.That(PieceShown(DROP_A), Is.False, "合成落地当帧腾空的源格不显示掉落");
+                drop = new ProductFlight(parts, DROP_A);
+                int shots = 0;
+                while (!drop.Bounced)
+                {
+                    drop.Sample();
+                    if (!drop.Flying && drop.End < 0f)
+                        Assert.That(PieceShown(DROP_A), Is.False, "回弹中源格仍不显示掉落");
+                    Assert.That(FlyingIcons(), Is.Empty, "掉落不用临时飞行图标");
+                    if (shots < 6 && drop.Flying && drop.Path.Count % 8 == 1)
+                        yield return Capture($"board-product-drop-{++shots:00}");
+                    else
+                        yield return null;
+                    Assert.That(drop.Path.Count, Is.LessThan(3000), "掉落落地");
+                }
+                Time.captureDeltaTime = 0;
             }
-            Time.timeScale = timeScale;
-            Time.captureDeltaTime = 0;
 
             var start = drop.Path[0].Offset;
             Assert.That(drop.Duration, Is.EqualTo(0.5f + 7 * FLIGHT_FRAME).Within(0.001f), "移动 0.5 秒加 2 帧压缩、5 帧恢复");
@@ -229,7 +240,6 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            Time.timeScale = timeScale;
             Time.captureDeltaTime = 0;
         }
     }

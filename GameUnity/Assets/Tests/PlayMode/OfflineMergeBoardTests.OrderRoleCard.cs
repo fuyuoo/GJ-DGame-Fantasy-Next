@@ -247,7 +247,7 @@ public sealed partial class OfflineMergeBoardTests
         GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
         yield return OpenBoard(session, "重新打开棋盘页");
         yield return WaitForIdle();
-        yield return WaitRealtime(1);
+        yield return WaitRealSeconds(1);
         var card = Find("MergeOrder0");
         Assert.That(CardRole(card), Is.Null, "缺动作的角色不显示");
         Assert.That(CardRole(Find("MergeOrder1")), Is.Null, "查不到角色的订单不显示角色");
@@ -288,7 +288,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(CardRole(Find("MergeOrder0")), Is.Null, "关页时角色还在加载");
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
-            yield return WaitRealtime(1);
+            yield return WaitRealSeconds(1);
             Assert.That(SceneOrderRoles(), Is.Empty, "晚到的角色不挂到任何节点");
             AssertOrderRoleRefs(baseline, 0, "晚到的加载结果归还引用");
 

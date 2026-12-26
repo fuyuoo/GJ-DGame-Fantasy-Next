@@ -274,7 +274,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return WaitFor(() => CardRole(cards[2]) != null, "手动滑到末端，Extra 加载角色");
                 watches[2] = new RoleWatch(cards[2], RoleOf(extra.Id));
                 Assert.That(watches[2].Idle, Is.True, "手动滑入只待机");
-                yield return WaitRealtime(1);
+                yield return WaitRealSeconds(1);
                 Assert.That(watches[2].Count, Is.EqualTo(0), "之后也不补笑");
                 yield return CaptureSettled("order-role-extra-swiped-in");
                 scroll.horizontalNormalizedPosition = 0;
@@ -424,14 +424,6 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>订单卡的卡面与订单栏视口在屏幕上有重叠。</summary>
     internal static bool OrderCardVisible(GameObject card) =>
         OrderBounds(Find(card, "m_rectCard")).Overlaps(OrderBounds(Find("m_rectOrderScroll").GetComponent<ScrollRect>().viewport.gameObject));
-
-    /// <summary>按真实时间等 <paramref name="seconds"/> 秒，不受时间缩放影响。</summary>
-    private static IEnumerator WaitRealtime(float seconds)
-    {
-        float until = Time.realtimeSinceStartup + seconds;
-        while (Time.realtimeSinceStartup < until)
-            yield return null;
-    }
 
     /// <summary>帧耗与内存取样报告，首行记下运行环境。</summary>
     private static List<string> PerfReport() => new()

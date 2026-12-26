@@ -220,7 +220,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(cards.Select(Alpha), Is.All.EqualTo(1f), "切后台后全部不透明");
             Assert.That(At(front), Is.EqualTo(first).Within(1e-3f), "直接就位");
             Assert.That(ButtonAlpha(), Is.EqualTo(1f), "绿勾直接显示");
-            yield return WaitRealtime(0.6f);
+            yield return WaitRealSeconds(0.6f);
             Assert.That(Chimes(), Is.EqualTo(1), "不补响");
             Assert.That(ReadyEffects(front).Any(effect => effect.activeSelf), Is.False, "不补亮");
             yield return Click(Find("m_btnCloseBoard"));

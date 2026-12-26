@@ -38,24 +38,25 @@ public sealed partial class OfflineMergeBoardTests
         using var log = new CommitLog(session);
         int p = session.State.Cells[REBOUND_A], r = session.Rules.Pieces[p].MergeResultId;
         string resultIcon = TbMergePieceConfig.DataMap[r].Icon;
-        float timeScale = Time.timeScale;
-        try
+        RectTransform item = null;
+        var samples = new List<(float Elapsed, float Scale)>();
+        bool lockedChecked = false;
+        // 慢放：回弹 8 帧（约 0.267 秒）在 0.1 倍下约 2.7 秒，逐帧取样。
+        yield return AtTimeScale(0.1f, SampleTheRebound());
+
+        IEnumerator SampleTheRebound()
         {
-            // 慢放：回弹 8 帧（约 0.267 秒）在 0.1 倍下约 2.7 秒，逐帧取样。
-            Time.timeScale = 0.1f;
             MergeRelease(REBOUND_A, REBOUND_B);
             Assert.That(log.Drags, Is.EqualTo(new[] { (REBOUND_A, REBOUND_B) }), "正常合成提交一次");
             AssertLandedThisFrame(REBOUND_A, REBOUND_B, resultIcon, "正常合成");
             Assert.That(Vector2.Distance(ScreenCenter(Find("m_tfChoose")), CellCenter(REBOUND_B)), Is.LessThan(1f), "选框当帧在目标格");
-            var item = (RectTransform)CellNode(REBOUND_B, "m_rectItem").transform;
+            item = (RectTransform)CellNode(REBOUND_B, "m_rectItem").transform;
             var rebound = DOTween.TweensByTarget(item)?.SingleOrDefault();
             Assert.That(rebound, Is.Not.Null, "目标格在回弹");
             AssertEffectLayers(REBOUND_B);
 
-            var samples = new List<(float Elapsed, float Scale)>();
             var shots = new[] { 0f, 1f, 2f, 4f, 6f, 8f };
             int shot = 0, attempts = 0;
-            bool lockedChecked = false;
             while (rebound.IsActive() && !rebound.IsComplete())
             {
                 float elapsed = rebound.Elapsed();
@@ -79,75 +80,71 @@ public sealed partial class OfflineMergeBoardTests
             }
             samples.Add((8 * REBOUND_FRAME, item.localScale.x));
             yield return Capture($"board-merge-rebound-{++shot:00}");
-            Time.timeScale = timeScale;
-            Assert.That(lockedChecked, Is.True, "回弹中核对过锁格");
-            foreach (var (elapsed, scale) in samples)
-                Assert.That(scale, Is.EqualTo(ReboundScale(elapsed)).Within(0.02f), $"回弹 {elapsed / REBOUND_FRAME:0.00} 帧的缩放");
-            Assert.That(samples.Min(sample => sample.Scale), Is.EqualTo(0.5f).Within(0.05f), "压到约 0.5");
-            Assert.That(samples.Max(sample => sample.Scale), Is.EqualTo(1.15f).Within(0.05f), "放到约 1.15");
-            Assert.That(item.localScale, Is.EqualTo(Vector3.one), "回弹收尾回到 1 倍");
-            Debug.Log($"[BoardMergeRebound] samples={samples.Count} min={samples.Min(s => s.Scale):0.000} max={samples.Max(s => s.Scale):0.000}");
-
-            // 同格随即再合成（第一次的光晕仍在）：光晕与爆发从头播，表现播完时尾效仍在，各自到时收起。
-            yield return WaitForIdle();
-            Assert.That(CellNode(REBOUND_B, "m_goMergeHalo").activeSelf, Is.True, "慢放下第一次的光晕仍在");
-            MergeRelease(REBOUND_R, REBOUND_B);
-            float started = Time.time;
-            AssertLandedThisFrame(REBOUND_R, REBOUND_B, TbMergePieceConfig.DataMap[session.Rules.Pieces[r].MergeResultId].Icon,
-                "同格再合成");
-            yield return Capture("board-merge-again-01");
-            yield return Capture("board-merge-again-02");
-            // 来源光晕粒子带 0–0.13 秒的随机起播延迟。
-            yield return WaitFor(() => ParticleCount(REBOUND_B, "m_goMergeHalo") > 0, "光晕在发射", 0.3f);
-            yield return WaitFor(() => ParticleCount(REBOUND_B, "m_goMergeBurst") > 0, "爆发在发射", 0.3f);
-            yield return WaitForIdle();
-            float idle = Time.time - started;
-            Assert.That(idle, Is.LessThan(MERGE_TAIL_HALO - 0.2f), "回弹播完即空闲，不等尾效");
-            Assert.That(CellNode(REBOUND_B, "m_goMergeHalo").activeSelf, Is.True, "空闲时光晕尾效仍在");
-            Assert.That(CellNode(REBOUND_B, "m_goMergeBurst").activeSelf, Is.True, "空闲时爆发尾效仍在");
-            // 逐帧记下两者收起的时刻，途中在 0.6、0.9、1.2 秒各拍一张尾效。
-            float halo = -1, burst = -1;
-            int tail = 0;
-            while (burst < 0 || halo < 0)
-            {
-                float now = Time.time - started;
-                if (halo < 0 && !CellNode(REBOUND_B, "m_goMergeHalo").activeSelf)
-                    halo = now;
-                if (burst < 0 && !CellNode(REBOUND_B, "m_goMergeBurst").activeSelf)
-                    burst = now;
-                Assert.That(now, Is.LessThan(3f), "光晕与爆发收起");
-                if (tail < 3 && now >= 0.6f + 0.3f * tail)
-                    yield return Capture($"board-merge-tail-{++tail:00}");
-                else
-                    yield return null;
-            }
-            Debug.Log($"[BoardMergeRebound] idle {idle:0.000}s halo {halo:0.000}s burst {burst:0.000}s");
-            Assert.That(halo, Is.EqualTo(MERGE_TAIL_HALO).Within(0.15f), "光晕约 1 秒收起（从再合成算起）");
-            Assert.That(burst, Is.EqualTo(MERGE_TAIL_BURST).Within(0.15f), "爆发约 1.5 秒收起");
-
-            // 半遮罩合成：同样当帧落地，播完后不再是半遮罩。
-            int drags = log.Drags.Count;
-            MergeRelease(REBOUND_HS, REBOUND_H);
-            Assert.That(log.Drags.Skip(drags), Is.EqualTo(new[] { (REBOUND_HS, REBOUND_H) }), "半遮罩合成提交一次");
-            AssertLandedThisFrame(REBOUND_HS, REBOUND_H, resultIcon, "半遮罩合成");
-            yield return WaitForIdle();
-            Assert.That(CellNode(REBOUND_H, "m_goHalfMask").activeSelf, Is.False, "播完后半遮罩解开");
-
-            // 揭开普通遮罩：回弹播完前遮罩仍盖着，回弹结束后才播翻开。
-            MergeRelease(REBOUND_MS, REBOUND_MT);
-            AssertLandedThisFrame(REBOUND_MS, REBOUND_MT, resultIcon, "揭开遮罩的合成");
-            var mtItem = CellNode(REBOUND_MT, "m_rectItem").transform;
-            Assert.That(MaskActive(REBOUND_MASK), Is.True, "回弹中遮罩仍盖着");
-            yield return WaitFor(() => MaskUnlockActive(REBOUND_MASK), "遮罩翻开开始", 3);
-            Assert.That(DOTween.TweensByTarget(mtItem)?.Count ?? 0, Is.Zero, "遮罩翻开时回弹已播完");
-            yield return WaitForIdle();
-            AssertBoard(session.State);
-            yield return CaptureSettled("board-merge-rebound-after");
         }
-        finally
+
+        Assert.That(lockedChecked, Is.True, "回弹中核对过锁格");
+        foreach (var (elapsed, scale) in samples)
+            Assert.That(scale, Is.EqualTo(ReboundScale(elapsed)).Within(0.02f), $"回弹 {elapsed / REBOUND_FRAME:0.00} 帧的缩放");
+        Assert.That(samples.Min(sample => sample.Scale), Is.EqualTo(0.5f).Within(0.05f), "压到约 0.5");
+        Assert.That(samples.Max(sample => sample.Scale), Is.EqualTo(1.15f).Within(0.05f), "放到约 1.15");
+        Assert.That(item.localScale, Is.EqualTo(Vector3.one), "回弹收尾回到 1 倍");
+        Debug.Log($"[BoardMergeRebound] samples={samples.Count} min={samples.Min(s => s.Scale):0.000} max={samples.Max(s => s.Scale):0.000}");
+
+        // 同格随即再合成（第一次的光晕仍在）：光晕与爆发从头播，表现播完时尾效仍在，各自到时收起。
+        yield return WaitForIdle();
+        Assert.That(CellNode(REBOUND_B, "m_goMergeHalo").activeSelf, Is.True, "慢放下第一次的光晕仍在");
+        MergeRelease(REBOUND_R, REBOUND_B);
+        float started = Time.time;
+        AssertLandedThisFrame(REBOUND_R, REBOUND_B, TbMergePieceConfig.DataMap[session.Rules.Pieces[r].MergeResultId].Icon,
+            "同格再合成");
+        yield return Capture("board-merge-again-01");
+        yield return Capture("board-merge-again-02");
+        // 来源光晕粒子带 0–0.13 秒的随机起播延迟。
+        yield return WaitFor(() => ParticleCount(REBOUND_B, "m_goMergeHalo") > 0, "光晕在发射", 0.3f);
+        yield return WaitFor(() => ParticleCount(REBOUND_B, "m_goMergeBurst") > 0, "爆发在发射", 0.3f);
+        yield return WaitForIdle();
+        float idle = Time.time - started;
+        Assert.That(idle, Is.LessThan(MERGE_TAIL_HALO - 0.2f), "回弹播完即空闲，不等尾效");
+        Assert.That(CellNode(REBOUND_B, "m_goMergeHalo").activeSelf, Is.True, "空闲时光晕尾效仍在");
+        Assert.That(CellNode(REBOUND_B, "m_goMergeBurst").activeSelf, Is.True, "空闲时爆发尾效仍在");
+        // 逐帧记下两者收起的时刻，途中在 0.6、0.9、1.2 秒各拍一张尾效。
+        float halo = -1, burst = -1;
+        int tail = 0;
+        while (burst < 0 || halo < 0)
         {
-            Time.timeScale = timeScale;
+            float now = Time.time - started;
+            if (halo < 0 && !CellNode(REBOUND_B, "m_goMergeHalo").activeSelf)
+                halo = now;
+            if (burst < 0 && !CellNode(REBOUND_B, "m_goMergeBurst").activeSelf)
+                burst = now;
+            Assert.That(now, Is.LessThan(3f), "光晕与爆发收起");
+            if (tail < 3 && now >= 0.6f + 0.3f * tail)
+                yield return Capture($"board-merge-tail-{++tail:00}");
+            else
+                yield return null;
         }
+        Debug.Log($"[BoardMergeRebound] idle {idle:0.000}s halo {halo:0.000}s burst {burst:0.000}s");
+        Assert.That(halo, Is.EqualTo(MERGE_TAIL_HALO).Within(0.15f), "光晕约 1 秒收起（从再合成算起）");
+        Assert.That(burst, Is.EqualTo(MERGE_TAIL_BURST).Within(0.15f), "爆发约 1.5 秒收起");
+
+        // 半遮罩合成：同样当帧落地，播完后不再是半遮罩。
+        int drags = log.Drags.Count;
+        MergeRelease(REBOUND_HS, REBOUND_H);
+        Assert.That(log.Drags.Skip(drags), Is.EqualTo(new[] { (REBOUND_HS, REBOUND_H) }), "半遮罩合成提交一次");
+        AssertLandedThisFrame(REBOUND_HS, REBOUND_H, resultIcon, "半遮罩合成");
+        yield return WaitForIdle();
+        Assert.That(CellNode(REBOUND_H, "m_goHalfMask").activeSelf, Is.False, "播完后半遮罩解开");
+
+        // 揭开普通遮罩：回弹播完前遮罩仍盖着，回弹结束后才播翻开。
+        MergeRelease(REBOUND_MS, REBOUND_MT);
+        AssertLandedThisFrame(REBOUND_MS, REBOUND_MT, resultIcon, "揭开遮罩的合成");
+        var mtItem = CellNode(REBOUND_MT, "m_rectItem").transform;
+        Assert.That(MaskActive(REBOUND_MASK), Is.True, "回弹中遮罩仍盖着");
+        yield return WaitFor(() => MaskUnlockActive(REBOUND_MASK), "遮罩翻开开始", 3);
+        Assert.That(DOTween.TweensByTarget(mtItem)?.Count ?? 0, Is.Zero, "遮罩翻开时回弹已播完");
+        yield return WaitForIdle();
+        AssertBoard(session.State);
+        yield return CaptureSettled("board-merge-rebound-after");
     }
 
     /// <summary>

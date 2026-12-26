@@ -226,7 +226,6 @@ public sealed partial class OpeningVideoTests
         int marker = save.OpeningVideoPlayed;
         var audio = GameModule.AudioModule;
         float volume = audio.MusicVolume;
-        float timeScale = Time.timeScale;
         var data = TbFuncParamConfig.Instance.Data;
         string originalAddress = data.OpeningVideoAddress;
         int originalDelay = data.OpeningVideoSkipDelay;
@@ -252,7 +251,6 @@ public sealed partial class OpeningVideoTests
         }
         finally
         {
-            Time.timeScale = timeScale;
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);

@@ -15,7 +15,7 @@ using static OfflineMergeBoardTests;
 /// <summary>
 /// 开场视频窗口与棋盘开局入场的接入（spec #481 V3，票 #484）：窗口创建时棋盘藏起来，播完、跳过、失败都在淡出开始的同一帧入场，
 /// 窗口等淡出与入场都完成才关，被打断、窗口加载失败、<c>OnCreate</c> 中途失败、棋盘先销毁各走各的收尾。
-/// 要冻住入场、单看窗口的用例把 <see cref="Time.timeScale"/> 设为 0：窗口淡出用不受缩放的时间，入场补间用受缩放的时间；夹具在 finally 里还原。
+/// 要冻住入场、单看窗口的用例按 0 倍速走（<see cref="OfflineMergeBoardTests.AtTimeScale"/>）：窗口淡出用不受缩放的时间，入场补间用受缩放的时间。
 /// </summary>
 public sealed partial class OpeningVideoTests
 {
@@ -158,16 +158,19 @@ public sealed partial class OpeningVideoTests
         yield return WaitForPlacement();
         var rest = IntroPose(board, BoardSession().State);
         // 冻住入场补间：淡出（不受缩放的时间）照常走完。
-        Time.timeScale = 0f;
-        Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
-        yield return WaitFor(() => OpeningGroup().alpha <= 0f, "淡出到全透明", 5);
-        yield return HoldFor(0.5f, () =>
-        {
-            Assert.That(Present(), Is.True, "淡出完成而入场未完成时窗口不关");
-            Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing), "入场还在播");
-        });
+        yield return AtTimeScale(0f, FadeWithTheIntroFrozen());
 
-        Time.timeScale = 1f;
+        IEnumerator FadeWithTheIntroFrozen()
+        {
+            Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
+            yield return WaitFor(() => OpeningGroup().alpha <= 0f, "淡出到全透明", 5);
+            yield return HoldFor(0.5f, () =>
+            {
+                Assert.That(Present(), Is.True, "淡出完成而入场未完成时窗口不关");
+                Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing), "入场还在播");
+            });
+        }
+
         yield return WaitFor(() => !Present(), "入场完成后窗口关闭", 10);
         yield return WaitForPlacement();
         AssertBoardSettled(rest, "入场完成后");
@@ -184,19 +187,23 @@ public sealed partial class OpeningVideoTests
         var state = BoardSession().State;
         yield return WaitForPlacement();
         int cell = EnteringCells(state).First();
-        Time.timeScale = 0f;
-        Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
-        yield return WaitFor(() => OpeningGroup().alpha <= 0f, "淡出到全透明", 5);
-        Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing), "入场未完");
+        yield return AtTimeScale(0f, PressAfterTheFade());
 
-        var pointer = ScreenPointer.Press(CellCenter(cell));
-        var hit = pointer.Data.pointerPressRaycast.gameObject;
-        Assert.That(hit != null && hit.transform.IsChildOf(Find("m_canvasGroupOpening").transform), Is.True,
-            $"点击落在视频窗口上，实际命中 {hit?.name}");
-        pointer.Release();
-        yield return null;
-        Assert.That(Find("m_tfChoose", active: false).activeSelf, Is.False, "棋盘格没有被选中（选中框存在且未显示）");
-        Assert.That(Present(), Is.True, "点击没有关掉窗口");
+        IEnumerator PressAfterTheFade()
+        {
+            Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
+            yield return WaitFor(() => OpeningGroup().alpha <= 0f, "淡出到全透明", 5);
+            Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing), "入场未完");
+
+            var pointer = ScreenPointer.Press(CellCenter(cell));
+            var hit = pointer.Data.pointerPressRaycast.gameObject;
+            Assert.That(hit != null && hit.transform.IsChildOf(Find("m_canvasGroupOpening").transform), Is.True,
+                $"点击落在视频窗口上，实际命中 {hit?.name}");
+            pointer.Release();
+            yield return null;
+            Assert.That(Find("m_tfChoose", active: false).activeSelf, Is.False, "棋盘格没有被选中（选中框存在且未显示）");
+            Assert.That(Present(), Is.True, "点击没有关掉窗口");
+        }
     }
 
     /// <summary>视频播放中窗口被外部关闭（被打断）：棋盘直接收到终态不入场，标记仍为 0，音乐音量恢复，视频释放。</summary>
@@ -247,15 +254,19 @@ public sealed partial class OpeningVideoTests
         var board = IntroBoard();
         yield return WaitForPlacement();
         // 冻住入场，窗口留在“淡出开始、入场未完”的状态。
-        Time.timeScale = 0f;
-        Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
-        Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing));
+        yield return AtTimeScale(0f, CloseTheBoard());
 
-        float closed = Time.realtimeSinceStartup;
-        GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-        yield return WaitFor(() => !Present(), "棋盘销毁后窗口随之关闭", 5);
-        Assert.That(Time.realtimeSinceStartup - closed, Is.LessThan(OpeningVideoUI.FADE_OUT_SECONDS), "没有等淡出结束");
-        Assert.That(LoginSaveData.Get.OpeningVideoPlayed, Is.EqualTo(1), "失败已记为已播放");
+        IEnumerator CloseTheBoard()
+        {
+            Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
+            Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing));
+
+            float closed = Time.realtimeSinceStartup;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            yield return WaitFor(() => !Present(), "棋盘销毁后窗口随之关闭", 5);
+            Assert.That(Time.realtimeSinceStartup - closed, Is.LessThan(OpeningVideoUI.FADE_OUT_SECONDS), "没有等淡出结束");
+            Assert.That(LoginSaveData.Get.OpeningVideoPlayed, Is.EqualTo(1), "失败已记为已播放");
+        }
     }
 
     /// <summary>已播放：统一入口返回 false，不开窗口，棋盘各节点是终值。</summary>
@@ -324,18 +335,22 @@ public sealed partial class OpeningVideoTests
         var board = IntroBoard();
         yield return WaitForPlacement();
         var rest = IntroPose(board, BoardSession().State);
-        Time.timeScale = 0f;
-        float started = Time.realtimeSinceStartup;
-        Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
-        yield return WaitFor(() => OpeningGroup().alpha <= 0f, "淡出到全透明", 5);
-        Assert.That(Present(), Is.True, "淡出完而入场未完时窗口不关");
-        Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing), "入场被冻住");
+        yield return AtTimeScale(0f, WaitForTheTimeout());
 
-        yield return WaitFor(() => !Present(), "超时后窗口直接关闭", OpeningVideoUI.CLOSE_TIMEOUT_SECONDS + 2);
-        float elapsed = Time.realtimeSinceStartup - started;
-        Assert.That(elapsed, Is.GreaterThanOrEqualTo(OpeningVideoUI.CLOSE_TIMEOUT_SECONDS), "没有在超时之前关闭");
-        Assert.That(elapsed, Is.LessThan(OpeningVideoUI.CLOSE_TIMEOUT_SECONDS + 1f), "超时后及时关闭");
-        Time.timeScale = 1f;
+        IEnumerator WaitForTheTimeout()
+        {
+            float started = Time.realtimeSinceStartup;
+            Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
+            yield return WaitFor(() => OpeningGroup().alpha <= 0f, "淡出到全透明", 5);
+            Assert.That(Present(), Is.True, "淡出完而入场未完时窗口不关");
+            Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing), "入场被冻住");
+
+            yield return WaitFor(() => !Present(), "超时后窗口直接关闭", OpeningVideoUI.CLOSE_TIMEOUT_SECONDS + 2);
+            float elapsed = Time.realtimeSinceStartup - started;
+            Assert.That(elapsed, Is.GreaterThanOrEqualTo(OpeningVideoUI.CLOSE_TIMEOUT_SECONDS), "没有在超时之前关闭");
+            Assert.That(elapsed, Is.LessThan(OpeningVideoUI.CLOSE_TIMEOUT_SECONDS + 1f), "超时后及时关闭");
+        }
+
         yield return WaitForPlacement();
         AssertBoardSettled(rest, "超时关窗后");
     }

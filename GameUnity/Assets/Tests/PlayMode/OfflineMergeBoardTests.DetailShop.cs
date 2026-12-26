@@ -332,10 +332,10 @@ public sealed partial class OfflineMergeBoardTests
         var panel = Find("m_imgDetailPanel");
         var camera = panel.GetComponentInParent<GraphicRaycaster>().eventCamera;
         Rect buyRect = ScreenRect(buy, camera), panelRect = ScreenRect(panel, camera);
-        float speed = Time.timeScale;
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyTwice());
+
+        IEnumerator BuyTwice()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             yield return ClickDetailButton(buy);
             Assert.That(FlyingIcons(), Has.Length.EqualTo(1));
             Assert.That(buy.activeInHierarchy, Is.True, "飞行中暂留直购按钮");
@@ -351,10 +351,7 @@ public sealed partial class OfflineMergeBoardTests
             if (Shooting)
                 yield return Capture($"{prefix}-2-flying");
         }
-        finally
-        {
-            Time.timeScale = speed;
-        }
+
         yield return WaitForPresentation(session);
         Assert.That(buy.activeInHierarchy, Is.False, "落地后移除直购按钮");
         Assert.That(Exists("m_btnDetailGoShop"), Is.False, "落地后没有商城入口");
@@ -444,10 +441,10 @@ public sealed partial class OfflineMergeBoardTests
         Vector3 depot = default;
         var flights = new List<Flight>();
         bool rejected = false;
-        float savedTimeScale = Time.timeScale;
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndTrack());
+
+        IEnumerator BuyAndTrack()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             yield return ClickDetailButton(buy);
             Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
             Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "第一件还在飞行");
@@ -464,10 +461,6 @@ public sealed partial class OfflineMergeBoardTests
                 if (log != null)
                     played.UnionWith(s_buySounds.Where(PlayingClip));
             }, () => FlyingIcons().Length > 0, $"{prefix}-fly", bag == null ? 8 : 12, 0.4f);
-        }
-        finally
-        {
-            Time.timeScale = savedTimeScale;
         }
 
         Assert.That(rejected, Is.True, "落地前再点提示售罄");
@@ -546,10 +539,10 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(RaycastTop(RectTransformUtility.WorldToScreenPoint(camera, buy.transform.position))
             .transform.IsChildOf(buy.transform), Is.True, "直购按钮可以命中");
         var label = Find(buy, "m_textDetailCardPrice").GetComponent<Text>();
-        float savedTimeScale = Time.timeScale;
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyBoth());
+
+        IEnumerator BuyBoth()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             for (int i = 0; i < 2; i++)
             {
                 int price = i == 0 ? firstPrice : original;
@@ -563,10 +556,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(FlyingIcons(), Has.Length.EqualTo(2), "每次购买各飞一件");
             yield return CaptureSequence("detail-buy-both", 3, 0.3f);
         }
-        finally
-        {
-            Time.timeScale = savedTimeScale;
-        }
+
         yield return WaitForPresentation(session);
         Assert.That(DepotCount(), Is.EqualTo(before + 2), "两件落地后仓角标加二");
         Assert.That(session.State.RewardDepot.Skip(before), Is.EqualTo(new[] { piece, piece }), "两件均进临时奖励仓");
@@ -623,10 +613,10 @@ public sealed partial class OfflineMergeBoardTests
         int piece = session.State.ShelfPieces[slot];
         yield return StoreAndInspect(session, piece);
         var before = session.State;
-        float speed = Time.timeScale;
-        try
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, InterruptEachFlight());
+
+        IEnumerator InterruptEachFlight()
         {
-            Time.timeScale = REWARD_FLY_TIME_SCALE;
             for (int i = 0; i < 3; i++)
             {
                 yield return ClickDetailButton(Find(ChainCard(piece), "m_btnDetailCardBuy"));
@@ -658,10 +648,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(session.State.ShelfRemaining[slot], Is.EqualTo(2 - i));
             }
         }
-        finally
-        {
-            Time.timeScale = speed;
-        }
+
         yield return OpenBagDetail(0, piece);
         Assert.That(Find(ChainCard(piece), "m_btnDetailCardBuy").activeSelf, Is.False, "恢复后仍售罄");
         yield return CloseDetailOnce();

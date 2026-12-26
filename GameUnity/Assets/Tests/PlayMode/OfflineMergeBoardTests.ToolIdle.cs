@@ -219,7 +219,6 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(tools, Is.Not.Empty, "礼盒有固定发的道具");
         while (session.State.AssistBoxes < tools.Count)
         {
-            Time.timeScale = 1;
             LeaveEmpty(session, 3);
             yield return ReadyGift(session);
             ClaimGift(session);
@@ -228,22 +227,26 @@ public sealed partial class OfflineMergeBoardTests
             var gifts = show.Plan.Gifts;
             int index = Enumerable.Range(0, gifts.Count).Single(i => gifts[i].Tool), cell = gifts[index].Cell, piece = gifts[index].Piece;
             Assert.That(cell, Is.GreaterThanOrEqualTo(0), $"{piece} 落到棋盘");
-            Time.timeScale = 3;
-            while (!board.Idle)
-            {
-                Assert.That(IdleShown(cell), Is.EqualTo(index < show.Landed), $"{piece}，{show.Age:0.000} 秒：落地后才有待机画面");
-                foreach (var (marked, _) in ShownBadges())
-                    Assert.That(IconName(marked), Is.EqualTo(TbMergePieceConfig.DataMap[session.State.Cells[marked]].Icon),
-                        $"{piece}，{show.Age:0.000} 秒：格 {marked} 有标记，显示的就是逻辑上的棋子");
-                yield return null;
-            }
+            yield return AtTimeScale(3, WatchTheGift());
 
-            AssertIdlePose(cell, "礼盒发完后");
-            var before = IdleShape(cell, "m_rectIdleIcon");
-            yield return WaitFor(() => !IdleShape(cell, "m_rectIdleIcon").SequenceEqual(before), $"{piece} 在动", 2);
-            Assert.That(ShownBadges().Select(badge => badge.Item1),
-                Is.EqualTo(MergeOrders.Reserve(session.Rules, session.State).Cells.OrderBy(item => item)), $"{piece}：播完后就是订单保留的格子");
-            yield return Capture($"assist-gift-idle-{piece}");
+            IEnumerator WatchTheGift()
+            {
+                while (!board.Idle)
+                {
+                    Assert.That(IdleShown(cell), Is.EqualTo(index < show.Landed), $"{piece}，{show.Age:0.000} 秒：落地后才有待机画面");
+                    foreach (var (marked, _) in ShownBadges())
+                        Assert.That(IconName(marked), Is.EqualTo(TbMergePieceConfig.DataMap[session.State.Cells[marked]].Icon),
+                            $"{piece}，{show.Age:0.000} 秒：格 {marked} 有标记，显示的就是逻辑上的棋子");
+                    yield return null;
+                }
+
+                AssertIdlePose(cell, "礼盒发完后");
+                var before = IdleShape(cell, "m_rectIdleIcon");
+                yield return WaitFor(() => !IdleShape(cell, "m_rectIdleIcon").SequenceEqual(before), $"{piece} 在动", 2);
+                Assert.That(ShownBadges().Select(badge => badge.Item1),
+                    Is.EqualTo(MergeOrders.Reserve(session.Rules, session.State).Cells.OrderBy(item => item)), $"{piece}：播完后就是订单保留的格子");
+                yield return Capture($"assist-gift-idle-{piece}");
+            }
         }
     }
 
