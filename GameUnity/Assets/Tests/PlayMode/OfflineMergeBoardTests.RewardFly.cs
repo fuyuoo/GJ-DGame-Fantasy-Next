@@ -143,10 +143,9 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
             // 0.2 倍速逐帧记录（断言需要）；截图目录存在时同时在奖励棋子图标出现后连拍“将到”前后（每 0.3 秒一张，盖过到达）。
-            yield return TrackFlightsWhileShooting(session, flights, () => depots.Add(Depot()),
+            yield return TrackFlights(session, flights, () => depots.Add(Depot()), new Burst("reward-fly-depot-incoming", 16, 0.3f,
                 () => FlyingIcons().Any(flying => flying.parent.name == "m_tfRewardFly" &&
-                                                  flying.GetComponent<Image>().sprite.name == icon),
-                "reward-fly-depot-incoming", 16, 0.3f);
+                                                  flying.GetComponent<Image>().sprite.name == icon)));
         }
 
         var pieces = flights.Where(flight => flight.Layer == "m_tfRewardFly" && flight.Icon == icon).ToArray();

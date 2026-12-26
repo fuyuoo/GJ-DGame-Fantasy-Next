@@ -94,18 +94,31 @@ public sealed partial class OfflineMergeBoardTests
             throw new InvalidOperationException("故意失败");
         }
 
-        // EachFrame 和测试框架一样逐层推进，异常时不 Dispose 任何一层。
-        var frames = EachFrame(Run(AtTimeScale(outer, Outer())));
-        Assert.Throws<InvalidOperationException>(() =>
-        {
-            while (frames.MoveNext())
-            {
-            }
-        });
+        AbandonOnThrow(Run(AtTimeScale(outer, Outer())));
         Assert.That(Time.timeScale, Is.EqualTo(inner), "异常后各层被丢下，倍速还停在内层");
 
         DisposeAbandoned();
         Assert.That(restored, Is.EqualTo(new[] { outer }), "内层先还原到外层的倍速");
         Assert.That(Time.timeScale, Is.EqualTo(entered), "全部清完回到进入前的倍速");
+    }
+
+    /// <summary>
+    /// 验失败清理的用例用：和测试框架一样逐层推进 <paramref name="steps"/>，直到抛 <see cref="InvalidOperationException"/>，
+    /// 各层都不 Dispose、直接丢下。在一帧内推进完，不真的等帧。
+    /// </summary>
+    private static void AbandonOnThrow(IEnumerator steps)
+    {
+        var layers = new Stack<IEnumerator>();
+        layers.Push(steps);
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            while (layers.Count > 0)
+            {
+                if (!layers.Peek().MoveNext())
+                    layers.Pop();
+                else if (layers.Peek().Current is IEnumerator nested)
+                    layers.Push(nested);
+            }
+        });
     }
 }

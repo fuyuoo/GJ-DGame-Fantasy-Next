@@ -130,7 +130,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 三档按中文、英文各连拍一次（Time.timeScale 0.5，每 0.22 秒真实时间一帧 ≈ 游戏 0.11 秒，同来源基准的慢放间隔）：
+    /// 三档按中文、英文各发射一次，核对档位与文字；取图时各连拍一次（倍速 0.5，每 0.22 秒真实时间一帧 ≈ 游戏 0.11 秒，同来源基准的慢放间隔）：
     /// 起飞前、飞行、落地、飘字放大与粒子、飘字停留与渐隐，命名 board-landing-tier{档}-{语言}-NN，供与 src-47-01/02/03 并排。
     /// 英文为 Magical、So Lucky、Unbelievable，文字不截断。
     /// </summary>
@@ -151,15 +151,9 @@ public sealed partial class OfflineMergeBoardTests
                 {
                     yield return SelectEmitter(emitter);
                     landings.Records.Clear();
-                    yield return AtTimeScale(0.5f, EmitAndCapture());
-
-                    IEnumerator EmitAndCapture()
-                    {
-                        PressCell(emitter, false).Release();
-                        yield return CaptureSequence($"board-landing-tier{tier}-{name}", 14, 0.22f);
-                    }
-
-                    yield return WaitFor(() => landings.Records.Count == 1, $"{name} {tier} 档落地");
+                    PressCell(emitter, false).Release();
+                    yield return ObserveFrames(() => landings.Records.Count == 1, null, $"{name} {tier} 档落地",
+                        burst: new Burst($"board-landing-tier{tier}-{name}", 14, 0.22f, timeScale: 0.5f));
                     Assert.That(landings.Records.Single().Tier, Is.EqualTo(tier), $"{name}：{tier} 档");
                     var tip = LandingTips().LastOrDefault();
                     if (tip != null)

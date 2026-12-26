@@ -450,7 +450,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "第一件还在飞行");
             yield return ClickDetailButton(buy);
             Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "最后一件连点只扣一次");
-            yield return TrackFlightsWhileShooting(session, flights, () =>
+            yield return TrackFlights(session, flights, () =>
             {
                 rejected |= TipText() == G.R(TEXT_SOLD_OUT);
                 depots.Add((Time.frameCount, DepotCount(), buy.activeInHierarchy,
@@ -460,7 +460,7 @@ public sealed partial class OfflineMergeBoardTests
                     depot = Find(Find("MergeRewardDepot"), "m_imgDepotTop").transform.position;
                 if (log != null)
                     played.UnionWith(s_buySounds.Where(PlayingClip));
-            }, () => FlyingIcons().Length > 0, $"{prefix}-fly", bag == null ? 8 : 12, 0.4f);
+            }, new Burst($"{prefix}-fly", bag == null ? 8 : 12, 0.4f, () => FlyingIcons().Length > 0));
         }
 
         Assert.That(rejected, Is.True, "落地前再点提示售罄");

@@ -961,14 +961,18 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 逐帧记录两个飞行层里的飞行图标，直到表现任务全部落地、飞行图标都消失。<paramref name="onFrame"/> 每帧在记录后调用一次，
-    /// 供用例同一帧读取顶栏数值等显示。
+    /// 供用例同一帧读取顶栏数值等显示。取图时同时拍 <paramref name="burst"/>，落地后连拍没拍完的部分不再记录。
     /// </summary>
-    private static IEnumerator TrackFlights(IMergeBoardSession session, List<Flight> flights, Action onFrame = null)
+    private static IEnumerator TrackFlights(IMergeBoardSession session, List<Flight> flights, Action onFrame = null, Burst burst = null)
     {
         var seen = new Dictionary<int, Flight>();
-        var deadline = Time.realtimeSinceStartup + 30;
-        while (true)
+        bool landed = false;
+        return ObserveFrames(() => landed, Track, "表现任务全部落地", 30, burst);
+
+        void Track()
         {
+            if (landed)
+                return;
             var flying = FlyingIcons();
             foreach (var child in flying)
             {
@@ -988,35 +992,7 @@ public sealed partial class OfflineMergeBoardTests
                 flight.Path.Add((Time.frameCount, child.position, Mathf.DeltaAngle(0f, child.localEulerAngles.z)));
             }
             onFrame?.Invoke();
-            if (flying.Length == 0 && PresentationLanded(session))
-                yield break;
-            Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "表现任务全部落地");
-            yield return null;
-        }
-    }
-
-    /// <summary>
-    /// <see cref="TrackFlights"/> 逐帧记录的同时，截图目录存在时从 <paramref name="shootWhen"/> 首次成立起用
-    /// <see cref="CaptureSequence"/> 连拍，记录和连拍都结束才返回；截图目录不存在时只记录。
-    /// </summary>
-    private static IEnumerator TrackFlightsWhileShooting(IMergeBoardSession session, List<Flight> flights, Action onFrame,
-        Func<bool> shootWhen, string prefix, int count, float interval)
-    {
-        var track = TrackFlights(session, flights, onFrame);
-        IEnumerator shots = null;
-        bool tracking = true, shooting = Shooting;
-        while (tracking || shooting)
-        {
-            if (tracking)
-                tracking = track.MoveNext();
-            if (shooting && shots == null && shootWhen())
-                shots = CaptureSequence(prefix, count, interval);
-            if (shots != null && shooting && (shooting = shots.MoveNext()))
-                yield return shots.Current;
-            else if (tracking)
-                yield return null;
-            else
-                shooting = false;
+            landed = flying.Length == 0 && PresentationLanded(session);
         }
     }
 
@@ -2617,8 +2593,8 @@ public sealed partial class OfflineMergeBoardTests
             .SendMessage("OnApplicationPause", paused);
 
     /// <summary>
-    /// 截图目录 Library/DGame.MergeBoard.Screenshots 存在：取图票临时建、跑完删。只为取图的连拍和降速只在这时执行；
-    /// 断言需要的采样按帧或事件进行，不借连拍的间隔，也不为取图降速。
+    /// 截图目录 Library/DGame.MergeBoard.Screenshots 存在：取图票临时建、跑完删。只为取图的连拍和降速只在这时执行，
+    /// 由 <see cref="ObserveFrames"/>、<see cref="CaptureSequence"/> 判断；用例只在有别的取图步骤时才自己看它。
     /// </summary>
     internal static bool Shooting => Directory.Exists(SCREENSHOT_DIRECTORY);
 
@@ -2649,24 +2625,6 @@ public sealed partial class OfflineMergeBoardTests
         if (playing.Length > 0)
             throw new TimeoutException($"等动效结束超时（{seconds} 秒），仍在播：{string.Join("；", playing)}");
         yield return target == null ? Capture(name) : CaptureTarget(target, name);
-    }
-
-    /// <summary>
-    /// 按真实时间间隔连拍 <paramref name="count"/> 帧，存为 <c>{prefix}-01</c>、<c>{prefix}-02</c>……；
-    /// 第一帧立即拍。截图目录不存在时仍按间隔等、只是不存图，所以只为取图的连拍（连同为它降的速）由调用方在
-    /// <see cref="Shooting"/> 时才执行；连拍期间顺带采样的用例，不取图时改为逐帧采样。
-    /// 相机都画到 <paramref name="target"/> 时（如固定分辨率的取图）传它，存的是纹理而不是 Game 视图。
-    /// </summary>
-    internal static IEnumerator CaptureSequence(string prefix, int count, float interval, RenderTexture target = null)
-    {
-        var start = Time.realtimeSinceStartup;
-        for (int i = 0; i < count; i++)
-        {
-            while (Time.realtimeSinceStartup < start + i * interval)
-                yield return null;
-            Debug.Log($"[CaptureSequence] {prefix}-{i + 1:00} t={Time.realtimeSinceStartup - start:0.000}s");
-            yield return target == null ? Capture($"{prefix}-{i + 1:00}") : CaptureTarget(target, $"{prefix}-{i + 1:00}");
-        }
     }
 
     /// <summary>在播且不是无限循环的补间（写目标与进度）和在播的帧动画（写节点），供等待和超时报错使用。</summary>

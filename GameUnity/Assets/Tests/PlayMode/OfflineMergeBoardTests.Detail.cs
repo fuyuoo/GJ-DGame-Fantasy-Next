@@ -414,46 +414,16 @@ public sealed partial class OfflineMergeBoardTests
         foreach (int cell in quiet)
             Assert.That(CellEffect(cell, "m_goOriginHint") is { activeInHierarchy: true }, Is.False, $"格 {cell} 不提示");
         // 取图时先连拍（提示刚开始，粒子最亮），再看抖动；连拍期间照样逐帧采样。
-        string shot = "";
-        if (Shooting)
-        {
-            var shots = EachFrame(CaptureSequence(capture, 3, 0.1f));
-            while (shots.MoveNext())
-            {
-                yield return shots.Current;
-                Sample();
-            }
-            shot = $"{capture} 连拍结束于点击后 {Time.realtimeSinceStartup - start:0.000}s，";
-        }
-        var deadline = Time.realtimeSinceStartup + 0.5f;
-        while (Time.realtimeSinceStartup < deadline)
-        {
-            Sample();
-            yield return null;
-        }
+        yield return ObserveFrames(() => true, Sample, capture, burst: new Burst(capture, 3, 0.1f));
+        float watched = Time.realtimeSinceStartup;
+        yield return ObserveFrames(() => Time.realtimeSinceStartup >= watched + 0.5f, Sample, "看够 0.5 秒抖动");
         // 偶发失败（#408）看最大偏差出现的时刻与采样窗口：失败消息里带上，通过时不输出。
-        string window = $"{shot}采样结束于点击后 {Time.realtimeSinceStartup - start:0.000}s";
+        string window = $"连拍结束于点击后 {watched - start:0.000}s（不取图时没有连拍），采样结束于点击后 {Time.realtimeSinceStartup - start:0.000}s";
         foreach (int cell in hinted)
             AssertTraced(scales[cell].Max, Is.GreaterThan(0.05f),
                 $"格 {cell} 的棋子在抖动（最大偏差出现在点击后 {scales[cell].At:0.000}s；{window}）");
         yield return WaitFor(() => hinted.All(cell => CellNode(cell, "m_imgPiece").transform.localScale == Vector3.one),
             "抖动结束复原");
-    }
-
-    /// <summary>把嵌套协程展平成逐帧的等待项（<c>null</c>、<see cref="WaitForEndOfFrame"/> 等），调用方每一帧都能接着做事。</summary>
-    private static IEnumerator EachFrame(IEnumerator routine)
-    {
-        var stack = new Stack<IEnumerator>();
-        stack.Push(routine);
-        while (stack.Count > 0)
-        {
-            if (!stack.Peek().MoveNext())
-                stack.Pop();
-            else if (stack.Peek().Current is IEnumerator nested)
-                stack.Push(nested);
-            else
-                yield return stack.Peek().Current;
-        }
     }
 
     /// <summary>订单缺少 302，只有 301 单项已够。打开详情时补齐，数量与底色一起刷新。</summary>

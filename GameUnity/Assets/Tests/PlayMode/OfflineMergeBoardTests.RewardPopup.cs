@@ -50,7 +50,7 @@ public sealed partial class OfflineMergeBoardTests
         // 采样时看：open 组结束前不可点，结束后（留一帧余量）可点；烟花时段里烟花粒子在播。
         var fireworks = Find("fx_minecart_board_firework");
         bool sawLocked = false, sawUnlocked = false, sawFireworks = false;
-        double Sample()
+        void Sample()
         {
             double time = director.time;
             if (time < openEnd)
@@ -65,32 +65,11 @@ public sealed partial class OfflineMergeBoardTests
             }
             if (time > fireworkStart + 0.2 && time < fireworkEnd && ParticlesPlaying(fireworks))
                 sawFireworks = true;
-            return time;
         }
-        if (Shooting)
-        {
-            // 取图：1/4 速连拍，每张拍之前采样一次。
-            yield return AtTimeScale(REWARD_POPUP_TIME_SCALE, CaptureAndSample());
-
-            IEnumerator CaptureAndSample()
-            {
-                var sequence = CaptureSequence("reward-popup-enter", REWARD_POPUP_FRAMES,
-                    REWARD_POPUP_FRAME_SECONDS / REWARD_POPUP_TIME_SCALE);
-                while (sequence.MoveNext())
-                {
-                    Sample();
-                    yield return sequence.Current;
-                }
-            }
-        }
-        else
-        {
-            // 不取图：1 倍速逐帧采样，直到 Director 走过 open 组结束（含余量）与烟花时段。
-            double sampleUntil = Math.Max(openEnd + 0.1, fireworkEnd);
-            var deadline = Time.realtimeSinceStartup + 15;
-            while (Sample() <= sampleUntil && Time.realtimeSinceStartup < deadline)
-                yield return null;
-        }
+        double sampleUntil = Math.Max(openEnd + 0.1, fireworkEnd);
+        yield return ObserveFrames(() => director.time > sampleUntil, Sample, "Director 走过 open 组结束（含余量）与烟花时段",
+            burst: new Burst("reward-popup-enter", REWARD_POPUP_FRAMES, REWARD_POPUP_FRAME_SECONDS / REWARD_POPUP_TIME_SCALE,
+                timeScale: REWARD_POPUP_TIME_SCALE));
         Assert.That(sawLocked && sawUnlocked, Is.True, "采样覆盖了 open 组结束前后");
         Assert.That(sawFireworks, Is.True, $"烟花时段（{fireworkStart:0.00}–{fireworkEnd:0.00}s）有烟花粒子在播");
         Assert.That(director.state, Is.EqualTo(PlayState.Playing), "循环特效继续播，不等 Director 结束");
@@ -282,8 +261,7 @@ public sealed partial class OfflineMergeBoardTests
 
         bool sawOpenWindow = false, sawFaded = false;
         float closedAt = 0;
-        var sequence = CaptureSequence("reward-popup-close", REWARD_CLOSE_FRAMES, REWARD_CLOSE_FRAME_SECONDS);
-        while (sequence.MoveNext())
+        yield return ObserveFrames(() => closedAt > 0 && !Exists(nameof(MergeRewardPopupUI)), () =>
         {
             if (director != null)
             {
@@ -299,11 +277,7 @@ public sealed partial class OfflineMergeBoardTests
             }
             else if (closedAt == 0)
                 closedAt = Time.realtimeSinceStartup;
-            yield return sequence.Current;
-        }
-        yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "touch-close 播完后弹窗关闭");
-        if (closedAt == 0)
-            closedAt = Time.realtimeSinceStartup;
+        }, "touch-close 播完后弹窗关闭", burst: new Burst("reward-popup-close", REWARD_CLOSE_FRAMES, REWARD_CLOSE_FRAME_SECONDS));
         Assert.That(sawOpenWindow && sawFaded, Is.True, "收起过程中看到了 open 组片段时段与 touch-close 淡出之后");
         Assert.That(closedAt - clickedAt, Is.InRange(closeEnd - 0.05, closeEnd + 0.5),
             $"按 touch-close 时长（{closeEnd:0.00}s）关窗");
@@ -536,18 +510,7 @@ public sealed partial class OfflineMergeBoardTests
             entering = OrderCards().Min(card => Find(card.gameObject, "m_rectCard").transform.localScale.x);
         }
 
-        var shots = CaptureSequence("reward-claim", CLAIM_FRAMES, CLAIM_FRAME_SECONDS);
-        var track = TrackFlights(session, flights, Observe);
-        bool shooting = true, tracking = true;
-        while (shooting || tracking)
-        {
-            if (tracking)
-                tracking = track.MoveNext();
-            if (shooting && (shooting = shots.MoveNext()))
-                yield return shots.Current;
-            else if (tracking)
-                yield return null;
-        }
+        yield return TrackFlights(session, flights, Observe, new Burst("reward-claim", CLAIM_FRAMES, CLAIM_FRAME_SECONDS));
         yield return SkipNewDay();
         yield return WaitFor(() =>
         {

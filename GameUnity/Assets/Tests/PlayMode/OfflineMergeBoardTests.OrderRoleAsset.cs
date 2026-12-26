@@ -50,9 +50,11 @@ public sealed partial class OfflineMergeBoardTests
             // 待机走满一轮仍是同一段循环。
             var idleEntries = spines.Select(spine => OrderRoleTrack(spine.Graphic)).ToArray();
             float idleLength = spines.Max(spine => spine.Graphic.Skeleton.Data.FindAnimation(spine.Role.IdleAnimation).Duration);
-            yield return CaptureSequence("order-role-asset-idle", 4, idleLength / 4);
-            yield return WaitFor(() => idleEntries.All(track => track.TrackTime > track.AnimationEnd), "待机都走满一轮",
-                idleLength + 2);
+            yield return ObserveFrames(() => idleEntries.All(track => track.TrackTime > track.AnimationEnd), () =>
+            {
+                for (int i = 0; i < roles.Length; i++)
+                    AssertTraced(OrderRoleTrack(spines[i].Graphic), Is.SameAs(idleEntries[i]), $"角色 {roles[i].Id} 待机途中没有被替换");
+            }, "待机都走满一轮", idleLength + 2, new Burst("order-role-asset-idle", 4, idleLength / 4));
             for (int i = 0; i < roles.Length; i++)
             {
                 var track = OrderRoleTrack(spines[i].Graphic);
@@ -65,6 +67,7 @@ public sealed partial class OfflineMergeBoardTests
             // 同时播一次反馈：逐人记下动作起止。
             var events = roles.ToDictionary(role => role.Id, _ => new List<string>());
             var start = Time.realtimeSinceStartup;
+            float played = Time.time;
             for (int i = 0; i < roles.Length; i++)
             {
                 int id = roles[i].Id;
@@ -77,9 +80,18 @@ public sealed partial class OfflineMergeBoardTests
             for (int i = 0; i < roles.Length; i++)
                 Assert.That(OrderRoleTrack(spines[i].Graphic).Animation.Name, Is.EqualTo(roles[i].FeedbackAnimation),
                     $"角色 {roles[i].Id} 在播反馈");
-            yield return CaptureSequence("order-role-asset-feedback", 5, 0.4f);
+            // 逐帧看到最长的反馈播完后 0.6 秒：没回待机之前一直是反馈，回去之后一直是待机。
             float feedbackLength = spines.Max(spine => spine.Graphic.Skeleton.Data.FindAnimation(spine.Role.FeedbackAnimation).Duration);
-            yield return new WaitForSeconds(feedbackLength + 0.6f - (Time.realtimeSinceStartup - start));
+            yield return ObserveFrames(() => Time.time - played >= feedbackLength + 0.6f, () =>
+            {
+                for (int i = 0; i < roles.Length; i++)
+                {
+                    var role = roles[i];
+                    bool back = events[role.Id].Any(line => line.StartsWith($"start {role.IdleAnimation}"));
+                    AssertTraced(OrderRoleTrack(spines[i].Graphic).Animation.Name, Is.EqualTo(back ? role.IdleAnimation : role.FeedbackAnimation),
+                        $"角色 {role.Id} {(back ? "已回待机" : "反馈没播完")}");
+                }
+            }, "反馈都播完", feedbackLength + 15, new Burst("order-role-asset-feedback", 5, 0.4f));
             for (int i = 0; i < roles.Length; i++)
             {
                 var role = roles[i];

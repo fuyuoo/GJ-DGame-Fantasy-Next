@@ -46,15 +46,16 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(duration, Is.InRange(2.7, 2.9), "来源 fx_newday_group_timeline 约 2.83 秒");
         float openedAt = Time.realtimeSinceStartup - (float)director.time;
 
-        var sequence = CaptureSequence("new-day", NEW_DAY_FRAMES, NEW_DAY_FRAME_SECONDS);
-        while (sequence.MoveNext())
+        // 弹窗开着的每一帧都仍是旧的一天，直到它按 Timeline 播完自己关掉。
+        float closedAt = 0;
+        yield return ObserveFrames(() => closedAt > 0, () =>
         {
             if (Exists(nameof(MergeNewDayPopupUI)))
                 AssertStillTheOldDay(session, day);
-            yield return sequence.Current;
-        }
-        yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "Timeline 播完后弹窗关闭");
-        Assert.That(Time.realtimeSinceStartup - openedAt, Is.InRange(duration - 0.05, duration + 0.5),
+            else if (closedAt == 0)
+                closedAt = Time.realtimeSinceStartup;
+        }, "Timeline 播完后弹窗关闭", burst: new Burst("new-day", NEW_DAY_FRAMES, NEW_DAY_FRAME_SECONDS));
+        Assert.That(closedAt - openedAt, Is.InRange(duration - 0.05, duration + 0.5),
             $"按 Timeline 时长（{duration:0.00}s）关窗");
 
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗结束后新一天的订单入场");

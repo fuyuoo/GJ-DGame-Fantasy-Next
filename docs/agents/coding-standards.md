@@ -13,7 +13,7 @@
 - **前置状态直接构造**：用例需要的棋盘、背包、奖励、天数等前置状态，经会话提交 GM 指令直接构造（如 `session.TrySubmit(MergeCommand.GmPutPiece(...))` 放棋子、`GmStoreReward` 发奖励），不在界面上把流程走一遍；界面操作只留给本条用例要验证的那一步。一条用例只验一件事。缺少的 GM 指令（如快进天数）按需由本票补上；只供测试用的指令不进 GM 面板。
 - **PlayMode 时长**：单条 PlayMode 用例超过 20 秒，在票里写明原因（如受 RPC 超时、重连间隔或真实时间加载限制）。
 - **计时与提示断言不赌机器快慢**：量到的时长和引擎同一帧的实际帧间隔比，不和“固定时长加一帧”比；断言“没有提示”前，先等上一步留下的提示消失。
-- **取图不拖慢断言**：断言路径上不为取图降速；取图用的慢放与连拍只在截图目录存在时执行（测试辅助 `Shooting`），断言需要的采样按帧或事件进行。
+- **取图不拖慢断言**：连拍只经 `OfflineMergeBoardTests.Frames.cs` 的入口，要不要拍、要不要降速由入口判断；用例只在有连拍以外的取图步骤时才自己看 `Shooting`。边看边拍用 `ObserveFrames`：每帧采样一次，直到写明的条件成立，连拍作为 `Burst` 参数传入；只为取图用 `CaptureSequence`，不取图时一帧也不等。连拍后面的断言要靠那段时间走到某个状态时，写明等到什么条件。
 - **全局状态由夹具还原**：倍速只经 `AtTimeScale`（`OfflineMergeBoardTests.Clock.cs`）改，作用域自己还原进入前的倍速，用例和夹具不写 `Time.timeScale`（联机夹具全程的 4 倍速除外）；等待用同一文件的 `WaitFor`、`WaitRealSeconds`、`WaitGameSeconds`。其他全局状态由改它的夹具在 `finally` 里还原。用例中途断言失败时，TearDown 的 `DisposeAbandoned`（`OfflineMergeBoardTests.cs`）从内到外 Dispose 被丢下的协程，作用域和夹具的 `finally` 照常执行；评审判断是否泄漏以此为准（#406 两轴评审曾对此结论相反）。
 
 ## 评审重点

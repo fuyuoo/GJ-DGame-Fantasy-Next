@@ -502,9 +502,9 @@ public sealed partial class OfflineMergeBoardTests
             ScreenPointer.Press(ScreenCenter(button), button).Release();
             Assert.That(Shown("m_textDiamond"), Is.EqualTo("40"), "点击时立即扣钻");
             Assert.That(Shown("m_textStamina"), Is.EqualTo("0"));
-            yield return TrackFlightsWhileShooting(session, flights,
+            yield return TrackFlights(session, flights,
                 () => readings.Add((Time.frameCount, Shown("m_textStamina"))),
-                () => FlyingIcons().Length > 0, "stamina-paid-fly", 20, 0.4f);
+                new Burst("stamina-paid-fly", 20, 0.4f, () => FlyingIcons().Length > 0));
         }
 
         Assert.That(flights.Count, Is.EqualTo(4));
@@ -552,7 +552,7 @@ public sealed partial class OfflineMergeBoardTests
             ScreenPointer.Press(ScreenRect(buy, camera).center, buy).Release();
             Assert.That((session.State.StaminaFreeUsed, session.State.StaminaPriceTier, session.State.Diamond),
                 Is.EqualTo((1, 0, 50)));
-            yield return TrackFlightsWhileShooting(session, flights, () =>
+            yield return TrackFlights(session, flights, () =>
             {
                 readings.Add((Time.frameCount, Shown("m_textStamina")));
                 if (popupCanvas != null && FlyingIcons().Length > 0)
@@ -561,7 +561,7 @@ public sealed partial class OfflineMergeBoardTests
                         "弹窗收起期间奖励飞行层排在弹窗之上");
                     aboveWhilePopupShown = true;
                 }
-            }, () => FlyingIcons().Length > 0, "stamina-popup-fly", 20, 0.4f);
+            }, new Burst("stamina-popup-fly", 20, 0.4f, () => FlyingIcons().Length > 0));
         }
 
         Assert.That(aboveWhilePopupShown, Is.True, "飞行开始时弹窗还在收起");

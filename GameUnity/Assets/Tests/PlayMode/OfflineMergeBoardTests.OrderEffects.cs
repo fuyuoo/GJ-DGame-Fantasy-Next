@@ -58,7 +58,9 @@ public sealed partial class OfflineMergeBoardTests
             PutOrderPieces(session, order);
             Assert.That((role.Count, Chimes()), Is.EqualTo((2, 2)), "再凑齐再笑一次、再响一声");
             yield return WaitFor(() => ReadyEffects(card).All(effect => effect.activeSelf), "再次凑齐后两个特效激活", 10);
-            yield return CaptureSequence("order-ready", 10, 0.1f);
+            // 刚激活时还没有粒子，先等出来，下一句“播完”才不会空过。
+            yield return ObserveFrames(() => ReadyEffects(card).All(ParticlesPlaying), null, "再次凑齐后两个特效的粒子都在播", 2,
+                new Burst("order-ready", 10, 0.1f));
             yield return WaitFor(() => ReadyEffects(card).Sum(Particles) == 0, "一次性特效播完", 10);
             yield return WaitFor(() => role.Idle, "笑完回待机", 5);
             yield return CaptureSettled("order-ready-settled");

@@ -744,7 +744,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return Click(Find(ShelfSlot(slot), "m_btnBuyShelf"));
             Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
-            yield return TrackFlightsWhileShooting(session, flights, () =>
+            yield return TrackFlights(session, flights, () =>
             {
                 depots.Add((Time.frameCount, DepotCount()));
                 originKept &= origin.activeInHierarchy && origin.GetComponent<Image>().sprite.name == icon;
@@ -753,7 +753,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
                     "飞行层在顶栏之上、顶栏在商城之上");
                 above = true;
-            }, () => FlyingIcons().Length > 0, "shelf-fly", 12, 0.4f);
+            }, new Burst("shelf-fly", 12, 0.4f, () => FlyingIcons().Length > 0));
         }
 
         var flight = flights.Single();

@@ -191,7 +191,7 @@ public sealed partial class OfflineMergeBoardTests
         IEnumerator BuyAndTrack()
         {
             yield return Click(Find("m_btnBuyShopStamina"));
-            yield return TrackFlightsWhileShooting(session, flights, () =>
+            yield return TrackFlights(session, flights, () =>
             {
                 shown.Add((Time.frameCount, Shown("m_textStamina")));
                 // 最后一枚到达的那一帧排序已复原，图标要到帧末才销毁：只核对排序打开期间的层次。
@@ -200,7 +200,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
                     "飞行层在顶栏之上、顶栏在商城之上");
                 above = true;
-            }, () => FlyingIcons().Length > 0, "shop-stamina-fly", 20, 0.4f);
+            }, new Burst("shop-stamina-fly", 20, 0.4f, () => FlyingIcons().Length > 0));
         }
 
         Assert.That(above, Is.True, "飞行期间奖励飞行层排到顶栏与商城之上");

@@ -105,14 +105,7 @@ public sealed partial class OfflineMergeBoardTests
             throw new InvalidOperationException("故意失败");
         }
 
-        // EachFrame 和测试框架一样逐层推进，异常时不 Dispose 任何一层。
-        var frames = EachFrame(Run(Outer()));
-        Assert.Throws<InvalidOperationException>(() =>
-        {
-            while (frames.MoveNext())
-            {
-            }
-        });
+        AbandonOnThrow(Run(Outer()));
         bool saved = Directory.Exists(outerSaves) && Directory.Exists(innerSaves);
 
         DisposeAbandoned();

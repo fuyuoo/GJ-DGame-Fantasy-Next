@@ -193,11 +193,7 @@ public sealed class OpeningVideoOnlineTests
     }
 
     /// <summary>截图目录存在时连拍三帧：第一帧就是当前可见帧。</summary>
-    private static IEnumerator Shoot(string prefix)
-    {
-        if (Shooting)
-            yield return CaptureSequence(prefix, 3, 0.1f);
-    }
+    private static IEnumerator Shoot(string prefix) => CaptureSequence(prefix, 3, 0.1f);
 
     private static IEnumerator PressAndRelease(Vector2 point, string what, bool covered = true)
     {
