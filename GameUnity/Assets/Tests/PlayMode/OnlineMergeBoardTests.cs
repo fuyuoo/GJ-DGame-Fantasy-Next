@@ -574,8 +574,11 @@ public sealed partial class OnlineMergeBoardTests
 
         IEnumerator ClaimClearsTheDraft(int day)
         {
-            Assert.That(HasDraft(day), Is.True, "领取前草稿还在");
             yield return WaitForSettlement();
+            yield return CloseSettlement();
+            yield return PressStar("m_btnStarEntry");
+            yield return WaitForSettlement();
+            Assert.That(HasDraft(day), Is.True, "重进结算草稿还在");
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), $"第 {day} 天领取后关窗");
             Assert.That(session.State.Day, Is.EqualTo(day + 1), "领取成功");
