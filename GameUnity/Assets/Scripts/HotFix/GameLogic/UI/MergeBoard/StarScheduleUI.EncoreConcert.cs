@@ -204,9 +204,17 @@ namespace GameLogic
                     $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(TEXT_MOVE + i)}", 44,
                     i == beat ? new Color32(101, 52, 82, 255) : Color.white);
             }
-            if (m_encore.Open) Tell(ShotText(done ? m_current.LaterTitleTextId : m_current.NoteTextId), 1658);
+            if (m_encore.Open) Tell(ShotText(done ? m_current.LaterTitleTextId : m_current.NoteTextId), TipY());
             m_btnStarSkip.gameObject.SetActive(!done);
             ShowNext(done);
+        }
+
+        // 提示的中心高度。画面更宽时四格图更高，提示让到人物鞋底下面，但不低过拍点上沿。
+        float TipY()
+        {
+            // 四格里最低的鞋底在图高的 94.3% 处。
+            float sole = m_frame.Top + .943f * m_frame.Height;
+            return Mathf.Clamp(sole + 38, 1658, 1715);
         }
 
         void HitBeat(int index)

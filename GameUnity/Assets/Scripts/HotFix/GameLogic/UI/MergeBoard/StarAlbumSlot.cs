@@ -24,6 +24,8 @@ namespace GameLogic
             m_stamp = m_rectSlotStamp.gameObject.AddComponent<StarLights>();
             m_sheet.raycastTarget = m_stamp.raycastTarget = false;
             m_stamp.Stamp(SCALE, StarLights.StampFace.Album);
+            // 格子直接按小尺寸摆，没有再缩放。
+            m_rimgSlotThumb.gameObject.AddComponent<StarPhotoEdge>();
             m_btnSlot.targetGraphic = m_sheet;
             m_imgSlotLock.sprite = icons.Get("ci_s_lock");
             m_textSlotDay.text = G.R(StarScheduleUI.TEXT_DAY, day);

@@ -196,6 +196,47 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarAction");
     }
 
+    /// <summary>三档屏幕上，训练提示在人物鞋底和拍点圆形之间，三拍前后都不压到（#654）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleTrainingTipClearsTheShoes() => Run(TrainingTipSteps());
+
+    private static IEnumerator TrainingTipSteps()
+    {
+        yield return LoadLogin();
+        yield return OnEveryScreen("star-tip", target =>
+            OnStarBoard(null, session => FastForwardTo(session, 6, ForwardStop.AllOrders), _ => TipOnScreen(target)),
+            () => GameModule.UIModule.CloseWindow<StarScheduleUI>());
+    }
+
+    private static IEnumerator TipOnScreen(RenderTexture target)
+    {
+        // 四格图（1256 见方）各格最低的鞋底，量自原图。拍点圆形中心 1875、直径 198，外面还有半圈描边。
+        var soles = new[] { 581, 584, 585 + 627, 589 + 627 };
+        const float beats = 1875 - 99 - 3;
+        yield return PressStar("m_btnStarEntry");
+        yield return WaitFor(() => Exists("m_btnTone0"), "第一拍");
+        float rest = DanceCell().width;
+        for (int beat = 0; beat <= 3; beat++)
+        {
+            yield return WaitFor(() => Mathf.Approximately(DanceCell().width, rest), "点中的放大收回");
+            yield return null;
+            var cell = DanceCell();
+            var picture = FrameBox("m_rimgVocal");
+            float sole = picture.yMin + picture.height * (soles[beat] / 1256f - (1 - cell.yMax)) / cell.height;
+            var tip = FrameBox("m_textSceneLine");
+            string at = $"{target.name} 点了 {beat} 拍：提示 {tip.yMin:0}～{tip.yMax:0}，鞋底 {sole:0}";
+            Assert.That(tip.height, Is.GreaterThan(30), at);
+            Assert.That(tip.yMin, Is.GreaterThan(sole), at);
+            Assert.That(tip.yMax, Is.LessThan(beats), at);
+            // 1080×1920 的画面更宽，提示才往下让；另两档照策划版的位置。
+            if (target.height != 1920)
+                AssertDesignPoint("m_textSceneLine", new Vector2(540, 1658), at);
+            yield return CaptureSettled($"{target.name}-beat{beat}", target: target);
+            if (beat < 3)
+                yield return PressStar("m_btnTone" + beat);
+        }
+    }
+
     /// <summary>
     /// 点亮和副歌各演一遍，不跳过。时刻取自 spec #562「第 6 天」和策划版：灯海 0、0.78、1.56 秒起由近到远三段；
     /// 副歌四格图在 0、1、1.65、2 秒换到第 1、2、4、3 格，1.73 秒落彩带，5 秒进取景。

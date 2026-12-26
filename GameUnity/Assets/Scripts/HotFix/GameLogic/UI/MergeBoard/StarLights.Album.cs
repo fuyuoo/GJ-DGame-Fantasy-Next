@@ -59,7 +59,15 @@ namespace GameLogic
             Soft(v, 1200 + 22 / m_scale, 32 / m_scale, Rgb(0x102220, .56f));
             Round(v, 540, 1200, 900, 1042, 22, Color.white, Rgb(0xfff0dc), Rgb(0xfffdfa));
             Border(v, 900, 1042, 22, 4, .5f / m_scale, Rgb(0xfffbed));
-            if (m_plate.a > 0) Round(v, 540, 1129, 840, 840, 8, m_plate, m_plate);
+            if (m_plate.a > 0) Plate(v, m_plate);
+        }
+
+        // 照片显影前露出的底色。边缘同样渐隐，并收在照片的实色范围里，显影后不从 StarPhotoEdge 的渐隐处透出来。
+        void Plate(VertexHelper v, Color color)
+        {
+            float fade = StarPhotoEdge.FADE / m_scale, side = 840 - 4 * fade;
+            Round(v, 540, 1129, side - 2 * fade, side - 2 * fade, 8 - fade, color, color);
+            Hoop(v, 1129, side, side, 8, fade, -fade, Alpha(color, 0), color);
         }
 
         void EmptyFrame(VertexHelper v)
