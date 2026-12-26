@@ -361,7 +361,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return CloseAlbum(prints);
     }
 
-    /// <summary>合成中滑走、点开没合成的照片、关窗、重开：都不报错，已合成的不重复合成，关窗后没有遗留的成片。</summary>
+    /// <summary>合成中滑走、点开没合成的照片：都不报错，已合成的不重复合成，关窗后没有遗留的成片。</summary>
     [UnityTest]
     public IEnumerator StarAlbumComposingIsInterruptible() => Run(OnAlbumBoard(InterruptSteps));
 
@@ -399,6 +399,21 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(prints.Total, Is.EqualTo(ALBUM_PHOTOS), "每张只合成一次");
         Assert.That(prints.MostPerFrame, Is.EqualTo(1), "中断前后每帧都不超过一张");
         yield return CloseAlbum(prints);
+    }
+
+    /// <summary>只合成了一张就关窗：不再合成，也没有遗留的成片；重开后从头合成，照片和完整看过的那次一样。</summary>
+    [UnityTest]
+    public IEnumerator StarAlbumComposingStopsWhenClosedAndRestarts() => Run(OnAlbumBoard(CloseAndReopenSteps));
+
+    private static IEnumerator CloseAndReopenSteps(RenderTexture target)
+    {
+        // 先不打断地看一遍，留一张照片作对照。
+        yield return AlbumEntry();
+        var prints = new PrintWatch();
+        TapStar("m_btnStarAlbum");
+        yield return FillAlbum(prints);
+        var whole = AlbumImage(ALBUM_PHOTOS);
+        yield return CloseAlbum(prints);
 
         yield return AlbumEntry();
         prints = new PrintWatch();
@@ -411,7 +426,7 @@ public sealed partial class OfflineMergeBoardTests
         TapStar("m_btnStarAlbum");
         yield return FillAlbum(prints);
         Assert.That(prints.Total, Is.EqualTo(ALBUM_PHOTOS), "重开后从头合成");
-        Assert.That(AlbumImage(ALBUM_PHOTOS), Is.EqualTo(large), "重开后照片不变");
+        Assert.That(AlbumImage(ALBUM_PHOTOS), Is.EqualTo(whole), "重开后照片不变");
         yield return CloseAlbum(prints);
     }
 
@@ -756,7 +771,7 @@ public sealed partial class OfflineMergeBoardTests
     private static RenderTexture[] PaintedAlive() => Resources.FindObjectsOfTypeAll<RenderTexture>()
         .Where(texture => texture.name.Length == 0 && texture.width is 1254 or StarLipColor.MIRROR_WIDTH or 242).ToArray();
 
-    /// <summary>逐帧数新出现的成片：合成出来的图没有名字、边长 1254。</summary>
+    /// <summary>逐帧数新出现的成片：打开相册前没有、之后多出来的渲染纹理。相册开着时只有合成照片会新建渲染纹理。</summary>
     private sealed class PrintWatch
     {
         private readonly HashSet<RenderTexture> m_before = Alive();
@@ -773,6 +788,8 @@ public sealed partial class OfflineMergeBoardTests
             MostPerFrame = Mathf.Max(MostPerFrame, m_seen.Count - before);
         }
 
-        private static HashSet<RenderTexture> Alive() => new(PaintedAlive().Where(texture => texture.width == 1254));
+        // 引擎的临时纹理（合成签名照时借用）带隐藏标志，不算。
+        private static HashSet<RenderTexture> Alive() => new(Resources.FindObjectsOfTypeAll<RenderTexture>()
+            .Where(texture => texture.hideFlags == HideFlags.None));
     }
 }

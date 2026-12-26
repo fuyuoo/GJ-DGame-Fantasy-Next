@@ -76,12 +76,10 @@ public sealed partial class OfflineMergeBoardTests
         private const int FRAMES = 5;
         private const string NO_GESTURE = "无（本用例未运行手势辅助）";
         private static readonly Queue<(int Frame, float Delta)> s_frames = new();
-        private static readonly Dictionary<ScrollRect, (string Name, Vector2 Position)> s_scrollAtPress = new();
         private static GameObject s_recorder;
         private static string s_pointer;
         private static Vector2? s_point;
-        private static ScreenPointer s_screenPointer;
-        private static GameObject s_pressHit, s_pressCell, s_pressItem;
+        private static PressRecord s_press;
         private static string s_test;
         private static readonly List<string> s_escape = new();
 
@@ -98,22 +96,13 @@ public sealed partial class OfflineMergeBoardTests
                 s_recorder = new GameObject("DGame.TestDiagnostics", typeof(FrameRecorder)) { hideFlags = HideFlags.HideInHierarchy };
                 UnityEngine.Object.DontDestroyOnLoad(s_recorder);
             }
-            s_scrollAtPress.Clear();
-            foreach (var scroll in UnityEngine.Object.FindObjectsByType<ScrollRect>(FindObjectsSortMode.None))
-                s_scrollAtPress[scroll] = (scroll.name, ContentPosition(scroll));
-            s_pressHit = hit != null ? hit : FirstHit(position).FirstOrDefault().gameObject;
-            // 按到的格子和棋子当场取：拿起后棋子挂到飞行层，事后看不出来自哪一格。
-            var items = s_pressHit == null ? Array.Empty<GameObject>() : SceneNodes("m_rectItem", false, false);
-            s_pressCell = s_pressHit == null ? null : Cells().FirstOrDefault(cell => s_pressHit.transform.IsChildOf(cell.transform));
-            s_pressItem = items.FirstOrDefault(item => s_pressHit.transform.IsChildOf(item.transform)) ??
-                          (s_pressCell == null ? null : items.FirstOrDefault(item => item.transform.IsChildOf(s_pressCell.transform)));
-            s_screenPointer = screenPointer;
+            s_press = new PressRecord(hit != null ? hit : RaycastAll(position).FirstOrDefault().gameObject, screenPointer);
             Record();
-            Moved(pointer, position);
+            Pointer(pointer, position);
         }
 
-        /// <summary>手势移动或抬手：记下指针阶段和位置。</summary>
-        public static void Moved(string pointer, Vector2 position)
+        /// <summary>记下指针此刻的阶段（按下、移动、抬手等，写在 <paramref name="pointer"/> 里）和位置。</summary>
+        public static void Pointer(string pointer, Vector2 position)
         {
             OwnedByCurrentTest();
             s_pointer = pointer;
@@ -145,11 +134,9 @@ public sealed partial class OfflineMergeBoardTests
                 UnityEngine.Object.Destroy(s_recorder);
             s_recorder = null;
             s_frames.Clear();
-            s_scrollAtPress.Clear();
             s_pointer = null;
             s_point = null;
-            s_screenPointer = null;
-            s_pressHit = s_pressCell = s_pressItem = null;
+            s_press = null;
             s_escape.Clear();
         }
 
@@ -180,8 +167,8 @@ public sealed partial class OfflineMergeBoardTests
                 .Where(top => top.Name.Length > 0)
                 .Select(top => $"{top.Layer}={top.Name.Substring(top.Name.LastIndexOf('.') + 1)}");
             // 详情页收到 Esc 后先播关闭动画再关窗，按下帧就能看出 Esc 有没有送到详情页。
-            var page = ui.GetWindow<MergePieceDetailUI>() is { IsPrepared: true } detail ? detail.gameObject.GetComponentInChildren<Animation>() : null;
-            return string.Join(" ", tops) + (page == null ? "" : $" 详情播关闭动画={page.IsPlaying("fx_Itemdetail_close")}");
+            return string.Join(" ", tops) +
+                   (ui.GetWindow<MergePieceDetailUI>() is MergePieceDetailUI { IsPrepared: true } detail ? $" 详情播关闭动画={detail.Closing}" : "");
         }
 
         /// <summary>构造一份快照（计数加一），格式为换行起头的多行文本，直接接在失败消息后面。</summary>
@@ -224,7 +211,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             if (s_point == null)
                 return NO_GESTURE;
-            var hits = FirstHit(s_point.Value);
+            var hits = RaycastAll(s_point.Value);
             return hits.Count == 0 ? $"{s_point.Value} 无命中" : $"{s_point.Value} → {Hierarchy(hits[0].gameObject.transform)}（共 {hits.Count} 个）";
         }
 
@@ -234,9 +221,9 @@ public sealed partial class OfflineMergeBoardTests
                 return NO_GESTURE;
             var lifted = FlyItems().Where(item => !BlocksRaycasts(item)).Select(Hierarchy).ToArray();
             string board = $"棋盘拿起中={(lifted.Length == 0 ? "无" : string.Join("、", lifted))}";
-            if (s_screenPointer == null)
+            if (s_press?.ScreenPointer == null)
                 return $"{s_pointer}；{board}";
-            var data = s_screenPointer.Data;
+            var data = s_press.ScreenPointer.Data;
             return $"{s_pointer}；按下对象={Name(data.pointerPress)}，拖动中={data.dragging}，拖动对象={Name(data.pointerDrag)}；{board}";
         }
 
@@ -246,13 +233,13 @@ public sealed partial class OfflineMergeBoardTests
 
         private static string Scrolls()
         {
-            if (s_point == null)
+            if (s_press == null)
                 return NO_GESTURE;
             var now = UnityEngine.Object.FindObjectsByType<ScrollRect>(FindObjectsSortMode.None);
-            var lines = s_scrollAtPress.Select(pair => pair.Key == null
+            var lines = s_press.Scrolls.Select(pair => pair.Key == null
                     ? $"{pair.Value.Name} {pair.Value.Position}→已销毁"
                     : $"{pair.Value.Name} {pair.Value.Position}→{ContentPosition(pair.Key)}")
-                .Concat(now.Where(scroll => !s_scrollAtPress.ContainsKey(scroll))
+                .Concat(now.Where(scroll => !s_press.Scrolls.ContainsKey(scroll))
                     .Select(scroll => $"{scroll.name} 按下后出现→{ContentPosition(scroll)}"))
                 .ToArray();
             return lines.Length == 0 ? "无滚动容器" : string.Join("；", lines);
@@ -286,18 +273,19 @@ public sealed partial class OfflineMergeBoardTests
 
         private static string PressedPiece()
         {
-            if (s_point == null)
+            if (s_press == null)
                 return NO_GESTURE;
-            if (s_pressItem == null)
-                return $"按下点 {Name(s_pressHit)} 不在棋子上";
-            var parent = s_pressItem.transform.parent;
+            if (s_press.Item == null)
+                return $"按下点 {Name(s_press.Hit)} 不在棋子上";
+            var item = s_press.Item.transform;
+            var parent = item.parent;
             bool flying = parent != null && parent.name == "m_tfFly";
-            return $"{(s_pressCell == null ? "按下时已在飞行层的" : s_pressCell.name + " 按下时的")}棋子，" +
-                   $"父节点={(parent == null ? "无" : parent.name)}，收拢中={flying && BlocksRaycasts(s_pressItem.transform)}，" +
-                   $"拿起中={flying && !BlocksRaycasts(s_pressItem.transform)}";
+            return $"{(s_press.Cell == null ? "按下时已在飞行层的" : s_press.Cell.name + " 按下时的")}棋子，" +
+                   $"父节点={(parent == null ? "无" : parent.name)}，收拢中={flying && BlocksRaycasts(item)}，" +
+                   $"拿起中={flying && !BlocksRaycasts(item)}";
         }
 
-        private static List<RaycastResult> FirstHit(Vector2 position)
+        private static List<RaycastResult> RaycastAll(Vector2 position)
         {
             var hits = new List<RaycastResult>();
             EventSystem.current?.RaycastAll(new PointerEventData(EventSystem.current) { position = position }, hits);
@@ -342,6 +330,32 @@ public sealed partial class OfflineMergeBoardTests
             if (s_frames.Count == FRAMES)
                 s_frames.Dequeue();
             s_frames.Enqueue((Time.frameCount, Time.unscaledDeltaTime));
+        }
+
+        /// <summary>按下那一刻的记录。按到的格子和棋子当场取：拿起后棋子挂到飞行层，事后看不出来自哪一格。</summary>
+        private sealed class PressRecord
+        {
+            public readonly GameObject Hit, Cell, Item;
+
+            /// <summary>经实际输入模块分发的手势没有。</summary>
+            public readonly ScreenPointer ScreenPointer;
+
+            /// <summary>各滚动容器的名字和内容位置。</summary>
+            public readonly Dictionary<ScrollRect, (string Name, Vector2 Position)> Scrolls = new();
+
+            public PressRecord(GameObject hit, ScreenPointer screenPointer)
+            {
+                ScreenPointer = screenPointer;
+                foreach (var scroll in UnityEngine.Object.FindObjectsByType<ScrollRect>(FindObjectsSortMode.None))
+                    Scrolls[scroll] = (scroll.name, ContentPosition(scroll));
+                Hit = hit;
+                if (hit == null)
+                    return;
+                var items = SceneNodes("m_rectItem", false, false);
+                Cell = Cells().FirstOrDefault(cell => hit.transform.IsChildOf(cell.transform));
+                Item = items.FirstOrDefault(item => hit.transform.IsChildOf(item.transform)) ??
+                       (Cell == null ? null : items.FirstOrDefault(item => item.transform.IsChildOf(Cell.transform)));
+            }
         }
 
         private sealed class FrameRecorder : MonoBehaviour

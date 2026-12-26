@@ -1,6 +1,7 @@
 using DGame.SharedGameplay;
 using GameLogic;
 using static ControlledRules;
+using static PressPoint;
 
 /// <summary>
 /// 合成吸引选哪一对（spec #495、票 #497）：累计满一个检查间隔检查一次，两个方向都问界面逻辑已有的“会合成”判定，
@@ -166,9 +167,6 @@ internal static class BoardAttractCases
         Check.Equal(1, board.Session.Projections - before, "一次检查的投影次数");
     }
 
-    private const float PressX = 100, PressY = 200;
-    private const int PressThreshold = 10;
-
     /// <summary>第 1 天一单要 3×1，第 2 天一单要 <paramref name="nextNeeds"/>×1；交付并领取日奖励（<see cref="ClaimTheDay"/>）后换天。</summary>
     private static Board TwoDays(string cells, int nextNeeds) => Open(cells,
         [new MergeOrder(1, [new PieceCount(3, 1)], []), new MergeOrder(2, [new PieceCount(nextNeeds, 1)], [])],
@@ -203,10 +201,10 @@ internal static class BoardAttractCases
             {
                 string label = $"间隔 {interval}、{what}";
                 int plays = view.Attracts.Count, stops = view.AttractStops;
-                Check.True(pointer.Down(1, cell, PressX, PressY, PressThreshold), $"{label}：按下");
+                Check.True(pointer.Down(1, cell, X, Y, Threshold), $"{label}：按下");
                 Check.Equal(stops + 1, view.AttractStops, $"{label}：立刻收到停止");
                 if (drag)
-                    Check.Equal(MergePointerStep.Lifted, pointer.Move(1, PressX + PressThreshold, PressY), $"{label}：拿起");
+                    Check.Equal(MergePointerStep.Lifted, pointer.Move(1, X + Threshold, Y), $"{label}：拿起");
                 Advance(board, interval * 2);
                 Check.Equal(plays, view.Attracts.Count, $"{label}：手势进行中不播");
                 Check.Equal(stops + 1, view.AttractStops, $"{label}：不重复通知停止");

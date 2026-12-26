@@ -21,6 +21,13 @@ internal static class Fixture
     public static MergeRules FormalRules => s_formalRules.Value;
 }
 
+/// <summary>手势用例共用的按下点和拿起阈值（屏幕像素）。</summary>
+internal static class PressPoint
+{
+    public const float X = 100, Y = 200;
+    public const int Threshold = 10;
+}
+
 /// <summary>棋盘页的一套被测对象：假会话、假界面和接在它们上面的界面逻辑；构造后已整体显示一次。</summary>
 internal sealed class Board
 {

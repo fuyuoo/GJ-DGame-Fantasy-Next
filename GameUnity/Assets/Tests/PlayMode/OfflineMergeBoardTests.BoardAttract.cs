@@ -282,19 +282,58 @@ public sealed partial class OfflineMergeBoardTests
 
     // ———— BoardAttractResetsOnPressDragRefreshAndClose ————
 
-    [UnityTest]
-    public IEnumerator BoardAttractResetsOnPressDragRefreshAndClose() => Run(OnPointerBoard(BoardAttractResetSteps, ArrangeAttractBoard));
+    /// <summary>让吸引停下或换对的情形，每种一条用例，各自从头摆局面。</summary>
+    public enum AttractStop
+    {
+        /// <summary>按下棋盘格。</summary>
+        Press,
 
-    private static IEnumerator BoardAttractResetSteps(IMergeBoardSession session)
+        /// <summary>拖动别的棋子。</summary>
+        DragAnother,
+
+        /// <summary>抓住这一对里的一枚。</summary>
+        GrabThePair,
+
+        /// <summary>到点换成另一对。</summary>
+        PairChanges,
+
+        /// <summary>这一对被合掉。</summary>
+        MergedAway,
+
+        /// <summary>领取日奖励换天，棋盘整盘模态。</summary>
+        DayClaimed,
+
+        /// <summary>关闭棋盘页。</summary>
+        BoardClosed
+    }
+
+    [UnityTest]
+    public IEnumerator BoardAttractResetsOnPressDragRefreshAndClose([Values] AttractStop stop) =>
+        Run(OnPointerBoard(session => BoardAttractResetSteps(session, stop), ArrangeAttractBoard));
+
+    private static IEnumerator BoardAttractResetSteps(IMergeBoardSession session, AttractStop stop)
     {
         // 间隔取长一点：换对后的观察窗口里不会碰上再下一次检查。
         var config = AttractConfig(interval: 1f);
         using var scope = BoardAttractConfigMgr.OverrideForTests(config);
         using var touch = new VirtualTouch();
         var nodes = new[] { new AttractNode(ATTRACT_O), new AttractNode(ATTRACT_A), new AttractNode(ATTRACT_FREE) };
-        var lift = BoardGestureConfigMgr.Instance.Config.LiftScale;
         float within = config.StopSeconds + 0.15f;
         int p = session.State.Cells[ATTRACT_O];
+
+        yield return stop switch
+        {
+            AttractStop.Press => Press(),
+            AttractStop.DragAnother => DragAnother(),
+            AttractStop.GrabThePair => GrabThePair(),
+            AttractStop.PairChanges => PairChanges(),
+            AttractStop.MergedAway => MergedAway(),
+            AttractStop.DayClaimed => DayClaimed(),
+            _ => BoardClosed()
+        };
+        // 停下以后还能再起播。
+        if (stop != AttractStop.BoardClosed)
+            yield return StartAttract();
 
         // 全部回到格子后重新计时，再等满一个间隔，恰有两格在播。
         IEnumerator StartAttract()
@@ -304,110 +343,138 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => nodes.Count(node => node.InFly) == 2, "起播", config.CheckIntervalSeconds + 2);
         }
 
-        // 按下棋盘格：复位期间仍在飞行层、位移只减不增，在复位时长内回到原位原大小。
-        yield return StartAttract();
-        yield return touch.Press(1, CellCenter(ATTRACT_FREE));
-        var playing = nodes.Where(node => node.InFly).ToArray();
-        Assert.That(playing, Has.Length.EqualTo(2), "复位期间仍画在飞行层");
-        float pressed = Time.unscaledTime, last = playing[0].Pose.Offset.magnitude;
-        while (playing.Any(node => !node.AtHome))
+        AttractNode[] Playing() => nodes.Where(node => node.InFly).ToArray();
+
+        // 复位期间仍在飞行层、位移只减不增，在复位时长内回到原位原大小。
+        IEnumerator Press()
         {
-            Assert.That(Time.unscaledTime - pressed, Is.LessThan(within), "按下后在复位时长内回到格子");
-            float now = playing[0].AtHome ? 0 : playing[0].Pose.Offset.magnitude;
-            Assert.That(now, Is.LessThanOrEqualTo(last + 0.005f), "复位中位移只减不增");
-            last = now;
-            yield return null;
-        }
-        foreach (var node in playing)
-            node.AssertAtHome("按下后");
-        yield return touch.Release(1);
-
-        // 开始拖动别的棋子：这一对回到原位原大小。
-        yield return StartAttract();
-        playing = nodes.Where(node => node.InFly).ToArray();
-        yield return touch.Press(1, CellCenter(ATTRACT_D));
-        yield return touch.Move(1, CellCenter(ATTRACT_FREE2));
-        yield return WaitFor(() => playing.All(node => node.AtHome), "开始拖动后回到格子", within);
-        foreach (var node in playing)
-            node.AssertAtHome("拖动别的棋子");
-        yield return touch.Release(1);
-        yield return WaitSettled();
-
-        // 抓住吸引中的棋子本身开始拖动：从原位拿起（按拿起倍数，不叠吸引的放大），另一枚回到原位。
-        yield return StartAttract();
-        playing = nodes.Where(node => node.InFly).ToArray();
-        var grabbed = playing[0];
-        var partner = playing[1];
-        yield return WaitFor(() => grabbed.Pose.Offset.magnitude > config.MoveCellRatio * 0.5f, "棋子拉出了一半以上", 2);
-        yield return touch.Press(1, ScreenOf(grabbed.Item));
-        yield return touch.Move(1, OffBoard());
-        Assert.That(grabbed.InFly, Is.True, "拿起的棋子在飞行层");
-        Assert.That(grabbed.Pose.Scale, Is.EqualTo(lift).Within(0.01f), "按拿起倍数，不叠吸引的放大");
-        yield return WaitFor(() => partner.AtHome, "另一枚回到格子", within);
-        partner.AssertAtHome("抓住这一对的一枚");
-        yield return touch.Release(1);
-        yield return WaitFor(() => grabbed.AtHome, "盘外松手后收拢回格", 3);
-        grabbed.AssertAtHome("收拢后");
-
-        // 棋盘刷新后这一对换了：三枚同种 p 轮流，上一对的复位不影响新一对起播。
-        yield return PutPiece(session, ATTRACT_FREE, p);
-        yield return StartAttract();
-        var first = nodes.Where(node => node.InFly).ToArray();
-        var entering = new AttractNode[0];
-        yield return WaitFor(() => (entering = nodes.Where(node => node.InFly && !first.Contains(node)).ToArray()).Length == 1,
-            "到点换对", config.CheckIntervalSeconds + 2);
-        var incoming = entering[0];
-        float swapped = Time.unscaledTime;
-        var stayed = new HashSet<AttractNode>(first);
-        float incomingPeak = 0;
-        while (Time.unscaledTime - swapped < within)
-        {
-            foreach (var node in first.Where(node => node.AtHome).ToArray())
+            yield return StartAttract();
+            yield return touch.Press(1, CellCenter(ATTRACT_FREE));
+            var playing = Playing();
+            Assert.That(playing, Has.Length.EqualTo(2), "复位期间仍画在飞行层");
+            float pressed = Time.unscaledTime, last = playing[0].Pose.Offset.magnitude;
+            while (playing.Any(node => !node.AtHome))
             {
-                if (Time.unscaledTime - swapped < 0.05f)
-                    Assert.Fail($"换对当帧格 {node.Index} 不应已回到格子");
-                stayed.Remove(node);
+                Assert.That(Time.unscaledTime - pressed, Is.LessThan(within), "按下后在复位时长内回到格子");
+                float now = playing[0].AtHome ? 0 : playing[0].Pose.Offset.magnitude;
+                Assert.That(now, Is.LessThanOrEqualTo(last + 0.005f), "复位中位移只减不增");
+                last = now;
+                yield return null;
             }
-            incomingPeak = Mathf.Max(incomingPeak, incoming.Pose.Offset.magnitude);
-            yield return null;
+            foreach (var node in playing)
+                node.AssertAtHome("按下后");
+            yield return touch.Release(1);
         }
-        Assert.That(stayed.Count, Is.EqualTo(1), "上一对里留下的一格从当前姿态继续，没有回到格子");
-        Assert.That(first.Count(node => node.AtHome), Is.EqualTo(1), "上一对里离开的一格在复位时长内回到格子");
-        Assert.That(incomingPeak, Is.GreaterThanOrEqualTo(config.MoveCellRatio * 0.95f), "新一对照常起播并拉到峰值");
 
-        // 这一对被合掉：随后的刷新里两格都回到原位原大小。
-        var merging = nodes.Where(node => node.InFly).ToArray();
-        Assert.That(merging, Has.Length.EqualTo(2));
-        Submit(session, MergeCommand.Drag(merging[0].Index, merging[1].Index), "合成吸引中的这一对");
-        yield return WaitFor(() => merging.All(node => node.AtHome), "合掉后回到格子", within);
-        // 合成目标格随后播回弹（改它的缩放），播完再核对原大小。
-        yield return WaitForIdle();
-        foreach (var node in merging)
-            node.AssertAtHome("合掉后");
+        IEnumerator DragAnother()
+        {
+            yield return StartAttract();
+            var playing = Playing();
+            yield return touch.Press(1, CellCenter(ATTRACT_D));
+            yield return touch.Move(1, CellCenter(ATTRACT_FREE2));
+            yield return WaitFor(() => playing.All(node => node.AtHome), "开始拖动后回到格子", within);
+            foreach (var node in playing)
+                node.AssertAtHome("拖动别的棋子");
+            yield return touch.Release(1);
+            yield return WaitSettled();
+        }
 
-        // 打开整盘模态（领取日奖励换天）：回到原位原大小；订单交付这类无关刷新不打断。
-        int free = nodes.First(node => session.State.Cells[node.Index] == 0).Index;
-        yield return PutPiece(session, free, p);
-        yield return StartAttract();
-        playing = nodes.Where(node => node.InFly).ToArray();
-        int order = session.Rules.Days[0].OrderIds[0];
-        Submit(session, MergeCommand.DeliverOrder(order), "交付 q");
-        yield return WaitForIdle();
-        Assert.That(playing.All(node => node.InFly), Is.True, "订单交付不打断这一对");
-        Submit(session, MergeCommand.ClaimDayReward(), "领取日奖励");
-        Assert.That(IntroBoard().Idle, Is.False, "换天期间棋盘整盘模态");
-        yield return WaitFor(() => playing.All(node => node.AtHome), "整盘模态打开后回到格子", within);
-        foreach (var node in playing)
-            node.AssertAtHome("整盘模态");
-        yield return SkipForwardedPresentation();
+        // 从原位拿起（按拿起倍数，不叠吸引的放大），另一枚回到原位。
+        IEnumerator GrabThePair()
+        {
+            var lift = BoardGestureConfigMgr.Instance.Config.LiftScale;
+            yield return StartAttract();
+            var playing = Playing();
+            var grabbed = playing[0];
+            var partner = playing[1];
+            yield return WaitFor(() => grabbed.Pose.Offset.magnitude > config.MoveCellRatio * 0.5f, "棋子拉出了一半以上", 2);
+            yield return touch.Press(1, ScreenOf(grabbed.Item));
+            yield return touch.Move(1, OffBoard());
+            Assert.That(grabbed.InFly, Is.True, "拿起的棋子在飞行层");
+            Assert.That(grabbed.Pose.Scale, Is.EqualTo(lift).Within(0.01f), "按拿起倍数，不叠吸引的放大");
+            yield return WaitFor(() => partner.AtHome, "另一枚回到格子", within);
+            partner.AssertAtHome("抓住这一对的一枚");
+            yield return touch.Release(1);
+            yield return WaitFor(() => grabbed.AtHome, "盘外松手后收拢回格", 3);
+            grabbed.AssertAtHome("收拢后");
+        }
 
-        // 关闭页面：没有本页启动的残留补间。
-        yield return StartAttract();
-        var running = nodes.Where(node => node.InFly).SelectMany(node => DOTween.TweensByTarget(node.Home)).ToArray();
-        Assert.That(running, Is.Not.Empty, "关页前吸引在播");
-        yield return Click(Find("m_btnCloseBoard"));
-        yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
-        Assert.That(running.Any(tween => tween.active), Is.False, "关页后没有残留补间");
+        // 三枚同种 p 轮流，上一对的复位不影响新一对起播。
+        IEnumerator PairChanges()
+        {
+            yield return PutPiece(session, ATTRACT_FREE, p);
+            yield return StartAttract();
+            var first = Playing();
+            var entering = new AttractNode[0];
+            yield return WaitFor(() => (entering = nodes.Where(node => node.InFly && !first.Contains(node)).ToArray()).Length == 1,
+                "到点换对", config.CheckIntervalSeconds + 2);
+            var incoming = entering[0];
+            float swapped = Time.unscaledTime;
+            var stayed = new HashSet<AttractNode>(first);
+            float incomingPeak = 0;
+            while (Time.unscaledTime - swapped < within)
+            {
+                foreach (var node in first.Where(node => node.AtHome).ToArray())
+                {
+                    if (Time.unscaledTime - swapped < 0.05f)
+                        Assert.Fail($"换对当帧格 {node.Index} 不应已回到格子");
+                    stayed.Remove(node);
+                }
+                incomingPeak = Mathf.Max(incomingPeak, incoming.Pose.Offset.magnitude);
+                yield return null;
+            }
+            Assert.That(stayed.Count, Is.EqualTo(1), "上一对里留下的一格从当前姿态继续，没有回到格子");
+            Assert.That(first.Count(node => node.AtHome), Is.EqualTo(1), "上一对里离开的一格在复位时长内回到格子");
+            Assert.That(incomingPeak, Is.GreaterThanOrEqualTo(config.MoveCellRatio * 0.95f), "新一对照常起播并拉到峰值");
+            Assert.That(Playing(), Has.Length.EqualTo(2), "换对后仍是两格在播");
+        }
+
+        // 随后的刷新里两格都回到原位原大小。
+        IEnumerator MergedAway()
+        {
+            yield return PutPiece(session, ATTRACT_FREE, p);
+            yield return StartAttract();
+            var merging = Playing();
+            Assert.That(merging, Has.Length.EqualTo(2));
+            Submit(session, MergeCommand.Drag(merging[0].Index, merging[1].Index), "合成吸引中的这一对");
+            yield return WaitFor(() => merging.All(node => node.AtHome), "合掉后回到格子", within);
+            // 合成目标格随后播回弹（改它的缩放），播完再核对原大小。
+            yield return WaitForIdle();
+            foreach (var node in merging)
+                node.AssertAtHome("合掉后");
+
+            // 补一枚，和剩下的那枚 p 又成一对。
+            int free = nodes.First(node => session.State.Cells[node.Index] == 0).Index;
+            yield return PutPiece(session, free, p);
+        }
+
+        // 整盘模态让这一对回到原位原大小；之前的订单交付是无关刷新，不打断。
+        IEnumerator DayClaimed()
+        {
+            yield return StartAttract();
+            var playing = Playing();
+            int order = session.Rules.Days[0].OrderIds[0];
+            Submit(session, MergeCommand.DeliverOrder(order), "交付 q");
+            yield return WaitForIdle();
+            Assert.That(playing.All(node => node.InFly), Is.True, "订单交付不打断这一对");
+            Submit(session, MergeCommand.ClaimDayReward(), "领取日奖励");
+            Assert.That(IntroBoard().Idle, Is.False, "换天期间棋盘整盘模态");
+            yield return WaitFor(() => playing.All(node => node.AtHome), "整盘模态打开后回到格子", within);
+            foreach (var node in playing)
+                node.AssertAtHome("整盘模态");
+            yield return SkipForwardedPresentation();
+        }
+
+        // 没有本页启动的残留补间。
+        IEnumerator BoardClosed()
+        {
+            yield return StartAttract();
+            var running = Playing().SelectMany(node => DOTween.TweensByTarget(node.Home)).ToArray();
+            Assert.That(running, Is.Not.Empty, "关页前吸引在播");
+            yield return Click(Find("m_btnCloseBoard"));
+            yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
+            Assert.That(running.Any(tween => tween.active), Is.False, "关页后没有残留补间");
+        }
     }
 
     // ———— BoardAttractKeepsPlayingThroughUnrelatedRefresh ————
@@ -418,26 +485,53 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator BoardAttractKeepSteps(IMergeBoardSession session)
     {
-        // 间隔取长一点：观察窗口里不会碰上下一次检查（到点重播是另一回事）。
+        // 间隔比一轮长：观察的这一轮里不会碰上下一次检查（到点重播是另一回事）。
         var config = AttractConfig(interval: 1.5f);
         using var scope = BoardAttractConfigMgr.OverrideForTests(config);
-        var a = new AttractNode(ATTRACT_O);
-        var b = new AttractNode(ATTRACT_A);
+        var pair = new[] { new AttractNode(ATTRACT_O), new AttractNode(ATTRACT_A) };
         yield return Tap(ATTRACT_EMPTY);
-        yield return WaitFor(() => a.InFly && b.InFly, "起播", config.CheckIntervalSeconds + 2);
-        var before = new[] { a, b }.Select(node => (DOTween.TweensByTarget(node.Home) ?? new List<Tween>()).Single()).ToArray();
-        float elapsed = before[0].Elapsed();
+        yield return WaitFor(() => pair.All(node => node.InFly), "起播", config.CheckIntervalSeconds + 2);
+        float start = Time.unscaledTime, round = AttractRound(config), level = config.MoveCellRatio * 0.5f;
 
-        // 另一格落下一枚不成对的棋子（u 是第 2 天订单要的，第 1 天不显示订单底板，棋盘上只此一枚）。
+        // 第一次拉出过半时，另一格落下一枚不成对的棋子（u 是第 2 天订单要的，第 1 天不显示订单底板，棋盘上只此一枚）。
         int u = session.Rules.Orders[session.Rules.Days[1].OrderIds[0]].Requirements[0].PieceId;
+        string icon = TbMergePieceConfig.DataMap[u].Icon;
+        yield return WaitFor(() => pair.All(node => node.Pose.Offset.magnitude > level), "拉出过半", config.PullSeconds + 0.2f);
         Submit(session, MergeCommand.GmPutPiece(ATTRACT_FREE, u, 0), "另一格落下 u");
-        for (int frame = 0; frame < 8; frame++)
+
+        // 从落子到这一轮播完逐帧采样位移。时刻都从起播算：中途重启会多一次脉冲，或赶不上尾停。
+        float shown = -1;
+        var samples = new List<(float Time, float[] Offsets)>();
+        while (Time.unscaledTime - start < round - 0.05f)
+        {
+            float now = Time.unscaledTime - start;
+            Assert.That(pair.All(node => node.InFly), Is.True, "这一对仍在飞行层");
+            if (shown < 0 && IconName(ATTRACT_FREE) == icon)
+                shown = now;
+            samples.Add((now, pair.Select(node => node.Pose.Offset.magnitude).ToArray()));
             yield return null;
+        }
         Assert.That(session.State.Cells[ATTRACT_FREE], Is.EqualTo(u), "产物已落地");
-        var after = new[] { a, b }.Select(node => (DOTween.TweensByTarget(node.Home) ?? new List<Tween>()).Single()).ToArray();
-        Assert.That(after, Is.EqualTo(before), "同一条补间继续播，没有重启");
-        Assert.That(before[0].Elapsed(), Is.GreaterThan(elapsed), "进度接着往前走");
-        Assert.That(a.InFly && b.InFly, Is.True, "这一对仍在飞行层");
+        Assert.That(shown, Is.InRange(0, round - config.TailSeconds), "这一格在尾停之前显示出新棋子");
+
+        // 缓动最快的一刻是平均速度的 2 倍，相邻两帧的位移变化不超过按它走一帧的距离。
+        float fastest = 2 * config.MoveCellRatio / Mathf.Min(config.PullSeconds, config.ReturnSeconds);
+        for (int k = 0; k < pair.Length; k++)
+        {
+            int pulses = 0;
+            for (int i = 1; i < samples.Count; i++)
+            {
+                float before = samples[i - 1].Offsets[k], after = samples[i].Offsets[k];
+                Assert.That(Mathf.Abs(after - before), Is.LessThanOrEqualTo(fastest * (samples[i].Time - samples[i - 1].Time) + 0.01f),
+                    $"格 {pair[k].Index} 第 {samples[i].Time:0.000} 秒接着上一帧走，没有跳回起点");
+                if (before < level && after >= level)
+                    pulses++;
+            }
+            Assert.That(pulses, Is.EqualTo(1), $"格 {pair[k].Index} 落子后只剩第二次脉冲，没有重启");
+            var tail = samples.Where(sample => sample.Time > round - config.TailSeconds + 0.08f && sample.Time < round - 0.08f).ToArray();
+            Assert.That(tail, Is.Not.Empty, "尾停里有采样");
+            Assert.That(tail.Max(sample => sample.Offsets[k]), Is.LessThan(0.01f), $"格 {pair[k].Index} 从起播算准点走到尾停");
+        }
     }
 
     // ———— BoardAttractClearsHintParticlesWhenItStarts ————

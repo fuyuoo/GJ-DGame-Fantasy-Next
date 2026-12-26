@@ -2744,7 +2744,7 @@ public sealed partial class OfflineMergeBoardTests
             return ScreenPointer.Press(center, target);
 
         var board = Find("m_gridBoard");
-        Diagnostics.Moved($"MergeCell{cell} 被盖住时按下前", center);
+        Diagnostics.Pointer($"MergeCell{cell} 被盖住时按下前", center);
         AssertTraced(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
         return ScreenPointer.Press(center, target, beneath: board);
     }
@@ -2810,7 +2810,7 @@ public sealed partial class OfflineMergeBoardTests
         public void MoveTo(Vector2 position)
         {
             var data = Data;
-            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 移动", position);
+            Diagnostics.Pointer($"ScreenPointer#{data.pointerId} 移动", position);
             data.delta = position - data.position;
             data.position = position;
             data.pointerCurrentRaycast = Raycast(position, m_beneath);
@@ -2839,7 +2839,7 @@ public sealed partial class OfflineMergeBoardTests
         public void Release()
         {
             var data = Data;
-            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 抬手", data.position);
+            Diagnostics.Pointer($"ScreenPointer#{data.pointerId} 抬手", data.position);
             data.pointerCurrentRaycast = Raycast(data.position, m_beneath);
             var current = data.pointerCurrentRaycast.gameObject;
             bool isClick = data.pointerClick != null && data.eligibleForClick &&

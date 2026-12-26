@@ -1,6 +1,7 @@
 using DGame.SharedGameplay;
 using GameLogic;
 using static ControlledRules;
+using static PressPoint;
 
 /// <summary>
 /// 长按发射器连续发射（#651）：按住一段时间后开始显示进度圈，走满发第一件，之后按间隔一件一件发。
@@ -23,9 +24,6 @@ internal static class EmitterHoldCases
         (nameof(EmitterHoldIgnoresOtherPieces), EmitterHoldIgnoresOtherPieces),
         (nameof(EmitterHoldStopsWhenInterrupted), EmitterHoldStopsWhenInterrupted)
     ];
-
-    private const float X = 100, Y = 200;
-    private const int Threshold = 10;
 
     /// <summary>受控时长：0.25 秒后出进度圈，再过 0.5 秒走满，之后每 0.25 秒一件。</summary>
     internal static readonly MergeHoldTimes Times = new(0.25, 0.5, 0.25);
