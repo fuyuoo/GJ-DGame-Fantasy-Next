@@ -36,7 +36,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>按先后记下收到的回调。</summary>
-    private sealed class ToldProbeWindow : ProbeWindow
+    private class ToldProbeWindow : ProbeWindow
     {
         public readonly List<string> Told = new();
 
@@ -45,9 +45,15 @@ public sealed partial class OfflineMergeBoardTests
         protected override void OnSortingOrderChange() => Told.Add("层级");
     }
 
+    /// <summary>在最底层，全屏窗口开着时也能创建在它下面。</summary>
+    private sealed class BottomToldProbeWindow : ToldProbeWindow
+    {
+        protected override UILayer windowLayer => UILayer.Bottom;
+    }
+
     /// <summary>
     /// 首次显示不回调显隐；被全屏窗口盖住、重新露出各回调一次。盖着时层级变了先记着，露出时补一次，没变就不补。
-    /// 盖着时关掉窗口，关闭途中和之后都没有回调。
+    /// Hide() 后再打开也各回调一次。盖着时关掉窗口，关闭途中和之后都没有回调。创建时已被盖住的先隐藏，露出时显示。
     /// </summary>
     [UnityTest]
     public IEnumerator WindowTellsWhenItIsCoveredAndShownAgain() => Run(WindowTellsSteps());
@@ -84,15 +90,34 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(window.Told, Is.EqualTo(new[] { "隐藏", "显示" }), "盖着时层级没变就不补");
 
             window.Told.Clear();
+            window.Hide();
+            Assert.That(window.IsVisible, Is.False, "Hide() 后不可见");
+            Assert.That(window.Told, Is.EqualTo(new[] { "隐藏" }), "Hide()");
+            ui.ShowWindow<ToldProbeWindow>();
+            Assert.That(ui.GetWindow<ToldProbeWindow>(), Is.SameAs(window), "再打开复用同一个窗口");
+            Assert.That(window.IsVisible, Is.True, "再打开后可见");
+            Assert.That(window.Told, Is.EqualTo(new[] { "隐藏", "显示" }), "Hide() 后再打开");
+
+            window.Told.Clear();
             ui.ShowWindow<CoverProbeWindow>();
             ui.CloseWindow<ToldProbeWindow>();
             ui.CloseWindow<CoverProbeWindow>();
             yield return null;
             Assert.That(window.Told, Is.EqualTo(new[] { "隐藏" }), "盖着时关掉，没有多出回调");
+
+            ui.ShowWindow<CoverProbeWindow>();
+            ui.ShowWindow<BottomToldProbeWindow>();
+            var bottom = (BottomToldProbeWindow)ui.GetWindow<BottomToldProbeWindow>();
+            Assert.That(bottom.IsVisible, Is.False, "创建时已被盖住");
+            Assert.That(bottom.Told, Is.EqualTo(new[] { "隐藏" }), "创建时已被盖住，先隐藏");
+            ui.CloseWindow<CoverProbeWindow>();
+            Assert.That(bottom.IsVisible, Is.True, "第一次露出");
+            Assert.That(bottom.Told, Is.EqualTo(new[] { "隐藏", "显示" }), "第一次露出时显示");
         }
         finally
         {
             ui.CloseWindow<CoverProbeWindow>();
+            ui.CloseWindow<BottomToldProbeWindow>();
             ui.CloseWindow<ToldProbeWindow>();
             ui.CloseWindow<LowerProbeWindow>();
         }

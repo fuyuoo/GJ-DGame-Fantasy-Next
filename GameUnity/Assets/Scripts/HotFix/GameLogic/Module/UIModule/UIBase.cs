@@ -173,7 +173,7 @@ namespace GameLogic
 
         /// <summary>
         /// 当因为全屏遮挡触发或者窗口可见性触发窗口的显隐
-        /// 窗口首次显示不触发，首次的初始化放 OnCreate / OnRefresh
+        /// 窗口首次显示不触发，首次的初始化放 OnCreate / OnRefresh；创建时已被全屏窗口盖住的，先触发 OnHidden，露出时触发 OnVisible
         /// </summary>
         protected virtual void OnVisible()
         {
