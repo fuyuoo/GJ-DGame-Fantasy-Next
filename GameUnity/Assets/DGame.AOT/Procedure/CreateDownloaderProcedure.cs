@@ -38,8 +38,8 @@ namespace Procedure
                 SwitchState<PreloadProcedure>();
                 return;
             }
-            // 检查新版本...
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Create_Downloader_Begin_Tips);
+            // 正在检查新版本…
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Create_Downloader_Begin_Tips.Text);
             m_cancellation = new CancellationTokenSource();
             Check(preparer, clock, nextFrame, m_cancellation.Token).Forget();
         }
@@ -64,9 +64,9 @@ namespace Procedure
                 return;
             }
             // 入口读不到或不可信：玩家做不了什么，提示停一会就用本机版本进游戏
-            DLogger.Warning($"======== 补丁入口不可用，用本机版本继续：{check.Detail} ========");
+            DLogger.Warning($"======== 补丁入口不可用，用本机版本继续 {FailureCode(check.Stage, check.Reason)}：{check.Detail} ========");
             // 暂时连不上更新服务器，先进入游戏
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Patch_Entry_Unreachable_Tips);
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Patch_Entry_Unreachable_Tips.Text);
             await HoldNotice(clock(), clock, nextFrame);
             if (!cancellationToken.IsCancellationRequested)
             {
@@ -80,17 +80,14 @@ namespace Procedure
             switch (check.Kind)
             {
                 case PatchCheckKind.Failed when check.Stage == PatchStage.Host:
-                    DLogger.Warning($"======== 新版本要求别的安装包：{check.Detail} ========");
+                    DLogger.Warning($"======== 新版本要求别的安装包 {FailureCode(check.Stage, check.Reason)}：{check.Detail} ========");
                     // 这个安装包收不到新版本了，请安装最新的安装包
-                    LauncherMgr.ShowMessageBox(UpdateUIDefine.Instance.Patch_Host_Outdated_Tips, ContinueWithLocalVersion,
-                        confirmText: UpdateUIDefine.Instance.Dialog_Got_It_Text);
+                    LauncherMgr.ShowMessageBox(FailureTips(UpdateUIDefine.Instance.Patch_Host_Outdated_Tips.Text, check.Stage, check.Reason),
+                        UpdateUIDefine.Instance.Dialog_Got_It_Text.Text, ContinueWithLocalVersion);
                     break;
 
                 case PatchCheckKind.Failed:
-                    DLogger.Warning($"======== 补丁入口检查失败 {check.Stage}：{check.Detail} ========");
-                    // 暂时无法确认新版本（{0}）：{1}，确定重试，取消继续使用本机版本
-                    LauncherMgr.ShowMessageBox(FailureTips(UpdateUIDefine.Instance.Patch_Check_Failed_Tips, check.Stage, check.Detail),
-                        SwitchState<CreateDownloaderProcedure>, ContinueWithLocalVersion);
+                    ShowUpdateFailure(check.Stage, check.Reason, check.Detail);
                     break;
 
                 case PatchCheckKind.Download:
@@ -105,9 +102,9 @@ namespace Procedure
                         break;
                     }
                     // 发现新版本，需要下载 {0} MB
-                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips, check.DownloadBytes / 1048576f),
-                        SwitchState<DownloadFileProcedure>, ContinueWithLocalVersion,
-                        confirmText: UpdateUIDefine.Instance.Dialog_Download_Text, cancelText: UpdateUIDefine.Instance.Dialog_Play_Now_Text);
+                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips.Text, check.DownloadBytes / 1048576f),
+                        UpdateUIDefine.Instance.Dialog_Download_Text.Text, SwitchState<DownloadFileProcedure>,
+                        UpdateUIDefine.Instance.Dialog_Play_Now_Text.Text, ContinueWithLocalVersion);
                     break;
 
                 case PatchCheckKind.Ready:

@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.Patch;
+using GameProto;
 using Launcher;
 using NUnit.Framework;
 using Procedure;
@@ -28,6 +29,7 @@ namespace DGame.Tests
     {
         private PatchFixture m_fx;
         private GameObject m_root;
+        private bool m_useChinese;
 
         [SetUp]
         public void SetUp()
@@ -36,6 +38,8 @@ namespace DGame.Tests
             m_root = new GameObject("UIRoot");
             new GameObject("UICanvas", typeof(RectTransform)).transform.SetParent(m_root.transform);
             LauncherMgr.Initialize();
+            m_useChinese = UpdateUIDefine.Instance.UseChinese;
+            UpdateUIDefine.Instance.UseChinese = true;
         }
 
         [TearDown]
@@ -43,6 +47,7 @@ namespace DGame.Tests
         {
             LauncherMgr.CloseUI<LoadTipsUI>();
             LauncherMgr.CloseUI<LoadUpdateUI>();
+            UpdateUIDefine.Instance.UseChinese = m_useChinese;
             UnityEngine.Object.DestroyImmediate(m_root);
             m_fx.Dispose();
         }
@@ -55,7 +60,7 @@ namespace DGame.Tests
             m_fx.Transport.Requests.Clear();
             var frame = new UniTaskCompletionSource();
             var download = default(UniTask<PatchOutcome>);
-            LauncherMgr.ShowMessageBox("确定下载", () => download = DownloadThenShowFailure(preparer, check, () => frame.Task).Preserve());
+            LauncherMgr.ShowMessageBox("确定下载", "确定", () => download = DownloadThenShowFailure(preparer, check, () => frame.Task).Preserve());
 
             ClickConfirm();
             Assert.That(download.Status, Is.EqualTo(UniTaskStatus.Pending), "确认回调返回时下载还没开始");
@@ -66,14 +71,14 @@ namespace DGame.Tests
             Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Failed));
             Assert.That(outcome.Stage, Is.EqualTo(PatchStage.Space));
             Assert.That(m_fx.Transport.Requests, Is.Empty, "空间不足不发下载请求");
-            Assert.That(DialogText(), Does.Contain("存储空间").And.Contain("需要"), "失败框还在，写明阶段");
+            Assert.That(DialogText(), Does.Contain("手机空间不足").And.EndWith("S-04"), "失败框还在，写明原因");
         }
 
         [Test]
         public void DialogOpenedInsideTheConfirmCallbackStaysOpen()
         {
             // 重试立刻又失败（请求没能发出等）：新框在回调里同步弹出，也不能被这次点击关掉。
-            LauncherMgr.ShowMessageBox("第一次失败", () => LauncherMgr.ShowMessageBox("第二次失败", () => { }));
+            LauncherMgr.ShowMessageBox("第一次失败", "确定", () => LauncherMgr.ShowMessageBox("第二次失败", "确定", () => { }));
             ClickConfirm();
             Assert.That(DialogText(), Is.EqualTo("第二次失败"));
         }
@@ -86,7 +91,7 @@ namespace DGame.Tests
             Directory.CreateDirectory(m_fx.Store.Releases.Root);
             File.WriteAllText(m_fx.Store.Releases.Dir("r2"), "占位");
             var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
-            AssertWriteFailure(outcome.Kind == PatchOutcomeKind.Failed, outcome.Stage, outcome.Detail);
+            AssertWriteFailure(outcome.Kind == PatchOutcomeKind.Failed, outcome.Stage, outcome.Reason, outcome.Detail);
             Assert.That(m_fx.Store.Load().LastFailure.Stage, Is.EqualTo(PatchStage.Write));
             Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r1"), "继续用本机版本");
         }
@@ -102,7 +107,7 @@ namespace DGame.Tests
             {
                 LogAssert.Expect(LogType.Warning, recordLog);
                 var again = Run(preparer.CheckAsync(CancellationToken.None));
-                AssertWriteFailure(again.Kind == PatchCheckKind.Failed, again.Stage, again.Detail);
+                AssertWriteFailure(again.Kind == PatchCheckKind.Failed, again.Stage, again.Reason, again.Detail);
 
                 // 空间不足，且失败记不下来：仍报空间不足。
                 m_fx.Disk.Available = 100;
@@ -115,7 +120,7 @@ namespace DGame.Tests
                 // 全部下完，登记待试时写不进去。
                 LogAssert.Expect(LogType.Warning, recordLog);
                 var register = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
-                AssertWriteFailure(register.Kind == PatchOutcomeKind.Failed, register.Stage, register.Detail);
+                AssertWriteFailure(register.Kind == PatchOutcomeKind.Failed, register.Stage, register.Reason, register.Detail);
             }
 
             // 恢复可写后重试成功，已下载的文件不重下；冷启动复核时又写不进去：不试用，用本机版本。
@@ -439,7 +444,6 @@ namespace DGame.Tests
             var state = m_fx.Store.Load();
             Assert.That(state.Quarantined, Does.Contain("r2"));
             Assert.That(state.LastFailure.Stage, Is.EqualTo(PatchStage.Preload));
-            Assert.That(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Patch_Boot_Failed_Tips, PatchStage.Preload, damaged.Error), Does.Contain("预载资源"));
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"), "下次启动退回上个可用版本");
         }
 
@@ -476,7 +480,7 @@ namespace DGame.Tests
             Assert.That(fsm.Switched, Is.Empty);
             while (fsm.Switched.Count == 0 && Time.realtimeSinceStartup - enteredAt < ProcedureBase.NOTICE_SECONDS + 5f)
             {
-                Assert.That(NoticeText(), Is.EqualTo(UpdateUIDefine.Instance.Download_Over_Tips));
+                Assert.That(NoticeText(), Is.EqualTo(UpdateUIDefine.Instance.Download_Over_Tips.Text));
                 yield return null;
                 procedure.OnUpdate(0f, 0f);
             }
@@ -493,14 +497,14 @@ namespace DGame.Tests
             async UniTask<InitializationOperation> Init()
             {
                 initStarted = true;
-                Assert.That(NoticeText(), Does.Contain("r2").And.Contain("已退回本机版本"), "初始化与提示同时进行");
+                Assert.That(NoticeText(), Is.EqualTo("新版本没能启动，已换回原来的版本"), "初始化与提示同时进行");
                 now += initSeconds;
                 await UniTask.CompletedTask;
                 return null;
             }
             UniTask Frame()
             {
-                Assert.That(NoticeText(), Does.Contain("已退回本机版本"));
+                Assert.That(NoticeText(), Does.Contain("已换回原来的版本"));
                 now += 0.25;
                 return UniTask.CompletedTask;
             }
@@ -654,7 +658,7 @@ namespace DGame.Tests
             var old = new PatchStore(m_fx.Store.Root, m_fx.ScopeWith(hostVersion: "0.9.0"));
             var fsm = new RecordingFsm();
             Handle(fsm, Run(m_fx.NewPreparer(store: old).CheckAsync(CancellationToken.None)));
-            Assert.That(DialogText(), Is.EqualTo("这个安装包收不到新版本了\n请安装最新的安装包"));
+            Assert.That(DialogText(), Is.EqualTo("这个安装包收不到新版本了\n请安装最新的安装包\n\nH-03"));
             Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EqualTo(new[] { "知道了" }));
             Assert.That(fsm.Switched, Is.Empty);
             ClickConfirm();
@@ -849,13 +853,13 @@ namespace DGame.Tests
             UniTask<InitializationOperation> Init() => UniTask.FromResult<InitializationOperation>(null);
 
             Run(InitPackageProcedure.InitUnderRecoveredNotice(boot.TakeRecoveredNotice(), Init, () => now, Frame));
-            Assert.That(NoticeText(), Does.Contain("已退回本机版本"));
+            Assert.That(NoticeText(), Does.Contain("已换回原来的版本"));
 
             // 初始化失败后重试：不再显示，也不再等。
             now = 0;
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Init_Package_Retry_Tips);
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Preparing_Tips.Text);
             Run(InitPackageProcedure.InitUnderRecoveredNotice(Run(process.SelectAsync(CancellationToken.None)).TakeRecoveredNotice(), Init, () => now, Frame));
-            Assert.That(NoticeText(), Is.EqualTo(UpdateUIDefine.Instance.Init_Package_Retry_Tips));
+            Assert.That(NoticeText(), Is.EqualTo(UpdateUIDefine.Instance.Preparing_Tips.Text));
             Assert.That(now, Is.EqualTo(0));
         }
 
@@ -893,9 +897,183 @@ namespace DGame.Tests
             Assert.That(BootGuard.TryFailPatch(new PatchBoot { Release = PatchProtocol.BUILTIN }, PatchStage.Verify, "受控"), Is.False);
             Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "内置版本由调用方提示重试");
 
-            LogAssert.Expect(LogType.Error, new Regex("启动失败 Preload.*受控"));
+            LogAssert.Expect(LogType.Error, new Regex("启动失败 P-06 Preload.*受控"));
             Assert.That(BootGuard.TryFailPatch(new PatchBoot { Release = "r2", PackageRoot = m_fx.Store.Releases.Dir("r2") }, PatchStage.Preload, "受控"), Is.True);
-            Assert.That(DialogText(), Does.Contain("预载资源").And.Contain("重新打开"));
+            Assert.That(DialogText(), Is.EqualTo("游戏没能启动\n重新打开会自动换回可用的版本\n\nP-06"));
+        }
+
+        public enum UpdateFault
+        {
+            Offline,
+            NotFound,
+            BrokenFile,
+            NoSpace,
+            NotSaved,
+            ManifestOffline,
+            BrokenManifest,
+        }
+
+        private static IEnumerable<TestCaseData> UpdateFaults()
+        {
+            const string OFFLINE_CN = "网络断开，下载没有完成\n已下载的部分会保留";
+            const string OFFLINE_EN = "Connection lost before the download finished\nDownloaded files are kept";
+            const string BROKEN_CN = "下载的文件不完整，请重试";
+            const string BROKEN_EN = "Some files didn't download correctly. Please try again.";
+            yield return new TestCaseData(UpdateFault.Offline, OFFLINE_CN, OFFLINE_EN, "D-01");
+            yield return new TestCaseData(UpdateFault.NotFound, BROKEN_CN, BROKEN_EN, "D-02");
+            yield return new TestCaseData(UpdateFault.BrokenFile, BROKEN_CN, BROKEN_EN, "V-03");
+            yield return new TestCaseData(UpdateFault.NoSpace, "手机空间不足，还需要 1 MB\n清理后再试", "Not enough storage. 1 MB more is needed.\nFree up space and try again.", "S-04");
+            yield return new TestCaseData(UpdateFault.NotSaved, "更新文件没能保存，请检查手机空间后重试", "Couldn't save the update. Check your storage and try again.", "W-05");
+            yield return new TestCaseData(UpdateFault.ManifestOffline, OFFLINE_CN, OFFLINE_EN, "M-01");
+            yield return new TestCaseData(UpdateFault.BrokenManifest, BROKEN_CN, BROKEN_EN, "M-03");
+        }
+
+        [TestCaseSource(nameof(UpdateFaults))]
+        public void FailureTextsHideInternalDetails(UpdateFault fault, string chinese, string english, string code)
+        {
+            foreach (bool useChinese in new[] { true, false })
+            {
+                UpdateUIDefine.Instance.UseChinese = useChinese;
+                var logs = new List<string>();
+                void Capture(string message, string stackTrace, LogType type) => logs.Add(message);
+                Application.logMessageReceived += Capture;
+                string detail;
+                try
+                {
+                    detail = FailUpdate(fault);
+                }
+                finally
+                {
+                    Application.logMessageReceived -= Capture;
+                }
+                // 整句相等：没有异常文字、地址和文件名
+                Assert.That(DialogText(), Is.EqualTo($"{(useChinese ? chinese : english)}\n\n{code}"));
+                Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()),
+                    Is.EquivalentTo(useChinese ? new[] { "重试", "先进游戏" } : new[] { "Retry", "Play now" }));
+                Assert.That(detail, Is.Not.Empty);
+                Assert.That(logs.Any(line => line.Contains(code) && line.Contains(detail)), Is.True, "同一行日志里有编号和详情");
+                LauncherMgr.CloseUI<LoadTipsUI>();
+                m_fx.Dispose();
+                m_fx = new PatchFixture();
+            }
+        }
+
+        /// <summary>按故障跑真实的检查或下载流程，直到弹出失败框；返回失败详情。</summary>
+        private string FailUpdate(UpdateFault fault)
+        {
+            var preparer = NewCandidate(out var check);
+            string manifest = m_fx.FileUrl("r2", PatchProtocol.MANIFEST_FILE);
+            switch (fault)
+            {
+                case UpdateFault.ManifestOffline:
+                case UpdateFault.BrokenManifest:
+                    if (fault == UpdateFault.BrokenManifest)
+                    {
+                        m_fx.Transport.Objects[manifest] = System.Text.Encoding.UTF8.GetBytes("{");
+                    }
+                    else
+                    {
+                        // 两个地址都要失败
+                        foreach (string url in new[] { manifest, manifest.Replace(PatchFixture.MAIN, PatchFixture.FALLBACK) })
+                        {
+                            m_fx.Transport.Defer(url).TrySetResult(PatchResponse.Fail(PatchNetError.Offline, "Cannot resolve destination host"));
+                        }
+                    }
+                    var failed = Run(preparer.CheckAsync(CancellationToken.None));
+                    Handle(new RecordingFsm(), failed);
+                    return failed.Detail;
+                case UpdateFault.Offline:
+                    m_fx.Transport.FailAfter = 1;
+                    break;
+                case UpdateFault.NotFound:
+                    m_fx.Transport.Objects.Remove(m_fx.FileUrl("r2", "ui.bundle"));
+                    break;
+                case UpdateFault.BrokenFile:
+                    m_fx.Transport.Objects[m_fx.FileUrl("r2", "ui.bundle")] = new byte[] { 1 };
+                    break;
+                case UpdateFault.NoSpace:
+                    m_fx.Disk.Available = 100;
+                    break;
+            }
+            using (fault == UpdateFault.NotSaved ? LockState() : null)
+            {
+                return Run(DownloadThenShowFailure(preparer, check, () => UniTask.CompletedTask)).Detail;
+            }
+        }
+
+        [Test]
+        public void BootFailureTextsHideInternalDetails()
+        {
+            const string DETAIL = "http://main.patch.test/gamelogic.dll NullReferenceException";
+            var patch = new PatchBoot { Release = "r2", PackageRoot = m_fx.Store.Releases.Dir("r2") };
+            var codes = new HashSet<string>();
+            foreach (PatchStage stage in Enum.GetValues(typeof(PatchStage)))
+            {
+                string code = ProcedureBase.FailureCode(stage, PatchReason.Load);
+                Assert.That(code, Does.Match("^[A-Z]-06$"));
+                Assert.That(codes.Add(code), Is.True, $"每个阶段的字母不同：{stage}");
+                LogAssert.Expect(LogType.Error, new Regex($"{code} {stage}.*{Regex.Escape(DETAIL)}"));
+                BootGuard.TryFailPatch(patch, stage, DETAIL);
+                Assert.That(DialogText(), Is.EqualTo($"游戏没能启动\n重新打开会自动换回可用的版本\n\n{code}"));
+                Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EqualTo(new[] { "退出" }));
+            }
+
+            // 内置版本的资源没载入：可以重试。
+            bool retried = false;
+            LogAssert.Expect(LogType.Error, new Regex($"V-06.*{Regex.Escape(DETAIL)}"));
+            ProcedureBase.ShowLoadFailure(null, DETAIL, () => retried = true);
+            Assert.That(DialogText(), Is.EqualTo("游戏资源没能载入，请重试\n\nV-06"));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EquivalentTo(new[] { "重试", "退出" }));
+            ClickConfirm();
+            Assert.That(retried, Is.True);
+
+            UpdateUIDefine.Instance.UseChinese = false;
+            LogAssert.Expect(LogType.Error, new Regex("V-06"));
+            ProcedureBase.ShowLoadFailure(null, DETAIL, () => { });
+            Assert.That(DialogText(), Is.EqualTo("Couldn't load game files. Please try again.\n\nV-06"));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EquivalentTo(new[] { "Retry", "Quit" }));
+            LogAssert.Expect(LogType.Error, new Regex("L-06"));
+            BootGuard.TryFailPatch(patch, PatchStage.Assembly, DETAIL);
+            Assert.That(DialogText(), Is.EqualTo("The game couldn't start\nReopen it to use a working version\n\nL-06"));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EqualTo(new[] { "Quit" }));
+        }
+
+        [TestCase(LocalAreaType.CN, SystemLanguage.English, true)]
+        [TestCase(LocalAreaType.GAT, SystemLanguage.English, true)]
+        [TestCase(LocalAreaType.EN, SystemLanguage.ChineseSimplified, false)]
+        [TestCase(LocalAreaType.JP, SystemLanguage.ChineseSimplified, false)]
+        [TestCase(null, SystemLanguage.ChineseSimplified, true)]
+        [TestCase(null, SystemLanguage.ChineseTraditional, true)]
+        [TestCase(null, SystemLanguage.Chinese, true)]
+        [TestCase(null, SystemLanguage.English, false)]
+        [TestCase(null, SystemLanguage.French, false)]
+        public void StartupTextFollowsTheGameLanguage(LocalAreaType? saved, SystemLanguage system, bool chinese)
+        {
+            // 与 GameStart.InitLanguageSettings 读写同一个键；本机原来的值用完还原。
+            const string KEY = Constant.Settings.LANGUAGE;
+            int? original = PlayerPrefs.HasKey(KEY) ? PlayerPrefs.GetInt(KEY) : (int?)null;
+            try
+            {
+                SaveLanguage(KEY, (int?)saved);
+                UpdateUIDefine.Instance.InitLanguage(system);
+                Assert.That(UpdateUIDefine.Instance.Preparing_Tips.Text, Is.EqualTo(chinese ? "正在准备…" : "Getting ready…"));
+            }
+            finally
+            {
+                SaveLanguage(KEY, original);
+            }
+        }
+
+        private static void SaveLanguage(string key, int? value)
+        {
+            if (value == null)
+            {
+                Utility.PlayerPrefsUtil.DeleteKey(key);
+            }
+            else
+            {
+                Utility.PlayerPrefsUtil.SetInt(key, value.Value);
+            }
         }
 
         /// <summary>跑真实的下载流程：下载在下一帧开始，失败后弹框。</summary>
@@ -906,11 +1084,12 @@ namespace DGame.Tests
             return procedure.Download(preparer, check, nextFrame, CancellationToken.None);
         }
 
-        private static void AssertWriteFailure(bool failed, PatchStage stage, string detail)
+        private static void AssertWriteFailure(bool failed, PatchStage stage, PatchReason reason, string detail)
         {
             Assert.That(failed, Is.True);
             Assert.That(stage, Is.EqualTo(PatchStage.Write));
-            Assert.That(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, stage, detail), Does.Contain("（写入）").And.Contain("IOException"));
+            Assert.That(reason, Is.EqualTo(PatchReason.Write));
+            Assert.That(detail, Does.Contain("IOException"));
         }
 
         /// <summary>r1 可用，r2 已下载并开始试用，还没提交；返回试用的进程，丢下它就是崩溃。</summary>

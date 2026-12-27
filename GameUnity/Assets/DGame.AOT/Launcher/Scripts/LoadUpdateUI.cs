@@ -47,7 +47,7 @@ namespace Launcher
         internal void SetPlayNow(Action onClick)
         {
             m_onPlayNow = onClick;
-            m_textPlayNow.text = UpdateUIDefine.Instance.Dialog_Play_Now_Text;
+            m_textPlayNow.text = UpdateUIDefine.Instance.Dialog_Play_Now_Text.Text;
             m_btnPlayNow.gameObject.SetActive(onClick != null);
         }
 

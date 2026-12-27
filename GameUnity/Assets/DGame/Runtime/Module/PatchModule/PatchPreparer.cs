@@ -100,6 +100,7 @@ namespace DGame.Patch
         /// <summary>要下载的够多，先问玩家。</summary>
         public bool NeedsPrompt;
         public PatchStage Stage;
+        public PatchReason Reason;
         public string Detail;
 
         /// <summary>全部要写入的字节数，空间检查用。</summary>
@@ -130,7 +131,10 @@ namespace DGame.Patch
     {
         public PatchOutcomeKind Kind;
         public PatchStage Stage;
+        public PatchReason Reason;
         public string Detail;
+        /// <summary>空间不足时还差多少字节。</summary>
+        public long ShortBytes;
         public int Downloaded;
         public int Reused;
     }
@@ -228,7 +232,7 @@ namespace DGame.Patch
             catch (Exception e) when (!(e is OperationCanceledException))
             {
                 var failure = Fail(e, release);
-                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = failure.Stage, Detail = failure.Message };
+                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = failure.Stage, Reason = failure.Reason, Detail = failure.Message };
             }
         }
 
@@ -252,7 +256,8 @@ namespace DGame.Patch
                 long available = m_disk.AvailableBytes(m_store.Root);
                 if (available < need)
                 {
-                    throw new PatchException(PatchStage.Space, $"需要 {need / 1048576f:F1}MB，可用 {available / 1048576f:F1}MB");
+                    outcome.ShortBytes = need - available;
+                    throw new PatchException(PatchStage.Space, $"需要 {need / 1048576f:F1}MB，可用 {available / 1048576f:F1}MB", PatchReason.Space);
                 }
 
                 var downloads = await CopyLocalFilesAsync(check, dir, outcome, cancellationToken);
@@ -280,6 +285,7 @@ namespace DGame.Patch
                 var failure = Fail(e, release.Release);
                 outcome.Kind = PatchOutcomeKind.Failed;
                 outcome.Stage = failure.Stage;
+                outcome.Reason = failure.Reason;
                 outcome.Detail = failure.Message;
                 return outcome;
             }
@@ -427,7 +433,7 @@ namespace DGame.Patch
         /// </summary>
         private PatchException Fail(Exception e, string release)
         {
-            var failure = e as PatchException ?? new PatchException(PatchStage.Write, $"{e.GetType().Name} {e.Message}");
+            var failure = e as PatchException ?? new PatchException(PatchStage.Write, $"{e.GetType().Name} {e.Message}", PatchReason.Write);
             m_store.RecordFailure(failure.Stage, release, failure.Message);
             return failure;
         }
@@ -480,6 +486,8 @@ namespace DGame.Patch
         {
             bool isEntry = stage == PatchStage.Entry;
             var errors = new List<string>();
+            // 有一个地址回应了就不是断网
+            var reason = PatchReason.Network;
             for (int i = 0; i < m_settings.Sources.Length; i++)
             {
                 string source = m_settings.Sources[i];
@@ -499,8 +507,12 @@ namespace DGame.Patch
                     return response.Bytes;
                 }
                 errors.Add($"{response.Error} {response.Detail}");
+                if (response.Error == PatchNetError.NotFound || response.Error == PatchNetError.Http)
+                {
+                    reason = PatchReason.Server;
+                }
             }
-            throw new PatchException(stage, $"{Path.GetFileName(key)} 读取失败：{string.Join("；", errors)}");
+            throw new PatchException(stage, $"{Path.GetFileName(key)} 读取失败：{string.Join("；", errors)}", reason);
         }
 
         /// <summary>在后台核对内容，长度、摘要都对才放到正式位置；不对返回 false。</summary>
@@ -541,7 +553,7 @@ namespace DGame.Patch
             }
             catch (IOException e)
             {
-                throw new PatchException(PatchStage.Write, $"写入 {Path.GetFileName(path)} 失败：{e.Message}");
+                throw new PatchException(PatchStage.Write, $"写入 {Path.GetFileName(path)} 失败：{e.Message}", PatchReason.Write);
             }
         }
 
@@ -553,7 +565,7 @@ namespace DGame.Patch
             }
             catch (IOException e)
             {
-                throw new PatchException(PatchStage.Write, $"放置 {Path.GetFileName(target)} 失败：{e.Message}");
+                throw new PatchException(PatchStage.Write, $"放置 {Path.GetFileName(target)} 失败：{e.Message}", PatchReason.Write);
             }
         }
 

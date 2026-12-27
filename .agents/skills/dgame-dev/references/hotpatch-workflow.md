@@ -121,6 +121,29 @@ LaunchProcedure → SplashProcedure → InitPackageProcedure → InitResourcePro
 
 渠道、环境与验签公钥在 `UpdateSettings`（为空时不启用整版补丁），`m_patchTimeoutSeconds` 是无进展超时（连续多少秒没收到新数据），不是总时限；发布端 `Publish-AndroidPatch.ps1` 的 Verify、Status、Switch 直接编译 `PatchProtocol.cs` 判定入口与清单（改它即同时改两端规则），`Tools/BuildTools/Test-AndroidPatch.ps1` 核对两端拒绝理由一致，下载与中断用例见 EditMode `AndroidPatchDownloadTests`，冷启动试用、失败恢复与在线复核见 `AndroidPatchBootTests`，失败框、提示停留、坏加密包与写入出错见 `AndroidPatchFlowTests`。随包启动文本 `Resources/Config/UpdateUIDefine.json` 由 `TextDefine` 默认值经菜单 `DGame Tools/Settings/Save Update UI Define Config` 生成（覆盖写），`AndroidPatchBootStartupTextsShipWithThePackage` 核对两者一致。
 
+启动文本每条有 `CN`、`EN` 两列，取用写 `UpdateUIDefine.Instance.<字段>.Text`。语言在 `InitPackageProcedure` 里选一次：先看游戏保存的 `Settings.Language`（`GameStart.InitLanguageSettings` 写入的 `LocalAreaType` 数值，CN、GAT 用中文），没有就看系统语言，中文以外都用英文。
+
+失败框只写该怎么做，最后一行是编号；编号和详情在同一行日志里。编号是阶段字母加原因，如 `D-01`（`ProcedureBase.FailureCode`）：
+
+| 字母 | 阶段（`PatchStage`） | 字母 | 阶段 |
+|---|---|---|---|
+| E | Entry 发布入口（只进日志，不弹框） | R | Register 登记（只在失败记录里） |
+| M | Manifest 版本清单 | I | Interrupted 上次启动中断（只在失败记录里） |
+| H | Host 安装包要求 | A | Metadata AOT 元数据 |
+| S | Space 存储空间 | L | Assembly 热更程序集 |
+| D | Download 下载 | P | Preload 预载资源 |
+| V | Verify 文件校验、资源包和清单载入 | C | Config 配置 |
+| W | Write 写入 | G | Startup 进入登录页 |
+
+| 原因（`PatchReason`） | 含义 | 更新时的提示 |
+|---|---|---|
+| 01 Network | 连不上、断网或超时 | 网络断开 |
+| 02 Server | 有地址回应了，但没给出文件（404 等） | 文件不完整 |
+| 03 Content | 验签、摘要、代次、范围或安装包要求不符 | 文件不完整；`H-03` 为安装包过旧 |
+| 04 Space | 空间不足 | 空间不足，写还差多少 |
+| 05 Write | 写不进去 | 存不进去 |
+| 06 Load | 资源、程序集或配置没载入 | 不是更新失败：补丁版本和装载阶段提示“游戏没能启动”，内置资源包或清单（`V-06`）提示重试 |
+
 ## 缓存清理
 
 ```csharp

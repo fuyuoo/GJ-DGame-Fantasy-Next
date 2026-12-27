@@ -31,7 +31,7 @@ namespace Procedure
         /// <summary>显示下载画面并开始准备。点“先进游戏”就离开本流程，<see cref="OnExit"/> 取消下载，已校验的文件留着下次接着用。</summary>
         internal void Begin(PatchPreparer preparer, PatchCheck check, Func<UniTask> nextFrame)
         {
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Preparing_Tips);
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Preparing_Tips.Text);
             LauncherMgr.SetPlayNow(ContinueWithLocalVersion);
             m_cancellation = new CancellationTokenSource();
             Download(preparer, check, nextFrame, m_cancellation.Token).Forget();
@@ -70,11 +70,8 @@ namespace Procedure
                     break;
 
                 case PatchOutcomeKind.Failed:
-                    // 新版本未准备好（{0}）：{1}。重试先重读入口，还是同一个版本就直接接着下
                     LauncherMgr.SetPlayNow(null);
-                    LauncherMgr.ShowMessageBox(FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, outcome.Stage, outcome.Detail),
-                        SwitchState<CreateDownloaderProcedure>, ContinueWithLocalVersion,
-                        confirmText: UpdateUIDefine.Instance.Dialog_Retry_Text, cancelText: UpdateUIDefine.Instance.Dialog_Play_Now_Text);
+                    ShowUpdateFailure(outcome.Stage, outcome.Reason, outcome.Detail, outcome.ShortBytes);
                     break;
 
                 default:
@@ -94,7 +91,7 @@ namespace Procedure
             }
             LauncherMgr.RefreshUpdateText(showSize && progress.DoneBytes < progress.TotalBytes
                 ? ProgressTips(progress, Time.realtimeSinceStartup - m_startTime)
-                : UpdateUIDefine.Instance.Preparing_Tips);
+                : UpdateUIDefine.Instance.Preparing_Tips.Text);
             LauncherMgr.RefreshProgress(progress.Ratio);
         }
 
@@ -108,7 +105,7 @@ namespace Procedure
                 var remaining = TimeSpan.FromSeconds((double)(progress.TotalBytes - progress.DoneBytes) / progress.DoneBytes * elapsedSeconds);
                 left = $"{(int)remaining.TotalMinutes}:{remaining.Seconds:00}";
             }
-            return Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Progress_Tips, progress.DoneBytes / BYTES_PER_MB, progress.TotalBytes / BYTES_PER_MB, left);
+            return Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Progress_Tips.Text, progress.DoneBytes / BYTES_PER_MB, progress.TotalBytes / BYTES_PER_MB, left);
         }
     }
 }

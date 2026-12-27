@@ -112,15 +112,11 @@ namespace Launcher
 
         #region UI调用
 
-        /// <param name="confirmText">确定按钮的文字，不传用默认的。</param>
-        /// <param name="cancelText">取消按钮的文字，不传用默认的。</param>
-        public static void ShowMessageBox(string desc, Action onConfirm = null,
-            Action onCancel = null, Action onUpdate = null, string confirmText = null, string cancelText = null)
+        /// <param name="cancelText">第二个按钮的文字，不传就只有一个按钮。</param>
+        public static void ShowMessageBox(string desc, string confirmText, Action onConfirm, string cancelText = null, Action onCancel = null)
         {
             ShowUI<LoadTipsUI>(desc);
-            var ui = GetActiveUI<LoadTipsUI>();
-            ui?.SetAllCallback(onConfirm, onUpdate, onCancel);
-            ui?.SetButtonTexts(confirmText, cancelText);
+            GetActiveUI<LoadTipsUI>()?.SetButtons(confirmText, onConfirm, cancelText, onCancel);
         }
 
         /// <summary>只换更新界面的文字，不重置进度和按钮；下载中逐帧刷新用。</summary>

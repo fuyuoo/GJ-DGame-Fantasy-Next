@@ -17,8 +17,8 @@ namespace Procedure
         public override void OnEnter()
         {
             DLogger.Info("======== 7-整版候选已就绪 ========");
-            // 新版本已就绪，下次启动生效
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_Over_Tips);
+            // 新版本已下载好，下次启动生效
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_Over_Tips.Text);
             m_shownAt = Time.realtimeSinceStartup;
         }
 

@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 // 本文件只依赖 .NET 与 Newtonsoft.Json：Test-AndroidPatch.ps1 直接编译它，核对发布端写出的入口和清单。
 namespace DGame.Patch
 {
-    /// <summary>补丁准备与冷启动试用的失败阶段，写进失败记录与提示（提示名顺序同 UpdateUIDefine.Patch_Stage_Names）。</summary>
+    /// <summary>补丁准备与冷启动试用的失败阶段，写进失败记录；提示里显示为编号的字母（ProcedureBase.STAGE_CODES 按这里的顺序，新增阶段要一起加）。</summary>
     public enum PatchStage
     {
         Entry,
@@ -29,11 +29,31 @@ namespace DGame.Patch
         Startup,
     }
 
+    /// <summary>失败原因，决定给玩家看哪句提示；数值就是提示里编号的后两位，不改已有的值。</summary>
+    public enum PatchReason
+    {
+        /// <summary>连不上、断网或超时。</summary>
+        Network = 1,
+        /// <summary>服务器有回应，但没给出文件（404 等）。</summary>
+        Server = 2,
+        /// <summary>内容不符：验签、摘要、代次、范围或安装包要求对不上。</summary>
+        Content = 3,
+        Space = 4,
+        Write = 5,
+        /// <summary>资源、程序集或配置没能载入。</summary>
+        Load = 6,
+    }
+
     public sealed class PatchException : Exception
     {
-        public PatchException(PatchStage stage, string message) : base(message) => Stage = stage;
+        public PatchException(PatchStage stage, string message, PatchReason reason = PatchReason.Content) : base(message)
+        {
+            Stage = stage;
+            Reason = reason;
+        }
 
         public PatchStage Stage { get; }
+        public PatchReason Reason { get; }
     }
 
     /// <summary>本安装包的补丁范围：渠道与环境决定入口与本地目录，宿主决定能接受的清单。</summary>

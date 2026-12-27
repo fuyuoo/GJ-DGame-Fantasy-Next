@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.Patch;
@@ -545,9 +547,18 @@ namespace DGame.Tests
             Assert.That(JToken.DeepEquals(shipped, defaults), Is.True,
                 "随包启动文本与 TextDefine 默认值一致；改字段或文案后用菜单 DGame Tools/Settings/Save Update UI Define Config 重新生成");
             Assert.That(shipped.Property("Game_Version_Key"), Is.Null, "不再记录 GAME_VERSION");
-            Assert.That(new TextDefine().Patch_Stage_Names.Split('|'), Has.Length.EqualTo(Enum.GetValues(typeof(PatchStage)).Length),
-                "每个失败阶段都有提示名");
+            foreach (var text in shipped.Properties())
+            {
+                string chinese = (string)text.Value["CN"];
+                string english = (string)text.Value["EN"];
+                Assert.That(chinese, Is.Not.Empty, text.Name);
+                Assert.That(english, Is.Not.Empty.And.Not.Match(@"\p{IsCJKUnifiedIdeographs}"), text.Name);
+                Assert.That(Placeholders(english), Is.EqualTo(Placeholders(chinese)), $"{text.Name} 两种语言的占位符一致");
+            }
         }
+
+        private static string[] Placeholders(string text) =>
+            Regex.Matches(text, @"\{.*?\}").Cast<Match>().Select(match => match.Value).ToArray();
 
         private PatchLaunch NewProcess() => new PatchLaunch(new PatchStore(m_fx.Store.Root, m_fx.Store.Scope), m_fx.NewPreparer());
 

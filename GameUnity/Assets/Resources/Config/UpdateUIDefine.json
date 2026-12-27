@@ -1,33 +1,90 @@
 ﻿{
-    "Init_Package_Error_Tips": "请检查StreamingAssets/package/DefaultPackage/PackageManifest_DefaultPackage.version是否存在",
-    "Init_Package_Failed_Tips": "资源初始化失败！",
-    "Init_Package_Failed_Try_Again_Tips": "资源初始化失败！点击确认重试 \n \n <color=#FF0000>原因: {0}</color>",
-    "Init_Package_Retry_Tips": "重新初始化资源中...",
-    "Init_Resource_Tips": "初始化资源中...",
-    "Init_Resource_Update_Manifest_Tips": "更新清单文件...",
-    "Init_Resource_Error_Try_Again_WebGL_Tips": "初始化资源失败！点击确认重试\n <color=#FF0000>原因: {0}</color>",
-    "Preload_Loading_Tips": "正在载入...{0}%",
-    "Preload_Loading_Success_Tips": "载入完成",
-    "Create_Downloader_Begin_Tips": "检查新版本...",
-    "Create_Downloader_Total_Download_files_Tips": "发现新版本，需要下载 {0:F1} MB\n下载好后，下次启动生效",
-    "Download_File_Error_Tips": "新版本未准备好（{0}）：{1}\n已下载的部分会保留",
-    "Download_File_Progress_Tips": "正在下载 {0:F1} / {1:F1} MB，约剩 {2}",
-    "Download_Over_Tips": "新版本已下载好，下次启动生效",
-    "Preparing_Tips": "正在准备…",
-    "Patch_Check_Failed_Tips": "暂时无法确认新版本（{0}）：{1}\n\n确定重试，取消继续使用本机版本",
-    "Patch_Stage_Names": "发布入口|版本清单|安装包|存储空间|下载|文件校验|写入|登记|上次启动中断|AOT 元数据|热更程序集|预载资源|配置|进入登录页",
-    "Patch_Trial_Check_Tips": "核对新版本...",
-    "Patch_Trial_Recovered_Tips": "新版本 {0} 上次没能启动，已退回本机版本",
-    "Patch_Boot_Failed_Tips": "启动失败（{0}）：{1}\n下次启动将退回上一个可用版本\n\n请重新打开游戏",
-    "Patch_Entry_Unreachable_Tips": "暂时连不上更新服务器，先进入游戏",
-    "Patch_Host_Outdated_Tips": "这个安装包收不到新版本了\n请安装最新的安装包",
-    "Boot_Low_Storage_Tips": "手机空间不足，可能进不了游戏\n请留出至少 {0} MB",
-    "Dialog_Confirm_Text": "确定",
-    "Dialog_Cancel_Text": "取消",
-    "Dialog_Update_Text": "更新",
-    "Dialog_Download_Text": "下载",
-    "Dialog_Retry_Text": "重试",
-    "Dialog_Play_Now_Text": "先进游戏",
-    "Dialog_Got_It_Text": "知道了",
-    "Dialog_Continue_Text": "继续"
+    "Preparing_Tips": {
+        "CN": "正在准备…",
+        "EN": "Getting ready…"
+    },
+    "Preload_Loading_Tips": {
+        "CN": "正在载入 {0}%",
+        "EN": "Loading {0}%"
+    },
+    "Create_Downloader_Begin_Tips": {
+        "CN": "正在检查新版本…",
+        "EN": "Checking for updates…"
+    },
+    "Create_Downloader_Total_Download_files_Tips": {
+        "CN": "发现新版本，需要下载 {0:F1} MB\n下载好后，下次启动生效",
+        "EN": "New version available ({0:F1} MB)\nIt takes effect next launch"
+    },
+    "Patch_Entry_Unreachable_Tips": {
+        "CN": "暂时连不上更新服务器，先进入游戏",
+        "EN": "Can't reach the update server. Starting the game…"
+    },
+    "Patch_Host_Outdated_Tips": {
+        "CN": "这个安装包收不到新版本了\n请安装最新的安装包",
+        "EN": "This app can't get new updates\nPlease install the latest version"
+    },
+    "Download_File_Progress_Tips": {
+        "CN": "正在下载 {0:F1} / {1:F1} MB，约剩 {2}",
+        "EN": "Downloading {0:F1} / {1:F1} MB, about {2} left"
+    },
+    "Download_Over_Tips": {
+        "CN": "新版本已下载好，下次启动生效",
+        "EN": "Update downloaded. It takes effect next launch."
+    },
+    "Update_Disconnected_Tips": {
+        "CN": "网络断开，下载没有完成\n已下载的部分会保留",
+        "EN": "Connection lost before the download finished\nDownloaded files are kept"
+    },
+    "Update_Incomplete_Tips": {
+        "CN": "下载的文件不完整，请重试",
+        "EN": "Some files didn't download correctly. Please try again."
+    },
+    "Update_No_Space_Tips": {
+        "CN": "手机空间不足，还需要 {0} MB\n清理后再试",
+        "EN": "Not enough storage. {0} MB more is needed.\nFree up space and try again."
+    },
+    "Update_Not_Saved_Tips": {
+        "CN": "更新文件没能保存，请检查手机空间后重试",
+        "EN": "Couldn't save the update. Check your storage and try again."
+    },
+    "Patch_Trial_Recovered_Tips": {
+        "CN": "新版本没能启动，已换回原来的版本",
+        "EN": "The update couldn't start. Your previous version is back."
+    },
+    "Patch_Boot_Failed_Tips": {
+        "CN": "游戏没能启动\n重新打开会自动换回可用的版本",
+        "EN": "The game couldn't start\nReopen it to use a working version"
+    },
+    "Boot_Low_Storage_Tips": {
+        "CN": "手机空间不足，可能进不了游戏\n请留出至少 {0} MB",
+        "EN": "Storage is almost full and the game may not start\nPlease free up at least {0} MB"
+    },
+    "Load_Failed_Tips": {
+        "CN": "游戏资源没能载入，请重试",
+        "EN": "Couldn't load game files. Please try again."
+    },
+    "Dialog_Download_Text": {
+        "CN": "下载",
+        "EN": "Download"
+    },
+    "Dialog_Retry_Text": {
+        "CN": "重试",
+        "EN": "Retry"
+    },
+    "Dialog_Play_Now_Text": {
+        "CN": "先进游戏",
+        "EN": "Play now"
+    },
+    "Dialog_Got_It_Text": {
+        "CN": "知道了",
+        "EN": "OK"
+    },
+    "Dialog_Continue_Text": {
+        "CN": "继续",
+        "EN": "Continue"
+    },
+    "Dialog_Quit_Text": {
+        "CN": "退出",
+        "EN": "Quit"
+    }
 }
