@@ -86,7 +86,7 @@ namespace GameLogic
         /// <summary>会话还没有棋盘状态：说明行只写会话状态，不影响短句的取舍。</summary>
         public void ShowWithoutState() => m_data.Description = StatusText();
 
-        /// <summary>整体重算的第一步：选中棋子（没有选中时是撤销）的标题、说明和按钮。</summary>
+        /// <summary>选中棋子（没有选中时是撤销）的标题、说明和按钮。引导判断要读其中的详情棋子和能否点破泡泡，所以在它之前调用。</summary>
         public void ShowSelection(IMergeQuery now)
         {
             var data = m_data;
@@ -136,7 +136,7 @@ namespace GameLogic
             }
         }
 
-        /// <summary>整体重算的第二步：会话状态文字，有就盖过选中棋子的说明。引导判断和短句的取舍用的是这一次的，所以要在它们之前。</summary>
+        /// <summary>会话状态文字，有就盖过选中棋子的说明，所以在 <see cref="ShowSelection"/> 之后、渲染之前调用。</summary>
         public void ShowStatus()
         {
             m_syncDelayed = m_session.SyncDelayed;
@@ -145,7 +145,7 @@ namespace GameLogic
                 m_data.Description = m_status;
         }
 
-        /// <summary>整体重算的最后一步，在引导判断之后：换成常驻提示的新输入，轮到它时才取文字。</summary>
+        /// <summary>换成常驻提示的新输入，轮到它时才取文字；渲染之前调用。</summary>
         public void JudgeTip(IMergeQuery now) => m_tip.Judge(now, m_session.Rules, m_data, m_shown.AllDaysCompleted);
 
         /// <summary>清掉一次性恢复提示，返回原来有没有；有时要整体重算。</summary>
