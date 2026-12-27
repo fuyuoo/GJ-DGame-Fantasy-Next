@@ -34,6 +34,13 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>按 <see cref="CHAIN_TIME_SCALE"/> 倍速跑完不受断言约束的共用链路。</summary>
     private static IEnumerator AtChainSpeed(IEnumerator steps) => AtTimeScale(CHAIN_TIME_SCALE, steps);
 
+    /// <summary>共用等待用：开始等时是 1 倍速就按 <see cref="AtChainSpeed"/> 走；用例自己换过倍速（慢放、联机夹具）时照当前的走。
+    /// 分不出特意要求的 1 倍速，量原速时长的那一段不要用这几个等待。</summary>
+    private static IEnumerator AtChainSpeedWhenNormal(IEnumerator steps)
+    {
+        yield return Time.timeScale == 1f ? AtChainSpeed(steps) : steps;
+    }
+
     /// <summary>按真实时间等 <paramref name="seconds"/> 秒，不受倍速影响。</summary>
     internal static IEnumerator WaitRealSeconds(double seconds)
     {

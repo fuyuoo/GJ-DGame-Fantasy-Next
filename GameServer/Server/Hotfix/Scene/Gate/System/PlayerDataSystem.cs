@@ -66,26 +66,18 @@ public static class PlayerDataSystem
     }
 
     /// <summary>
-    /// 账号下线逻辑
+    /// 安排下线：到时间后如果玩家还没有重新登录，再执行下线
     /// </summary>
     /// <param name="self"></param>
-    /// <param name="timeOut">延迟下线时间，0 表示立即下线</param>
-    public static async FTask Offline(this PlayerData self, int timeOut = 0)
+    /// <param name="timeOut">延迟下线时间，单位毫秒；0 也等到下一轮才执行，因为会话销毁途中仍算有效</param>
+    public static void Offline(this PlayerData self, int timeOut)
     {
         // 已经在延迟下线的计时中，不重复安排
-        if (timeOut > 0 && self.OfflineTimerId != 0)
+        if (self.OfflineTimerId != 0)
         {
             return;
         }
 
-        if (timeOut <= 0)
-        {
-            // 直接执行下线操作
-            await self.InternalOffline();
-            return;
-        }
-
-        // 延迟下线：到时间后如果玩家还没有重新登录，再执行下线
         var playerData = self;
         self.OfflineTimerId = self.Scene.TimerScheduler.OnceTimer(timeOut, () =>
         {

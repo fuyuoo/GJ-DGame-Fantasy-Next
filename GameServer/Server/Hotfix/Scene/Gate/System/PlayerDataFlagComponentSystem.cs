@@ -1,5 +1,4 @@
 using Fantasy;
-using Fantasy.Tasks;
 using Fantasy.Entitas;
 using GameProto;
 
@@ -25,7 +24,7 @@ public sealed class PlayerDataFlagComponentDestroySystem : DestroySystem<PlayerD
         }
 
         // 满延迟下线时间后下线
-        playerData.Offline(TbFuncParamConfig.DelayOfflineTime).Coroutine();
+        playerData.Offline(TbFuncParamConfig.DelayOfflineTime);
     }
 }
 

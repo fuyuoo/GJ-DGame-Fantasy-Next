@@ -1495,7 +1495,10 @@ public sealed partial class OnlineMergeBoardTests
         return default;
     }
 
-    /// <summary>用界面腾出至少 <paramref name="count"/> 个空格：能合成就合成，合不了就把可入包的棋子拖进背包；等服务器确认。</summary>
+    /// <summary>
+    /// 用界面腾出至少 <paramref name="count"/> 个空格：能合成就合成，合不了就把可入包的棋子拖进背包；等服务器确认。
+    /// 快进后的正式棋盘最多腾出约 3 格，要摆更多棋子时换受控规则。
+    /// </summary>
     private static IEnumerator MakeEmptyCells(OnlineFixture online, int count)
     {
         var session = online.BoardSession;

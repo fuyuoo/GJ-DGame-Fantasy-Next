@@ -608,7 +608,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return DeliverDayAndOpenRewardPopup(session);
         var claim = Find("m_btnClaimReward").GetComponent<Button>();
-        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", seconds);
+        yield return AtChainSpeedWhenNormal(WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", seconds));
     }
 
     /// <summary>用 <see cref="OrderRules"/> 的受控订单打开 GM 离线棋盘页，跑完 <paramref name="steps"/> 后关窗、清存档。</summary>

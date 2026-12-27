@@ -1630,7 +1630,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(orderId), out var delivered) &&
                 delivered == MergeRejection.None, Is.True);
         }
-        yield return WaitFor(ProgressClaimable, "订单动画全部结束后进度卡变为可领取", 30);
+        yield return AtChainSpeedWhenNormal(WaitFor(ProgressClaimable, "订单动画全部结束后进度卡变为可领取", 30));
         yield return Click(Find("m_btnProgressGift"));
         bool final = day == session.Rules.Days.Count;
         Assert.That((session.State.Day, session.State.AllDaysCompleted), Is.EqualTo((final ? day : day + 1, final)),
@@ -2578,15 +2578,15 @@ public sealed partial class OfflineMergeBoardTests
     /// （奖励第一枚到达就兑现，最后一枚到达时这条表现才播完）。
     /// </summary>
     internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
-        WaitFor(() => PresentationLanded(session) && FlyingIcons().Length == 0, "表现任务全部落地、飞行图标都消失", 30);
+        AtChainSpeedWhenNormal(WaitFor(() => PresentationLanded(session) && FlyingIcons().Length == 0, "表现任务全部落地、飞行图标都消失", 30));
 
     /// <summary>
     /// 等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。
     /// 不含排位补间：订单卡可能还在滑动，按位置判断卡片顺序前用 <see cref="WaitForPlacement"/>。
     /// </summary>
-    internal static IEnumerator WaitForIdle() => WaitFor(() =>
+    internal static IEnumerator WaitForIdle() => AtChainSpeedWhenNormal(WaitFor(() =>
         (GameModule.UIModule.GetWindow<MergeBoardUI>() ?? GameModule.UIModule.GetWindow<GmMergeBoardUI>()) is MergeBoardUI
-            { Idle: true }, "棋盘页空闲：表现播完、格子可操作", 30);
+            { Idle: true }, "棋盘页空闲：表现播完、格子可操作", 30));
 
     /// <summary>等棋盘页空闲（<see cref="WaitForIdle"/>），再等订单栏的排位与回滚补间也都停下；读订单卡位置前调用。</summary>
     internal static IEnumerator WaitForPlacement()
