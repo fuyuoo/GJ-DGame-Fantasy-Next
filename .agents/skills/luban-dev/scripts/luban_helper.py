@@ -834,17 +834,25 @@ class LubanConfigHelper:
 
     @classmethod
     def _bean_rows(cls, sheet) -> List[BeanRows]:
-        """Bean 表里每个 Bean 占的行；A 列以 ## 开头的标题行和注释行不算定义，也不算字段。"""
+        """Bean 表里每个 Bean 占的行；A 列以 ## 开头的标题行和注释行不算定义，也不算字段。
+
+        最后一个字段之后的 ## 行（下一个 Bean 的分区行）以及它后面的空行不归这个 Bean。
+        """
         beans = []
+        after_mark = False
         for row_num in range(1, sheet.max_row + 1):
             if str(sheet.cell(row_num, 1).value or "").startswith("##"):
+                after_mark = True
                 continue
             full_name = sheet.cell(row_num, cls.BEAN_COLUMNS["full_name"]).value
+            has_field = sheet.cell(row_num, cls.BEAN_FIELD_COLUMNS["name"]).value
             if full_name:
-                if beans:
-                    beans[-1].end = row_num - 1
-                beans.append(BeanRows(str(full_name), row_num, sheet.max_row))
-            if beans and sheet.cell(row_num, cls.BEAN_FIELD_COLUMNS["name"]).value:
+                beans.append(BeanRows(str(full_name), row_num, row_num))
+            if full_name or has_field:
+                after_mark = False
+            if beans and not after_mark:
+                beans[-1].end = row_num
+            if beans and has_field:
                 beans[-1].fields.append(row_num)
         return beans
 
@@ -1407,16 +1415,6 @@ class LubanConfigHelper:
             return False
 
         # 2. 创建数据表 Excel 文件（或添加 sheet）
-        # --input 缺省时自动推导路径
-        if not input_file:
-            # 从 full_name 推导: Map.TbItemConfig → 道具配置表.xlsx
-            # 从 record_type 推导: Item → item.xlsx
-            if "." in full_name:
-                module = full_name.split(".")[0]
-                input_file = f"{module}/{record_type.lower()}.xlsx"
-            else:
-                input_file = f"{record_type.lower()}.xlsx"
-
         if not reuse_existing_sheet:
             self._create_table_excel(excel_path, fields, sheet_name, vertical)
 
@@ -1494,65 +1492,11 @@ class LubanConfigHelper:
 
         print("DGame 默认仍推荐 __tables__.xlsx 显式注册；不要为了自动导入而迁移。")
 
-    def migrate_to_auto_import(self, table_name: str = None) -> bool:
-        """将表迁移到自动导入格式
-
-        Args:
-            table_name: 要迁移的表名（None 表示迁移所有）
-        """
+    def migrate_to_auto_import(self) -> bool:
+        """保留命令入口，只说明不迁移到自动导入格式。"""
         print("错误: DGame luban_helper 禁止自动迁移到 # 自动导入格式。")
         print("原因: 当前项目默认推荐 __tables__.xlsx 显式注册；如确需迁移，请人工评估后手动处理。")
         return False
-        # DGame 版本保留命令入口，但不执行自动迁移。
-        legacy_tables = self.check_legacy_tables()
-
-        if not legacy_tables:
-            print("✓ 没有需要迁移的表")
-            return True
-
-        if table_name:
-            # 迁移指定表
-            legacy_tables = [t for t in legacy_tables if t["current_name"] == table_name or t["current_name"].endswith("." + table_name)]
-            if not legacy_tables:
-                print(f"错误: 表 {table_name} 不是老格式或不存在")
-                return False
-
-        import shutil
-
-        for t in legacy_tables:
-            old_path = self.data_dir / t["current_file"]
-            new_path = self.data_dir / t["suggested_file"]
-
-            if old_path.exists():
-                # 重命名文件
-                shutil.move(str(old_path), str(new_path))
-                print(f"✓ 迁移: {t['current_file']} -> {t['suggested_file']}")
-            else:
-                print(f"⚠ 文件不存在: {t['current_file']}")
-
-        # 从 __tables__.xlsx 中删除这些表的定义
-        if self.tables_file.exists():
-            wb = self._load_writable_workbook(self.tables_file)
-            sheet = wb.active
-
-            rows_to_delete = []
-            for row in range(4, sheet.max_row + 1):
-                name = sheet.cell(row=row, column=2).value
-                if name:
-                    for t in legacy_tables:
-                        if name == t["current_name"]:
-                            rows_to_delete.append(row)
-                            break
-
-            for row in sorted(rows_to_delete, reverse=True):
-                sheet.delete_rows(row)
-
-            self._save_workbook(wb, self.tables_file)
-            wb.close()
-
-        print()
-        print(f"✓ 已迁移 {len(legacy_tables)} 个表到自动导入格式")
-        return True
 
     def _create_table_excel(self, excel_path: Path, fields: List[Dict],
                             sheet_name: str = "Sheet1", vertical: bool = False):
@@ -1723,21 +1667,11 @@ class LubanConfigHelper:
             wb.close()
             return False
 
-        # 更新属性
-        # 列索引：B=2 full_name, C=3 value, E=5 input, F=6 index, G=7 mode, I=9 comment
         updated = []
-        if comment is not None:
-            sheet.cell(row=target_row, column=9, value=comment)
-            updated.append(f"comment={comment}")
-        if input_file is not None:
-            sheet.cell(row=target_row, column=5, value=input_file)
-            updated.append(f"input={input_file}")
-        if mode is not None:
-            sheet.cell(row=target_row, column=7, value=mode)
-            updated.append(f"mode={mode}")
-        if value_type is not None:
-            sheet.cell(row=target_row, column=3, value=value_type)
-            updated.append(f"value_type={value_type}")
+        for name, value in (("comment", comment), ("input", input_file), ("mode", mode), ("value_type", value_type)):
+            if value is not None:
+                sheet.cell(row=target_row, column=self._registry_column(name)).value = value or None
+                updated.append(f"{name}={value}")
 
         if not updated:
             print("警告: 没有指定要更新的属性")
@@ -3396,79 +3330,53 @@ class LubanConfigHelper:
     # ==================== 验证功能 ====================
 
     def validate_table(self, table_name: str, sheet_name: str = None) -> Dict[str, Any]:
-        """验证表数据（基于 _parse_luban_sheet 统一解析器）
-
-        Args:
-            table_name: 表名称
-            sheet_name: Sheet名
+        """验证表数据：给了 sheet_name 只查那一个位置，否则查表的全部位置，多于一个时逐条写明是哪个位置。
 
         Returns:
             验证结果 {"valid": bool, "errors": [], "warnings": []}
         """
-        result = {
-            "valid": True,
-            "errors": [],
-            "warnings": []
-        }
-
-        # 检查表是否存在
         located = self._locate(table_name, sheet_name)
         if not located:
-            result["valid"] = False
-            result["errors"].append(f"表 {table_name} 不存在或没有对应的数据文件")
-            return result
+            return {"valid": False, "errors": [f"表 {table_name} 不存在或没有对应的数据文件"], "warnings": []}
 
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
-
-        try:
-            structure = self._read_sheet(excel_path, actual_sheet)
-            if structure is None:
-                result["valid"] = False
-                result["errors"].append(f"Sheet '{actual_sheet}' 不存在")
-                return result
-
-            if isinstance(structure, dict):  # 竖表
-                fields = structure["fields"]
-                if not fields:
-                    result["warnings"].append("表没有定义字段")
-                for field in fields:
-                    error = self._validate_value(field["value"], field["type"], field["name"], 0) \
-                        if field["value"] is not None else None
-                    if error:
-                        result["errors"].append(error)
-                result["valid"] = not result["errors"]
-                return result
-
-            # 只读方式看不到合并区，再按可写方式打开一次，找被合并区盖住的字段名
-            workbook = openpyxl.load_workbook(excel_path)
-            result["errors"].extend(self._covered_fields(workbook, excel_path))
-            workbook.close()
-
-            # 将结构错误/警告合并到结果
-            result["errors"].extend(structure.format_errors)
-            result["warnings"].extend(structure.format_warnings)
-
-            # 字段级检查
-            if not structure.fields:
-                result["warnings"].append("表没有定义字段")
-
-            # 数据行值类型校验：行号同 row list 的 _index
-            for row_idx, (_, row) in enumerate(structure.rows):
-                for field in structure.fields:
-                    value = row[field["column"]] if field["column"] < len(row) else None
-                    if value is not None:
-                        error = self._validate_value(value, field["type"], field["name"], row_idx)
-                        if error:
-                            result["errors"].append(error)
-
-        except Exception as e:
-            result["valid"] = False
-            result["errors"].append(f"读取表失败: {e}")
-
-        if result["errors"]:
-            result["valid"] = False
-
+        result = {"valid": True, "errors": [], "warnings": []}
+        locations = [located.selected] if sheet_name else located.locations
+        checked_files = set()
+        for location in locations:
+            where = f"{location.target}: " if len(locations) > 1 else ""
+            try:
+                if location.path.resolve() not in checked_files:
+                    checked_files.add(location.path.resolve())
+                    # 只读方式看不到合并区，按可写方式打开整个文件，找被合并区盖住的字段名
+                    workbook = openpyxl.load_workbook(location.path)
+                    result["errors"] += self._covered_fields(workbook, location.path)
+                    workbook.close()
+                errors, warnings = self._validate_sheet(location)
+                result["errors"] += [where + error for error in errors]
+                result["warnings"] += [where + warning for warning in warnings]
+            except Exception as e:
+                result["errors"].append(f"{where}读取表失败: {e}")
+        result["valid"] = not result["errors"]
         return result
+
+    def _validate_sheet(self, location: DataLocation) -> Tuple[List[str], List[str]]:
+        """检查一个位置的表头结构与值类型，返回 (错误, 警告)。"""
+        structure = self._read_sheet(location.path, location.sheet)
+        if structure is None:
+            return [f"Sheet '{location.sheet}' 不存在"], []
+        if isinstance(structure, dict):  # 竖表
+            fields, errors, warnings = structure["fields"], [], []
+            values = [(0, field, field["value"]) for field in fields]
+        else:
+            fields, errors, warnings = structure.fields, list(structure.format_errors), list(structure.format_warnings)
+            # 行号同 row list 的 _index
+            values = [(index, field, row[field["column"]] if field["column"] < len(row) else None)
+                      for index, (_, row) in enumerate(structure.rows) for field in fields]
+        if not fields:
+            warnings.append("表没有定义字段")
+        found = [self._validate_value(value, field["type"], field["name"], index)
+                 for index, field, value in values if value is not None]
+        return errors + [error for error in found if error], warnings
 
     def _validate_value(self, value: Any, field_type: str, field_name: str, row_idx: int) -> Optional[str]:
         """验证单个值"""
@@ -3851,7 +3759,8 @@ class LubanConfigHelper:
             wb.close()
             return False
 
-        old_input = sheet.cell(row=target_row, column=5).value
+        input_column = self._registry_column("input")
+        old_input = sheet.cell(row=target_row, column=input_column).value
         source_path = source_sheet = None
         destination_path = None
         moved = False
@@ -3880,13 +3789,13 @@ class LubanConfigHelper:
                 shutil.move(str(source_path), str(destination_path))
                 moved = True
                 for row, values in enumerate(sheet.iter_rows(max_col=self.REGISTRY_LAST_COL, values_only=True), 1):
-                    input_value = values[4]
+                    input_value = values[input_column - 1]
                     if not self._is_registry_row(values) or not isinstance(input_value, str) or not input_value:
                         continue
                     try:
                         candidate_path, candidate_sheet = self._resolve_input_path(input_value)
                         if candidate_path.resolve() == source_path:
-                            sheet.cell(row=row, column=5, value=self._format_input_path(destination_path, candidate_sheet))
+                            sheet.cell(row=row, column=input_column, value=self._format_input_path(destination_path, candidate_sheet))
                     except (OSError, ValueError):
                         continue
 
@@ -3957,7 +3866,7 @@ class LubanConfigHelper:
                 value = sheet.cell(row=source_row, column=col).value
                 if col == 2:
                     value = target_name
-                if col == 5 and copy_data:
+                if col == self._registry_column("input") and copy_data:
                     value = target_input
                 sheet.cell(row=new_row, column=col, value=value)
 
@@ -4477,14 +4386,6 @@ class LubanConfigHelper:
         if type_str.endswith('?'):
             return type_str[:-1]
         return type_str
-
-    def validate_nullable_value(self, value: Any, type_str: str) -> bool:
-        """验证可空类型的值"""
-        if value is None or value == "":
-            return True  # 可空类型允许空值
-
-        base_type = self.get_base_type(type_str)
-        return self._validate_value(value, base_type, "", 0) is None
 
     # ==================== 容器类型支持 ====================
 
@@ -5292,9 +5193,9 @@ def _print_json(value: Any) -> bool:
     return True
 
 
-def _print_found(value: Any, missing: str) -> bool:
-    """查询结果：有就打印 JSON 返回 True，没有就打印 missing 返回 False。"""
-    if value:
+def _print_found(value: Optional[Any], missing: str) -> bool:
+    """查询结果：有就打印 JSON 返回 True，None 就打印 missing 返回 False。"""
+    if value is not None:
         return _print_json(value)
     print(missing)
     return False
@@ -5871,10 +5772,6 @@ def _run() -> bool:
             # 解析分组
             groups = args.groups.split(",") if args.groups else None
 
-            # 判断是否使用自动导入格式
-            auto_import = args.auto_import if hasattr(args, 'auto_import') else None
-            vertical = args.vertical if hasattr(args, 'vertical') else False
-
             return helper.add_table(
                 full_name=args.name,
                 fields=fields,
@@ -5885,8 +5782,8 @@ def _run() -> bool:
                 comment=args.comment,
                 index=args.index,
                 groups=groups,
-                auto_import=auto_import,
-                vertical=vertical,
+                auto_import=args.auto_import,
+                vertical=args.vertical,
                 read_schema_from_file=args.read_schema_from_file,
                 output=args.output
             )
@@ -5912,7 +5809,7 @@ def _run() -> bool:
             helper.suggest_auto_import_migration()
             return True
         elif args.table_command == "migrate-auto":
-            return helper.migrate_to_auto_import(args.name if hasattr(args, 'name') else None)
+            return helper.migrate_to_auto_import()
 
     # 偏好设置操作
     elif args.command == "pref":
@@ -6164,7 +6061,7 @@ def _run() -> bool:
 
     # 数据标签操作
     elif args.command == "tag":
-        sheet_name = args.sheet if hasattr(args, 'sheet') and args.sheet else None
+        sheet_name = args.sheet if args.sheet else None
 
         if args.tag_command == "list":
             return _print_json(helper.list_data_tags(args.table, sheet_name))
@@ -6175,7 +6072,7 @@ def _run() -> bool:
 
     # 字段变体操作
     elif args.command == "variant":
-        sheet_name = args.sheet if hasattr(args, 'sheet') and args.sheet else None
+        sheet_name = args.sheet if args.sheet else None
 
         if args.variant_command == "list":
             return _print_found(helper.list_field_variants(args.table, args.field, sheet_name),
@@ -6193,7 +6090,10 @@ def _run() -> bool:
     elif args.command == "type":
         if args.type_command == "info":
             result = helper.validate_type(args.name)
-            return _print_found(result["is_valid"] and result["info"], f"未找到类型: {args.name}")
+            if not result["is_valid"]:
+                print(f"未找到类型: {args.name}")
+                return False
+            return _print_json(result["info"])
         elif args.type_command == "list":
             return _print_json(helper.list_all_types(args.category))
         elif args.type_command == "validate":
@@ -6203,7 +6103,10 @@ def _run() -> bool:
             return _print_json(helper.suggest_type_for_field(args.field_name, args.context))
         elif args.type_command == "search":
             result = helper.search_types(args.keyword, args.category)
-            return _print_found(result["count"] and result, f"未找到匹配的类型: {args.keyword}")
+            if not result["count"]:
+                print(f"未找到匹配的类型: {args.keyword}")
+                return False
+            return _print_json(result)
         elif args.type_command == "guide":
             return _print_json(helper.get_type_guide(args.topic))
 

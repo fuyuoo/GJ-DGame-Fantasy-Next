@@ -799,6 +799,15 @@ class BeanFieldsTests(RegistryTestCase):
             self.run_helper("field")
         self.assertEqual(stop.exception.code, 2)
 
+    def test_bean_delete_keeps_the_section_row_before_the_next_bean(self):
+        section = ("##", "分区二", *[None] * 14)
+        note = ("##", None, *[None] * 7, "说明", *[None] * 6)
+        two = (None, "Two", *[None] * 7, "T", None, "int", None, None, None, None)
+        extra = (*[None] * 9, "Y", None, "int", None, None, None, None)
+        self.write_beans(self.OLD, note, extra, (None,) * 16, section, two)
+        self.run_ok("delete", "Old", "--force")
+        self.assertEqual(self.bean_rows(), [section, two])
+
     def test_fields_keep_bracketed_commas_and_group(self):
         self.write_beans(self.OLD)
 
@@ -1306,6 +1315,21 @@ class FieldStructureTests(RegistryTestCase):
             self.assertIn("Level", output, args)
             self.assertEqual(path.read_bytes(), before, args)
         self.assertNotIn("TbNew", [row[1] for row in self.registry_rows()])
+
+    def test_validate_checks_every_location_of_the_table(self):
+        """多文件表的缺省位置是最后一个文件，前面文件里盖住的字段名和写错的值也要报。"""
+        self.write_registry((None, "TbMany", "Many", True, "甲/TbPlain.xlsx,甲/TbText.xlsx", *[None] * 6))
+        self.write_merged("TbPlain", [*self.PLAIN, (None, "bad", "二", 6)], [])
+        self.edit_sheet_xml("TbPlain", "</sheetData>",
+                            '</sheetData><mergeCells count="1"><mergeCell ref="C1:D1"/></mergeCells>')
+        self.write_sheet("TbText.xlsx", "好", self.PLAIN)
+        for args in (("TbMany",), ("--all",)):
+            code, output = self.run_helper(*args, command="validate")
+            self.assertEqual(code, 1, output)
+            self.assertIn("TbPlain.xlsx@表 的字段名 Level（D1）", output)
+            self.assertIn("TbPlain.xlsx@表: 行 1，字段 'Id': 值 'bad'", output)
+        code, output = self.run_helper("TbMany", "--sheet", "好", command="validate")  # 给了 --sheet 只查那一个
+        self.assertEqual(code, 0, output)
 
     def test_comment_beyond_existing_rows_is_refused(self):
         path = self.data / "TbPlain.xlsx"
