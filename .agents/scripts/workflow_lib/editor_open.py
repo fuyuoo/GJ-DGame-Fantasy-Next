@@ -13,7 +13,7 @@ import re
 import subprocess
 
 from . import host
-from .editor_wait import editor_wait, same_path
+from .editor_wait import editor_wait, running_editor
 from .wait import LIMIT
 
 DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
@@ -29,11 +29,6 @@ def editor_candidates(project):
             programs / "Unity" / "Hub" / "Editor" / version / "Editor" / "Unity.exe"]
 
 
-def running_editor(project):
-    """The Unity process already using this project, None when there is none."""
-    return next((item for item in host.unity_processes() if item["project"] and same_path(item["project"], project)), None)
-
-
 def launch(editor, project, log):
     """Start the Editor without inheriting this process's console or pipes; returns (process, outlives the caller's job)."""
     command = [str(editor), "-projectPath", str(project), "-logFile", str(log)]
@@ -45,17 +40,19 @@ def launch(editor, project, log):
 
 
 def editor_open(context, timeout=LIMIT):
-    """editor-wait's exit codes; also 2 when the Editor is not installed, exits, or a batchmode Unity holds the project."""
+    """editor-wait's exit codes; also 2 when the Editor is not installed, exits, or a batchmode Unity holds the project.
+    The Editor count and free memory printed before a start are only a hint."""
     project = context.project
     cli = project / "Tools" / "unity.exe"
     if not cli.is_file():
         print(f"项目 CLI 不存在：{cli}；先运行 workflow.py worktree-env --apply")
         return 2
     try:
-        current = running_editor(project)
+        processes = host.unity_processes()
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"查不到 Unity 进程，不启动：{type(exc).__name__}")
         return 2
+    current = running_editor(project, processes)
     if current and current["batchmode"]:
         print(f"本工程正被 batchmode 的 Unity 占用（pid={current['pid']}），等它结束再打开")
         return 2
@@ -71,6 +68,8 @@ def editor_open(context, timeout=LIMIT):
     if editor is None:
         print("没有安装本工程版本的 Unity，找过：" + "、".join(map(str, candidates)))
         return 2
+    space = host.memory()
+    print(f"启动前：全机 Unity {len(processes)} 个，空闲内存 {space['freeGB']} GB，提交余量 {space['commitGB']} GB", flush=True)
     log = project / "Logs" / f"editor-{datetime.now():%Y%m%d-%H%M%S}.log"
     log.parent.mkdir(exist_ok=True)
     try:
@@ -82,4 +81,4 @@ def editor_open(context, timeout=LIMIT):
     if not independent:
         print("当前环境不允许 Editor 脱离会话的作业对象：在主会话里运行本命令，子代理或会话结束时 Editor 可能被一起关掉",
               flush=True)
-    return editor_wait(context, timeout, lambda: process.poll() is None or host.project_open(project))
+    return editor_wait(context, timeout, lambda: process.poll() is None or host.project_open(project), log=log)

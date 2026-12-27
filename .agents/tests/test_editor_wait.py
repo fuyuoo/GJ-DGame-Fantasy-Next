@@ -8,9 +8,14 @@ import unittest
 from unittest import mock
 
 from workflow_testing import TempProjectTestCase
-from workflow_lib import core, editor_wait, wait
+from workflow_lib import core, editor_wait, host, wait
 
 POLL, STABLE, DISCONNECT = 1, 5, 50  # 受控规则：轮询间隔、稳定窗口、断开判定时长（秒）
+# Editor 日志的片段，格式取自真实日志：一次编译从 bee_backend 启动行开始，失败时错误先后打印两遍。
+START = 'Starting: C:\\Unity\\Editor\\Data\\bee_backend.exe --ipc --dagfile="Library/Bee/1900b0aEDbg.dag"\n'
+ERROR = "Assets\\A.cs(11,17): error CS0246: The type or namespace name 'Timeout' could not be found\n"
+FAILED = f"{START}##### Output\n{ERROR}*** Tundra build failed (1.73 seconds), 2 items updated\n## Output:\n{ERROR}"
+SUCCEEDED = f"{START}*** Tundra build success (4.48 seconds), 3 items updated\n"
 
 
 class EditorWaitTests(TempProjectTestCase):
@@ -25,6 +30,7 @@ class EditorWaitTests(TempProjectTestCase):
         self.now = 0
         self.sleeps = []
         self.queries = []
+        self.processes = []
         self.states = lambda now: self.status()  # 按当前时刻给出 editor status；None 为查询失败
 
     def write_rules(self, **overrides):
@@ -50,6 +56,7 @@ class EditorWaitTests(TempProjectTestCase):
         output = io.StringIO()
         clock = types.SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)
         with mock.patch.object(editor_wait, "time", clock), mock.patch.object(editor_wait, "query", self.query), \
+                mock.patch.object(host, "unity_processes", lambda: self.processes), \
                 contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             code = workflow.main(["--project", str(self.unity), "editor-wait", *extra])
         return code, output.getvalue()
@@ -109,6 +116,47 @@ class EditorWaitTests(TempProjectTestCase):
         self.now = 0
         code, _ = self.wait("--timeout", str(3 * POLL))
         self.assertEqual((code, self.sleeps), (editor_wait.UNFINISHED, [POLL] * 3))
+
+    def test_only_the_last_finished_compile_counts_and_repeats_are_dropped(self):
+        self.assertEqual(editor_wait.compile_errors(SUCCEEDED + FAILED), [ERROR.strip()])
+        for name, text in (("已修好", FAILED + SUCCEEDED), ("正在重新编译", FAILED + START),
+                           ("编译成功后 eval 的错误", SUCCEEDED + ERROR)):
+            with self.subTest(name):
+                self.assertEqual(editor_wait.compile_errors(text), [])
+
+    def test_an_editor_held_up_by_compile_errors_returns_2_with_them(self):
+        log = self.unity / "editor.log"
+        self.processes = [{"pid": 1, "project": str(self.unity), "batchmode": False, "log": str(log)}]
+        self.states = lambda now: self.status("compiling")
+        log.write_text(FAILED, encoding="utf-8")
+        for extra, before in ((), wait.LIMIT), (("--timeout", "3"), 4):  # 停住一阵就报；期限更短时到期也报
+            with self.subTest(extra):
+                self.now = 0
+                code, out = self.wait(*extra)
+                self.assertEqual(code, 2, out)
+                self.assertLess(self.now, before)
+                self.assertEqual(out.count("error CS0246"), 1)
+                self.assertIn("Safe Mode", out)
+                self.assertNotIn(wait.AGAIN, out)
+
+        log.write_text(FAILED + SUCCEEDED, encoding="utf-8")
+        self.assertEqual(self.wait()[0], wait.UNFINISHED)
+        self.processes[0]["log"] = None  # 不是 editor-open 启动的，不拿旧日志顶替
+        self.assertEqual(self.wait()[0], wait.UNFINISHED)
+
+    def test_a_growing_log_is_not_taken_as_held_up(self):
+        log = self.unity / "editor.log"
+        log.write_text(FAILED, encoding="utf-8")
+        self.processes = [{"pid": 1, "project": str(self.unity), "batchmode": False, "log": str(log)}]
+
+        def states(now):
+            if now < 100:
+                with log.open("a", encoding="utf-8") as stream:
+                    stream.write("importing\n")
+                return self.status("compiling")
+            return self.status(code_load=8)
+        self.states = states
+        self.assertEqual(self.wait()[0], 0)
 
     def test_another_project_returns_2_at_once(self):
         self.states = lambda now: self.status(projectPath="D:\\Other\\GameUnity")

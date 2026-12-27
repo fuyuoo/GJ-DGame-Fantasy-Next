@@ -89,7 +89,8 @@ def parser():
                                    "(no report directory, no lock).")
     settling.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                           help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when still unsettled, "
-                               "2 for a missing CLI or rules file, another project, no open Editor or a disconnect.")
+                               "2 for a missing CLI or rules file, another project, no open Editor, a disconnect or "
+                               "compile errors holding the Editor up.")
     opening = commands.add_parser("editor-open", help="Start this checkout's Unity Editor detached, or adopt the running "
                                   "one, then wait like editor-wait. Run it in the main session, not in a subagent.")
     opening.add_argument("--timeout", type=non_negative, default=wait.LIMIT,

@@ -7,7 +7,7 @@ import types
 from unittest import mock
 
 from test_gate import FakeTools, GateTestCase, ONLINE, listed
-from workflow_lib import core, editor_wait, gate, playmode, wait
+from workflow_lib import core, editor_wait, gate, host, playmode, wait
 
 LIST, RUN, STATUS = "test list --mode playmode", "test run", "test status"
 CASES = listed(gate.PLAYMODE_ASSEMBLY, "Offline.Alpha", "Offline.Bravo")
@@ -124,7 +124,8 @@ class PlayModeTests(GateTestCase):
         ready_at = self.now + 300
         self.query = lambda cli, project, timeout: (0, json.dumps(
             {"status": "ready" if self.now >= ready_at else "compiling", "projectPath": str(project)}))
-        with mock.patch.object(editor_wait, "time", types.SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)):
+        with mock.patch.object(editor_wait, "time", types.SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)), \
+                mock.patch.object(host, "unity_processes", lambda: []):
             result = self.play("--filter", "Alpha", "--timeout", "600")
         self.assertEqual(result.code, 0, result.output)
         self.assertIn("PlayMode 通过：2/2", result.output)

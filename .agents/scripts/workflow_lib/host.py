@@ -1,7 +1,8 @@
 """workflow.py host: free memory, commit headroom, CPU, Unity Editors and the locks held by this repository's worktrees.
 
 Read-only: no report directory, no lock. Command lines are parsed in memory and never printed or stored (a Hub-started
-Editor carries an access token there); only the PID, the project path and whether it is batchmode leave this module.
+Editor carries an access token there); only the PID, the project and log paths and whether it is batchmode leave this
+module.
 The merge gate stores one snapshot at its start and one at its end.
 """
 
@@ -65,21 +66,22 @@ def query_processes():
 
 
 def unity_processes():
-    """Editors as {pid, project, batchmode}. The project CLI is also named unity.exe but has no -projectPath, and asset
-    import workers belong to an Editor already listed; both are left out. project is None when the command line is
-    unreadable."""
+    """Editors as {pid, project, batchmode, log}. The project CLI is also named unity.exe but has no -projectPath, and
+    asset import workers belong to an Editor already listed; both are left out. project is None when the command line is
+    unreadable, log when there is no -logFile."""
     editors = []
     for process in query_processes():
         line = process.get("CommandLine")
         if line is None:
-            editors.append({"pid": process["ProcessId"], "project": None, "batchmode": None})
+            editors.append({"pid": process["ProcessId"], "project": None, "batchmode": None, "log": None})
             continue
         words = [quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', line)]
         lower = [word.lower() for word in words]
         if "-projectpath" not in lower[:-1] or "-adb2" in lower:
             continue
         editors.append({"pid": process["ProcessId"], "project": os.path.normpath(words[lower.index("-projectpath") + 1]),
-                        "batchmode": "-batchmode" in lower})
+                        "batchmode": "-batchmode" in lower,
+                        "log": words[lower.index("-logfile") + 1] if "-logfile" in lower[:-1] else None})
     return editors
 
 
