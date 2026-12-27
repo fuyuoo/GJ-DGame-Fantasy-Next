@@ -6,7 +6,8 @@ import json
 import types
 from unittest import mock
 
-from test_gate import FakeTools, GateTestCase, ONLINE, listed
+from test_gate import FakeTools, GateTestCase, ONLINE, listed, ndjson
+from workflow_testing import REPO
 from workflow_lib import core, editor_wait, gate, host, playmode, wait
 
 LIST, RUN, STATUS = "test list --mode playmode", "test run", "test status"
@@ -14,16 +15,16 @@ CASES = listed(gate.PLAYMODE_ASSEMBLY, "Offline.Alpha", "Offline.Bravo")
 
 
 def finished(*results):
-    """test status after a run; results are (full name, status)."""
-    count = lambda status: sum(1 for _, s in results if s == status)
+    """test status after a run; results are (full name, status[, message])."""
+    count = lambda status: sum(1 for case in results if case[1] == status)
     return (6 if count("Failed") else 0, {
         "status": "completed",
         "summary": {"total": len(results), "passed": count("Passed"), "failed": count("Failed"),
-                    "skipped": count("Skipped"), "inconclusive": 0},
+                    "skipped": count("Skipped"), "inconclusive": count("Inconclusive")},
         "results": [{"fullName": name, "status": status, "duration": 1.5,
-                     "message": "expected 1\n  but was 2" if status == "Failed" else None,
+                     "message": message[0] if message else "expected 1\n  but was 2" if status == "Failed" else None,
                      "stackTrace": "at NUnit.X () in <0>\nat Case () in Assets/Tests/Case.cs:12" if status == "Failed" else None}
-                    for name, status in results]})
+                    for name, status, *message in results]})
 
 
 class PlayModeTests(GateTestCase):
@@ -88,6 +89,53 @@ class PlayModeTests(GateTestCase):
         self.assertNotIn(RUN, result.calls)
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.play("--filter", " | ")
+
+    def test_fragments_matching_only_explicit_cases_print_a_command_and_nothing_runs(self):
+        cases = ndjson(*(json.loads(line) for line in CASES.splitlines()),
+                       {"FullName": "Offline.AlphaCost", "Explicit": True}, {"FullName": "Offline.FrameCost", "Explicit": True},
+                       {"FullName": "Offline.Memory", "Explicit": True})
+        result = self.play("--filter", "Alpha|framecost|Memory|Nope", **{LIST: (0, cases)})
+        self.assertEqual(result.code, 1, result.output)
+        self.assertNotIn(RUN, result.calls)
+        self.assertIn("1 段未匹配任何 PlayMode 用例：'Nope'", result.output)
+        self.assertIn("只匹配到 [Explicit] 用例：'framecost'、'Memory'。它们要手动跑", result.output)
+        project = self.project_path.resolve().as_posix()
+        self.assertIn(f'{project}/Tools/unity.exe command --project-path "{project}" test run --mode playmode '
+                      '--filter "framecost|Memory" --filter-type testname --include-explicit true --async-tests true',
+                      result.output)
+        self.assertEqual(self.play("--filter", "Alpha", **{LIST: (0, cases)}).code, 0)  # 同段还有普通用例就照常跑
+
+    def test_a_refused_list_is_blocked(self):
+        result = self.play("--filter", "Alpha", **{LIST: (1, {"errors": [{"code": "X", "message": "no editor"}]})})
+        self.assertEqual(result.code, 2, result.output)
+        self.assertIn("no editor", result.output)
+
+    def test_online_cases_without_a_server_are_listed_and_do_not_fail_the_run(self):
+        self.answers = [finished(("Offline.Alpha", "Passed"), ("Online.One", "Skipped", playmode.ONLINE_SKIP),
+                                 ("Online.Two(Poor)", "Skipped", playmode.ONLINE_SKIP))]
+        result = self.play("--filter", "Alpha")
+        self.assertEqual(result.code, 0, result.output)
+        self.assertIn("PlayMode 通过：1/3\n没跑的联机用例 2 条：\n  Online.One\n  Online.Two(Poor)\n", result.output)
+        self.assertIn('Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "Online.One|Online.Two(Poor)"', result.output)
+
+    def test_online_skips_do_not_hide_other_problems(self):
+        online = ("Online.One", "Skipped", playmode.ONLINE_SKIP)
+        for others, shown in (((), "通过 0/1"),
+                              ((("Offline.Alpha", "Passed"), ("Offline.Bravo", "Failed")), "FAIL Offline.Bravo"),
+                              ((("Offline.Alpha", "Passed"), ("Offline.Bravo", "Skipped", "音频被禁用")),
+                               "SKIP Offline.Bravo: 音频被禁用"),
+                              ((("Offline.Alpha", "Passed"), ("Offline.Bravo", "Inconclusive")), "不确定 1")):
+            with self.subTest(shown):
+                self.answers = [finished(online, *others)]
+                result = self.play("--filter", "Alpha")
+                self.assertEqual(result.code, 1, result.output)
+                self.assertIn("PlayMode 未通过", result.output)
+                self.assertIn(shown, result.output)
+                self.assertIn('-TestFilter "Online.One"', result.output)
+
+    def test_the_online_skip_reason_is_the_one_in_the_tests(self):
+        source = (REPO / "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs").read_text(encoding="utf-8")
+        self.assertIn(f'Assert.Ignore("{playmode.ONLINE_SKIP}");', source)
 
     def test_failures_print_message_and_asset_frames_and_skips_do_not_pass(self):
         self.answers = [finished(("Offline.Alpha", "Failed"), ("Offline.Bravo", "Passed"))]

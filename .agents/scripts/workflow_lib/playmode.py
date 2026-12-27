@@ -8,12 +8,16 @@ waiting instead of starting another run.
 
 from __future__ import annotations
 
+import re
 import time
 
 from . import editor_wait
-from .core import WorkflowError, blocked, editor_rules, project_lock, read_json, write_json
-from .gate import UnityEditor, parse_json
+from .core import WorkflowError, blocked, editor_rules, project_lock, read_json, unity_command, write_json
+from .gate import UnityEditor, parse_json, parse_records
 from .wait import AGAIN, LIMIT
+
+# OnlineMergeBoardTests.cs 的 PlayOnline 在没有夹具时给出的跳过原因；test_playmode.py 核对两边一致
+ONLINE_SKIP = "需启动隔离的 Fantasy 和 MongoDB，再运行联机验收。"
 
 SHOTS = "Library/DGame.MergeBoard.Screenshots"  # PlayMode 测试辅助只在它存在时取图
 MARKER = "playmode.json"  # .agents/runs 下，记着上次没等完的一轮
@@ -23,6 +27,14 @@ MAX_TIMEOUT = 3600  # 只供后台运行；前台超过 wait.LIMIT 会被转到�
 
 def fragments(text):
     return [part.strip() for part in text.split("|") if part.strip()]
+
+
+def matches(part, cases, explicit):
+    return any(part.lower() in str(case.get("FullName")).lower() for case in cases if bool(case.get("Explicit")) == explicit)
+
+
+def quoted(parts):
+    return "、".join(f"'{part}'" for part in parts)
 
 
 def playmode(run, text, compile_first=True, shots=False, timeout=LIMIT):
@@ -83,16 +95,33 @@ class PlayMode:
             raise
 
     def start(self):
-        names = [str(record.get("FullName")).lower() for record in self.editor.listed("playmode")]
-        unmatched = [part for part in fragments(self.text) if not any(part.lower() in name for name in names)]
+        listed = self.editor.command("test", "list", "--mode", "playmode")  # editor.listed 会滤掉 [Explicit]
+        if listed.returncode:
+            blocked("test list 失败：" + editor_wait.failure(listed.returncode, listed.stdout))
+        cases = parse_records(listed.stdout)
+        missing = [part for part in fragments(self.text) if not matches(part, cases, explicit=False)]
+        explicit = [part for part in missing if matches(part, cases, explicit=True)]
+        unmatched = [part for part in missing if part not in explicit]
+        problems = []
         if unmatched:
-            raise WorkflowError(f"--filter 有 {len(unmatched)} 段未匹配任何 PlayMode 用例："
-                                + "、".join(f"'{part}'" for part in unmatched))
+            problems.append(f"--filter 有 {len(unmatched)} 段未匹配任何 PlayMode 用例：{quoted(unmatched)}")
+        if explicit:
+            problems += [f"--filter 有 {len(explicit)} 段只匹配到 [Explicit] 用例：{quoted(explicit)}。它们要手动跑，本命令不代跑：",
+                         "  " + self.shell("test", "run", "--mode", "playmode", "--filter", "|".join(explicit),
+                                           "--filter-type", "testname", "--include-explicit", "true", "--async-tests", "true"),
+                         "上一条只启动，结果用这条查：", "  " + self.shell("test", "status")]
+        if problems:
+            raise WorkflowError("\n".join(problems))
         started = self.editor.command("test", "run", "--mode", "playmode", "--filter", self.text, "--filter-type",
                                       "testname", "--async-tests", "true")
         if started.returncode:
             blocked("test run 未确认启动：" + editor_wait.failure(started.returncode, started.stdout))
         self.mark()
+
+    def shell(self, *args):
+        """The Unity CLI call as one line for both Git Bash and pwsh: forward slashes, unquoted program, quoted values."""
+        cli, *rest = unity_command(self.editor.cli.as_posix(), self.editor.project.as_posix(), *args)
+        return " ".join([cli, *(arg if re.fullmatch(r"[\w-]+", arg) else f'"{arg}"' for arg in rest)])
 
     def collect(self):
         """`test run` 启动时已删掉上一轮的状态文件，所以读到的结束状态就是这一轮的。"""
@@ -128,20 +157,26 @@ class PlayMode:
 
 
 def report(state):
-    """Prints one line per test; anything but all passed raises with each failure's message and Assets frames."""
+    """Prints one line per test. Passes when at least one passed and the rest are only online cases without a server,
+    listed separately; otherwise raises with each failure's message and Assets frames and each other skip's reason."""
     results, summary = state.get("results") or [], state["summary"]
     for case in results:
         print(f"{case['status']:<8} {case['duration']:5.1f} s  {case['fullName']}")
     counts = f"{summary['passed']}/{summary['total']}"
-    if summary["total"] and summary["passed"] == summary["total"]:
-        print(f"PlayMode 通过：{counts}", flush=True)
+    skipped = [case for case in results if case["status"] == "Skipped"]
+    online = [case["fullName"] for case in skipped if case.get("message") == ONLINE_SKIP]
+    not_run = [f"没跑的联机用例 {len(online)} 条：", *(f"  {name}" for name in online), "在仓库根目录补跑：",
+               "  pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity "
+               f'-TestFilter "{"|".join(online)}"'] if online else []
+    if summary["passed"] and summary["passed"] + len(online) == summary["total"]:
+        print("\n".join([f"PlayMode 通过：{counts}", *not_run]), flush=True)
         return summary
-    details = []
+    details = [f"SKIP {case['fullName']}: {case.get('message') or ''}" for case in skipped if case.get("message") != ONLINE_SKIP]
     for case in results:
         if case["status"] == "Failed":
             frames = [line.strip() for line in (case.get("stackTrace") or "").splitlines()
                       if "Assets/" in line or "Assets\\" in line]
             details += [f"FAIL {case['fullName']}", *(case.get("message") or "").splitlines(), *frames]
     raise WorkflowError("\n".join([
-        f"PlayMode 未通过：通过 {counts}，失败 {summary['failed']}，跳过 {summary['skipped']}，不确定 {summary['inconclusive']}"
-        + ("（联机用例要用 Run-UnityOnline.ps1 -TestFilter 跑）" if summary["skipped"] else ""), *details]), result=summary)
+        f"PlayMode 未通过：通过 {counts}，失败 {summary['failed']}，跳过 {summary['skipped']}，不确定 {summary['inconclusive']}",
+        *details, *not_run]), result=summary)
