@@ -10,6 +10,7 @@ internal static class PresentationQueueCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(EveryEventKindHasAPresentationClass), EveryEventKindHasAPresentationClass),
+        (nameof(EveryEventKindMergesItsRefresh), EveryEventKindMergesItsRefresh),
         (nameof(ToolEventsLockTheirCellsAndCountTheDepot), ToolEventsLockTheirCellsAndCountTheDepot),
         (nameof(FaultedPresentationLandsTheRestAndUnlocks), FaultedPresentationLandsTheRestAndUnlocks),
         (nameof(LandingFailureOnCompletionLandsTheRestAndUnlocks), LandingFailureOnCompletionLandsTheRestAndUnlocks),
@@ -47,6 +48,77 @@ internal static class PresentationQueueCases
             var cells = MergePresentationQueue.ChangedCells(new MergeEvent(kind, 0, 1, 1, 1));
             Check.True(cells.All(cell => cell >= 0), $"{kind} 的变化格子有负数：[{string.Join(", ", cells)}]");
         }
+    }
+
+    /// <summary>
+    /// 每种事件的重算合并（spec #708「重算怎么合并」）：入队的重算是否并进开始播放、任务结束的重算是否并进落地。
+    /// 一条事件单独入队后播完，看队列在什么时候刷新：入队的重算没并掉时先刷新再开始播放；
+    /// 任务结束的重算并进落地时，落地的那次刷新已经没有任务。
+    /// </summary>
+    private static void EveryEventKindMergesItsRefresh()
+    {
+        var table = new Dictionary<MergeEventKind, (bool IntoStart, bool IntoLanding)>
+        {
+            [MergeEventKind.PieceMoved] = (false, false),
+            [MergeEventKind.PiecesSwapped] = (false, false),
+            [MergeEventKind.PiecesMerged] = (true, false),
+            [MergeEventKind.CellStateChanged] = (false, false),
+            [MergeEventKind.ResourceChanged] = (false, false),
+            [MergeEventKind.RewardStored] = (false, false),
+            [MergeEventKind.PieceSpawned] = (false, true),
+            [MergeEventKind.BubbleReleased] = (false, false),
+            [MergeEventKind.BubblePopped] = (false, false),
+            [MergeEventKind.PieceCollected] = (false, false),
+            [MergeEventKind.RewardClaimed] = (false, false),
+            [MergeEventKind.EmitterDepleted] = (false, true),
+            [MergeEventKind.ChargeSkipped] = (false, false),
+            [MergeEventKind.PieceDisposed] = (false, false),
+            [MergeEventKind.PieceRestored] = (false, false),
+            [MergeEventKind.PieceStored] = (false, false),
+            [MergeEventKind.PieceTaken] = (false, false),
+            [MergeEventKind.BagExpanded] = (false, false),
+            [MergeEventKind.PieceDelivered] = (true, false),
+            [MergeEventKind.OrderDelivered] = (false, false),
+            [MergeEventKind.DayRewardReady] = (false, false),
+            [MergeEventKind.DayAdvanced] = (false, false),
+            [MergeEventKind.ShelfRefreshed] = (false, false),
+            [MergeEventKind.SchedulePhotoRecorded] = (false, false),
+            [MergeEventKind.AllDaysCompleted] = (false, false),
+            [MergeEventKind.ToolUsed] = (false, false),
+            [MergeEventKind.SecondToolUsed] = (false, false),
+            [MergeEventKind.ToolMerged] = (false, false),
+            [MergeEventKind.PieceSwept] = (false, false),
+            [MergeEventKind.ToolProduced] = (false, false),
+            [MergeEventKind.ButterflyFilled] = (false, false),
+            [MergeEventKind.PartyStarted] = (false, false),
+            [MergeEventKind.PartyPieceUpgraded] = (false, false),
+            [MergeEventKind.AssistStarAdded] = (false, false),
+            [MergeEventKind.AssistBoxOpened] = (false, false),
+            [MergeEventKind.AssistGiftGiven] = (false, false)
+        };
+        Check.Sequence(Enum.GetValues<MergeEventKind>().Order(), table.Keys.Order(), "表里列出的事件类型");
+
+        // 资源变化取收益：花费不播放，不会是第一条要播放的事件。
+        var rows = table.Select(row => (row.Key, Source: 0, Target: 1, row.Value)).Concat(
+        [
+            // 同一种事件不涉及棋盘格的写法：从背包交付，进临时奖励仓。
+            (MergeEventKind.PieceDelivered, -1, 1, (true, false)),
+            (MergeEventKind.ToolProduced, 0, -1, (false, false)),
+            (MergeEventKind.ButterflyFilled, 0, -1, (false, false)),
+            (MergeEventKind.AssistGiftGiven, 0, -1, (false, false))
+        ]);
+        var wrong = new List<string>();
+        foreach (var (kind, source, target, expected) in rows)
+        {
+            var probe = new QueueProbe();
+            probe.View.Render(new MergeBoardViewData());
+            probe.Enqueue(new MergeEvent(kind, source, target, 1, 1));
+            probe.View.CompleteAll();
+            var actual = (probe.RefreshLog.First().Plays > 0, probe.RefreshLog.First(refresh => refresh.Landed > 0).Idle);
+            if (actual != expected)
+                wrong.Add($"{kind}（{source} → {target}）期望 {expected}，实际 {actual}");
+        }
+        Check.True(wrong.Count == 0, $"（并进开始播放，并进落地）不符：{string.Join("；", wrong)}");
     }
 
     /// <summary>
@@ -342,7 +414,9 @@ internal static class PresentationQueueCases
     {
         public FakeView View { get; } = new();
         public List<MergeEvent> Landed { get; } = [];
-        public int Refreshes { get; private set; }
+        public int Refreshes => RefreshLog.Count;
+        /// <summary>每次刷新时已经开始播放的表现条数、已经落地的事件条数，以及队列是否已经没有任务。</summary>
+        public List<(int Plays, int Landed, bool Idle)> RefreshLog { get; } = [];
         public MergePresentationQueue Queue { get; }
         /// <summary>下一次落地记下事件后抛出。</summary>
         public bool FailNextLanding { get; set; }
@@ -359,7 +433,7 @@ internal static class PresentationQueueCases
             }
         }, _ => { }, () =>
         {
-            Refreshes++;
+            RefreshLog.Add((View.Plays.Count, Landed.Count, Queue.Idle));
             if (FailNextRefresh)
             {
                 FailNextRefresh = false;

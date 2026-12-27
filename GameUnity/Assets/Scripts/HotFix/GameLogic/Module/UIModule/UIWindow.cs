@@ -28,6 +28,8 @@ namespace GameLogic
         private Image m_modelSprite;
         private UIButton m_modelCloseBtn;
         private bool m_isCreated;
+        // 创建走完才为 true，之后显隐变化才回调；m_isCreated 在创建开始时就置位，用来防重入。
+        private bool m_notifiesVisibility;
         private readonly UniTaskCompletionSource<bool> m_prepareCompletionSource = new UniTaskCompletionSource<bool>();
 
         /// <summary>
@@ -191,18 +193,19 @@ namespace GameLogic
                 m_canvasGroup.blocksRaycasts = value;
                 Interactable = value;
 
-                if (m_isCreated)
+                if (!m_notifiesVisibility)
                 {
                     return;
                 }
 
-                if (m_isSortingOrderDirty)
-                {
-                    _OnSortingOrderChange();
-                }
-
                 if (value)
                 {
+                    // 隐藏期间记下的层级变化在露出时补发一次。
+                    if (m_isSortingOrderDirty)
+                    {
+                        _OnSortingOrderChange();
+                    }
+
                     OnVisible();
                 }
                 else
@@ -470,6 +473,7 @@ namespace GameLogic
             {
                 TweenPop();
             }
+            m_notifiesVisibility = true;
         }
 
         private void SetModelState(ModelType modelType)
