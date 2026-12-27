@@ -7,12 +7,15 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import unittest
 from unittest import mock
+import zipfile
 
 import openpyxl
 import openpyxl.styles
+from openpyxl.worksheet.formula import ArrayFormula
 
 from workflow_testing import REPO, TempProjectTestCase
 
@@ -981,6 +984,225 @@ class ArrayContinuationTests(RegistryTestCase):
             self.assertEqual(code, 0, args)
             self.assertNotIn("错误", output, args)
             self.assertEqual(header(), (["Content", *[None] * 6, name], merges), args)
+
+
+class FieldStructureTests(RegistryTestCase):
+    """横表字段增删改：表头合并区跟着列走，多列字段整块处理，保存前回读核对。"""
+
+    COMMAND = "field"
+    # 文本表版式：Content 占 E:K，只有前两列有语言名；其后还有一个单列字段
+    TEXT = [("##var", "ID", "ArgNum", "##备注", "Content", *[None] * 6, "Tail"),
+            ("##type", "int", "int", None, "array,string", *[None] * 6, "int"),
+            ("##group",),
+            ("##", "文本ID", "参数数量", None, "内容", *[None] * 6, "尾"),
+            ("##", None, None, "备注", "中国", "欧美"),
+            (None, 1, 0, "标题", "背包", "Backpack", *[None] * 5, 9)]
+    # 引导表版式：两个相邻的多列字段，第二行 ##type 给子列类型
+    GUIDE = [("##var", "Id", "Param", None, None, "Pos", None, "Name"),
+             ("##type", "int", "GuideStepParam?", None, None, "Pos", None, "string"),
+             ("##type", None, "int", "string", "string", "float", "float", None),
+             ("##", "编号", "参数", "参数1", "参数2", "X", "Y", "名称"),
+             ("##group", "c", "c", "c", "c", "c", "c", "c"),
+             (None, 1, 0, "a", "b", 1.5, 2.5, "一")]
+    PLAIN = [("##var", "Id", "Name", "Level"), ("##type", "int", "string", "int"),
+             ("##group", "c", "c", "c"), ("##", "编号", "名称", "等级"), (None, 1, "一", 5)]
+
+    def setUp(self):
+        super().setUp()
+        self.write_registry(*[(None, name, name[2:], True, f"{name}.xlsx", None, None, None, None, None, None)
+                              for name in ("TbText", "TbGuide", "TbPlain")])
+        self.write_merged("TbText", self.TEXT, [f"E{row}:K{row}" for row in range(1, 5)])
+        self.write_merged("TbGuide", self.GUIDE, ["C1:E1", "C2:E2", "F1:G1", "F2:G2"])
+        self.write_merged("TbPlain", self.PLAIN, [])
+
+    def write_merged(self, table, rows, merges):
+        path = self.write_sheet(f"{table}.xlsx", "表", rows)
+        workbook = openpyxl.load_workbook(path)
+        for area in merges:
+            workbook.active.merge_cells(area)
+        workbook.save(path)
+        workbook.close()
+
+    def edit_sheet_xml(self, table, pattern, replacement):
+        """改工作表 XML，造出 openpyxl 自己写不出的内容（盖住字段名的合并区、带缓存值的公式）。"""
+        path = self.data / f"{table}.xlsx"
+        with zipfile.ZipFile(path) as source:
+            parts = {name: source.read(name) for name in source.namelist()}
+        text, count = re.subn(pattern, replacement, parts["xl/worksheets/sheet1.xml"].decode("utf-8"))
+        self.assertEqual(count, 1)
+        parts["xl/worksheets/sheet1.xml"] = text.encode("utf-8")
+        with zipfile.ZipFile(path, "w") as target:
+            for name, content in parts.items():
+                target.writestr(name, content)
+        return path
+
+    def run_ok(self, *args, command=None):
+        code, output = self.run_helper(*args, command=command)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("错误", output)
+        return output
+
+    def names(self, table):
+        return [field["name"] for field in json.loads(self.run_ok("list", table))]
+
+    def row(self, table, field, value):
+        return json.loads(self.run_ok("get", table, "--field", field, "--value", str(value), command="row"))
+
+    def merges(self, table):
+        workbook = openpyxl.load_workbook(self.data / f"{table}.xlsx")
+        areas = sorted(map(str, workbook.active.merged_cells.ranges))
+        workbook.close()
+        return areas
+
+    def test_merged_header_follows_inserted_and_deleted_columns(self):
+        self.run_ok("add", "TbText", "Zed", "--type", "int", "--position", "1")
+        self.assertEqual(self.merges("TbText"), ["F1:L1", "F2:L2", "F3:L3", "F4:L4"])
+        self.run_ok("add", "TbText", "--data", '{"ID": 2, "Zed": 7, "Content": ["你好", "Hi"], "Tail": 8}', command="row")
+        self.assertEqual(self.names("TbText"), ["ID", "Zed", "ArgNum", "Content", "Tail"])
+
+        self.run_ok("delete", "TbText", "Zed", "--force")
+        self.run_ok("delete", "TbText", "ArgNum", "--force")
+        self.assertEqual(self.merges("TbText"), ["D1:J1", "D2:J2", "D3:J3", "D4:J4"])
+        self.run_ok("add", "TbText", "--data", '{"ID": 3, "Content": ["再见", "Bye"], "Tail": 7}', command="row")
+        self.assertEqual(self.names("TbText"), ["ID", "Content", "Tail"])
+        self.assertEqual([self.row("TbText", "ID", key) for key in (1, 2, 3)],
+                         [{"ID": 1, "Content": ["背包", "Backpack"], "Tail": 9},
+                          {"ID": 2, "Content": ["你好", "Hi"], "Tail": 8},
+                          {"ID": 3, "Content": ["再见", "Bye"], "Tail": 7}])
+
+    def test_delete_field_removes_its_whole_span(self):
+        self.run_ok("delete", "TbText", "Content", "--force")
+        self.assertEqual(self.merges("TbText"), [])
+        self.assertEqual(self.cells("TbText.xlsx"), {
+            (1, 1): "##var", (1, 2): "ID", (1, 3): "ArgNum", (1, 4): "##备注", (1, 5): "Tail",
+            (2, 1): "##type", (2, 2): "int", (2, 3): "int", (2, 5): "int", (3, 1): "##group",
+            (4, 1): "##", (4, 2): "文本ID", (4, 3): "参数数量", (4, 5): "尾", (5, 1): "##", (5, 4): "备注",
+            (6, 2): 1, (6, 3): 0, (6, 4): "标题", (6, 5): 9})
+
+        self.run_ok("delete", "TbGuide", "Param", "--force")
+        self.assertEqual(self.merges("TbGuide"), ["C1:D1", "C2:D2"])
+        self.assertEqual({key: value for key, value in self.cells("TbGuide.xlsx").items() if key[0] in (1, 3, 6)},
+                         {(1, 1): "##var", (1, 2): "Id", (1, 3): "Pos", (1, 5): "Name", (3, 1): "##type",
+                          (3, 3): "float", (3, 4): "float", (6, 2): 1, (6, 3): 1.5, (6, 4): 2.5, (6, 5): "一"})
+
+    def test_position_counts_fields_not_columns(self):
+        """第 N 个字段按 field list 数：备注列和多列字段的续列都不占序号。"""
+        for position, name, expected in (
+                ("3", "Third", ["ID", "ArgNum", "Content", "Third", "Tail"]),
+                ("2", "Second", ["ID", "ArgNum", "Second", "Content", "Third", "Tail"]),
+                ("6", "Last", ["ID", "ArgNum", "Second", "Content", "Third", "Tail", "Last"]),
+                ("-1", "End", ["ID", "ArgNum", "Second", "Content", "Third", "Tail", "Last", "End"])):
+            self.run_ok("add", "TbText", name, "--type", "int", "--position", position)
+            self.assertEqual(self.names("TbText"), expected)
+        self.assertEqual(self.merges("TbText"), ["F1:L1", "F2:L2", "F3:L3", "F4:L4"])
+        self.assertEqual(self.row("TbText", "ID", 1),
+                         {"ID": 1, "ArgNum": 0, "Second": None, "Content": ["背包", "Backpack"], "Third": None,
+                          "Tail": 9, "Last": None, "End": None})
+
+    def test_array_formula_area_moves_with_its_cell(self):
+        """通用文本表的语言名行是数组公式，公式自带的区域留在原位会让文件在 Excel 里报损坏。"""
+        path = self.data / "TbText.xlsx"
+        workbook = openpyxl.load_workbook(path)
+        workbook.active["F5"] = ArrayFormula("F5", "=UPPER($B$6)")
+        workbook.save(path)
+        workbook.close()
+        for args, cell in ((("add", "TbText", "Zed", "--type", "int", "--position", "0"), "G5"),
+                           (("delete", "TbText", "ID", "--force"), "F5")):
+            self.run_ok(*args)
+            workbook = openpyxl.load_workbook(path)
+            self.assertEqual(workbook.active[cell].value.ref, cell)
+            workbook.close()
+
+    def test_variant_goes_after_the_whole_field(self):
+        self.run_ok("add", "TbGuide", "Param", "zh", command="variant")
+        self.assertEqual(self.merges("TbGuide"), ["C1:E1", "C2:E2", "G1:H1", "G2:H2"])
+        self.assertEqual(self.names("TbGuide"), ["Id", "Param", "Param@zh", "Pos", "Name"])
+        self.run_ok("TbGuide", "Pos", command="multirow")
+        self.assertEqual(self.names("TbGuide"), ["Id", "Param", "Param@zh", "*Pos", "Name"])
+
+    def test_empty_columns_left_of_a_merge_are_removed_with_it_shifted(self):
+        self.write_merged("TbPlain", [("##var", "Id", None, "Pos", None), ("##type", "int", None, "Pos", None),
+                                      ("##group",), ("##", "编号"), (None, 1, None, 2, 3)],
+                          ["D1:E1", "D2:E2", "H1:I1"])  # H1:I1 是没有内容的格式合并区
+        self.run_ok("add", "TbPlain", "Zed", "--type", "int")
+        self.assertEqual(self.merges("TbPlain"), ["C1:D1", "C2:D2"])
+        self.assertEqual(self.cells("TbPlain.xlsx")[(1, 5)], "Zed")
+        self.assertEqual(self.names("TbPlain"), ["Id", "Pos", "Zed"])
+
+    def test_structure_write_refuses_when_other_fields_change(self):
+        """Level 的类型是公式，保存后缓存值丢失、读回为空：改别的字段时必须停下，不替换原文件。"""
+        workbook = openpyxl.load_workbook(self.data / "TbPlain.xlsx")
+        workbook.active["D2"] = "=B2"
+        workbook.save(self.data / "TbPlain.xlsx")
+        workbook.close()
+        path = self.edit_sheet_xml("TbPlain", r'<c r="D2"[^>]*><f>B2</f><v ?/?>(</v>)?</c>',
+                                   '<c r="D2" t="str"><f>B2</f><v>int</v></c>')
+        self.assertEqual([field["type"] for field in json.loads(self.run_ok("list", "TbPlain"))],
+                         ["int", "string", "int"])
+        before = path.read_bytes()
+        files = sorted(self.data.iterdir())
+        for args, command in ((("add", "TbPlain", "Zed", "--type", "int"), "field"),
+                              (("update", "TbPlain", "Name", "--group", "s"), "field"),
+                              (("delete", "TbPlain", "Name", "--force"), "field"),
+                              (("disable", "TbPlain", "Name"), "field"),
+                              (("add", "TbPlain", "Name", "zh"), "variant"),
+                              (("TbPlain", "Name"), "multirow"),
+                              (("fields", "TbPlain", "--data", '[{"name": "Zed", "type": "int"}]'), "batch")):
+            code, output = self.run_helper(*args, command=command)
+            self.assertEqual(code, 1, args)
+            self.assertIn("Level", output, args)
+            self.assertNotIn("✓ 已", output, args)
+            self.assertEqual(path.read_bytes(), before, args)
+        self.assertEqual(sorted(self.data.iterdir()), files)  # 临时文件已清掉
+
+    def test_covered_field_name_is_reported_and_blocks_writes(self):
+        path = self.edit_sheet_xml("TbPlain", "</sheetData>",
+                                   '</sheetData><mergeCells count="1"><mergeCell ref="C1:D1"/></mergeCells>')
+        self.assertEqual(self.names("TbPlain"), ["Id", "Name", "Level"])
+        report = json.loads(self.run_helper("TbPlain", command="validate")[1])
+        self.assertFalse(report["valid"])
+        self.assertIn("Level", " ".join(report["errors"]))
+
+        before = path.read_bytes()
+        row = '{"Id": 2, "Name": "二"}'
+        source = Path(self.tmp.name) / "rows.json"
+        source.write_text(f'{{"rows": [{row}]}}', encoding="utf-8")
+        for args, command in ((("add", "TbPlain", "Zed", "--type", "int"), "field"),
+                              (("update", "TbPlain", "Id", "--comment", "x"), "field"),
+                              (("delete", "TbPlain", "Id", "--force"), "field"),
+                              (("disable", "TbPlain", "Id"), "field"),
+                              (("enable", "TbPlain", "Id"), "field"),
+                              (("add", "TbPlain", "Name", "zh"), "variant"),
+                              (("TbPlain", "Name"), "multirow"),
+                              (("add", "TbPlain", "--data", row), "row"),
+                              (("update", "TbPlain", "0", "--data", '{"Name": "改"}'), "row"),
+                              (("update", "TbPlain", "--key", "1", "--data", '{"Name": "改"}'), "row"),
+                              (("delete", "TbPlain", "0", "--force"), "row"),
+                              (("delete", "TbPlain", "--key", "1", "--force"), "row"),
+                              (("add", "TbPlain", "0", "dev"), "tag"),
+                              (("fields", "TbPlain", "--data", '[{"name": "Zed", "type": "int"}]'), "batch"),
+                              (("rows", "TbPlain", "--data", f"[{row}]"), "batch"),
+                              (("TbPlain", str(source)), "import"),
+                              (("blank-rows", "TbPlain", "--apply"), "cleanup"),
+                              (("add", "TbNew", "--fields", "Id:int", "--input", "TbPlain.xlsx", "--sheet", "新"), "table")):
+            code, output = self.run_helper(*args, command=command)
+            self.assertNotEqual(code, 0, args)
+            self.assertIn("Level", output, args)
+            self.assertEqual(path.read_bytes(), before, args)
+        self.assertNotIn("TbNew", [row[1] for row in self.registry_rows()])
+
+    def test_comment_beyond_existing_rows_is_refused(self):
+        path = self.data / "TbPlain.xlsx"
+        before = path.read_bytes()
+        for args, command in ((("add", "TbPlain", "Zed", "--type", "int", "--comment", "a|b"), "field"),
+                              (("update", "TbPlain", "Name", "--comment", "a|b"), "field"),
+                              (("fields", "TbPlain", "--data", '[{"name": "Zed", "type": "int", "comment": "a|b"}]'), "batch")):
+            code, output = self.run_helper(*args, command=command)
+            self.assertEqual(code, 1, args)
+            self.assertIn("注释", output, args)
+            self.assertEqual(path.read_bytes(), before, args)
+        self.run_ok("add", "TbText", "Zed", "--type", "int", "--comment", "新|说明")
+        self.assertEqual([self.cells("TbText.xlsx").get((row, 13)) for row in (1, 4, 5)], ["Zed", "新", "说明"])
 
 
 class SheetModelTests(RegistryTestCase):

@@ -305,10 +305,16 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `table`（位置参数）— 表名称
 - `name`（位置参数）— 字段名
 - `--type`: 字段类型
-- `--comment`: 字段注释（支持多行，用 `|` 分隔）
+- `--comment`: 字段注释，用 `|` 依次写进各行 `##` 注释；段数超过表头现有注释行数时拒绝，不加行
 - `--group`: 字段分组（可选，不指定时横表自动推断、纵表留空）
 - `--sheet`: Sheet名称
-- `--position`: 插入位置（从0开始，-1表示末尾）
+- `--position N`: 插到 `field list` 的第 N 个字段之前（从 0 开始，备注列和多列字段的续列不计数）；-1 或超出范围表示末尾
+
+**横表表头**（`field`、`variant add`、`multirow`、`batch fields` 相同）：
+- 一个字段占的列是 `##var` 行里盖住它的合并区，没有合并区就是一列。插列、删列时表头合并区跟着平移，不会插进多列字段中间；写入时顺带删掉没有内容的列。
+- 保存前先写临时文件再读回。除本次改的字段外，其余字段的名字、类型、分组、列数有任何变化就列出差异、退出 1，不动原文件。
+- 只保证表头合并区；列宽、条件格式、数据验证和公式里引用的列不随之调整。
+- 文件里已有字段名被合并区盖住时，`validate` 报错，任何写命令都拒绝并点出字段；先改好合并区再写。
 
 纵表上加的是一个字段行（字段、类型、分组、注释），值列留空，再用 `row update --key <字段名>` 填；`field delete` 删该字段行。
 
@@ -327,7 +333,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `name`（位置参数）— 原字段名
 - `--new-name`: 新字段名
 - `--type`: 新类型；多行 `##type` 按行使用 `|` 分隔，例如 `Bean?|int`。只传一个类型会清空该字段的所有续行；类型段数量超过现有 `##type` 行数会拒绝修改。
-- `--comment`: 新注释
+- `--comment`: 新注释，规则同 `field add`；整组替换，没给到的注释行清空（文本表 `Content` 的首个语言名在第二行注释里）
 - `--group`: 新分组，`--group ""` 清空
 - `--sheet`: Sheet名称
 
@@ -343,6 +349,8 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `name`（位置参数）— 字段名
 - `--sheet`: Sheet名称
 - `--force`: 强制删除，跳过确认
+
+占多列的字段连同全部续列和合并区一起删除。
 
 **警告**：删除字段会同时删除该字段的所有数据。
 
@@ -539,7 +547,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--all`: 验证所有表
 
 **验证内容**：
-- 表结构完整性（##var、##type 行）
+- 表结构完整性（##var、##type 行，字段名是否被表头合并区盖住）
 - 字段定义检查
 - 数据类型验证
 

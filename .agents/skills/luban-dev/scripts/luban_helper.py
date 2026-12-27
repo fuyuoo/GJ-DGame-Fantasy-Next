@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 try:
     import openpyxl
     from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.cell_range import CellRange
+    from openpyxl.worksheet.formula import ArrayFormula
 except ImportError:
     print("错误: 请先安装 openpyxl: pip install openpyxl")
     sys.exit(1)
@@ -40,6 +42,8 @@ class LubanSheetStructure:
     """横表模型：Luban xlsx 横表的字段、数据行与格式问题（_parse_luban_sheet 输出）"""
     var_row_num: int = 0                # ##var 行号（1-indexed）
     type_row_num: Optional[int] = None  # ##type 行号（None=缺失）
+    var_row_nums: List[int] = field(default_factory=list)      # 全部 ##var 行号，首行放顶层字段
+    type_row_nums: List[int] = field(default_factory=list)     # 全部 ##type 行号，首行放顶层类型
     group_row_num: Optional[int] = None # ##group 行号（None=缺失）
     comment_row_nums: List[int] = field(default_factory=list)  # ## 注释行号列表
     data_start_row: int = 0             # 数据起始行号（1-indexed）
@@ -128,6 +132,234 @@ class UpsertOutcome:
     where: str = ""
     diffs: List[Tuple[str, Any, Any]] = field(default_factory=list)
     written: List[str] = field(default_factory=list)
+
+
+class SheetStructureError(ValueError):
+    """横表表头不能按要求改：字段名已被合并区盖住、字段不存在、注释或类型段数超出、保存前回读不一致。"""
+
+
+@dataclass(frozen=True)
+class FieldSpan:
+    """横表里的一个字段（含 ## 备注列）：名字、首列与列数。"""
+    name: str
+    column: int
+    width: int
+
+    @property
+    def end(self) -> int:
+        return self.column + self.width - 1
+
+
+class FieldColumns:
+    """横表的字段列：增删改字段的唯一入口，一个实例做一次改动。
+
+    一个字段占的列是 ##var 行里盖住它的合并区，没有合并区就是一列。插列、删列时表头合并区跟着平移。
+    save() 先写临时文件再读回：除本次改动的字段外，其余字段的名字、类型、分组、列数有任何变化就抛
+    SheetStructureError，不动原文件。
+    """
+
+    def __init__(self, helper: "LubanConfigHelper", workbook, sheet, path):
+        self._helper, self._workbook, self._sheet, self._path = helper, workbook, sheet, Path(path)
+        self._structure = helper._parse_luban_sheet(sheet)
+        if not self._structure.var_row_nums or not self._structure.type_row_nums:
+            raise SheetStructureError("表缺少 ##var 或 ##type 行")
+        # 本次改动的字段在改动前、改动后字段清单里的下标，回读时跳过
+        self._changed_before: Optional[int] = None
+        self._changed_after: Optional[int] = None
+
+    # ---------- 查找 ----------
+
+    @property
+    def fields(self) -> List[FieldSpan]:
+        """全部字段与 ## 备注列，按列排序。"""
+        return self._layout(self._sheet, lambda row, column: self._sheet.cell(row=row, column=column).value,
+                            self._sheet.max_column)
+
+    def find(self, *names: str) -> FieldSpan:
+        """按名字找字段，给多个名字时任一匹配；找不到抛 SheetStructureError。"""
+        found = next((item for item in self.fields if item.name in names), None)
+        if not found:
+            raise SheetStructureError(f"未找到字段 '{names[0]}'")
+        return found
+
+    def has_data(self, item: FieldSpan) -> bool:
+        return any(value is not None for row in self._sheet.iter_rows(
+            min_row=self._structure.data_start_row, min_col=item.column, max_col=item.end, values_only=True)
+            for value in row)
+
+    # ---------- 改动 ----------
+
+    def add(self, name: str, field_type: str = "", comment: str = "", group: str = "", position: int = -1) -> None:
+        """插到 field list 的第 position 个字段之前；-1 或超出范围时追加到末尾。先压缩空列。"""
+        if not name:
+            raise SheetStructureError("字段缺少名字")
+        if any(item.name == name for item in self.fields):
+            raise SheetStructureError(f"字段 '{name}' 已存在")
+        comments = self._comment_values(comment)
+        column = self._compact() + 1
+        listed = [item for item in self.fields if not item.name.startswith("##")]
+        if 0 <= position < len(listed):
+            column = listed[position].column
+            self._shift(column, 1)
+        self._insert(column, name, field_type)
+        self._write_rows(self._structure.comment_row_nums, column, comments)
+        if self._structure.group_row_num:
+            self._write_rows([self._structure.group_row_num], column, [group])
+
+    def add_after(self, item: FieldSpan, name: str) -> None:
+        """在字段的全部列之后插一列，类型沿用该字段首行 ##type。"""
+        field_type = self._sheet.cell(row=self._structure.type_row_nums[0], column=item.column).value
+        self._shift(item.end + 1, 1)
+        self._insert(item.end + 1, name, field_type)
+
+    def update(self, item: FieldSpan, name: str = None, field_type: str = None,
+               comment: str = None, group: str = None) -> None:
+        """改字段首列的名字、类型、注释、分组，None 表示不改。类型和注释用 | 分行，没给到的行清空。"""
+        type_rows = self._structure.type_row_nums
+        types = None if field_type is None else [part.strip() for part in str(field_type).split("|")]
+        if types and len(types) > len(type_rows):
+            raise SheetStructureError(f"类型序列需要 {len(types)} 行 ##type，但当前只有 {len(type_rows)} 行")
+        comments = None if comment is None else self._comment_values(comment)
+        self._changed_before = self._changed_after = self.fields.index(item)
+        if name:
+            for row in self._structure.var_row_nums:
+                if self._sheet.cell(row=row, column=item.column).value == item.name:
+                    self._sheet.cell(row=row, column=item.column).value = name
+        if types is not None:
+            self._write_rows(type_rows, item.column, types)
+        if comments is not None:
+            self._write_rows(self._structure.comment_row_nums, item.column, comments)
+        if group is not None and self._structure.group_row_num:
+            self._write_rows([self._structure.group_row_num], item.column, [group])
+
+    def delete(self, item: FieldSpan) -> None:
+        """整块删除字段的全部列和它的合并区，再压缩空列。"""
+        self._changed_before = self.fields.index(item)
+        self._shift(item.column, -item.width)
+        self._compact()
+
+    def save(self) -> None:
+        before = self._header(self._path)
+
+        def check(saved: Path) -> None:
+            after = self._header(saved)
+            kept = [value for index, value in enumerate(before) if index != self._changed_before]
+            read = [value for index, value in enumerate(after) if index != self._changed_after]
+            if kept != read:
+                lines = [f"  原有 {self._header_text(value)}" for value in kept if value not in read]
+                lines += [f"  读回 {self._header_text(value)}" for value in read if value not in kept]
+                raise SheetStructureError("\n".join(["保存前回读：其他字段会跟着变化，没有写入"]
+                                                    + (lines or ["  字段顺序不同"])))
+
+        self._helper._save_workbook(self._workbook, self._path, check)
+
+    # ---------- 内部 ----------
+
+    def _layout(self, sheet, value_at, max_column: int) -> List[FieldSpan]:
+        result = []
+        for column in range(2, max_column + 1):
+            if result and column <= result[-1].end:
+                continue
+            row = next((row for row in self._structure.var_row_nums if value_at(row, column) not in (None, "")), None)
+            if row is None:
+                continue
+            area = self._area_at(sheet, row, column)
+            result.append(FieldSpan(str(value_at(row, column)), column, area.max_col - column + 1 if area else 1))
+        return result
+
+    @staticmethod
+    def _area_at(sheet, row: int, column: int):
+        return next((area for area in sheet.merged_cells.ranges
+                     if area.min_row <= row <= area.max_row and area.min_col <= column <= area.max_col), None)
+
+    def _header(self, path: Path) -> List[Tuple[str, int, tuple]]:
+        """按只读方式读回字段清单：(名字, 列数, 全部 ##type 与 ##group 行在这些列上的值)。"""
+        workbook = openpyxl.load_workbook(path)
+        raw = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            sheet = workbook[self._sheet.title]  # 只读方式读不到合并区
+            rows = list(raw[self._sheet.title].iter_rows(max_row=self._structure.data_start_row - 1, values_only=True))
+        finally:
+            raw.close()
+            workbook.close()
+
+        def value_at(row, column):
+            values = rows[row - 1] if row <= len(rows) else ()
+            return values[column - 1] if column <= len(values) else None
+
+        def visible(row, column):
+            """被合并区盖住的格不算内容。"""
+            area = self._area_at(sheet, row, column)
+            return None if area and (row, column) != (area.min_row, area.min_col) else value_at(row, column) or None
+
+        detail_rows = [*self._structure.type_row_nums, *filter(None, [self._structure.group_row_num])]
+        return [(item.name, item.width, tuple(tuple(visible(row, column) for column in range(item.column, item.end + 1))
+                                              for row in detail_rows))
+                for item in self._layout(sheet, value_at, max(map(len, rows), default=0))]
+
+    @staticmethod
+    def _header_text(value: Tuple[str, int, tuple]) -> str:
+        name, width, details = value
+        shown = [str(cell) for row in details for cell in row if cell is not None]
+        return f"{name}（{width} 列；{'、'.join(shown) or '没有类型和分组'}）"
+
+    def _comment_values(self, comment: str) -> List[str]:
+        parts = [part.strip() for part in comment.split("|") if part.strip()]
+        count = len(self._structure.comment_row_nums)
+        if len(parts) > count:
+            raise SheetStructureError(f"注释有 {len(parts)} 段，表头只有 {count} 行 ## 注释")
+        return parts
+
+    def _write_rows(self, rows: List[int], column: int, values: List[Any]) -> None:
+        for index, row in enumerate(rows):
+            self._sheet.cell(row=row, column=column).value = (values[index] if index < len(values) else None) or None
+
+    def _insert(self, column: int, name: str, field_type: Any) -> None:
+        """把新字段的名字和类型写进已空出的列（第一组 ##var / ##type 行）。"""
+        self._sheet.cell(row=self._structure.var_row_nums[0], column=column).value = name
+        self._sheet.cell(row=self._structure.type_row_nums[0], column=column).value = field_type or None
+        self._changed_after = next(index for index, item in enumerate(self.fields) if item.column == column)
+
+    def _compact(self) -> int:
+        """删掉没有内容的列，返回最后一个有内容的列号；被有内容的合并区盖住的列算有内容。"""
+        used = {1}
+        for row in self._sheet.iter_rows():
+            used.update(cell.column for cell in row if cell.value not in (None, ""))
+        for area in self._sheet.merged_cells.ranges:
+            if self._sheet.cell(row=area.min_row, column=area.min_col).value not in (None, ""):
+                used.update(range(area.min_col, area.max_col + 1))
+        end = self._sheet.max_column
+        for column in sorted(used, reverse=True):
+            if column < end:
+                self._shift(column + 1, column - end)
+            end = column - 1
+        return len(used)
+
+    def _shift(self, column: int, count: int) -> None:
+        """count 为正在 column 前插这么多空列，为负从 column 起删这么多列；合并区一起平移，删空的去掉。"""
+        areas = [area.bounds for area in self._sheet.merged_cells.ranges if area.max_col >= column]
+        for left, top, right, bottom in areas:
+            self._sheet.unmerge_cells(start_row=top, start_column=left, end_row=bottom, end_column=right)
+        if count > 0:
+            self._sheet.insert_cols(column, count)
+        else:
+            self._sheet.delete_cols(column, -count)
+        for row in self._sheet.iter_rows(min_col=column + max(count, 0)):
+            for cell in row:
+                if isinstance(cell.value, ArrayFormula):  # 数组公式自带所在区域，要和格子一起移
+                    area = CellRange(cell.value.ref)
+                    area.shift(col_shift=count)
+                    cell.value.ref = area.coord
+
+        def moved(value: int) -> int:
+            """原来的列边界 value（它左侧的分隔线）移动后的位置。"""
+            return value + count if count > 0 else value - min(max(value - column, 0), -count)
+
+        for left, top, right, bottom in areas:
+            new_left = moved(left) if count < 0 or left >= column else left
+            new_right = moved(right + 1) - 1 if count < 0 else right + count
+            if new_left < new_right or new_left == new_right and top < bottom:
+                self._sheet.merge_cells(start_row=top, start_column=new_left, end_row=bottom, end_column=new_right)
 
 
 class LubanConfigHelper:
@@ -230,13 +462,58 @@ class LubanConfigHelper:
 
     @classmethod
     def _load_writable_workbook(cls, path):
+        """可写打开；任一 Sheet 有字段名被合并区盖住时抛 SheetStructureError（openpyxl 一保存就会删掉它）。"""
         cls._guard_workbook_write(path)
-        return openpyxl.load_workbook(path)
+        workbook = openpyxl.load_workbook(path)
+        covered = cls._covered_fields(workbook, path)
+        if covered:
+            workbook.close()
+            raise SheetStructureError("；".join(covered) + "。写入会把它从文件里删掉，先改好合并区再写")
+        return workbook
 
-    def _save_workbook(self, workbook, path):
+    @staticmethod
+    def _covered_fields(workbook, path) -> List[str]:
+        """只读能读到、可写读不到的字段名：##var 行里被合并区盖住、但文件里仍有值的格，逐个写成说明。"""
+        suspects = {}
+        for sheet in workbook.worksheets:
+            for row in range(1, sheet.max_row + 1):
+                marker = str(sheet.cell(row=row, column=1).value or "")
+                if not marker.startswith("##"):
+                    break
+                if marker == "##var":
+                    areas = [area for area in sheet.merged_cells.ranges if area.min_row <= row <= area.max_row]
+                    suspects.setdefault(sheet.title, []).extend((row, area) for area in areas)
+        if not any(suspects.values()):
+            return []
+        covered = []
+        raw = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            for title, items in suspects.items():
+                for row, area in items:
+                    values = next(raw[title].iter_rows(min_row=row, max_row=row, min_col=area.min_col,
+                                                       max_col=area.max_col, values_only=True), ())
+                    covered += [f"{Path(path).name}@{title} 的字段名 {value}（{get_column_letter(column)}{row}）"
+                                f"被表头合并区 {area.coord} 盖住"
+                                for column, value in enumerate(values, area.min_col)
+                                if value not in (None, "") and (row, column) != (area.min_row, area.min_col)]
+        finally:
+            raw.close()
+        return covered
+
+    def _save_workbook(self, workbook, path, check=None):
+        """保存工作簿；给了 check 时先存成同目录临时文件，check(临时文件) 不抛异常才替换原文件。"""
         self._guard_workbook_write(path)
-        workbook.save(path)
         path = Path(path)
+        if check:
+            saved = path.with_name(f"~{os.getpid()}-{path.name}")
+            try:
+                workbook.save(saved)
+                check(saved)
+                os.replace(saved, path)
+            finally:
+                saved.unlink(missing_ok=True)
+        else:
+            workbook.save(path)
         self._books.pop(path.resolve(), None)
         if path.name.startswith("#") or path.resolve() == self.tables_file.resolve():
             self._table_cache = None
@@ -993,6 +1270,8 @@ class LubanConfigHelper:
                         return False
             finally:
                 existing_wb.close()
+            if not reuse_existing_sheet:
+                self._load_writable_workbook(excel_path).close()  # 文件写不了时在登记之前就停下
 
         # 1. 在 __tables__.xlsx 中注册表定义（与 table register 同一写入）
         if self.tables_file.exists():
@@ -1727,93 +2006,22 @@ class LubanConfigHelper:
         # 无法明确判断，默认两边都有
         return 'c,s'
 
-    @staticmethod
-    def _compact_field_columns(sheet) -> int:
-        """压缩字段列，保留所有 ##var/##type 行中的结构列、表头合并区覆盖的列和所有数据列。
-
-        合并区（如文本表 Content 的 E1:K1）里除左上角外的格在可写模式下读作空值，按空列删掉会让新字段写进合并区，
-        之后可写打开时读不到它。
-        """
-        header_rows = []
-        data_start = sheet.max_row + 1
-        for row in range(1, sheet.max_row + 1):
-            marker = sheet.cell(row=row, column=1).value
-            if marker is not None and str(marker).startswith("##"):
-                header_rows.append(row)
-            else:
-                data_start = row
-                break
-        merged_cols = {col for cells in sheet.merged_cells.ranges if cells.min_row < data_start
-                       for col in range(cells.min_col, cells.max_col + 1)}
-        field_cols = []
-        for col in range(2, sheet.max_column + 1):
-            has_header = col in merged_cols or any(
-                sheet.cell(row=row, column=col).value not in (None, "")
-                and not (row <= 2 and str(sheet.cell(row=row, column=col).value).startswith("##"))
-                for row in header_rows)
-            has_data = any(sheet.cell(row=row, column=col).value not in (None, "") for row in range(data_start, sheet.max_row + 1))
-            if has_header or has_data:
-                field_cols.append(col)
-        for target, source in enumerate(field_cols, start=2):
-            if source == target:
-                continue
-            for row in range(1, sheet.max_row + 1):
-                src = sheet.cell(row=row, column=source)
-                dst = sheet.cell(row=row, column=target)
-                dst.value = src.value
-                if src.has_style:
-                    dst._style = copy.copy(src._style)
-                if src.number_format:
-                    dst.number_format = src.number_format
-                src.value = None
-        # 删除字段末尾仅用于旧格式/排版的空列；不删除含数据的列。
-        logical_last = len(field_cols) + 1
-        delete_from = sheet.max_column
-        while delete_from > logical_last and all(sheet.cell(row=row, column=delete_from).value is None for row in range(data_start, sheet.max_row + 1)):
-            delete_from -= 1
-        if delete_from < sheet.max_column:
-            sheet.delete_cols(delete_from + 1, sheet.max_column - delete_from)
-        return len(field_cols) + 1
-
-    @staticmethod
-    def _header_rows(sheet) -> Tuple[List[int], Optional[int], int]:
-        """返回注释行、分组行和数据起始行；注释行按原表顺序保留，不移动到表头前。"""
-        group_row = None
-        comment_rows = []
-        for row in range(3, sheet.max_row + 1):
-            marker = sheet.cell(row=row, column=1).value
-            if marker == "##group":
-                group_row = row
-            elif marker == "##":
-                comment_rows.append(row)
-            elif marker is not None and not str(marker).startswith("##"):
-                break
-        data_start = sheet.max_row + 1
-        for row in range(3, sheet.max_row + 1):
-            if any(sheet.cell(row=row, column=col).value is not None for col in range(2, sheet.max_column + 1)) and row not in comment_rows:
-                if sheet.cell(row=row, column=1).value in (None, ""):
-                    data_start = row
-                    break
-        return comment_rows, group_row, data_start
-
     def add_field(self, table_name: str, field_name: str, field_type: str = "",
                   field_comment: str = "", field_group: str = "",
                   sheet_name: str = None, position: int = -1) -> bool:
         """添加字段到表
 
-        写入前会压缩字段列并删除字段末尾的空排版列；所有原有
-        `##var`/`##type`/`##group`/`##` 行及其顺序保持不变。新增字段写入第一组
-        `##var`/`##type`，注释始终写入原表已有的 `##` 注释行（DGame 业务表通常是第 4 行），
-        不会把注释误写到 `##group` 行或额外创建第三/第五行。
+        横表写入前会删掉没有内容的列；所有原有 `##var`/`##type`/`##group`/`##` 行及其顺序保持不变。
+        新增字段写入第一组 `##var`/`##type`，注释写入表头已有的 `##` 注释行，不增加行。
 
         Args:
             table_name: 表名称
             field_name: 字段名
             field_type: 字段类型
-            field_comment: 字段注释（支持多行，用 | 分隔）
+            field_comment: 字段注释（用 | 分到多行 ## 注释，段数超过现有注释行数时拒绝）
             field_group: 字段分组（为空时横表自动推断，竖表留空）
             sheet_name: Sheet名（多 sheet 文件需要指定）
-            position: 插入位置（-1 表示末尾）
+            position: 插到第几个字段之前（从 0 开始，同 field list 的顺序；-1 或超出范围表示末尾）
         """
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
@@ -1854,79 +2062,9 @@ class LubanConfigHelper:
             if not field_group:
                 field_group = self._infer_field_group(field_name, field_type)
 
-            # 先压缩历史预留空列，再按逻辑字段数追加
-            max_col = self._compact_field_columns(sheet)
-
-            var_rows = [r for r in range(1, sheet.max_row + 1) if sheet.cell(row=r, column=1).value == "##var"]
-            type_rows = [r for r in range(1, sheet.max_row + 1) if sheet.cell(row=r, column=1).value == "##type"]
-            if not var_rows or not type_rows:
-                print("错误: 表缺少 ##var 或 ##type 行")
-                wb.close()
-                return False
-
-            # 检查字段是否已存在
-            for col in range(2, max_col + 1):
-                if any(sheet.cell(row=row, column=col).value == field_name for row in var_rows):
-                    print(f"错误: 字段 '{field_name}' 已存在")
-                    wb.close()
-                    return False
-
-            # 确定插入位置
-            if position < 0 or position >= max_col:
-                insert_col = max_col + 1
-            else:
-                insert_col = position + 2  # +2 因为 A列是 ##var
-
-            # 插入列
-            if insert_col <= max_col:
-                sheet.insert_cols(insert_col)
-
-            # 设置字段值
-            # 新字段写入第一组定义行；其余 ##var/##type 行原样保留
-            sheet.cell(row=var_rows[0], column=insert_col, value=field_name)
-            sheet.cell(row=type_rows[0], column=insert_col, value=field_type)
-
-            # 保留原表的注释行位置（通常是第四行），不新造第三/第五行注释
-            comment_rows, group_row, data_start = self._header_rows(sheet)
-
-            # 解析多行注释
-            comments = [c.strip() for c in field_comment.split("|") if c.strip()]
-            if not comments:
-                comments = [""]
-
-            # 如果新字段注释行数大于现有注释行数，需要插入新行
-            if len(comments) > len(comment_rows):
-                # 需要插入额外的注释行
-                extra_rows = len(comments) - len(comment_rows)
-                # 在最后一个注释行之后插入
-                insert_after = comment_rows[-1] if comment_rows else (group_row - 1 if group_row else data_start - 1)
-                for _ in range(extra_rows):
-                    sheet.insert_rows(insert_after + 1)
-                    # 更新后续行号
-                    if group_row:
-                        group_row += 1
-                # 更新 comment_rows
-                for i in range(len(comment_rows), len(comments)):
-                    comment_rows.append(insert_after + 1 + i - len(comment_rows))
-                    sheet.cell(row=comment_rows[-1], column=1, value="##")
-
-            # 写入注释
-            for i, comment in enumerate(comments):
-                if i < len(comment_rows):
-                    sheet.cell(row=comment_rows[i], column=insert_col, value=comment)
-                else:
-                    # 超出现有注释行数，写入最后一行注释
-                    sheet.cell(row=comment_rows[-1], column=insert_col, value=comment)
-
-            # 填充剩余注释行为空（如果新字段注释行数少于现有注释行数）
-            for i in range(len(comments), len(comment_rows)):
-                sheet.cell(row=comment_rows[i], column=insert_col, value="")
-
-            # 设置分组
-            if group_row:
-                sheet.cell(row=group_row, column=insert_col, value=field_group)
-
-            self._save_workbook(wb, excel_path)
+            columns = FieldColumns(self, wb, sheet, excel_path)
+            columns.add(field_name, field_type, field_comment, field_group, position)
+            columns.save()
             wb.close()
 
             print(f"✓ 已添加字段: {field_name} ({field_type})")
@@ -1987,86 +2125,9 @@ class LubanConfigHelper:
                 print(f"✓ 已修改竖表字段: {field_name}")
                 return True
 
-            # 找到字段列
-            field_col = None
-            for col in range(2, sheet.max_column + 1):
-                if any(sheet.cell(row=row, column=col).value == field_name
-                       for row in range(1, sheet.max_row + 1)
-                       if sheet.cell(row=row, column=1).value == "##var"):
-                    field_col = col
-                    break
-
-            if not field_col:
-                print(f"错误: 未找到字段 '{field_name}'")
-                wb.close()
-                return False
-
-            type_rows = [row for row in range(1, sheet.max_row + 1)
-                         if sheet.cell(row=row, column=1).value == "##type"]
-            type_parts = None
-            if new_type is not None:
-                type_parts = [part.strip() for part in str(new_type).split("|")]
-                if not type_rows or len(type_parts) > len(type_rows):
-                    print(f"错误: 类型序列需要 {len(type_parts)} 行 ##type，但当前只有 {len(type_rows)} 行")
-                    wb.close()
-                    return False
-
-            # 修改字段名和类型
-            if new_name:
-                for row in range(1, sheet.max_row + 1):
-                    if sheet.cell(row=row, column=1).value == "##var" and sheet.cell(row=row, column=field_col).value == field_name:
-                        sheet.cell(row=row, column=field_col, value=new_name)
-            if new_type is not None:
-                for offset, row in enumerate(type_rows):
-                    # Explicit assignment to None is required to clear stale continuation
-                    # cells in openpyxl; passing value=None to cell() does not clear them.
-                    sheet.cell(row=row, column=field_col).value = (
-                        type_parts[offset] if offset < len(type_parts) else None
-                    )
-
-            # 修改注释（支持多行）
-            if new_comment is not None:
-                # 使用原表注释行（通常为第四行），避免改变表头结构
-                comment_rows, group_row, data_start = self._header_rows(sheet)
-
-                # 解析多行注释
-                comments = [c.strip() for c in new_comment.split("|") if c.strip()]
-                if not comments:
-                    comments = [""]
-
-                # 如果新注释行数大于现有注释行数，需要插入新行
-                if len(comments) > len(comment_rows):
-                    extra_rows = len(comments) - len(comment_rows)
-                    insert_after = comment_rows[-1] if comment_rows else (group_row - 1 if group_row else data_start - 1)
-                    for _ in range(extra_rows):
-                        sheet.insert_rows(insert_after + 1)
-                        if group_row:
-                            group_row += 1
-                    for i in range(len(comment_rows), len(comments)):
-                        comment_rows.append(insert_after + 1 + i - len(comment_rows))
-                        sheet.cell(row=comment_rows[-1], column=1, value="##")
-
-                # 写入注释
-                for i, comment in enumerate(comments):
-                    if i < len(comment_rows):
-                        sheet.cell(row=comment_rows[i], column=field_col, value=comment)
-
-                # 填充剩余注释行为空
-                for i in range(len(comments), len(comment_rows)):
-                    sheet.cell(row=comment_rows[i], column=field_col, value="")
-
-            # 修改分组
-            if new_group is not None:
-                # 找 ##group 行
-                group_row = None
-                for row in range(3, sheet.max_row + 1):
-                    if sheet.cell(row=row, column=1).value == "##group":
-                        group_row = row
-                        break
-                if group_row:
-                    sheet.cell(row=group_row, column=field_col, value=new_group)
-
-            self._save_workbook(wb, excel_path)
+            columns = FieldColumns(self, wb, sheet, excel_path)
+            columns.update(columns.find(field_name), new_name, new_type, new_comment, new_group)
+            columns.save()
             wb.close()
 
             print(f"✓ 已修改字段: {field_name}")
@@ -2115,30 +2176,12 @@ class LubanConfigHelper:
                 print(f"✓ 已删除竖表字段: {field_name}")
                 return True
 
-            # 找到字段列
-            field_col = None
-            for col in range(2, sheet.max_column + 1):
-                if any(sheet.cell(row=row, column=col).value == field_name
-                       for row in range(1, sheet.max_row + 1)
-                       if sheet.cell(row=row, column=1).value == "##var"):
-                    field_col = col
-                    break
-
-            if not field_col:
-                print(f"错误: 未找到字段 '{field_name}'")
-                wb.close()
-                return False
-
-            # 检查是否有数据
-            has_data = False
-            for row in range(5, sheet.max_row + 1):  # 从第5行开始是数据
-                if sheet.cell(row=row, column=field_col).value is not None:
-                    has_data = True
-                    break
+            columns = FieldColumns(self, wb, sheet, excel_path)
+            item = columns.find(field_name)
 
             # 危险操作确认
             if not force:
-                if has_data:
+                if columns.has_data(item):
                     print(f"⚠️  警告: 字段 '{field_name}' 包含数据，删除后数据将丢失！")
                 confirm = input(f"确认删除字段 '{field_name}'? (yes/N): ")
                 if confirm.lower() != "yes":
@@ -2146,12 +2189,8 @@ class LubanConfigHelper:
                     wb.close()
                     return False
 
-            # 删除列
-            sheet.delete_cols(field_col)
-            # 删除后同步压缩剩余字段，避免下次追加再次落到空列末尾
-            self._compact_field_columns(sheet)
-
-            self._save_workbook(wb, excel_path)
+            columns.delete(item)
+            columns.save()
             wb.close()
 
             print(f"✓ 已删除字段: {field_name}")
@@ -2182,30 +2221,15 @@ class LubanConfigHelper:
                 return False
             wb, sheet = opened
 
-            # 找到字段列
-            field_col = None
-            for col in range(2, sheet.max_column + 1):
-                cell_value = sheet.cell(row=1, column=col).value
-                if cell_value == field_name:
-                    field_col = col
-                    break
-
-            if not field_col:
-                print(f"错误: 未找到字段 '{field_name}'")
-                wb.close()
-                return False
-
-            # 检查是否已被禁用
-            current_name = sheet.cell(row=1, column=field_col).value
-            if current_name and current_name.startswith("##"):
+            columns = FieldColumns(self, wb, sheet, excel_path)
+            item = columns.find(field_name)
+            if item.name.startswith("##"):
                 print(f"字段 '{field_name}' 已被禁用")
                 wb.close()
                 return True
 
-            # 在字段名前添加 ## 前缀
-            sheet.cell(row=1, column=field_col, value=f"##{field_name}")
-
-            self._save_workbook(wb, excel_path)
+            columns.update(item, name=f"##{field_name}")
+            columns.save()
             wb.close()
 
             print(f"✓ 已禁用字段: {field_name} (导表时将被忽略)")
@@ -2236,32 +2260,16 @@ class LubanConfigHelper:
                 return False
             wb, sheet = opened
 
-            # 找到字段列（支持带 ## 前缀或不带）
-            field_col = None
-            actual_field_name = None
-            for col in range(2, sheet.max_column + 1):
-                cell_value = sheet.cell(row=1, column=col).value
-                if cell_value == field_name or cell_value == f"##{field_name}":
-                    field_col = col
-                    actual_field_name = cell_value
-                    break
-
-            if not field_col:
-                print(f"错误: 未找到字段 '{field_name}'")
-                wb.close()
-                return False
-
-            # 检查是否已被禁用
-            if not actual_field_name.startswith("##"):
+            columns = FieldColumns(self, wb, sheet, excel_path)
+            item = columns.find(field_name, f"##{field_name}")
+            if not item.name.startswith("##"):
                 print(f"字段 '{field_name}' 未被禁用")
                 wb.close()
                 return True
 
-            # 移除 ## 前缀
-            new_name = actual_field_name[2:]  # 去掉前两个字符 ##
-            sheet.cell(row=1, column=field_col, value=new_name)
-
-            self._save_workbook(wb, excel_path)
+            new_name = item.name[2:]
+            columns.update(item, name=new_name)
+            columns.save()
             wb.close()
 
             print(f"✓ 已启用字段: {new_name}")
@@ -2409,6 +2417,7 @@ class LubanConfigHelper:
                         # DGame/Luban 允许多行 ##var 表达复合字段列，不作为结构问题。
                         pass
                     result.var_row_num = i
+                    result.var_row_nums.append(i)
                     if var_row is None:
                         var_row = list(row)
                     else:
@@ -2422,6 +2431,7 @@ class LubanConfigHelper:
                                 var_row[col] = value
                 elif cell_a == "##type":
                     result.type_row_num = i
+                    result.type_row_nums.append(i)
                     current = list(row)
                     if type_row is None:
                         type_row = current
@@ -3204,8 +3214,9 @@ class LubanConfigHelper:
                              field_group, sheet_name):
                 success_count += 1
 
-        print(f"✓ 批量添加完成: {success_count}/{len(fields)} 个字段")
-        return success_count > 0
+        done = success_count == len(fields)
+        print(f"{'✓ ' if done else ''}批量添加完成: {success_count}/{len(fields)} 个字段")
+        return done
 
     def _report_row_keys(self, located: TableLocations, rows: List[Dict[str, Any]]) -> bool:
         """批量写之前先核对全部行的键：任一行有不认识的键就打印并返回 False，一行都不写。"""
@@ -3372,6 +3383,11 @@ class LubanConfigHelper:
                         result["errors"].append(error)
                 result["valid"] = not result["errors"]
                 return result
+
+            # 只读方式看不到合并区，再按可写方式打开一次，找被合并区盖住的字段名
+            workbook = openpyxl.load_workbook(excel_path)
+            result["errors"].extend(self._covered_fields(workbook, excel_path))
+            workbook.close()
 
             # 将结构错误/警告合并到结果
             result["errors"].extend(structure.format_errors)
@@ -4346,52 +4362,33 @@ class LubanConfigHelper:
             field_name: 字段名
             variant: 变体名（如 zh, en）
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
 
-        excel_path = located.selected.path
-        wb = self._load_writable_workbook(excel_path)
-        sheet = wb[located.selected.sheet]
-
-        # 找到原字段列
-        var_row = list(sheet.iter_rows(min_row=1, max_row=1, values_only=True))[0]
-        type_row = list(sheet.iter_rows(min_row=2, max_row=2, values_only=True))[0]
-
-        base_col = None
-        base_type = None
-
-        for i, cell in enumerate(var_row[1:], start=2):
-            if cell == field_name:
-                base_col = i
-                base_type = type_row[i-1] if i-1 < len(type_row) else None
-                break
-
-        if not base_col:
-            print(f"错误: 未找到字段 '{field_name}'")
-            wb.close()
-            return False
-
-        # 检查变体是否已存在
-        variant_name = f"{field_name}@{variant}"
-        for cell in var_row[base_col:]:
-            if cell == variant_name:
+        try:
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
+            columns = FieldColumns(self, wb, sheet, located.selected.path)
+            item = columns.find(field_name)
+            variant_name = f"{field_name}@{variant}"
+            if any(known.name == variant_name for known in columns.fields):
                 print(f"错误: 变体 '{variant}' 已存在")
                 wb.close()
                 return False
 
-        # 在字段后面插入新列
-        sheet.insert_cols(base_col + 1)
+            columns.add_after(item, variant_name)
+            columns.save()
+            wb.close()
 
-        # 设置变体标题和类型
-        sheet.cell(row=1, column=base_col + 1, value=variant_name)
-        sheet.cell(row=2, column=base_col + 1, value=base_type)
+            print(f"✓ 已添加字段变体: {variant_name}")
+            return True
 
-        self._save_workbook(wb, excel_path)
-        wb.close()
-
-        print(f"✓ 已添加字段变体: {field_name}@{variant}")
-        return True
+        except Exception as e:
+            print(f"错误: {e}")
+            return False
 
     # ==================== 多行结构列表 ====================
 
@@ -4404,35 +4401,29 @@ class LubanConfigHelper:
             field_name: 字段名
             enable: True 添加 * 前缀，False 移除
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
 
-        excel_path = located.selected.path
-        wb = self._load_writable_workbook(excel_path)
-        sheet = wb[located.selected.sheet]
+        try:
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
+            columns = FieldColumns(self, wb, sheet, located.selected.path)
+            base_name = field_name.lstrip("*")
+            new_name = f"*{base_name}" if enable else base_name
+            columns.update(columns.find(field_name, f"*{field_name}"), name=new_name)
+            columns.save()
+            wb.close()
 
-        # 找到字段列
-        var_row_num = 1
-        for col in range(2, sheet.max_column + 1):
-            cell_value = sheet.cell(row=1, column=col).value
-            if cell_value == field_name or cell_value == f"*{field_name}":
-                if enable:
-                    new_name = f"*{field_name}" if not field_name.startswith("*") else field_name
-                else:
-                    new_name = field_name.lstrip("*")
+            status = "启用" if enable else "禁用"
+            print(f"✓ 已{status}多行结构: {new_name}")
+            return True
 
-                sheet.cell(row=1, column=col, value=new_name)
-                self._save_workbook(wb, excel_path)
-                wb.close()
-
-                status = "启用" if enable else "禁用"
-                print(f"✓ 已{status}多行结构: {new_name}")
-                return True
-
-        wb.close()
-        print(f"错误: 未找到字段 '{field_name}'")
-        return False
+        except Exception as e:
+            print(f"错误: {e}")
+            return False
 
     # ==================== 可空类型支持 ====================
 
@@ -5243,7 +5234,7 @@ def edit_xlsm_with_excel(source: str, output: str, changes: list) -> bool:
 def main():
     try:
         return _run()
-    except LocationError as error:  # --sheet 重名、--target 无效：任何带表名的命令都以退出码 1 结束
+    except (LocationError, SheetStructureError) as error:  # 位置无效或表头已损坏：任何命令都以退出码 1 结束
         print(f"错误: {error}")
         return 1
 
@@ -5863,7 +5854,7 @@ def _run():
                 print(f"未找到表或表无字段: {args.table}")
 
         elif args.field_command == "add":
-            helper.add_field(
+            return 0 if helper.add_field(
                 table_name=args.table,
                 field_name=args.name,
                 field_type=args.type,
@@ -5871,10 +5862,10 @@ def _run():
                 field_group=args.group,
                 sheet_name=sheet_name,
                 position=args.position
-            )
+            ) else 1
 
         elif args.field_command == "update":
-            helper.update_field(
+            return 0 if helper.update_field(
                 table_name=args.table,
                 field_name=args.name,
                 new_name=args.new_name,
@@ -5882,29 +5873,29 @@ def _run():
                 new_comment=args.comment,
                 new_group=args.group,
                 sheet_name=sheet_name
-            )
+            ) else 1
 
         elif args.field_command == "delete":
-            helper.delete_field(
+            return 0 if helper.delete_field(
                 table_name=args.table,
                 field_name=args.name,
                 sheet_name=sheet_name,
                 force=args.force
-            )
+            ) else 1
 
         elif args.field_command == "disable":
-            helper.disable_field(
+            return 0 if helper.disable_field(
                 table_name=args.table,
                 field_name=args.name,
                 sheet_name=sheet_name
-            )
+            ) else 1
 
         elif args.field_command == "enable":
-            helper.enable_field(
+            return 0 if helper.enable_field(
                 table_name=args.table,
                 field_name=args.name,
                 sheet_name=sheet_name
-            )
+            ) else 1
 
     # 数据行操作
     elif args.command == "row":
@@ -6022,11 +6013,11 @@ def _run():
         if args.batch_command == "fields":
             try:
                 fields = json_module.loads(args.data)
-                helper.batch_add_fields(
+                return 0 if helper.batch_add_fields(
                     table_name=args.table,
                     fields=fields,
                     sheet_name=sheet_name
-                )
+                ) else 1
             except json_module.JSONDecodeError as e:
                 print(f"错误: JSON 格式无效 - {e}")
 
@@ -6099,8 +6090,8 @@ def _run():
 
     elif args.command == "cleanup":
         if args.cleanup_command == "blank-rows":
-            helper.cleanup_trailing_blank_rows(
-                args.table, args.sheet if args.sheet else None, args.apply)
+            return 0 if helper.cleanup_trailing_blank_rows(
+                args.table, args.sheet if args.sheet else None, args.apply) else 1
 
     # 引用检查操作
     elif args.command == "ref":
@@ -6187,13 +6178,13 @@ def _run():
             result = helper.list_field_variants(args.table, args.field, sheet_name)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.variant_command == "add":
-            helper.add_field_variant(args.table, args.field, args.variant, sheet_name)
+            return 0 if helper.add_field_variant(args.table, args.field, args.variant, sheet_name) else 1
 
     # 多行结构操作
     elif args.command == "multirow":
         sheet_name = args.sheet if args.sheet else None
         enable = not args.disable
-        helper.set_multi_row_field(args.table, args.field, enable, sheet_name)
+        return 0 if helper.set_multi_row_field(args.table, args.field, enable, sheet_name) else 1
 
     # 类型信息操作
     elif args.command == "type":
