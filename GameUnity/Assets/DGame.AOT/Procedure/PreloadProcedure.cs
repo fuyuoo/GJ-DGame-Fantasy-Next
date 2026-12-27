@@ -154,10 +154,9 @@ namespace Procedure
             {
                 return;
             }
-            if (DGame.Patch.PatchRuntime.Boot is { IsBuiltin: false })
+            if (BootGuard.TryFailPatch(DGame.Patch.PatchStage.Preload, $"{assetName}：{errormessage}"))
             {
                 m_failed = true;
-                BootGuard.Fail(DGame.Patch.PatchStage.Preload, $"{assetName}：{errormessage}");
                 return;
             }
             DLogger.Warning("无法预加载资源文件 '{0}' 错误信息: '{1}'.", assetName, errormessage);

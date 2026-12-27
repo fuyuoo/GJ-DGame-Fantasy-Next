@@ -29,7 +29,7 @@ namespace Procedure
         public const int FAILURE_DETAIL_LIMIT = 120;
 
         /// <summary>整版补丁失败提示：按模板填入阶段名与详情（超长截断）。</summary>
-        public static string FailureTips(string template, PatchStage stage, string detail)
+        internal static string FailureTips(string template, PatchStage stage, string detail)
         {
             if (detail != null && detail.Length > FAILURE_DETAIL_LIMIT)
             {

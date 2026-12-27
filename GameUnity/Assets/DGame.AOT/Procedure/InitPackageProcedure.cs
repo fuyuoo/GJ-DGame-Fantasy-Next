@@ -86,7 +86,7 @@ namespace Procedure
         /// <summary>
         /// 初始化资源包；上次试用被退回时先显示退回提示，初始化照常同时进行，做完后提示还没停够 <see cref="ProcedureBase.NOTICE_SECONDS"/> 就等满再继续。
         /// </summary>
-        public static async UniTask<InitializationOperation> InitUnderRecoveredNotice(string recovered, Func<UniTask<InitializationOperation>> init,
+        internal static async UniTask<InitializationOperation> InitUnderRecoveredNotice(string recovered, Func<UniTask<InitializationOperation>> init,
             Func<double> clock, Func<UniTask> nextFrame)
         {
             if (recovered == null)
@@ -107,10 +107,8 @@ namespace Procedure
         private void OnInitPackageFailed(string message)
         {
             DLogger.Error($"======== OnInitPackageFailed ========> {message}");
-            // 本机补丁版本挂不上：本进程已锁定它，重试也是同一套；隔离后下次启动退回上个完整版本或内置基线
-            if (PatchRuntime.Boot is { IsBuiltin: false })
+            if (BootGuard.TryFailPatch(PatchStage.Verify, message))
             {
-                BootGuard.Fail(PatchStage.Verify, message);
                 return;
             }
             // 资源初始化失败！

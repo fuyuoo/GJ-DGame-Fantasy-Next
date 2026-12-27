@@ -91,14 +91,14 @@ namespace DGame.Patch
         {
             Root = root;
             Scope = scope;
+            Releases = new PatchReleaseFiles(Path.Combine(root, "releases"), scope);
         }
 
         public string Root { get; }
         public PatchScope Scope { get; }
 
-        public string ReleasesRoot => Path.Combine(Root, "releases");
-
-        public string ReleaseDir(string release) => Path.Combine(ReleasesRoot, release);
+        /// <summary>各版本目录里的文件；校验、复用与删除都在那里。</summary>
+        public PatchReleaseFiles Releases { get; }
 
         /// <summary>
         /// 读最新记录。最高代次取状态文件与单独保存的那份里较大的；状态文件重试后仍读不出、或内容解析不了时改名保留，换成一份只带最高代次的新记录。
@@ -209,7 +209,7 @@ namespace DGame.Patch
         /// <summary>
         /// 整份写入，只供本类的迁移方法与测试夹具使用。先写最高代次再写状态：中途退出时代次只会偏高，不会让旧入口通过。
         /// </summary>
-        public void Save(PatchState state)
+        internal void Save(PatchState state)
         {
             Directory.CreateDirectory(Root);
             if (state.HighestGeneration > ReadGeneration())
@@ -330,7 +330,7 @@ namespace DGame.Patch
             }
             var problems = state.Withdrawn.Contains(release) || state.Quarantined.Contains(release)
                 ? new List<string> { "已撤回或隔离" }
-                : VerifyRelease(state.Pending);
+                : Releases.Verify(state.Pending);
             if (problems.Count > 0)
             {
                 state.Pending = null;
@@ -537,96 +537,21 @@ namespace DGame.Patch
                     reasons.Add($"{record.Release} 已隔离");
                     continue;
                 }
-                var problems = VerifyRelease(record);
+                var problems = Releases.Verify(record);
                 if (problems.Count == 0)
                 {
-                    return new PatchBoot { Release = record.Release, PackageRoot = ReleaseDir(record.Release), Reason = string.Join("；", reasons) };
+                    return new PatchBoot { Release = record.Release, PackageRoot = Releases.Dir(record.Release), Reason = string.Join("；", reasons) };
                 }
                 reasons.Add($"{record.Release} 不完整：{problems[0]}");
             }
             return new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = reasons.Count == 0 ? "没有可用版本记录" : string.Join("；", reasons) };
         }
 
-        /// <summary>完整校验一个已登记的版本目录：签名清单与登记摘要一致，每个文件长度与摘要都对。返回问题列表。</summary>
-        public List<string> VerifyRelease(PatchVersionRecord record)
-        {
-            var problems = new List<string>();
-            var release = ReadLocalRelease(record.Release, problems);
-            if (release == null)
-            {
-                return problems;
-            }
-            if (release.ManifestSha256 != record.ManifestSha256)
-            {
-                problems.Add("签名清单与登记的摘要不符");
-                return problems;
-            }
-            problems.AddRange(FindDamaged(release, ReleaseDir(record.Release)));
-            return problems;
-        }
-
-        /// <summary>读版本目录里的签名清单并验签；读不到或不合法时返回 null 并写入问题。</summary>
-        public PatchRelease ReadLocalRelease(string release, List<string> problems)
-        {
-            string path = Path.Combine(ReleaseDir(release), PatchProtocol.MANIFEST_FILE);
-            if (!File.Exists(path))
-            {
-                problems.Add("缺签名清单");
-                return null;
-            }
-            try
-            {
-                return PatchProtocol.ReadVerifiedRelease(File.ReadAllBytes(path), Scope, release);
-            }
-            catch (Exception e)
-            {
-                // 读不出、验签不过，或字段名坏了解析抛出别的异常，都算这个版本不完整，不能挡住退回别的版本
-                problems.Add(e.Message);
-                return null;
-            }
-        }
-
-        /// <summary>列出目录里缺失、读不出或长度、摘要不符的文件。</summary>
-        public static List<string> FindDamaged(PatchRelease release, string dir)
-        {
-            var damaged = new List<string>();
-            foreach (var file in release.Files)
-            {
-                if (!IsIntact(Path.Combine(dir, file.Path), file))
-                {
-                    damaged.Add(file.Path);
-                }
-            }
-            return damaged;
-        }
-
-        /// <summary>文件在且长度、摘要都对。在但读不出（坏块、无权限）也算不完整：启动退回别的版本，下载时重新下。</summary>
-        public static bool IsIntact(string path, PatchFile file)
-        {
-            try
-            {
-                var info = new FileInfo(path);
-                return info.Exists && info.Length == file.Length && PatchProtocol.Sha256File(path) == file.Sha256;
-            }
-            catch (Exception e) when (IsReadError(e))
-            {
-                DLogger.Warning($"======== 补丁文件读不出，按不完整处理：{file.Path} {e.GetType().Name} ========");
-                return false;
-            }
-        }
-
-        private static bool IsReadError(Exception e) => e is IOException || e is UnauthorizedAccessException;
-
         /// <summary>
         /// 回收：删掉待试、试用、当前可用、上个可用与本次运行版本之外的版本目录，以及残留的临时文件。返回删掉的目录名。
         /// </summary>
         public List<string> CollectGarbage(string running)
         {
-            var removed = new List<string>();
-            if (!Directory.Exists(ReleasesRoot))
-            {
-                return removed;
-            }
             var state = Load();
             var keep = new HashSet<string>(StringComparer.Ordinal) { running ?? string.Empty };
             foreach (var record in new[] { state.Pending, state.Trial, state.Active, state.Previous })
@@ -636,21 +561,7 @@ namespace DGame.Patch
                     keep.Add(record.Release);
                 }
             }
-            foreach (string dir in Directory.GetDirectories(ReleasesRoot))
-            {
-                string name = Path.GetFileName(dir);
-                if (!keep.Contains(name))
-                {
-                    Directory.Delete(dir, true);
-                    removed.Add(name);
-                    continue;
-                }
-                foreach (string part in Directory.GetFiles(dir, "*" + PART_SUFFIX))
-                {
-                    File.Delete(part);
-                }
-            }
-            return removed;
+            return Releases.DeleteExcept(keep);
         }
 
         /// <summary>

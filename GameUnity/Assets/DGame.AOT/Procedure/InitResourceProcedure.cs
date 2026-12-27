@@ -58,10 +58,8 @@ namespace Procedure
 
         private void OnInitResourcesError(string message)
         {
-            // 本机补丁版本的清单读不出：本进程已锁定它，隔离后下次启动退回上个完整版本或内置基线
-            if (PatchRuntime.Boot is { IsBuiltin: false })
+            if (BootGuard.TryFailPatch(PatchStage.Verify, message))
             {
-                BootGuard.Fail(PatchStage.Verify, message);
                 return;
             }
 

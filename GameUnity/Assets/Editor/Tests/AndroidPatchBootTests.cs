@@ -65,7 +65,7 @@ namespace DGame.Tests
             var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
             Assert.That(boot.Release, Is.EqualTo(expected), exit.ToString());
             Assert.That(boot.IsTrial, Is.EqualTo(trial));
-            Assert.That(m_fx.Store.VerifyRelease(Record(boot.Release)), Is.Empty, "选中的是完整的单一版本");
+            Assert.That(m_fx.Store.Releases.Verify(Record(boot.Release)), Is.Empty, "选中的是完整的单一版本");
             var state = m_fx.Store.Load();
             switch (exit)
             {
@@ -127,7 +127,7 @@ namespace DGame.Tests
             var next = Run(NewProcess().SelectAsync(CancellationToken.None));
             Assert.That(next.Release, Is.EqualTo("r1"));
             Assert.That(next.IsTrial, Is.False);
-            Assert.That(m_fx.Store.VerifyRelease(state.Active), Is.Empty);
+            Assert.That(m_fx.Store.Releases.Verify(state.Active), Is.Empty);
         }
 
         [Test]
@@ -313,7 +313,7 @@ namespace DGame.Tests
             // 断网冷启：已验真的入口记录仍指向 builtin，不退回被撤回的版本。
             m_fx.Transport.FailAll = PatchNetError.Offline;
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True);
-            Assert.That(m_fx.Store.VerifyRelease(Record("r1")), Is.Empty, "撤回不删本机文件");
+            Assert.That(m_fx.Store.Releases.Verify(Record("r1")), Is.Empty, "撤回不删本机文件");
         }
 
         [Test]
@@ -376,7 +376,7 @@ namespace DGame.Tests
         {
             m_fx.Install("r1", previous: true);
             m_fx.Install("r2", active: true);
-            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r2"), file), FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new FileStream(Path.Combine(m_fx.Store.Releases.Dir("r2"), file), FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
                 Assert.That(boot.Release, Is.EqualTo("r1"), "读不出按不完整处理，退回完好的版本");
@@ -392,7 +392,7 @@ namespace DGame.Tests
             // 存储静默出错：字段名坏了，但仍是合法 JSON。
             m_fx.Install("r1", previous: true);
             m_fx.Install("r2", active: true);
-            RenameField(Path.Combine(m_fx.Store.ReleaseDir("r2"), PatchProtocol.MANIFEST_FILE), field);
+            RenameField(Path.Combine(m_fx.Store.Releases.Dir("r2"), PatchProtocol.MANIFEST_FILE), field);
             var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
             Assert.That(boot.Release, Is.EqualTo("r1"));
             Assert.That(boot.Reason, Does.Contain("r2 不完整"));

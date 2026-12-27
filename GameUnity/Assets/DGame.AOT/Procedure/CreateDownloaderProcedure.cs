@@ -29,7 +29,7 @@ namespace Procedure
         /// <summary>
         /// 开始检查入口。本次是试用时直接预载：试用前刚在线复核过入口，再查一次只会拉长“没进登录页就被关掉”的时间，好版本因此被隔离。
         /// </summary>
-        public void Begin(PatchBoot boot, PatchPreparer preparer)
+        internal void Begin(PatchBoot boot, PatchPreparer preparer)
         {
             if (boot is { IsTrial: true })
             {
@@ -56,12 +56,11 @@ namespace Procedure
             {
                 return;
             }
-            PatchRuntime.LastCheck = check;
             HandleCheck(check);
         }
 
-        /// <summary>按检查结果提示或转到下一个流程。</summary>
-        public void HandleCheck(PatchCheck check)
+        /// <summary>按检查结果提示或转到下一个流程；要下载时把检查结果放进流程共享数据，由 <see cref="DownloadFileProcedure"/> 取用。</summary>
+        internal void HandleCheck(PatchCheck check)
         {
             switch (check.Kind)
             {
@@ -74,6 +73,7 @@ namespace Procedure
 
                 case PatchCheckKind.Download:
                     DLogger.Info($"======== 候选 {check.Entry.Release}（代次 {check.Entry.Generation}）需要 {check.Missing.Count} 个文件 ========");
+                    AddShareData(DownloadFileProcedure.CHECK_KEY, check);
                     if (check.Missing.Count == 0)
                     {
                         // 文件都在，只需重写清单并登记：没有要下载的，不用确认

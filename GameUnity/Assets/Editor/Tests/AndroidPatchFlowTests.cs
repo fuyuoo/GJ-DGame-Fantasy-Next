@@ -83,8 +83,8 @@ namespace DGame.Tests
         {
             // 候选目录的位置被一个文件占着：建目录抛 IOException。记录失败本身照常成功。
             var preparer = NewCandidate(out var check);
-            Directory.CreateDirectory(m_fx.Store.ReleasesRoot);
-            File.WriteAllText(m_fx.Store.ReleaseDir("r2"), "占位");
+            Directory.CreateDirectory(m_fx.Store.Releases.Root);
+            File.WriteAllText(m_fx.Store.Releases.Dir("r2"), "占位");
             var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
             AssertWriteFailure(outcome.Kind == PatchOutcomeKind.Failed, outcome.Stage, outcome.Detail);
             Assert.That(m_fx.Store.Load().LastFailure.Stage, Is.EqualTo(PatchStage.Write));
@@ -267,9 +267,10 @@ namespace DGame.Tests
             procedure.HandleCheck(again);
             Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "不弹“0 个文件”的确认框");
             Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadFileProcedure) }));
+            Assert.That(fsm.GetShareData<PatchCheck>(DownloadFileProcedure.CHECK_KEY), Is.SameAs(again), "下载流程取到的是最近一次检查");
 
             Prepare(preparer, again);
-            Assert.That(m_fx.Store.VerifyRelease(m_fx.Store.Load().Pending), Is.Empty, "清单已重写");
+            Assert.That(m_fx.Store.Releases.Verify(m_fx.Store.Load().Pending), Is.Empty, "清单已重写");
         }
 
         [Test]
@@ -434,7 +435,7 @@ namespace DGame.Tests
         {
             // 目标位置有一个无权替换的坏文件：抛的是 UnauthorizedAccessException，不是 IOException。
             var preparer = NewCandidate(out var check);
-            string dir = m_fx.Store.ReleaseDir("r2");
+            string dir = m_fx.Store.Releases.Dir("r2");
             string target = Path.Combine(dir, file);
             Directory.CreateDirectory(dir);
             File.WriteAllText(target, "damaged");
@@ -570,12 +571,24 @@ namespace DGame.Tests
             Assert.That(fallback[0], Does.Not.Contain("://").And.Not.Contain("patch.test"));
         }
 
-        /// <summary>与 DownloadFileProcedure 失败时同样的显示：下载在下一帧开始，失败后弹框。</summary>
-        private static async UniTask<PatchOutcome> DownloadThenShowFailure(PatchPreparer preparer, PatchCheck check, Func<UniTask> nextFrame)
+        [Test]
+        public void OnlyALocalPatchVersionTurnsALoadFailureIntoABootFailure()
         {
-            var outcome = await DownloadFileProcedure.PrepareNextFrame(preparer, check, null, nextFrame, CancellationToken.None);
-            LauncherMgr.ShowMessageBox(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, outcome.Stage, outcome.Detail), () => { });
-            return outcome;
+            Assert.That(BootGuard.TryFailPatch(null, PatchStage.Verify, "受控"), Is.False, "不走整版补丁");
+            Assert.That(BootGuard.TryFailPatch(new PatchBoot { Release = PatchProtocol.BUILTIN }, PatchStage.Verify, "受控"), Is.False);
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "内置版本由调用方提示重试");
+
+            LogAssert.Expect(LogType.Error, new Regex("启动失败 Preload.*受控"));
+            Assert.That(BootGuard.TryFailPatch(new PatchBoot { Release = "r2", PackageRoot = m_fx.Store.Releases.Dir("r2") }, PatchStage.Preload, "受控"), Is.True);
+            Assert.That(DialogText(), Does.Contain("预载资源").And.Contain("重新打开"));
+        }
+
+        /// <summary>跑真实的下载流程：下载在下一帧开始，失败后弹框。</summary>
+        private static UniTask<PatchOutcome> DownloadThenShowFailure(PatchPreparer preparer, PatchCheck check, Func<UniTask> nextFrame)
+        {
+            var procedure = new DownloadFileProcedure();
+            procedure.OnCreate(new RecordingFsm());
+            return procedure.Download(preparer, check, nextFrame, CancellationToken.None);
         }
 
         private static void AssertWriteFailure(bool failed, PatchStage stage, string detail)
@@ -696,10 +709,11 @@ namespace DGame.Tests
             return task.GetAwaiter().GetResult();
         }
 
-        /// <summary>只记录切换到哪个流程，不真正进入。</summary>
+        /// <summary>只记录切换到哪个流程与流程间传的数据，不真正进入。</summary>
         private sealed class RecordingFsm : IFsm<IProcedureModule>
         {
             public readonly List<Type> Switched = new List<Type>();
+            private readonly Dictionary<string, object> m_shareData = new Dictionary<string, object>();
 
             public string Name => string.Empty;
             public string FullName => string.Empty;
@@ -726,13 +740,13 @@ namespace DGame.Tests
             public void AddAnimationClip(AnimationWrapper animation) { }
             public void PlayAnimation(string animationName, float fadeDuration = 0.25f) { }
             public bool ContainsShareData(string name) => false;
-            public TData GetShareData<TData>(string name) => default;
+            public TData GetShareData<TData>(string name) => (TData)m_shareData[name];
             public bool TryGetShareData<TData>(string name, out TData data)
             {
                 data = default;
                 return false;
             }
-            public void AddShareData<TData>(string name, TData data) { }
+            public void AddShareData<TData>(string name, TData data) => m_shareData[name] = data;
             public void UpdateShareData<TData>(string name, TData data) { }
             public bool RemoveShareData(string name) => false;
             public void ClearShareData() { }

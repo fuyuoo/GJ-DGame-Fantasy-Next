@@ -173,7 +173,7 @@ namespace DGame.Patch
                     check.Kind = PatchCheckKind.UpToDate;
                     return check;
                 }
-                if (state.Pending != null && m_store.VerifyRelease(state.Pending).Count == 0)
+                if (state.Pending != null && m_store.Releases.Verify(state.Pending).Count == 0)
                 {
                     check.Kind = PatchCheckKind.Ready;
                     return check;
@@ -181,7 +181,7 @@ namespace DGame.Patch
 
                 var manifestBytes = await FetchAsync(PatchProtocol.ReleaseKey(scope.Channel, entry.Release, PatchProtocol.MANIFEST_FILE), PatchStage.Manifest, cancellationToken);
                 check.Release = PatchProtocol.ReadRelease(manifestBytes, scope, entry);
-                check.Missing = PatchStore.FindDamaged(check.Release, m_store.ReleaseDir(entry.Release)).ConvertAll(path => check.Release.Files.Find(f => f.Path == path));
+                check.Missing = m_store.Releases.FindDamaged(check.Release);
                 check.Kind = PatchCheckKind.Download;
                 return check;
             }
@@ -197,7 +197,7 @@ namespace DGame.Patch
         {
             var outcome = new PatchOutcome();
             var release = check.Release;
-            string dir = m_store.ReleaseDir(release.Release);
+            string dir = m_store.Releases.Dir(release.Release);
             string session = Guid.NewGuid().ToString("N");
             string part = null;
             try
@@ -221,10 +221,10 @@ namespace DGame.Patch
                     cancellationToken.ThrowIfCancellationRequested();
                     var file = check.Missing[i];
                     string target = Path.Combine(dir, file.Path);
-                    if (!PatchStore.IsIntact(target, file))
+                    if (!PatchReleaseFiles.IsIntact(target, file))
                     {
                         part = $"{target}.{session}{PatchStore.PART_SUFFIX}";
-                        if (TryReuse(file, release.Release, part))
+                        if (m_store.Releases.TryReuse(file, release.Release, part))
                         {
                             outcome.Reused++;
                         }
@@ -252,7 +252,7 @@ namespace DGame.Patch
                 Move(part, manifest);
 
                 var record = new PatchVersionRecord { Release = release.Release, ManifestSha256 = release.ManifestSha256, Generation = check.Entry.Generation };
-                var problems = m_store.VerifyRelease(record);
+                var problems = m_store.Releases.Verify(record);
                 if (problems.Count > 0)
                 {
                     throw new PatchException(PatchStage.Verify, $"整版校验未通过：{string.Join("、", problems)}");
@@ -322,37 +322,6 @@ namespace DGame.Patch
         /// <summary>读签名入口，验真后记进本地状态。</summary>
         private async UniTask<PatchEntry> ReadEntryAsync(CancellationToken cancellationToken) =>
             m_store.RegisterEntry(await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken));
-
-        /// <summary>别的版本目录里有摘要一致的同名文件就复制过来，不重复下载。</summary>
-        private bool TryReuse(PatchFile file, string release, string part)
-        {
-            if (!Directory.Exists(m_store.ReleasesRoot))
-            {
-                return false;
-            }
-            foreach (string other in Directory.GetDirectories(m_store.ReleasesRoot))
-            {
-                string source = Path.Combine(other, file.Path);
-                if (Path.GetFileName(other) == release || !PatchStore.IsIntact(source, file))
-                {
-                    continue;
-                }
-                try
-                {
-                    File.Copy(source, part, true);
-                }
-                catch (IOException e)
-                {
-                    throw new PatchException(PatchStage.Write, $"复制 {file.Path} 失败：{e.Message}");
-                }
-                if (PatchStore.IsIntact(part, file))
-                {
-                    return true;
-                }
-                File.Delete(part);
-            }
-            return false;
-        }
 
         private async UniTask<byte[]> FetchAsync(string key, PatchStage stage, CancellationToken cancellationToken)
         {

@@ -38,9 +38,6 @@ namespace DGame.Patch
         /// <summary>本次启动选中的版本；InitPackageProcedure 选定，之后只读。非 Host 模式为空。</summary>
         public static PatchBoot Boot { get; private set; }
 
-        /// <summary>最近一次入口检查，CreateDownloaderProcedure 写入、DownloadFileProcedure 读取。</summary>
-        public static PatchCheck LastCheck { get; set; }
-
         private static PatchLaunch s_launch;
 
         /// <summary>选本进程唯一的启动版本（#298）；重复调用返回同一结果。</summary>
@@ -87,7 +84,7 @@ namespace DGame.Patch
     /// 无进展超时（#299）：从请求开始算，连续 stallSeconds 秒收到的字节数没有增加就判停滞；只要还在收数据，总时长不限。
     /// 时钟与“下一帧”由调用方传入，测试用模拟时钟同步跑完。
     /// </summary>
-    public static class PatchStall
+    internal static class PatchStall
     {
         /// <summary>请求结束返回 false，停滞返回 true；取消时抛 <see cref="OperationCanceledException"/>。</summary>
         public static async UniTask<bool> WaitAsync(Func<bool> isDone, Func<long> receivedBytes, int stallSeconds, Func<double> clock,

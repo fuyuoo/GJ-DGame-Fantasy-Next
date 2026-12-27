@@ -9,7 +9,7 @@ namespace DGame.Patch
     /// 一个进程的启动版本（#298）。先隔离上次没走完的试用，再在线复核待试候选；不试用时按当前可用、上个可用、内置基线选择。
     /// 每个进程只选一次：装载开始后的失败只记录并隔离，本进程不换装另一套，下一次新进程按记录恢复。
     /// </summary>
-    public sealed class PatchLaunch
+    internal sealed class PatchLaunch
     {
         private readonly PatchStore m_store;
         private readonly PatchPreparer m_preparer;
@@ -48,7 +48,7 @@ namespace DGame.Patch
                 string refused = await m_preparer.ConfirmTrialAsync(cancellationToken);
                 if (refused == null)
                 {
-                    boot = new PatchBoot { Release = pending.Release, PackageRoot = m_store.ReleaseDir(pending.Release), IsTrial = true };
+                    boot = new PatchBoot { Release = pending.Release, PackageRoot = m_store.Releases.Dir(pending.Release), IsTrial = true };
                 }
                 else
                 {

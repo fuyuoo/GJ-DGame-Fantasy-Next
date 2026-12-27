@@ -15,6 +15,9 @@ namespace Procedure
     {
         public override bool UseNativeDialog { get; }
 
+        /// <summary>流程共享数据里的入口检查结果（<see cref="PatchCheck"/>），进入本流程前由 <see cref="CreateDownloaderProcedure"/> 写入。</summary>
+        internal const string CHECK_KEY = "PatchCheck";
+
         private CancellationTokenSource m_cancellation;
         private float m_startTime;
 
@@ -25,7 +28,7 @@ namespace Procedure
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_File_Begin_Tips);
             m_startTime = Time.realtimeSinceStartup;
             m_cancellation = new CancellationTokenSource();
-            Download(PatchRuntime.LastCheck, m_cancellation.Token).Forget();
+            Download(PatchRuntime.Preparer, GetShareData<PatchCheck>(CHECK_KEY), () => UniTask.Yield().ToUniTask(), m_cancellation.Token).Forget();
         }
 
         public override void OnExit()
@@ -35,18 +38,23 @@ namespace Procedure
             m_cancellation = null;
         }
 
-        private async UniTaskVoid Download(PatchCheck check, CancellationToken cancellationToken)
+        /// <summary>
+        /// 准备候选，按结果转到下一个流程或弹失败框。下一帧才开始：<see cref="PatchPreparer.PrepareAsync"/> 可能同步返回（空间不足、候选已变化），
+        /// 不延后就会在本流程的 OnEnter 里再次切换流程。
+        /// </summary>
+        internal async UniTask<PatchOutcome> Download(PatchPreparer preparer, PatchCheck check, Func<UniTask> nextFrame, CancellationToken cancellationToken)
         {
-            var outcome = await PrepareNextFrame(PatchRuntime.Preparer, check, progress =>
+            await nextFrame();
+            var outcome = await preparer.PrepareAsync(check, progress =>
             {
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     ShowProgress(progress);
                 }
-            }, () => UniTask.Yield().ToUniTask(), cancellationToken);
+            }, cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
-                return;
+                return outcome;
             }
             DLogger.Info($"======== 候选 {check.Entry.Release}：{outcome.Kind}，下载 {outcome.Downloaded}，复用 {outcome.Reused} {outcome.Detail} ========");
             switch (outcome.Kind)
@@ -66,17 +74,7 @@ namespace Procedure
                     SwitchState<CreateDownloaderProcedure>();
                     break;
             }
-        }
-
-        /// <summary>
-        /// 下一帧才开始准备候选：<see cref="PatchPreparer.PrepareAsync"/> 可能同步返回（空间不足、候选已变化），
-        /// 不延后就会在本流程的 OnEnter 里再次切换流程。
-        /// </summary>
-        public static async UniTask<PatchOutcome> PrepareNextFrame(PatchPreparer preparer, PatchCheck check, Action<PatchProgress> onProgress,
-            Func<UniTask> nextFrame, CancellationToken cancellationToken)
-        {
-            await nextFrame();
-            return await preparer.PrepareAsync(check, onProgress, cancellationToken);
+            return outcome;
         }
 
         private void ShowProgress(PatchProgress progress)

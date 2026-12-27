@@ -69,7 +69,7 @@ namespace DGame.Tests
             Assert.That(boot.Release, Is.EqualTo("r1"), "当前版本缺损时用上个可用版本");
             Assert.That(boot.Reason, Does.Contain("r2").And.Contain("ui.bundle"));
 
-            File.Delete(Path.Combine(m_fx.Store.ReleaseDir("r1"), PatchProtocol.MANIFEST_FILE));
+            File.Delete(Path.Combine(m_fx.Store.Releases.Dir("r1"), PatchProtocol.MANIFEST_FILE));
             boot = m_fx.Store.SelectBoot();
             Assert.That(boot.IsBuiltin, Is.True, "两个记录都不完整时回内置");
             Assert.That(boot.Reason, Does.Contain("缺签名清单"));
@@ -100,8 +100,8 @@ namespace DGame.Tests
             Assert.That(state.Pending.Generation, Is.EqualTo(1));
             Assert.That(state.Active.Release, Is.EqualTo("r1"), "准备候选不改当前可用版本");
             Assert.That(m_fx.Snapshot("r1"), Is.EqualTo(activeBefore), "当前版本目录未被写入");
-            Assert.That(m_fx.Store.VerifyRelease(state.Pending), Is.Empty);
-            Assert.That(Directory.GetFiles(m_fx.Store.ReleaseDir("r2"), "*" + PatchStore.PART_SUFFIX), Is.Empty);
+            Assert.That(m_fx.Store.Releases.Verify(state.Pending), Is.Empty);
+            Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2"), "*" + PatchStore.PART_SUFFIX), Is.Empty);
 
             m_fx.Transport.Requests.Clear();
             var again = Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None));
@@ -187,10 +187,10 @@ namespace DGame.Tests
             Assert.That(state.Active.Release, Is.EqualTo("r2"));
             Assert.That(state.Previous.Release, Is.EqualTo("r1"));
             Assert.That(m_fx.Snapshot("r1") + m_fx.Snapshot("r2"), Is.EqualTo(before), "当前与上个可用版本的文件逐字节不变");
-            Assert.That(m_fx.Store.VerifyRelease(state.Active), Is.Empty);
-            Assert.That(m_fx.Store.VerifyRelease(state.Previous), Is.Empty);
+            Assert.That(m_fx.Store.Releases.Verify(state.Active), Is.Empty);
+            Assert.That(m_fx.Store.Releases.Verify(state.Previous), Is.Empty);
             Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r2"), "下次启动仍用当前可用版本（内置基线不在受控缓存里，始终可回）");
-            string candidateDir = m_fx.Store.ReleaseDir("r3");
+            string candidateDir = m_fx.Store.Releases.Dir("r3");
             var written = Directory.Exists(candidateDir) ? Directory.GetFiles(candidateDir) : Array.Empty<string>();
             foreach (string path in written.Where(p => !p.EndsWith(PatchStore.PART_SUFFIX)))
             {
@@ -209,7 +209,7 @@ namespace DGame.Tests
             Assert.That(first.Kind, Is.EqualTo(PatchOutcomeKind.Failed));
             Assert.That(first.Downloaded, Is.EqualTo(3));
             m_fx.Damage("r2", check.Missing[0].Path);
-            File.WriteAllText(Path.Combine(m_fx.Store.ReleaseDir("r2"), "ui.bundle.dead.part"), "左下的临时文件");
+            File.WriteAllText(Path.Combine(m_fx.Store.Releases.Dir("r2"), "ui.bundle.dead.part"), "左下的临时文件");
 
             // 新进程：新的状态读取与准备器
             m_fx.Transport.FailAfter = -1;
@@ -222,7 +222,7 @@ namespace DGame.Tests
             Assert.That(outcome.Downloaded, Is.EqualTo(retry.Missing.Count));
             Assert.That(m_fx.Transport.Requests.Count(url => url.Contains("/releases/r2/") && !url.EndsWith(PatchProtocol.MANIFEST_FILE)), Is.EqualTo(retry.Missing.Count));
             Assert.That(m_fx.Store.CollectGarbage(PatchProtocol.BUILTIN), Is.Empty);
-            Assert.That(Directory.GetFiles(m_fx.Store.ReleaseDir("r2"), "*" + PatchStore.PART_SUFFIX), Is.Empty, "回收清掉残留临时文件");
+            Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2"), "*" + PatchStore.PART_SUFFIX), Is.Empty, "回收清掉残留临时文件");
         }
 
         [Test]
@@ -422,7 +422,7 @@ namespace DGame.Tests
             m_fx.SetEntry(1, "r2");
             var preparer = m_fx.NewPreparer("r1");
             // 别的版本目录里可复用的文件读不出：不复用，照常下载。
-            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r1"), "mscorlib.rawfile"), FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new FileStream(Path.Combine(m_fx.Store.Releases.Dir("r1"), "mscorlib.rawfile"), FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 var check = Run(preparer.CheckAsync(CancellationToken.None));
                 var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
@@ -430,7 +430,7 @@ namespace DGame.Tests
                 Assert.That(outcome.Reused, Is.EqualTo(0));
             }
             // 候选目录里已有的文件读不出：列为要重新下载，不报检查失败。
-            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r2"), "ui.bundle"), FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new FileStream(Path.Combine(m_fx.Store.Releases.Dir("r2"), "ui.bundle"), FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 var again = Run(preparer.CheckAsync(CancellationToken.None));
                 Assert.That(again.Kind, Is.EqualTo(PatchCheckKind.Download), again.Detail);
@@ -479,7 +479,7 @@ namespace DGame.Tests
 
             var removed = m_fx.Store.CollectGarbage("r9");
             Assert.That(removed, Is.EqualTo(new[] { "r0" }));
-            Assert.That(Directory.GetDirectories(m_fx.Store.ReleasesRoot).Select(Path.GetFileName), Is.EquivalentTo(new[] { "r1", "r2", "r3", "r9" }));
+            Assert.That(Directory.GetDirectories(m_fx.Store.Releases.Root).Select(Path.GetFileName), Is.EquivalentTo(new[] { "r1", "r2", "r3", "r9" }));
         }
 
         [Test]
@@ -729,7 +729,7 @@ namespace DGame.Tests
             {
                 Publish(release, release);
             }
-            string dir = Store.ReleaseDir(release);
+            string dir = Store.Releases.Dir(release);
             Directory.CreateDirectory(dir);
             foreach (var file in m_releases[release])
             {
@@ -749,12 +749,12 @@ namespace DGame.Tests
             Store.Save(state);
         }
 
-        public void Damage(string release, string file) => File.WriteAllText(Path.Combine(Store.ReleaseDir(release), file), "damaged");
+        public void Damage(string release, string file) => File.WriteAllText(Path.Combine(Store.Releases.Dir(release), file), "damaged");
 
         /// <summary>版本目录的逐文件摘要，用来断言目录没有被写过。</summary>
         public string Snapshot(string release)
         {
-            string dir = Store.ReleaseDir(release);
+            string dir = Store.Releases.Dir(release);
             return string.Join("\n", Directory.GetFiles(dir).OrderBy(p => p, StringComparer.Ordinal)
                 .Select(p => Path.GetFileName(p) + " " + PatchProtocol.Sha256File(p)));
         }
