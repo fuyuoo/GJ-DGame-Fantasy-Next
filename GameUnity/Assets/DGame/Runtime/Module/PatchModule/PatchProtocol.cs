@@ -42,6 +42,8 @@ namespace DGame.Patch
         Write = 5,
         /// <summary>资源、程序集或配置没能载入。</summary>
         Load = 6,
+        /// <summary>补丁是给更旧的安装包的：本机用不上，按无需更新处理，不提示玩家。</summary>
+        OlderHost = 7,
     }
 
     public sealed class PatchException : Exception
@@ -275,11 +277,12 @@ namespace DGame.Patch
             }
             if (!string.IsNullOrEmpty(scope.ApplicationId) && Text(client, "applicationId") != scope.ApplicationId)
             {
-                throw new PatchException(PatchStage.Host, $"清单要求应用 {Text(client, "applicationId")}，本机为 {scope.ApplicationId}");
+                // 装更新的安装包也解决不了，不用 Host
+                throw new PatchException(PatchStage.Manifest, $"清单要求应用 {Text(client, "applicationId")}，本机为 {scope.ApplicationId}");
             }
             if (!string.IsNullOrEmpty(scope.HostVersion) && Text(client, "bundleVersion") != scope.HostVersion)
             {
-                throw new PatchException(PatchStage.Host, $"清单要求安装包 {Text(client, "bundleVersion")}，本机为 {scope.HostVersion}");
+                throw HostMismatch(Text(client, "bundleVersion"), scope.HostVersion);
             }
 
             var result = new PatchRelease { Release = release, ManifestSha256 = Sha256Hex(bytes), EnvelopeBytes = bytes };
@@ -319,6 +322,17 @@ namespace DGame.Patch
                 }
             }
             return result;
+        }
+
+        /// <summary>安装包版本不同的补丁一律不收，这里只分清原因：按数字比较，要求更高、本机更高，或版本号看不懂。</summary>
+        private static PatchException HostMismatch(string required, string installed)
+        {
+            string message = $"清单要求安装包 {required}，本机为 {installed}";
+            if (!Version.TryParse(required, out var need) || !Version.TryParse(installed, out var have))
+            {
+                return new PatchException(PatchStage.Manifest, message);
+            }
+            return new PatchException(PatchStage.Host, message, need > have ? PatchReason.Content : PatchReason.OlderHost);
         }
 
         private static void CheckScope(JObject data, PatchScope scope, PatchStage stage)

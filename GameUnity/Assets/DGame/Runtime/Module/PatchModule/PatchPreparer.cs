@@ -80,7 +80,7 @@ namespace DGame.Patch
     {
         /// <summary>入口读不到或不可信，保留当前版本。</summary>
         Failed,
-        /// <summary>入口指向内置基线、当前可用版本或已隔离、已撤回的版本，无需下载；指向内置基线时下次冷启动回到内置基线。</summary>
+        /// <summary>入口指向内置基线、当前可用版本、已隔离或已撤回的版本，或给更旧安装包的版本，无需下载；指向内置基线时下次冷启动回到内置基线。</summary>
         UpToDate,
         /// <summary>目标已下载并校验，登记为待试。</summary>
         Ready,
@@ -214,7 +214,16 @@ namespace DGame.Patch
                 }
 
                 var manifestBytes = await FetchAsync(PatchProtocol.ReleaseKey(scope.Channel, entry.Release, PatchProtocol.MANIFEST_FILE), PatchStage.Manifest, cancellationToken);
-                check.Release = PatchProtocol.ReadRelease(manifestBytes, scope, entry);
+                try
+                {
+                    check.Release = PatchProtocol.ReadRelease(manifestBytes, scope, entry);
+                }
+                catch (PatchException e) when (e.Reason == PatchReason.OlderHost)
+                {
+                    DLogger.Info($"======== {entry.Release} 是给更旧的安装包的，不更新：{e.Message} ========");
+                    check.Kind = PatchCheckKind.UpToDate;
+                    return check;
+                }
                 await m_store.Background(() => check.Missing = m_store.Releases.FindDamaged(check.Release));
                 var builtin = await m_builtin.NamesAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();

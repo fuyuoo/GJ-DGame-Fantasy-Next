@@ -102,13 +102,8 @@ namespace DGame.Tests
             var preparer = NewCandidate(out var check);
             var recordLog = new Regex("补丁失败记录没有写入");
 
-            // 状态文件写不进去：检查入口时保存状态抛 IOException，记录失败时再抛一次。
             using (LockState())
             {
-                LogAssert.Expect(LogType.Warning, recordLog);
-                var again = Run(preparer.CheckAsync(CancellationToken.None));
-                AssertWriteFailure(again.Kind == PatchCheckKind.Failed, again.Stage, again.Reason, again.Detail);
-
                 // 空间不足，且失败记不下来：仍报空间不足。
                 m_fx.Disk.Available = 100;
                 LogAssert.Expect(LogType.Warning, recordLog);
@@ -131,9 +126,44 @@ namespace DGame.Tests
             {
                 LogAssert.Expect(LogType.Warning, recordLog);
                 Assert.That(Run(preparer.ConfirmTrialAsync(CancellationToken.None)), Does.Contain("无法核对候选 r2").And.Contain("IOException"));
+
+                // 入口变了却写不进去：保存状态抛 IOException，记录失败时再抛一次。
+                m_fx.SetEntry(2, "r2");
+                LogAssert.Expect(LogType.Warning, recordLog);
+                var changed = Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None));
+                AssertWriteFailure(changed.Kind == PatchCheckKind.Failed, changed.Stage, changed.Reason, changed.Detail);
             }
             Assert.That(m_fx.Store.Load().Trial, Is.Null);
             Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r1"));
+        }
+
+        [Test]
+        public void UnchangedEntryIsNotSavedAgainSoAFullDiskDoesNotStopTheGame()
+        {
+            m_fx.Install("r2", active: true);
+            m_fx.SetEntry(1, "r2", withdrawn: new[] { "r1" });
+            var fsm = new RecordingFsm();
+            Assert.That(Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate));
+            using (LockState())
+            {
+                Handle(fsm, Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None)));
+            }
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "没有新版本，不弹框");
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(PreloadProcedure) }));
+
+            // 另存的最高代次丢了：入口没变也补写，之后状态文件再坏仍拒绝旧入口。
+            string generation = Path.Combine(m_fx.Store.Root, "highest-generation");
+            File.Delete(generation);
+            Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None));
+            Assert.That(File.Exists(generation), Is.True);
+
+            // 撤回名单或代次变了照常记下。
+            m_fx.SetEntry(1, "r2", withdrawn: new[] { "r1", "r0" });
+            Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None));
+            Assert.That(m_fx.Store.Load().Withdrawn, Is.EqualTo(new[] { "r1", "r0" }));
+            m_fx.SetEntry(2, "r2", withdrawn: new[] { "r1", "r0" });
+            Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None));
+            Assert.That(m_fx.Store.Load().HighestGeneration, Is.EqualTo(2));
         }
 
         [Test]

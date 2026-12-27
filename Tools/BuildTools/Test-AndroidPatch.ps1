@@ -870,7 +870,7 @@ try {
     Client-Throws '客户端拒绝错渠道' { [DGame.Patch.PatchProtocol]::ReadEntry($entryBytes, (Scope -Channel 'qa-fault'), 0) } '错渠道*' 'Entry'
     $r1Manifest = [IO.File]::ReadAllBytes((Join-Path $store.Root $layout.ManifestKey))
     Client-Throws '客户端拒绝与入口摘要不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r1Manifest, $client, $clientEntry) } '*摘要不符*' 'Manifest'
-    Client-Throws '客户端拒绝宿主不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r2Manifest, (Scope -App 'com.other.app'), $clientEntry) } '*本机为 com.other.app*' 'Host'
+    Client-Throws '客户端拒绝宿主不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r2Manifest, (Scope -App 'com.other.app'), $clientEntry) } '*本机为 com.other.app*' 'Manifest'
     $sample = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Patch/patch-environments.sample.json') -Raw | ConvertFrom-Json
     $asset = Get-Content -LiteralPath (Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Setting/UpdateSettings.asset') -Raw
     $shipped = [ordered]@{}

@@ -300,6 +300,7 @@ namespace DGame.Patch
         /// <summary>
         /// 验真读到的入口并记下目标、撤回与最高代次；待试候选不再是入口目标（新发布或撤回）就作废，文件留给回收。
         /// 验签不过、旧代次重放，或代次与已记目标相同而内容不同时抛 <see cref="PatchException"/>，记录不变。
+        /// 和已记的完全一样就不写盘：存储写满时，没有新版本不该算失败。
         /// </summary>
         public PatchEntry RegisterEntry(byte[] entryBytes)
         {
@@ -310,10 +311,20 @@ namespace DGame.Patch
             {
                 throw new PatchException(PatchStage.Entry, $"同代次异物：入口代次 {entry.Generation} 指向 {entry.Release}，与已验真的同代次目标 {target.Release} 内容不同");
             }
+            bool dropPending = state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256);
+            if (!dropPending && target?.Generation == entry.Generation && new HashSet<string>(state.Withdrawn).SetEquals(entry.Withdrawn))
+            {
+                // 还有没落盘的记录，或另存的最高代次丢了：顺便补上，补不上也不打断
+                if (m_unsaved != null || ReadGeneration().Generation < entry.Generation)
+                {
+                    SaveOrKeep(state);
+                }
+                return entry;
+            }
             state.HighestGeneration = entry.Generation;
             state.Target = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
             state.Withdrawn = entry.Withdrawn;
-            if (state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256))
+            if (dropPending)
             {
                 state.Pending = null;
             }

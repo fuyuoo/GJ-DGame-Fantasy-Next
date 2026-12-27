@@ -585,7 +585,8 @@ namespace DGame.Tests
             m_fx.SetEntry(1, "r2");
             var check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
             Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
-            Assert.That(check.Stage, Is.EqualTo(PatchStage.Host));
+            Assert.That(check.Stage, Is.EqualTo(PatchStage.Manifest), "装更新的安装包也解决不了，不提示装新包");
+            Assert.That(check.Detail, Does.Contain("com.other.app"));
 
             m_fx.Install("r1", previous: true);
             var before = m_fx.Snapshot("r1");
@@ -595,6 +596,28 @@ namespace DGame.Tests
             Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
             Assert.That(check.Detail, Does.Contain("同号异物"));
             Assert.That(m_fx.Snapshot("r1"), Is.EqualTo(before));
+        }
+
+        [TestCase("1.10", "1.9", PatchCheckKind.Failed, PatchStage.Host)]
+        [TestCase("1.9", "1.10", PatchCheckKind.UpToDate, null)]
+        [TestCase("1.0", "1.1", PatchCheckKind.UpToDate, null)]
+        [TestCase("beta", "1.1", PatchCheckKind.Failed, PatchStage.Manifest)]
+        public void OnlyAReleaseForANewerAppIsRefused(string required, string installed, PatchCheckKind kind, PatchStage? stage)
+        {
+            m_fx.Publish("r2", "b", hostVersion: required);
+            m_fx.SetEntry(1, "r2");
+            var store = new PatchStore(m_fx.Store.Root, m_fx.ScopeWith(hostVersion: installed));
+            var check = Run(m_fx.NewPreparer(store: store).CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(kind), check.Detail);
+            Assert.That(check.Kind == PatchCheckKind.Failed ? check.Stage : (PatchStage?)null, Is.EqualTo(stage));
+            Assert.That(store.Load().LastFailure?.Stage, Is.EqualTo(stage), "本机更新时不算失败");
+            Assert.That(m_fx.RequestedFiles("r2"), Is.Empty, "安装包不符的补丁都不下载");
+            Assert.That(store.Load().Pending, Is.Null);
+            Assert.That(Run(store.SelectBootAsync()).IsBuiltin, Is.True);
+
+            // 本机更新也只放过版本要求这一项：清单和入口记下的对不上照样报失败。
+            m_fx.SetEntry(2, "r2", manifestSha: new string('0', 64));
+            Assert.That(Run(m_fx.NewPreparer(store: store).CheckAsync(CancellationToken.None)).Stage, Is.EqualTo(PatchStage.Manifest));
         }
 
         [Test]
@@ -842,7 +865,7 @@ namespace DGame.Tests
         public string ManifestSha(string release) => PatchProtocol.Sha256Hex(m_manifests[release]);
 
         /// <summary>在受控补丁站发布一个版本（版本文件、两份 DLL、资源包与签名清单），不动入口。</summary>
-        public void Publish(string release, string seed, string applicationId = APP, byte[] uiBundle = null)
+        public void Publish(string release, string seed, string applicationId = APP, byte[] uiBundle = null, string hostVersion = HOST)
         {
             var files = new Dictionary<string, byte[]>
             {
@@ -858,7 +881,7 @@ namespace DGame.Tests
             var payload = new JObject
             {
                 ["schema"] = 1, ["kind"] = "release", ["channel"] = CHANNEL, ["environment"] = ENVIRONMENT, ["platform"] = PatchProtocol.PLATFORM, ["release"] = release,
-                ["host"] = new JObject { ["client"] = new JObject { ["applicationId"] = applicationId, ["bundleVersion"] = HOST, ["versionCode"] = 1 } },
+                ["host"] = new JObject { ["client"] = new JObject { ["applicationId"] = applicationId, ["bundleVersion"] = hostVersion, ["versionCode"] = 1 } },
                 ["yooasset"] = new JObject { ["package"] = PACKAGE, ["version"] = release },
                 ["dlls"] = new JObject { ["hotUpdate"] = new JArray(Dll("GameLogic.dll", "gamelogic.rawfile")), ["aotMeta"] = new JArray(Dll("mscorlib.dll", "mscorlib.rawfile")) },
                 ["drill"] = null,
