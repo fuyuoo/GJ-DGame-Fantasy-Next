@@ -62,7 +62,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 1. 用资源导入命令复制源文件，保留源尺寸与 alpha。
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。
-   - 透明区露出相邻图时先按[串图排查](#串图排查)导出包内区域，再检查 Sprite 网格。若 `asset_set_import_settings` 预检不支持 `spriteMeshType`，用 Unity CLI `script_eval` 对指定贴图调用 `TextureImporter.ReadTextureSettings`，仅将该字段改为 `FullRect`，再用 `SetTextureSettings`、`SaveAndReimport` 应用并回读，复查实际图集效果。
+   - `UIRaw/Atlas` 的新图默认导入成紧密网格，要改成整矩形（见[导入参数约定](#导入参数约定)）。若 `asset_set_import_settings` 预检不支持 `spriteMeshType`，用 Unity CLI `script_eval` 对指定贴图调用 `TextureImporter.ReadTextureSettings`，仅将该字段改为 `FullRect`，再用 `SetTextureSettings`、`SaveAndReimport` 应用并回读，复查实际图集效果。
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
 5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
    - 取图桥的 `dump` 比画面晚一帧，判断是否命中以连拍拼图（`compare_shots.py sheet`）为准，`dump` 只作参考。后台录屏（FFmpeg `gdigrab`）输出 mkv：只能强制结束的 mp4 缺 moov 头，不能播放（#275）。
@@ -80,7 +80,7 @@ return DGame.AtlasRegionExport.Export("MelodyGiftStand", @"<本线绝对路径>/
 - 按无扩展名文件名在 `Assets/AssetArt/Atlas/*.spriteatlasv2` 里找图，找不到或重名时抛错并列出候选。按当前活动平台打包该图集（缓存只在 `Library`），不改图集、导入设置和资源；要看别的平台的结果先切平台，切平台须经授权。
 - 输出三份文件：`<图名>-packed.png` 是包内矩形外扩 margin 像素的原样 RGBA；`<图名>-source.png` 是对齐到同一画布的源图；`<图名>.json` 记图集、活动平台、纹理尺寸与格式、包内矩形（像素坐标，原点左下）、旋转、`packingMode`、`meshType`、九宫边框、padding 和下面三个计数。
 - 像素计数：`foreignAny` 是矩形内源图透明、包内 alpha > 0 的像素数；`foreignOpaque` 是其中包内 alpha ≥ 128 的，即肉眼可见的串图；`outerRingOpaque` 是矩形外第一圈 alpha ≥ 128 的像素数，即紧贴矩形的邻图或压缩块渗色，图在边缘双线性采样时会混进来。
-- `packingMode` 为 Tight（图集开紧密打包且网格为 Tight）时，邻图本就可以落进矩形的透明区，`foreignOpaque` 不为 0 不算错；只有网格覆盖到那些像素才会画出来。`compare_shots.py zoom` 放大 packed 与 source 的同一裁剪框对照。
+- 图集小图一律 FullRect，`packingMode` 应为 Rectangle、旋转应为 None、`foreignOpaque` 应为 0；出现 Tight 就按[导入参数约定](#导入参数约定)改网格。`compare_shots.py zoom` 放大 packed 与 source 的同一裁剪框对照。
 
 ## 导入参数约定
 
@@ -96,7 +96,9 @@ return DGame.AtlasRegionExport.Export("MelodyGiftStand", @"<本线绝对路径>/
 | 过滤 | Bilinear |
 | Non-Power of 2 | None |
 | 最大尺寸（默认平台） | 2048 |
+| 网格类型（只限 `UIRaw/Atlas`） | Full Rect |
 
+- `UIRaw/Atlas` 不允许紧密网格：图集开着紧密打包和旋转，`Image` 又按整个矩形画，紧密网格的图会在透明处露出邻图，还可能被翻转打包、画出来上下颠倒（#717 的 `i_s_jewelrybox5`）。确需例外时在 `BundleAssetRules.cs` 里列名写原因，目前没有。`UIRaw/Raw` 不进图集，不限。
 - `UIRaw/Atlas` 的源图由图集工具按 `ProjectSettings/AtlasConfig.asset` 统一处理，最终格式取图集的平台设置。文件名含排除关键词（`_Delete`，不区分大小写）的图不进图集，新迁入的要像 Raw 图一样自己加 Android 压缩设置。
 - `UIRaw/Raw` 的图在 Android 上必须是压缩格式：用 `asset set_import_settings` 传 `platform=Android` 只加平台覆盖，默认 `ASTC_6x6`；放大 2 倍能看出边缘起毛、色块或发丝断续时改用 `ASTC_5x5`、`ASTC_4x4`，不改默认平台设置。自动格式和 ETC2 只压得了边长为 4 的倍数的图，其余会落成未压缩；已经压上的旧图不用补覆盖。例外名单和原因在 `BundleAssetRules.cs`。
 - `UIRaw/Raw` 按父目录分包，改一张图要重下整个目录：按配置单独加载的大图每张一个子目录（`Raw/StarSchedule/<图名>/`），总是一起显示的图放同一目录（`Raw/StarDiary/`）。
@@ -104,12 +106,13 @@ return DGame.AtlasRegionExport.Export("MelodyGiftStand", @"<本线绝对路径>/
 
 ## 检查
 
-Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下三项，新增或改名素材后运行：
+Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下四项，新增或改名素材后运行：
 
 | 用例 | 检查内容 |
 |---|---|
 | `BundleAssetTests.CollectedAssetAddressesAreUnique` | 收集器均为 `AddressByFileName`；收集范围内不含扩展名的文件名唯一（不区分大小写），失败时列出重名的全部路径 |
 | `BundleAssetTests.UiRawTexturesFollowImportConvention` | `UIRaw/Atlas`、`UIRaw/Raw` 下图片符合上表，失败时列出路径、字段、应有值和实际值 |
+| `BundleAssetTests.AtlasSpritesUseFullRectMeshes` | `UIRaw/Atlas` 下图片都是整矩形网格，失败时列出路径 |
 | `BundleAssetTests.RawTexturesAreCompressedOnAndroid` | `UIRaw/Raw` 下图片在 Android 上是压缩格式，例外见 `BundleAssetRules.cs` |
 
 运行方式：MCP `test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`），或 CLI `test run --mode editor --filter DGame.Tooling.Editor.Tests --filter-type assembly`。约定值定义在 `BundleAssetRules.cs`，改约定时文档与代码一起改。

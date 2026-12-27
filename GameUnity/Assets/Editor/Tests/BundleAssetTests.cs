@@ -67,6 +67,15 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void AtlasSpritesUseFullRectMeshes()
+        {
+            var importers = FilesUnder(ATLAS_FOLDER).Select(AssetImporter.GetAtPath).OfType<TextureImporter>().ToList();
+            Assert.That(importers, Is.Not.Empty, "UIRaw/Atlas 下没有检查到图片");
+            var violations = importers.Select(BundleAssetRules.AtlasMeshViolation).Where(v => v != null).ToList();
+            Assert.That(violations, Is.Empty, "图集小图改成整矩形网格，做法见 asset-import.md：\n" + string.Join("\n", violations));
+        }
+
+        [Test]
         public void RawTexturesAreCompressedOnAndroid()
         {
             var importers = FilesUnder(RAW_FOLDER).Select(AssetImporter.GetAtPath).OfType<TextureImporter>().ToList();

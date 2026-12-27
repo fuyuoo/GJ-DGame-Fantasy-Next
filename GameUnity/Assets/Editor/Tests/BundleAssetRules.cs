@@ -45,6 +45,16 @@ namespace DGame.Tests
             return violations;
         }
 
+        /// <summary>UIRaw/Atlas 的图不是整矩形网格时返回说明，否则返回 null。图集开着紧密打包，紧密网格的透明处会露出邻图。目前没有例外，有就在这里列名写原因。</summary>
+        public static string AtlasMeshViolation(TextureImporter importer)
+        {
+            var settings = new TextureImporterSettings();
+            importer.ReadTextureSettings(settings);
+            return settings.spriteMeshType == SpriteMeshType.FullRect
+                ? null
+                : importer.assetPath + "：spriteMeshType 应为 " + SpriteMeshType.FullRect + "，实际 " + settings.spriteMeshType;
+        }
+
         // 不压缩的例外：合计约 0.14 MB 的细条和小渐变图，省不出内存。新增时在这里写明原因。
         private static readonly HashSet<string> s_uncompressedRaw = new HashSet<string>
         {
