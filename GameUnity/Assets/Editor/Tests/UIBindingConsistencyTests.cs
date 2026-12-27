@@ -1,4 +1,5 @@
 using System.Linq;
+using GameLogic;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -22,13 +23,13 @@ namespace DGame.Tests
         {
             var path = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/BundleAssets" })
                 .Select(AssetDatabase.GUIDToAssetPath)
-                .First(prefab => AssetDatabase.LoadAssetAtPath<GameObject>(prefab).GetComponent(BindType) is Component bind &&
+                .First(prefab => AssetDatabase.LoadAssetAtPath<GameObject>(prefab).TryGetComponent<UIBindComponent>(out var bind) &&
                     BoundNames(bind).Length >= 2);
             var root = PrefabUtility.LoadPrefabContents(path);
             try
             {
                 Assert.That(CheckBindings(root), Is.Empty, $"{path} 调换前一致");
-                var so = new SerializedObject(root.GetComponent(BindType));
+                var so = new SerializedObject(root.GetComponent<UIBindComponent>());
                 so.FindProperty("m_components").MoveArrayElement(0, 1);
                 so.ApplyModifiedPropertiesWithoutUndo();
 
