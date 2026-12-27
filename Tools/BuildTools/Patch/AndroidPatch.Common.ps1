@@ -532,8 +532,10 @@ function Test-PatchPackageKeys([string] $Apk) {
 
 # 构建留下的 build-result.json（BuildResultFile.cs）：BuildReport 摘要和第一条错误。补丁地址换成占位名。
 function Format-PatchBuildResult([string] $File, [string[]] $Addresses = @()) {
-    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return "没有构建结果文件，构建没有开始或 Editor 中途退出：$File" }
-    $info = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return "没有构建结果文件：构建没有开始、Editor 中途退出，或 Editor 仍在构建，先查 Editor 状态：$File" }
+    # 调用方随后会抛出构建的错误，这里读不出只给位置，不抛出来盖过它。
+    try { $info = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json } catch { $info = $null }
+    if (-not $info) { return "构建结果文件读不出，可能只写了一半：$File" }
     $s = $info.summary
     $text = "构建结果：$(if ($s) { "$($s.platform) $($s.result)，错误 $($s.errors)、警告 $($s.warnings)，用时 $($s.seconds) 秒" } else { '没有走到打安装包这一步' })`n第一条错误：$(if ($info.firstError) { $info.firstError } else { '无' })"
     foreach ($address in $Addresses | Where-Object { $_ }) { $text = $text.Replace($address, '<补丁地址>') }

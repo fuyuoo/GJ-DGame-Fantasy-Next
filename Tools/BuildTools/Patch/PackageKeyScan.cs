@@ -59,7 +59,11 @@ namespace DGame.PatchTools
             }
             try
             {
-                Search(Unpack(data.AsSpan(start)));
+                byte[] content = Unpack(data.AsSpan(start));
+                Search(content);
+                // 只认解开的资源包：资源清单里也写着表的路径，表没进包时它照样在。
+                m_hasTable |= content.AsSpan().IndexOf("tbfuncparamconfig"u8) >= 0;
+                m_hasCode |= content.AsSpan().IndexOf("TbFuncParamConfig"u8) >= 0;
                 Bundles++;
             }
             catch (Exception e) when (e is ArgumentException || e is InvalidDataException || e is OverflowException)
@@ -76,8 +80,6 @@ namespace DGame.PatchTools
             }
             // 文本里的 PEM 不分类型都算。代码里的字符串是 UTF-16，System.dll 自带证书标记常量，所以那里只认密钥。
             PemMarkers += CountPem(data, 1, false) + CountPem(data, 2, true);
-            m_hasTable |= data.IndexOf("tbfuncparamconfig"u8) >= 0;
-            m_hasCode |= data.IndexOf("TbFuncParamConfig"u8) >= 0;
         }
 
         private static int CountPem(ReadOnlySpan<byte> data, int width, bool keyOnly)

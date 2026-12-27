@@ -821,8 +821,15 @@ try {
     Check '有解不开的资源包时不通过' (-not $scan.Ok -and $scan.Line -like '*解不开 1 个*') $scan.Line
     $scan = Scan-Sample @{} @{ 'other.bundle' = $ascii.GetBytes('x') }
     Check '没查到功能参数表时不通过' (-not $scan.Ok -and $scan.Line -like '*没有找到功能参数表*') $scan.Line
+    # 资源清单里写着每个资源的路径，表没进包时它也在。
+    $scan = Scan-Sample @{ 'DefaultPackage_1.bytes' = $ascii.GetBytes('assets/config/tbfuncparamconfig TbFuncParamConfig') } @{ 'other.bundle' = $ascii.GetBytes('x') }
+    Check '只有资源清单提到功能参数表时不通过' (-not $scan.Ok -and $scan.Line -like '*没有找到功能参数表*') $scan.Line
     $resultFile = Join-Path $work 'build-result.json'
-    Check '没有构建结果文件时说明构建没有开始' ((Format-PatchBuildResult $resultFile) -like '没有构建结果文件*')
+    $text = Format-PatchBuildResult $resultFile
+    Check '没有构建结果文件时提醒可能仍在构建' ($text -like '没有构建结果文件*仍在构建*Editor 状态*') $text
+    '{"ok":false,"summ' | Set-Content -LiteralPath $resultFile
+    $text = try { Format-PatchBuildResult $resultFile } catch { "抛出：$_" }
+    Check '构建结果只写了一半时给出文件位置，不盖过原来的错误' ($text -like "构建结果文件读不出*$resultFile") $text
     '{"ok":false,"summary":{"platform":"Android","result":"Failed","errors":2,"warnings":1,"seconds":63},"firstError":"Gradle failed: https://patch.test.invalid/x"}' | Set-Content -LiteralPath $resultFile
     $text = Format-PatchBuildResult $resultFile $sources
     Check '构建失败时打印摘要和第一条错误，不带补丁地址' ($text -eq "构建结果：Android Failed，错误 2、警告 1，用时 63 秒`n第一条错误：Gradle failed: <补丁地址>/x") $text
