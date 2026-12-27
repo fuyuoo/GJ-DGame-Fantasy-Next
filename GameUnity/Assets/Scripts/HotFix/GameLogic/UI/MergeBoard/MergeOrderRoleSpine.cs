@@ -31,6 +31,8 @@ namespace GameLogic
         private readonly Material m_material;
         private SkeletonDataAsset m_asset;
         private int m_request;
+        // 最新一次加载还没结束；这期间收到过反馈，加载完成时补播一次。
+        private bool m_loading, m_feedbackPending;
 
         /// <param name="mount">角色节点的父节点，随卡片缩放、遮罩和移动。</param>
         /// <param name="material">SkeletonGraphic 材质（直通 alpha、随 CanvasGroup 淡入淡出的 SkeletonGraphicDefault-CanvasGroupStraight），由界面模板提供。</param>
@@ -48,23 +50,28 @@ namespace GameLogic
         public SkeletonGraphic Graphic { get; private set; }
 
         /// <summary>
-        /// 换成 <paramref name="role"/>：先清掉当前角色，加载完成后循环待机。返回 false 表示配置或资源有错（记一条以
-        /// <paramref name="context"/> 开头的错误），或期间又调用了 <see cref="LoadAsync"/> / <see cref="Clear"/>、
+        /// 换成 <paramref name="role"/>：先清掉当前角色，加载完成后循环待机，加载中收到过反馈的当帧补播一次。
+        /// 返回 false 表示配置或资源有错（记一条以 <paramref name="context"/> 开头的错误），或期间又调用了 <see cref="LoadAsync"/> / <see cref="Clear"/>、
         /// <paramref name="token"/> 已取消（不记日志）。
         /// </summary>
         public async UniTask<bool> LoadAsync(MergeOrderRoleConfig role, string context, CancellationToken token)
         {
             Clear();
             int request = m_request;
+            m_loading = true;
             var asset = await GameModule.ResourceModule.LoadAssetAsync<SkeletonDataAsset>(role.SkeletonData, token);
             var data = asset != null && request == m_request ? await Read(asset) : null;
             if (request != m_request || token.IsCancellationRequested || m_mount == null)
             {
                 if (asset != null)
                     GameModule.ResourceModule.UnloadAsset(asset);
+                // 被新请求取代的不动它的状态。
+                if (request == m_request)
+                    m_loading = m_feedbackPending = false;
                 return false;
             }
 
+            m_loading = false;
             string error = data == null ? Describe(context, role, nameof(role.SkeletonData), role.SkeletonData, "资源缺失或骨骼数据无效")
                 : data.FindAnimation(role.IdleAnimation) == null
                     ? Describe(context, role, nameof(role.IdleAnimation), role.IdleAnimation, $"{role.SkeletonData} 没有这个动作")
@@ -75,6 +82,7 @@ namespace GameLogic
             {
                 if (asset != null)
                     GameModule.ResourceModule.UnloadAsset(asset);
+                m_feedbackPending = false;
                 DLogger.Error(error);
                 return false;
             }
@@ -83,6 +91,8 @@ namespace GameLogic
             Role = role;
             Graphic = CreateGraphic($"OrderRole{role.Id}", m_mount, m_material, asset);
             Player.AnimationState.SetAnimation(0, role.IdleAnimation, true);
+            if (m_feedbackPending)
+                PlayFeedback();
             return true;
         }
 
@@ -134,9 +144,10 @@ namespace GameLogic
                 s_initialize.Invoke(asset, new object[] { data });
         }
 
-        /// <summary>从头播一次反馈动作，播完回待机。没有角色时不播。</summary>
+        /// <summary>从头播一次反馈动作，播完回待机。加载中只记下，收到几次都在加载完成时补播一次；没有角色时不播。</summary>
         public void PlayFeedback()
         {
+            m_feedbackPending = m_loading;
             if (Role == null)
                 return;
             var state = Player.AnimationState;
@@ -144,18 +155,20 @@ namespace GameLogic
             state.AddAnimation(0, Role.IdleAnimation, true, 0);
         }
 
-        /// <summary>反馈还没播完时停下，直接回待机循环；已在待机或没有角色时不动（待机不从头重开）。</summary>
+        /// <summary>反馈还没播完时停下，直接回待机循环，并丢掉加载中记下的反馈；已在待机或没有角色时不动（待机不从头重开）。</summary>
         public void StopFeedback()
         {
+            m_feedbackPending = false;
             if (Role == null || Player.AnimationState.GetTrack(0)?.Animation.Name == Role.IdleAnimation)
                 return;
             Player.AnimationState.SetAnimation(0, Role.IdleAnimation, true);
         }
 
-        /// <summary>销毁角色节点并归还骨骼数据引用；未完成的加载完成后也会归还。</summary>
+        /// <summary>销毁角色节点并归还骨骼数据引用，丢掉加载中记下的反馈；未完成的加载完成后也会归还。</summary>
         public void Clear()
         {
             m_request++;
+            m_loading = m_feedbackPending = false;
             if (Graphic != null)
                 Object.Destroy(Graphic.gameObject);
             Graphic = null;

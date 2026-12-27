@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using DGame;
@@ -41,7 +40,8 @@ namespace GameLogic
         private Button m_wholeButton;
         // 显示参数要不要应援星标，和星星是不是已经从这张卡飞走。
         private bool m_assistStar, m_starLaunched, m_starHidden;
-        private ParticleSystem[] m_readyParticles;
+        // 两个可交付特效：光晕彩带、爆光。
+        private MergeCellEffect m_readyGlow, m_readyBurst;
         // 这次可交付播过光效。
         private bool m_lit;
         // 等着到位庆祝的延时，没有在等时为空或已失效。
@@ -50,19 +50,6 @@ namespace GameLogic
         private CanvasGroup m_deliverFade;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
-        private RoleState m_roleState;
-        // 角色属于哪一单：异步加载完成时据此核对身份。
-        private int m_roleOrderId;
-        // 角色加载中收到的反馈只记最新一次，加载完成时兑现。
-        private bool m_feedbackPending;
-
-        private enum RoleState
-        {
-            None,
-            Loading,
-            Ready,
-            Failed
-        }
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
@@ -107,8 +94,8 @@ namespace GameLogic
                 CreateWidget<MergeOrderRequirement>(m_itemRequirement1)
             };
             m_rewards = new[] { CreateWidget<MergeOrderReward>(m_itemReward0), CreateWidget<MergeOrderReward>(m_itemReward1) };
-            m_readyParticles = m_goOrderReadyGlow.GetComponentsInChildren<ParticleSystem>(true)
-                .Concat(m_goOrderReadyBurst.GetComponentsInChildren<ParticleSystem>(true)).ToArray();
+            m_readyGlow = new MergeCellEffect(m_goOrderReadyGlow);
+            m_readyBurst = new MergeCellEffect(m_goOrderReadyBurst);
         }
 
         /// <summary>
@@ -164,9 +151,9 @@ namespace GameLogic
         {
             m_lit = true;
             StopDeliverableEffects();
-            // 粒子启用时自己起播。
-            m_goOrderReadyGlow.SetActive(true);
-            m_goOrderReadyBurst.SetActive(true);
+            // 播完不定时收起，可交付期间一直开着。
+            m_readyGlow.SetActive(true);
+            m_readyBurst.SetActive(true);
         }
 
         /// <summary>
@@ -213,10 +200,8 @@ namespace GameLogic
         /// <summary>停下并隐藏两个可交付特效：不可交付时，以及跳到终态（恢复、切后台、服务器纠正）时。</summary>
         public void StopDeliverableEffects()
         {
-            foreach (var particle in m_readyParticles)
-                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            m_goOrderReadyGlow.SetActive(false);
-            m_goOrderReadyBurst.SetActive(false);
+            m_readyGlow.Stop();
+            m_readyBurst.Stop();
         }
 
         /// <summary>打开临时奖励仓入口；来源的倒计时文字不用。</summary>
@@ -395,64 +380,30 @@ namespace GameLogic
             m_wholeHit.enabled = m_wholeButton.enabled = on;
         }
 
-        /// <summary>已为某一单请求过角色（加载中、已显示或失败）：订单栏据此只在卡片第一次进入视口时请求。</summary>
-        public bool RoleRequested => m_roleState != RoleState.None;
+        /// <summary>请求过角色，失败的也算：订单栏据此只在卡片第一次进入视口时请求一次。</summary>
+        public bool RoleRequested { get; private set; }
 
         /// <summary>
-        /// 加载订单 <paramref name="orderId"/> 的顾客角色并循环待机；同一单重复调用不重载，换成别的单时旧结果作废。
+        /// 加载订单 <paramref name="orderId"/> 的顾客角色并循环待机，一张卡只调用一次。
         /// 配置或资源有错时不显示角色（错误日志由查表或加载处记一条，写明订单、角色与失败项），需求与交付照常可用；
         /// 卡片销毁后晚到的加载结果直接归还。
         /// </summary>
         public void ShowRole(int orderId)
         {
-            if (RoleRequested && orderId == m_roleOrderId)
-                return;
-            m_roleOrderId = orderId;
-            LoadRole(orderId).Forget();
-        }
-
-        private async UniTaskVoid LoadRole(int orderId)
-        {
-            m_feedbackPending = false;
+            RoleRequested = true;
             var role = MergeOrderRoleConfigMgr.Instance.Of(orderId);
-            if (role == null)
-            {
-                m_role.Clear();
-                m_roleState = RoleState.Failed;
-                return;
-            }
-
-            m_roleState = RoleState.Loading;
-            bool loaded = await m_role.LoadAsync(role, $"订单 {orderId}", gameObject.GetCancellationTokenOnDestroy());
-            // 异步完成后核对身份：卡片期间换成了别的单，这次结果已由 LoadAsync 归还，状态归新的请求。
-            if (orderId != m_roleOrderId)
-                return;
-            m_roleState = loaded ? RoleState.Ready : RoleState.Failed;
-            if (loaded && m_feedbackPending)
-            {
-                m_feedbackPending = false;
-                m_role.PlayFeedback();
-            }
+            if (role != null)
+                m_role.LoadAsync(role, $"订单 {orderId}", gameObject.GetCancellationTokenOnDestroy()).Forget();
         }
 
         /// <summary>
         /// 顾客角色从头播一次反馈（微笑），播完回待机：订单刚变为可交付、交付刚被本地接受时由订单栏调用。
-        /// 角色还在加载时只记下这一次，加载完成时播；没有请求加载或加载失败时不播。
+        /// 角色还在加载时加载完成才播；没有请求加载或加载失败时不播。
         /// </summary>
-        public void PlayRoleFeedback()
-        {
-            if (m_roleState == RoleState.Ready)
-                m_role.PlayFeedback();
-            else
-                m_feedbackPending = m_roleState == RoleState.Loading;
-        }
+        public void PlayRoleFeedback() => m_role.PlayFeedback();
 
-        /// <summary>停下没播完的反馈并回待机，丢掉加载中记下的反馈：失去可交付、跳到终态（恢复、切后台、纠正）时。只用于订单卡。</summary>
-        public void StopRoleFeedback()
-        {
-            m_feedbackPending = false;
-            m_role.StopFeedback();
-        }
+        /// <summary>停下没播完的反馈并回待机，加载中记下的也丢掉：失去可交付、跳到终态（恢复、切后台、纠正）时。只用于订单卡。</summary>
+        public void StopRoleFeedback() => m_role.StopFeedback();
 
         // 仓入口、进度卡和模板没有角色。
         protected override void OnDestroy() => m_role?.Clear();

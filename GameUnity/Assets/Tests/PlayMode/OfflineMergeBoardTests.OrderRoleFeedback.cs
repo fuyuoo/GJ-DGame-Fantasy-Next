@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
+using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
@@ -219,6 +221,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 角色加载中收到的反馈只记一次：订单卡连收两次，加载完成那一帧笑一次，笑完不再笑；收到后又停下，加载完成后只待机。
+    /// 角色部件：收到后清空或加载失败，下次加载完成后只待机；换了新请求，旧请求先结束，之后收到的反馈仍记得住。
     /// </summary>
     [UnityTest]
     public IEnumerator OrderRoleRemembersOneFeedbackWhileLoading() =>
@@ -227,8 +230,9 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OrderRoleRemembersOneFeedbackWhileLoadingSteps(int orderId)
     {
         var board = (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
-        var stage = OrderRoleStage(2);
-        var cards = Array.ConvertAll(stage.Mounts, mount =>
+        var stage = OrderRoleStage(3);
+        var spine = new MergeOrderRoleSpine(stage.Mounts[2], OrderRoleMaterial());
+        var cards = Array.ConvertAll(stage.Mounts[..2], mount =>
         {
             var card = board.CreateWidgetByPrefab<MergeOrderBarCell>(Find("m_itemOrderBarCell", false), mount);
             card.OpenCard(() => { }, _ => { }, false);
@@ -253,9 +257,45 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => smiling.Idle, "笑完回待机", 5);
             yield return WaitRealSeconds(0.5f);
             Assert.That((smiling.Count, stopped.Count), Is.EqualTo((0, 0)), "只补一次");
+
+            string Playing() => OrderRoleTrack(spine.Graphic).Animation.Name;
+            spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default).Forget();
+            spine.PlayFeedback();
+            spine.Clear();
+            yield return spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            Assert.That(Playing(), Is.EqualTo(role.IdleAnimation), "清空后不补播");
+
+            var broken = new MergeOrderRoleConfig
+            {
+                Id = 901, SkeletonData = role.SkeletonData, IdleAnimation = "idle_missing", FeedbackAnimation = role.FeedbackAnimation
+            };
+            LogAssert.Expect(LogType.Error, new Regex("idle_missing"));
+            var failing = spine.LoadAsync(broken, ORDER_ROLE_CONTEXT, default);
+            spine.PlayFeedback();
+            yield return failing.ToCoroutine();
+            spine.PlayFeedback();
+            yield return spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            Assert.That(Playing(), Is.EqualTo(role.IdleAnimation), "加载失败后不补播");
+
+            // 清掉另一个角色读好的骨骼数据，它要重新解析，一定比旧请求晚结束。
+            var shown = SceneOrderRoles().Select(graphic => graphic.skeletonDataAsset.name).ToArray();
+            var other = TbMergeOrderRoleConfig.DataList.First(item => !shown.Contains(item.SkeletonData));
+            yield return spine.LoadAsync(other, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            var asset = spine.Graphic.skeletonDataAsset;
+            spine.Clear();
+            yield return null;
+            asset.Clear();
+            var stale = spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default);
+            var latest = spine.LoadAsync(other, ORDER_ROLE_CONTEXT, default).Preserve();
+            yield return stale.ToCoroutine();
+            Assert.That(latest.Status, Is.EqualTo(UniTaskStatus.Pending), "旧请求先结束，新请求还在加载");
+            spine.PlayFeedback();
+            yield return latest.ToCoroutine();
+            Assert.That(Playing(), Is.EqualTo(other.FeedbackAnimation), "旧请求结束不影响新请求，加载完成时补播");
         }
         finally
         {
+            spine.Clear();
             foreach (var card in cards)
                 card.Destroy();
             UnityEngine.Object.Destroy(stage.Root);

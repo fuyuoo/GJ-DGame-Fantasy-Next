@@ -32,6 +32,7 @@ goods.DOAnchorPosX(0f, m_tween.GoodsSeconds).SetEase(m_tween.GoodsEase);
 - **改 ScriptableObject，不改场景里的实例**：Play 中改 Prefab 实例上的组件，退出 Play 就还原；改 ScriptableObject 资源，值会保留，调完记得提交该 `.asset`。
 - **分工**：调手感用 ScriptableObject；策划要改或影响玩法判定的数值进 Luban 表（如 `TbBoardAttractConfig`）；链接进 `GameClientTests` 的纯逻辑文件不能引用 Unity，时长作为带默认值的参数由界面层传入。
 - **还原值**：从来源工程还原、按帧换算出的值（如 `0.23333334f`）不必主动迁，要调时再迁。
+- **来源自带的 Legacy 动画**：迁入的 Legacy `Animation` 片段可以直接播，不用重做成补间；新动效仍用 DOTween。
 - **热更类型**：ScriptableObject 类型定义在热更程序集 `GameLogic`，与 Prefab 上的 `UIBindComponent` 一样随资源包加载；新类型第一次接入时在热更包下验证一次能正常反序列化。
 
 ## 节点绑定
@@ -57,6 +58,7 @@ private partial void OnClickCloseBagBtn();   // 由手写分部实现
 - 不手写按路径、名字或子节点序号查找节点，pre-merge 红线 `ui node lookup by path` 拦截 `GameLogic/UI/` 与 `Tests/PlayMode/`；匹配的写法和逐行豁免方式见[红线规则表](../../../scripts/workflow_lib/redlines.py)。
 - 生成器只绑定名字带前缀的节点（[naming-rules.md](naming-rules.md)）。要绑定的来源节点改成带前缀的名字，从来源工程迁入的 Prefab 把改名登记到 `docs/design/系统/棋盘与生产/基准/节点改名对照.md`；不绑定的节点保留来源名。
 - 规则表里没有的组件（`ParticleSystem`、`PlayableDirector` 等）先绑定其节点或父节点，再按类型取：`m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true)`。TMP 文字用 `m_tmp` 前缀直接绑定。
+- 同一节点上的第二个组件从已绑定的字段取，不改名再绑一次：`m_btnProgressGift.GetComponent<Animation>()`。
 - 不是 Widget 的部件（布局适配、表现播放等）由窗口把生成字段经构造或方法参数传入，不在部件子节点上另挂绑定组件。
 - PlayMode 测试按唯一节点名查找（全局查找要求名字在场景里唯一），起名时避开其他界面已有的绑定名，例如已有多个 `m_btnClose`、`m_textTitle`，新界面用 `m_btnCloseBag` 这类带语义的名字。测试不按其全局查找的同构节点可以同名（棋盘页、背包、奖励弹窗的布局根都叫 `m_rectDesign`）。
 
