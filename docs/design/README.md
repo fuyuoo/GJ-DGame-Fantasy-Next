@@ -71,3 +71,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 体验小修 · 返回键关闭棋子详情、长提示显示更久 | [合成链详情](系统/合成链详情/设计.md#内容)、[界面换皮](系统/Melody%20Merge%20界面换皮/设计.md#通用提示) | [#692](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/692) | 已验收 |
 | 开发工具链 · 配表工具防写错与新部件绑定顺序 | [开发工具链](系统/开发工具链/设计.md#状态)、[界面绑定](系统/界面绑定/设计.md#状态) | [#697](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/697) | 规划 |
 | 棋盘代码整理 · 订单栏与信息栏拆出、窗口显隐回调、订单角色加载 | [棋盘与生产](系统/棋盘与生产/设计.md)、[新手引导](系统/新手引导/设计.md) | [#708](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/708) | 规划 |
+| 开发工具链 · 门槛少跑整轮，测试脚本少误判 | [开发工具链](系统/开发工具链/设计.md#状态) | [#734](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/734) | 规划 |
