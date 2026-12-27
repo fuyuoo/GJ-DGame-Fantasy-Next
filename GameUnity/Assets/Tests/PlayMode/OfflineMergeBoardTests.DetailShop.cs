@@ -313,10 +313,10 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     [UnityTest]
     public IEnumerator DetailBackKeyReturnsOneLayerFromEveryEntry() =>
-        Run(OnShortShopScreen(_ => OnProgressPopupBoard(WithOrderPieceRewards, DetailBackKeySteps,
+        Run(OnShortShopScreen(target => OnProgressPopupBoard(WithOrderPieceRewards, session => DetailBackKeySteps(session, target),
             shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool()))));
 
-    private static IEnumerator DetailBackKeySteps(IMergeBoardSession session)
+    private static IEnumerator DetailBackKeySteps(IMergeBoardSession session, RenderTexture target)
     {
         yield return WaitFor(() => session.State.ShelfRevision > 0, "货架生成");
         yield return WaitForPresentation(session);
@@ -332,6 +332,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressBoardEscape();
         yield return AssertHinted(new[] { emitterCell }, new int[0], "detail-back-order-hint");
         yield return AssertBackOnBoard("订单");
+        yield return Shot("订单", "3-详情关闭");
 
         yield return PutPiece(piece);
         yield return OpenDetailFromInfoBar(CellOf(piece));
@@ -339,6 +340,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressBoardEscape();
         yield return AssertHinted(new[] { emitterCell }, new int[0], "detail-back-info-hint");
         yield return AssertBackOnBoard("信息栏");
+        yield return Shot("信息栏", "3-详情关闭");
 
         yield return OpenShop("m_btnShop");
         yield return WaitForShelf(session);
@@ -352,6 +354,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return BackToTheBottomLayer(session.State.ShelfPieces[slot], "商城");
         yield return PressBoardEscape();
         yield return WaitDetailClosed("商城：底层按一次关详情");
+        yield return Shot("商城", "3-详情关闭");
         Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城还在");
         Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(offset).Within(1), "商城列表位置不变");
         yield return PressBoardEscape();
@@ -366,6 +369,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return BackToTheBottomLayer(piece, "今日进度");
         yield return PressBoardEscape();
         yield return WaitDetailClosed("今日进度：底层按一次关详情");
+        yield return Shot("今日进度", "3-详情关闭");
         Assert.That(Exists(nameof(MergeProgressPopupUI)), Is.True, "进度弹窗还在");
         yield return PressBoardEscape();
         yield return WaitFor(() => !Exists(nameof(MergeProgressPopupUI)), "再按一次关进度弹窗", 3);
@@ -381,15 +385,24 @@ public sealed partial class OfflineMergeBoardTests
         int CellOf(int id) => Enumerable.Range(0, session.State.Cells.Count).First(index =>
             session.State.Cells[index] == id && session.State.States[index] == CellState.Normal);
 
+        // 只在取图时拍，平时一帧也不等。
+        IEnumerator Shot(string entry, string stage)
+        {
+            if (Shooting)
+                yield return CaptureTarget(target, $"detail-back-{entry}-{stage}");
+        }
+
         // 详情开着、停在 bottom：点来源发射器压一层，按一次返回键退回 bottom，详情不关。
-        static IEnumerator BackToTheBottomLayer(int bottom, string entry)
+        IEnumerator BackToTheBottomLayer(int bottom, string entry)
         {
             Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(bottom)), $"{entry}：打开的棋子");
             yield return ClickDetailButton(Find("m_btnDetailSource"));
             Assert.That(Shown("m_textDetailName"), Is.Not.EqualTo(PieceName(bottom)), $"{entry}：进入来源层");
+            yield return Shot(entry, "1-来源层");
             yield return PressBoardEscape();
             Assert.That(DetailShown() && !DetailAnimating(), Is.True, $"{entry}：来源层按一次不关详情");
             Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(bottom)), $"{entry}：退回上一颗棋子");
+            yield return Shot(entry, "2-按一次返回键");
         }
 
         static IEnumerator AssertBackOnBoard(string entry)
