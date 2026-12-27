@@ -12,7 +12,7 @@ import time
 from . import editor_wait
 from .core import WorkflowError, blocked, editor_rules, project_lock, read_json, write_json
 from .gate import UnityEditor, parse_json
-from .wait import LIMIT
+from .wait import AGAIN, LIMIT
 
 SHOTS = "Library/DGame.MergeBoard.Screenshots"  # PlayMode 测试辅助只在它存在时取图
 MARKER = "playmode.json"  # .agents/runs 下，记着上次没等完的一轮
@@ -38,7 +38,7 @@ class PlayMode:
 
     def expire(self, what):
         self.run.data["unfinished"] = True  # workflow.main 据此返回 UNFINISHED
-        blocked(f"{what}，再发一次同一命令")
+        blocked(f"{AGAIN}（{what}）")
 
     def go(self, compile_first, shots):
         if shots:

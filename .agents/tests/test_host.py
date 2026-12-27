@@ -91,7 +91,7 @@ class HostTests(TempProjectTestCase):
     def test_wait_expires_with_124_and_caps_at_the_limit(self):
         code, out = self.host("--wait", "--free", "9", "--timeout", "600")
         self.assertEqual((code, sum(self.sleeps)), (wait.UNFINISHED, wait.LIMIT))
-        self.assertIn("再发一次同一命令", out)
+        self.assertIn(wait.AGAIN, out)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows API")
     def test_real_memory_and_cpu_are_in_range(self):

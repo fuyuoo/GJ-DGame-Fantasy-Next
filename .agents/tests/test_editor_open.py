@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from workflow_testing import TempProjectTestCase, write_files
-from workflow_lib import core, editor_open, editor_wait, host
+from workflow_lib import core, editor_open, editor_wait, host, wait
 
 VERSION = "2022.3.62f3"
 POLL, STABLE, DISCONNECT = 1, 5, 20
@@ -89,7 +89,7 @@ class EditorOpenTests(TempProjectTestCase):
         self.ready_at = 200
         code, out = self.open()
         self.assertEqual(code, editor_wait.UNFINISHED)
-        self.assertIn("再发一次同一命令", out)
+        self.assertIn(wait.AGAIN, out)
         code, out = self.open()
         self.assertEqual((code, self.launches), (0, []), out)
         self.assertIn("已在运行：pid=7", out)

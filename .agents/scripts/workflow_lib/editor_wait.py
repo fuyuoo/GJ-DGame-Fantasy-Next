@@ -17,7 +17,7 @@ import time
 
 from .core import WorkflowError, editor_rules, unity_command
 from .host import project_open
-from .wait import LIMIT, UNFINISHED
+from .wait import AGAIN, LIMIT, UNFINISHED
 
 RULE_KEYS = ("pollSeconds", "editorWaitStableSeconds", "editorWaitDisconnectSeconds")
 SETTLED = ("ready", "playing")  # Pipeline 的 status 在编译、重载时为 compiling、reloading，Play 模式（含暂停）为 playing
@@ -152,6 +152,6 @@ def editor_wait(context, timeout=LIMIT, alive=None):
         remaining = deadline - now
         if remaining <= 0:
             last = describe(state) if state else f"还没有成功的查询，最后一次{last_failure}"
-            print(f"未稳定，再发一次同一命令（{last}；查询 {polls} 次，失败 {failures} 次）")
+            print(f"{AGAIN}（{last}；查询 {polls} 次，失败 {failures} 次）")
             return UNFINISHED
         time.sleep(min(poll, remaining))

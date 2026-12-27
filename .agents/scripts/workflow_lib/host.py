@@ -16,7 +16,7 @@ import subprocess
 import time
 
 from .core import LOCK_NAME, lock_owner, owner_running
-from .wait import INTERVAL, LIMIT, UNFINISHED
+from .wait import AGAIN, INTERVAL,LIMIT, UNFINISHED
 
 GB = 1024 ** 3
 CPU_SAMPLE_SECONDS = 3  # Windows 没有现成的历史均值，当场取样
@@ -166,7 +166,7 @@ def host(context, waiting=False, free=5, commit=10, timeout=LIMIT):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 code = UNFINISHED
-                note = f"未满足（要求空闲 ≥ {free} GB、提交余量 ≥ {commit} GB），再发一次同一命令"
+                note = f"{AGAIN}（未满足：空闲 ≥ {free} GB、提交余量 ≥ {commit} GB）"
                 break
             time.sleep(min(INTERVAL, remaining))
     print(describe(snapshot(context.repo)))

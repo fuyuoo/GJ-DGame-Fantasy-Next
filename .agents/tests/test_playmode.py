@@ -104,7 +104,7 @@ class PlayModeTests(GateTestCase):
         self.answers = [(0, {"status": "running"})]
         first = self.play("--filter", "Alpha|Bravo", "--timeout", "5")
         self.assertEqual(first.code, wait.UNFINISHED, first.output)
-        self.assertIn("再发一次同一命令", first.output)
+        self.assertIn(wait.AGAIN, first.output)
         self.answers = done
         again = self.play("--filter", "Alpha|Bravo")
         self.assertEqual(again.code, 0, again.output)

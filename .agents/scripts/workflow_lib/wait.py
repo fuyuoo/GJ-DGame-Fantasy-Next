@@ -18,6 +18,8 @@ TAIL = 20
 # 结束行：`exit=0`、`exit=0 sec=289`、`EXIT 0`；整数后只认行尾或 `名=值`，免得把普通输出当成结束。
 EXIT_LINE = re.compile(r"(?i)exit(?:=|\s)\s*(-?\d+)(?:\s+\w+=\S*)*\s*$")
 UNFINISHED = 124  # 与 coreutils timeout 相同；被等命令自己以 124 退出时，靠“已结束 / 未结束”一行区分
+# 各等待命令到期时的同一句；一条消息里连发几条会依次等，子代理的提示缓存随之过期。
+AGAIN = "未结束；下一条消息只再发一次同一命令（连发会串行）"
 
 
 def wait(log, timeout=LIMIT):
@@ -38,7 +40,7 @@ def wait(log, timeout=LIMIT):
             return code
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            print("未结束，再发一次同一命令" + ("" if log.exists() else f"（日志还不存在：{log}）"))
+            print(AGAIN +("" if log.exists() else f"（日志还不存在：{log}）"))
             return UNFINISHED
         time.sleep(min(INTERVAL, remaining))
 

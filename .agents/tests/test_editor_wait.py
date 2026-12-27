@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from workflow_testing import TempProjectTestCase
-from workflow_lib import core, editor_wait
+from workflow_lib import core, editor_wait, wait
 
 POLL, STABLE, DISCONNECT = 1, 5, 50  # 受控规则：轮询间隔、稳定窗口、断开判定时长（秒）
 
@@ -102,7 +102,7 @@ class EditorWaitTests(TempProjectTestCase):
         code, out = self.wait("--timeout", "600")
         self.assertEqual(code, editor_wait.UNFINISHED)
         self.assertEqual(sum(self.sleeps), editor_wait.LIMIT)
-        self.assertIn("未稳定，再发一次同一命令", out)
+        self.assertIn(wait.AGAIN, out)
         self.assertIn("status=compiling", out)
 
         self.sleeps.clear()
