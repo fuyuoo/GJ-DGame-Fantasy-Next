@@ -57,7 +57,7 @@ OnRefresh()                 ← 每次 Show/复用窗口刷新
 OnUpdate()                  ← 仅确实需要每帧更新时覆写
     │
     ▼
-已创建的窗口被全屏界面覆盖或恢复时不会调用 OnHidden / OnVisible
+OnHidden() / OnVisible()    ← 被全屏界面覆盖、重新露出时各一次；首次显示不调用
     │
     ▼
 Hide() / Close()
@@ -81,11 +81,11 @@ Hide() / Close()
 
 | 方法 | 触发时机 | 常见用途 |
 |------|----------|----------|
-| `OnVisible()` | `UIWidget.Visible` 将 `activeSelf` 从 false 改为 true | 恢复组件动效、刷新可见状态 |
-| `OnHidden()` | `UIWidget.Visible` 将 `activeSelf` 从 true 改为 false | 暂停组件动效、停止临时刷新 |
-| `OnSortingOrderChange()` | 窗口层级排序变化，`_OnSortingOrderChange()` 会先通知子 Widget | 依赖 SortingOrder 的粒子、特效、Canvas 调整 |
+| `OnVisible()` | 窗口隐藏后重新露出；Widget 的 `activeSelf` 从 false 变为 true | 恢复动效、刷新可见状态 |
+| `OnHidden()` | 窗口被全屏窗口盖住或 `Hide()`；Widget 的 `activeSelf` 从 true 变为 false | 暂停动效、停止临时刷新 |
+| `OnSortingOrderChange()` | 窗口层级变化，先通知子 Widget；隐藏期间的变化先记着，露出时在 `OnVisible` 之前补一次 | 依赖 SortingOrder 的粒子、特效、Canvas 调整 |
 
-`UIWindow.Visible` 在更新透明度、射线和交互状态后检查 `m_isCreated`。窗口创建完成后会在调用这两个回调前返回。处理跨窗口互斥时显式取消旧请求，并在销毁时解绑。
+窗口的 `OnVisible` / `OnHidden` 只在创建完成后、显隐真的变化时调用：首次显示不调用，初始化放 `OnCreate` / `OnRefresh`；关闭、销毁时也不调用，清理放 `OnDestroy`。业务窗口不覆写 `Visible`。处理跨窗口互斥时显式取消旧请求，并在销毁时解绑。
 
 ### UIModule 核心 API
 

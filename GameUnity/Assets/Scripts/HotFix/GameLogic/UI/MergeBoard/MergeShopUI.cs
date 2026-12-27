@@ -32,6 +32,8 @@ namespace GameLogic
         public Action<MergeBoardViewData> Ticked;
         /// <summary>商城创建时用商城窗口调用、销毁时用 null 调用：棋盘页据此隐藏商店按钮、把顶栏排到商城之上。</summary>
         public Action<MergeShopUI> Shown;
+        /// <summary>商城的层级变化时调用：棋盘页把顶栏重新排到商城之上。</summary>
+        public Action Resorted;
     }
 
     /// <summary>
@@ -106,6 +108,8 @@ namespace GameLogic
             m_data.Shown?.Invoke(this);
             PlayOpen();
         }
+
+        protected override void OnSortingOrderChange() => m_data.Resorted?.Invoke();
 
         internal void ReturnToStage()
         {

@@ -165,6 +165,7 @@ namespace GameLogic
 
         /// <summary>
         /// 触发窗口的层级排序
+        /// 窗口隐藏期间的变化先记着，重新露出时在 OnVisible 之前补一次
         /// </summary>
         protected virtual void OnSortingOrderChange()
         {
@@ -172,6 +173,7 @@ namespace GameLogic
 
         /// <summary>
         /// 当因为全屏遮挡触发或者窗口可见性触发窗口的显隐
+        /// 窗口首次显示不触发，首次的初始化放 OnCreate / OnRefresh
         /// </summary>
         protected virtual void OnVisible()
         {

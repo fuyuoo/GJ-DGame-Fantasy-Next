@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -7,7 +8,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 
-/// <summary>窗口的层级变化（spec #708 窗口显隐，票 #712），用不带内容、不挡点击的受控窗口驱动真实的窗口栈。</summary>
+/// <summary>窗口的显隐与层级变化（spec #708 窗口显隐，票 #712），用不带内容、不挡点击的受控窗口驱动真实的窗口栈。</summary>
 public sealed partial class OfflineMergeBoardTests
 {
     /// <summary>只有一块空画布的窗口。</summary>
@@ -27,6 +28,74 @@ public sealed partial class OfflineMergeBoardTests
 
     private sealed class LowerProbeWindow : ProbeWindow
     {
+    }
+
+    private sealed class CoverProbeWindow : ProbeWindow
+    {
+        public override bool FullScreen => true;
+    }
+
+    /// <summary>按先后记下收到的回调。</summary>
+    private sealed class ToldProbeWindow : ProbeWindow
+    {
+        public readonly List<string> Told = new();
+
+        protected override void OnVisible() => Told.Add("显示");
+        protected override void OnHidden() => Told.Add("隐藏");
+        protected override void OnSortingOrderChange() => Told.Add("层级");
+    }
+
+    /// <summary>
+    /// 首次显示不回调显隐；被全屏窗口盖住、重新露出各回调一次。盖着时层级变了先记着，露出时补一次，没变就不补。
+    /// 盖着时关掉窗口，关闭途中和之后都没有回调。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator WindowTellsWhenItIsCoveredAndShownAgain() => Run(WindowTellsSteps());
+
+    private static IEnumerator WindowTellsSteps()
+    {
+        yield return LoadLogin();
+        var ui = GameModule.UIModule;
+        try
+        {
+            ui.ShowWindow<LowerProbeWindow>();
+            ui.ShowWindow<ToldProbeWindow>();
+            var window = (ToldProbeWindow)ui.GetWindow<ToldProbeWindow>();
+            Assert.That(window.IsVisible, Is.True, "窗口已显示");
+            Assert.That(window.Told, Is.EqualTo(new[] { "层级" }), "首次显示只有第一次排序");
+
+            window.Told.Clear();
+            ui.ShowWindow<CoverProbeWindow>();
+            Assert.That(window.IsVisible, Is.False, "被全屏窗口盖住");
+            Assert.That(window.Told, Is.EqualTo(new[] { "隐藏" }), "盖住");
+            yield return null;
+            int covered = window.SortingOrder;
+            ui.CloseWindow<LowerProbeWindow>();
+            Assert.That(window.SortingOrder, Is.LessThan(covered), "盖着时层级下降");
+            Assert.That(window.Told, Is.EqualTo(new[] { "隐藏" }), "盖着时层级变化先记着");
+            ui.CloseWindow<CoverProbeWindow>();
+            Assert.That(window.IsVisible, Is.True, "重新露出");
+            Assert.That(window.Told, Is.EqualTo(new[] { "隐藏", "层级", "显示" }), "露出时补一次层级变化");
+
+            window.Told.Clear();
+            ui.ShowWindow<CoverProbeWindow>();
+            ui.CloseWindow<CoverProbeWindow>();
+            yield return null;
+            Assert.That(window.Told, Is.EqualTo(new[] { "隐藏", "显示" }), "盖着时层级没变就不补");
+
+            window.Told.Clear();
+            ui.ShowWindow<CoverProbeWindow>();
+            ui.CloseWindow<ToldProbeWindow>();
+            ui.CloseWindow<CoverProbeWindow>();
+            yield return null;
+            Assert.That(window.Told, Is.EqualTo(new[] { "隐藏" }), "盖着时关掉，没有多出回调");
+        }
+        finally
+        {
+            ui.CloseWindow<CoverProbeWindow>();
+            ui.CloseWindow<ToldProbeWindow>();
+            ui.CloseWindow<LowerProbeWindow>();
+        }
     }
 
     /// <summary>商城下面开着的普通窗口关掉后，商城层级下降，顶栏跟着，仍是商城加 1。</summary>
