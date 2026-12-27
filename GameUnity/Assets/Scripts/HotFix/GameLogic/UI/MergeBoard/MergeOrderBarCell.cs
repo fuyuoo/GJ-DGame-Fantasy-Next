@@ -398,7 +398,7 @@ namespace GameLogic
 
         /// <summary>
         /// 顾客角色从头播一次反馈（微笑），播完回待机：订单刚变为可交付、交付刚被本地接受时由订单栏调用。
-        /// 角色还在加载时加载完成才播；没有请求加载或加载失败时不播。
+        /// 角色还在加载时加载完成才播；没有请求加载或加载失败时不播。只用于订单卡。
         /// </summary>
         public void PlayRoleFeedback() => m_role.PlayFeedback();
 
