@@ -93,7 +93,7 @@ namespace DGame.Tests
             var outcome = Run(preparer.PrepareAsync(check, progress.Add, CancellationToken.None));
             Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
             Assert.That(outcome.Reused, Is.EqualTo(1), "与当前版本摘要相同的 AOT 元数据直接复用");
-            Assert.That(progress.Last().DoneFiles, Is.EqualTo(progress.Last().TotalFiles));
+            Assert.That(progress.Last().DoneBytes, Is.EqualTo(progress.Last().TotalBytes));
 
             var state = m_fx.Store.Load();
             Assert.That(state.Pending.Release, Is.EqualTo("r2"));
@@ -248,6 +248,7 @@ namespace DGame.Tests
             m_fx.Publish("r2", "b");
             m_fx.SetEntry(1, "r2");
             m_fx.ShipInApp("r2");
+            m_fx.PromptBytes = 1048576;
             m_fx.Builtin.Files["ui.bundle"] = readable ? Encoding.UTF8.GetBytes("damaged") : null;
             var preparer = m_fx.NewPreparer();
             var outcome = Run(preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None));
@@ -256,10 +257,12 @@ namespace DGame.Tests
             Assert.That(m_fx.Store.Releases.Verify(m_fx.Store.Load().Pending), Is.Empty);
         }
 
-        [Test]
-        public void ProgressMovesInsideALargeFile()
+        [TestCase(2)]
+        [TestCase(4)]
+        public void ProgressMovesInsideALargeFile(int parallel)
         {
             const int LARGE = 4 * 1048576;
+            m_fx.ParallelDownloads = parallel;
             m_fx.Publish("r2", "b", uiBundle: new byte[LARGE]);
             m_fx.SetEntry(1, "r2");
             var held = m_fx.FileNames("r2").ToDictionary(file => file, file => m_fx.Transport.Defer(m_fx.FileUrl("r2", file)));
@@ -268,7 +271,7 @@ namespace DGame.Tests
             var check = Run(preparer.CheckAsync(CancellationToken.None));
             var download = preparer.PrepareAsync(check, progress.Add, CancellationToken.None);
 
-            // 除大文件外逐个放行：始终最多三个同时下。
+            // 除大文件外逐个放行：同时下的始终不超过设定的个数。
             int most = m_fx.Transport.InFlight;
             for (string file; (file = m_fx.RequestedFiles("r2").FirstOrDefault(name => name != "ui.bundle" && held.ContainsKey(name))) != null;)
             {
@@ -276,7 +279,7 @@ namespace DGame.Tests
                 held.Remove(file);
                 most = Math.Max(most, m_fx.Transport.InFlight);
             }
-            Assert.That(most, Is.EqualTo(3));
+            Assert.That(most, Is.EqualTo(parallel));
             Assert.That(m_fx.Transport.InFlight, Is.EqualTo(1), "只剩大文件");
 
             long small = check.DownloadBytes - LARGE;
@@ -294,9 +297,11 @@ namespace DGame.Tests
             Assert.That(progress.Last().TotalBytes, Is.EqualTo(check.DownloadBytes));
         }
 
-        [Test]
-        public void FirstFailureStopsTheOtherDownloadsAndIsTheOneReported()
+        [TestCase(2)]
+        [TestCase(4)]
+        public void FirstFailureStopsTheOtherDownloadsAndIsTheOneReported(int parallel)
         {
+            m_fx.ParallelDownloads = parallel;
             m_fx.Publish("r2", "b");
             m_fx.SetEntry(1, "r2");
             m_fx.Transport.AbortOnCancel = true;
@@ -304,11 +309,11 @@ namespace DGame.Tests
             var preparer = m_fx.NewPreparer();
             var download = preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None);
             var started = m_fx.RequestedFiles("r2");
-            Assert.That(started, Has.Count.EqualTo(3));
+            Assert.That(started, Has.Count.EqualTo(parallel));
 
             held[started[1]].TrySetResult(PatchResponse.Of(Encoding.UTF8.GetBytes("broken")));
             var outcome = Run(download);
-            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Failed), "其余两个被停下，不算玩家取消");
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Failed), "其余的被停下，不算玩家取消");
             Assert.That(outcome.Stage, Is.EqualTo(PatchStage.Verify));
             Assert.That(outcome.Detail, Does.Contain(started[1]));
             Assert.That(m_fx.RequestedFiles("r2"), Is.EqualTo(started), "失败后不再开始新的下载");
@@ -365,6 +370,8 @@ namespace DGame.Tests
         [Test]
         public void WithdrawQuarantineOldEntryReplayAndOfflineRestartDoNotKeepACandidate()
         {
+            // 受控的资源包名不带内容哈希，几个版本之间同名不同内容；差的这点字节不用再问。
+            m_fx.PromptBytes = 1048576;
             m_fx.Install("r1", active: true);
             m_fx.Publish("r2", "b");
             m_fx.SetEntry(2, "r2");
@@ -551,6 +558,7 @@ namespace DGame.Tests
             m_fx.Install("r1", active: true);
             m_fx.Publish("r2", "b");
             m_fx.SetEntry(1, "r2");
+            m_fx.PromptBytes = 1048576;
             var preparer = m_fx.NewPreparer("r1");
             // 别的版本目录里可复用的文件读不出：不复用，照常下载。
             using (new FileStream(Path.Combine(m_fx.Store.Releases.Dir("r1"), "mscorlib.rawfile"), FileMode.Open, FileAccess.Read, FileShare.None))
@@ -618,6 +626,18 @@ namespace DGame.Tests
             // 本机更新也只放过版本要求这一项：清单和入口记下的对不上照样报失败。
             m_fx.SetEntry(2, "r2", manifestSha: new string('0', 64));
             Assert.That(Run(m_fx.NewPreparer(store: store).CheckAsync(CancellationToken.None)).Stage, Is.EqualTo(PatchStage.Manifest));
+        }
+
+        [Test]
+        public void SameAddressIsNotAskedTwiceForAFile()
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            m_fx.Transport.Objects.Remove(m_fx.FileUrl("r2", "ui.bundle"));
+            var preparer = m_fx.NewPreparer(fallback: PatchFixture.MAIN);
+            var outcome = Run(preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None));
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Failed));
+            Assert.That(m_fx.RequestedFiles("r2").Count(file => file == "ui.bundle"), Is.EqualTo(1));
         }
 
         [Test]
@@ -809,6 +829,8 @@ namespace DGame.Tests
         public FakeBuiltin Builtin { get; } = new FakeBuiltin();
         /// <summary>要下载的不到这么多字节时不弹框；默认有要下的就弹。</summary>
         public long PromptBytes;
+        public int StallSeconds = 15;
+        public int ParallelDownloads = 3;
         public PatchStore Store { get; }
 
         public byte[] EntryBytes
@@ -830,6 +852,7 @@ namespace DGame.Tests
             new PatchPreparer(store ?? new PatchStore(Store.Root, Store.Scope), new PatchSettings
             {
                 Sources = new[] { MAIN, fallback }, ReserveBytes = 10, PromptBytes = PromptBytes, EntrySeconds = Settings.UpdateSettings.PatchEntryTimeoutSeconds,
+                StallSeconds = StallSeconds, ParallelDownloads = ParallelDownloads,
             }, Transport, Disk, Builtin)
             {
                 Running = running,
@@ -1006,6 +1029,8 @@ namespace DGame.Tests
 
         /// <summary>连着网但不通：每秒只来 1 个字节，永远收不完，走到期限才返回。时间走 <see cref="Now"/>。</summary>
         public bool Crawling;
+        /// <summary>连上了却一个字节都不来的网址，等到无进展超时才返回。</summary>
+        public readonly HashSet<string> Silent = new HashSet<string>();
 
         /// <summary>受控时钟（秒），<see cref="NextFrame"/> 每次走 0.25 秒。</summary>
         public double Now { get; private set; }
@@ -1016,10 +1041,10 @@ namespace DGame.Tests
             return UniTask.CompletedTask;
         }
 
-        private async UniTask<PatchResponse> Crawl(int stallSeconds, int limitSeconds, CancellationToken cancellationToken)
+        private async UniTask<PatchResponse> Crawl(int bytesPerSecond, int stallSeconds, int limitSeconds, CancellationToken cancellationToken)
         {
             double start = Now;
-            await PatchStall.WaitAsync(() => Now - start > 600, () => (long)(Now - start), stallSeconds, () => Now, NextFrame, cancellationToken, limitSeconds: limitSeconds);
+            await PatchStall.WaitAsync(() => Now - start > 600, () => (long)(Now - start) * bytesPerSecond, stallSeconds, () => Now, NextFrame, cancellationToken, limitSeconds: limitSeconds);
             return PatchResponse.Fail(PatchNetError.Timeout, "受控");
         }
 
@@ -1027,9 +1052,9 @@ namespace DGame.Tests
         {
             Requests.Add(url);
             OnRequest?.Invoke(Requests.Count);
-            if (Crawling)
+            if (Crawling || Silent.Contains(url))
             {
-                return Crawl(stallSeconds, limitSeconds, cancellationToken);
+                return Crawl(Crawling ? 1 : 0, stallSeconds, limitSeconds, cancellationToken);
             }
             if (Deferred.TryGetValue(url, out var deferred))
             {

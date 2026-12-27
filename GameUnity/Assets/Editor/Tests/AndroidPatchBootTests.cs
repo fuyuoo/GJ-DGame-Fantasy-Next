@@ -525,6 +525,8 @@ namespace DGame.Tests
 
             m_fx.Damage("r2", "ui.bundle");
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            // 受控的资源包名不带内容哈希，r1 里同名不同内容；差的这点字节不用再问。
+            m_fx.PromptBytes = 1048576;
             var preparer = m_fx.NewPreparer("r1");
             var check = Run(preparer.CheckAsync(CancellationToken.None));
             Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), check.Detail);

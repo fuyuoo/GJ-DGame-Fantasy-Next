@@ -74,6 +74,12 @@ namespace Procedure
                     ShowUpdateFailure(outcome.Stage, outcome.Reason, outcome.Detail, outcome.ShortBytes);
                     break;
 
+                case PatchOutcomeKind.MoreToDownload:
+                    // 不算接着下：重新检查时带着新大小再问一次
+                    RemoveShareData(CHECK_KEY);
+                    SwitchState<CreateDownloaderProcedure>();
+                    break;
+
                 default:
                     // 入口在下载期间变了：重新读入口
                     SwitchState<CreateDownloaderProcedure>();

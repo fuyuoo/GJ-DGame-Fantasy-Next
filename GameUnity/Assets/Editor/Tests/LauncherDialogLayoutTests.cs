@@ -64,7 +64,7 @@ namespace DGame.Tests
         public void ProgressTextsFitOnOneLineAndThePlayNowButtonDoesNotCoverThem([Values] bool chinese)
         {
             UpdateUIDefine.Instance.UseChinese = chinese;
-            string progress = Procedure.DownloadFileProcedure.ProgressTips(new PatchProgress(75, 156, 100 * 1048576L, 125 * 1048576L), 492);
+            string progress = Procedure.DownloadFileProcedure.ProgressTips(new PatchProgress(100 * 1048576L, 125 * 1048576L), 492);
             Assert.That(progress, Is.EqualTo(chinese ? "正在下载 100.0 / 125.0 MB，约剩 2:03" : "Downloading 100.0 / 125.0 MB, about 2:03 left"));
             var window = Open<LoadUpdateUI>(progress);
             var desc = TextNamed(window, "m_textUpdateDesc");
@@ -93,7 +93,7 @@ namespace DGame.Tests
 
         [Test]
         public void RemainingTimeIsUnknownUntilTheFirstBytesArrive() =>
-            Assert.That(Procedure.DownloadFileProcedure.ProgressTips(new PatchProgress(0, 3, 0, 1048576), 5), Is.EqualTo("正在下载 0.0 / 1.0 MB，约剩 --:--"));
+            Assert.That(Procedure.DownloadFileProcedure.ProgressTips(new PatchProgress(0, 1048576), 5), Is.EqualTo("正在下载 0.0 / 1.0 MB，约剩 --:--"));
 
         private static Rect ScreenRect(RectTransform transform)
         {

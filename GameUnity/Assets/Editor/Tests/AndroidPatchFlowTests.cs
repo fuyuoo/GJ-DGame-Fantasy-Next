@@ -415,6 +415,107 @@ namespace DGame.Tests
             Assert.That(fsm.Switched, Is.Empty);
         }
 
+        [TestCase(true, TestName = "MoreToDownloadThanEstimatedAsksOnceMore(安装包里的读不出)")]
+        [TestCase(false, TestName = "MoreToDownloadThanEstimatedAsksOnceMore(别的版本里的内容不符)")]
+        public void MoreToDownloadThanEstimatedAsksOnceMore(bool inApp)
+        {
+            var bundle = new byte[3 * 1048576 / 2];
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b", uiBundle: bundle);
+            m_fx.SetEntry(1, "r2");
+            m_fx.ShipInApp("r2");
+            m_fx.PromptBytes = 1048576;
+            if (inApp)
+            {
+                m_fx.Builtin.Files["ui.bundle"] = null;
+            }
+            else
+            {
+                m_fx.Builtin.Files.Remove("ui.bundle");
+                var damaged = new byte[bundle.Length];
+                damaged[0] = 1;
+                File.WriteAllBytes(Path.Combine(m_fx.Store.Releases.Dir("r1"), "ui.bundle"), damaged);
+            }
+            var preparer = m_fx.NewPreparer("r1");
+            var fsm = new RecordingFsm();
+            Handle(fsm, Run(preparer.CheckAsync(CancellationToken.None)));
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadFileProcedure) }), "按名字估算只差版本文件，不问");
+
+            Download(fsm, preparer);
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(CreateDownloaderProcedure) }), "实际要下的多出很多，回去再问");
+            Assert.That(m_fx.RequestedFiles("r2"), Is.Empty, "没同意之前不下载");
+
+            fsm.Switched.Clear();
+            var again = Run(preparer.CheckAsync(CancellationToken.None));
+            Handle(fsm, again);
+            Assert.That(DialogText(), Does.StartWith("发现新版本，需要下载 1.5 MB"));
+            Assert.That(fsm.Switched, Is.Empty);
+            ClickConfirm();
+
+            // 同意之后断网重试：不再问，也不会又绕回来。
+            m_fx.Transport.FailAfter = 0;
+            Download(fsm, preparer);
+            ClickConfirm();
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(CreateDownloaderProcedure) }));
+            m_fx.Transport.FailAfter = -1;
+            m_fx.Transport.Requests.Clear();
+            fsm.Switched.Clear();
+            Handle(fsm, Run(preparer.CheckAsync(CancellationToken.None)));
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null);
+            Download(fsm, preparer);
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadOverProcedure) }));
+            Assert.That(m_fx.RequestedFiles("r2"), Is.EquivalentTo(PatchFixture.VersionFiles("r2").Append("ui.bundle")));
+            Assert.That(m_fx.SizeOf("r2", m_fx.RequestedFiles("r2")), Is.EqualTo(again.DownloadBytes));
+        }
+
+        /// <summary>用流程共享数据里的检查结果跑一遍下载流程；切换记录从头开始。</summary>
+        private static void Download(RecordingFsm fsm, PatchPreparer preparer)
+        {
+            fsm.Switched.Clear();
+            var procedure = new DownloadFileProcedure();
+            procedure.OnCreate(fsm);
+            Run(procedure.Download(preparer, fsm.GetShareData<PatchCheck>(DownloadFileProcedure.CHECK_KEY), () => UniTask.CompletedTask, CancellationToken.None));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void StalledManifestFailsAfterOneStallPerAddress(bool sameSource)
+        {
+            NewCandidate(out _);
+            string manifest = m_fx.FileUrl("r2", PatchProtocol.MANIFEST_FILE);
+            m_fx.Transport.Silent.Add(manifest);
+            m_fx.Transport.Silent.Add(manifest.Replace(PatchFixture.MAIN, PatchFixture.FALLBACK));
+            m_fx.Transport.Requests.Clear();
+            var check = Run(m_fx.NewPreparer("r1", sameSource ? PatchFixture.MAIN : PatchFixture.FALLBACK).CheckAsync(CancellationToken.None));
+            int addresses = sameSource ? 1 : 2;
+            Assert.That(m_fx.Transport.Requests.Count(url => url.EndsWith(PatchProtocol.MANIFEST_FILE)), Is.EqualTo(addresses));
+            Assert.That(m_fx.Transport.Now, Is.EqualTo(addresses * m_fx.StallSeconds));
+            Handle(new RecordingFsm(), check);
+            Assert.That(DialogText(), Does.EndWith("M-01"));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EquivalentTo(new[] { "重试", "先进游戏" }));
+        }
+
+        [Test]
+        public void EntryReadBeforeTheTrialServesTheNextCheckOnce()
+        {
+            Prepare(NewCandidate(out var pending), pending);
+            m_fx.Publish("r3", "c");
+            m_fx.SetEntry(2, "r3");
+            m_fx.Transport.Requests.Clear();
+            var preparer = m_fx.NewPreparer();
+            var boot = Run(new PatchLaunch(new PatchStore(m_fx.Store.Root, m_fx.Store.Scope), preparer).SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"), "入口已换成 r3，不试用 r2");
+            int EntryReads() => m_fx.Transport.Requests.Count(url => url == m_fx.Url(PatchProtocol.EntryKey(PatchFixture.CHANNEL)));
+
+            Assert.That(Run(preparer.CheckAsync(CancellationToken.None)).Entry.Release, Is.EqualTo("r3"));
+            Assert.That(EntryReads(), Is.EqualTo(1), "同一次启动不等第二遍");
+
+            // 之后的检查（失败重试、下载期间入口变了）重新读。
+            m_fx.SetEntry(3, "r3");
+            Assert.That(Run(preparer.CheckAsync(CancellationToken.None)).Entry.Generation, Is.EqualTo(3));
+            Assert.That(EntryReads(), Is.EqualTo(2));
+        }
+
         private static void Handle(RecordingFsm fsm, PatchCheck check)
         {
             var procedure = new CreateDownloaderProcedure();
@@ -1279,7 +1380,7 @@ namespace DGame.Tests
             }
             public void AddShareData<TData>(string name, TData data) => m_shareData[name] = data;
             public void UpdateShareData<TData>(string name, TData data) { }
-            public bool RemoveShareData(string name) => false;
+            public bool RemoveShareData(string name) => m_shareData.Remove(name);
             public void ClearShareData() { }
         }
     }

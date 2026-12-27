@@ -65,15 +65,15 @@ namespace DGame.Patch
         /// <summary>请求根：主、备地址（&lt;地址&gt;/&lt;projectName&gt;/Android），按顺序尝试。</summary>
         public string[] Sources;
         /// <summary>无进展超时（秒）：单个请求连续这么久没有收到新数据就判失败，不限总时长。</summary>
-        public int StallSeconds = 15;
+        public int StallSeconds;
         /// <summary>读入口时每个地址的总时长上限（秒）。</summary>
-        public int EntrySeconds = 5;
+        public int EntrySeconds;
         /// <summary>下载前在所需空间之外预留的字节数。</summary>
         public long ReserveBytes;
         /// <summary>要下载的不到这么多字节时不询问玩家，直接准备。</summary>
         public long PromptBytes;
-        /// <summary>同时下载的文件数上限。</summary>
-        public int ParallelDownloads = 3;
+        /// <summary>同时下载的文件数上限；小于 1 按 1 算，不然一个都不会下。</summary>
+        public int ParallelDownloads;
     }
 
     public enum PatchCheckKind
@@ -125,6 +125,8 @@ namespace DGame.Patch
         Cancelled,
         /// <summary>下载期间入口已变化（新发布、撤回或隔离），本次结果不登记。</summary>
         Superseded,
+        /// <summary>本机能复制的比估算少，要多下的够多：还没开始下载，重新检查后带着新大小再问玩家。</summary>
+        MoreToDownload,
     }
 
     public sealed class PatchOutcome
@@ -142,16 +144,12 @@ namespace DGame.Patch
     /// <summary>下载进度，只算要从补丁站下载的文件；字节数按已收到的算，不等整个文件收完。</summary>
     public readonly struct PatchProgress
     {
-        public PatchProgress(int doneFiles, int totalFiles, long doneBytes, long totalBytes)
+        public PatchProgress(long doneBytes, long totalBytes)
         {
-            DoneFiles = doneFiles;
-            TotalFiles = totalFiles;
             DoneBytes = doneBytes;
             TotalBytes = totalBytes;
         }
 
-        public int DoneFiles { get; }
-        public int TotalFiles { get; }
         public long DoneBytes { get; }
         public long TotalBytes { get; }
         public float Ratio => TotalBytes <= 0 ? 1f : (float)((double)DoneBytes / TotalBytes);
@@ -170,6 +168,10 @@ namespace DGame.Patch
         private readonly IPatchBuiltinFiles m_builtin;
         /// <summary>本次启动读入口失败的原因；没失败过为空。</summary>
         private PatchException m_entryUnreachable;
+        /// <summary>试用前刚读到的入口，留给随后那次检查用一次（照样验真），免得慢网下等两遍；之后的检查重新读。</summary>
+        private byte[] m_trialEntry;
+        /// <summary>按名字以为本机有、实际读不出或内容不符的文件（内容摘要）。只能下载：之后的估算算进去，也不再试着复制。</summary>
+        private readonly HashSet<string> m_mustDownload = new HashSet<string>();
 
         public PatchPreparer(PatchStore store, PatchSettings settings, IPatchTransport transport, IPatchDisk disk, IPatchBuiltinFiles builtin)
         {
@@ -189,7 +191,9 @@ namespace DGame.Patch
             string release = null;
             try
             {
-                var entry = await ReadEntryAsync(cancellationToken);
+                var bytes = m_trialEntry ?? await FetchEntryAsync(cancellationToken);
+                m_trialEntry = null;
+                var entry = m_store.RegisterEntry(bytes);
                 release = entry.Release;
                 var state = m_store.Load();
 
@@ -224,17 +228,15 @@ namespace DGame.Patch
                     check.Kind = PatchCheckKind.UpToDate;
                     return check;
                 }
-                await m_store.Background(() => check.Missing = m_store.Releases.FindDamaged(check.Release));
                 var builtin = await m_builtin.NamesAsync(cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                foreach (var file in check.Missing)
+                await m_store.Background(() =>
                 {
-                    if (IsVersionFile(file, entry.Release) || !builtin.Contains(file.Path) && m_store.Releases.FindCopies(file, entry.Release).Count == 0)
-                    {
-                        check.DownloadBytes += file.Length;
-                    }
-                }
-                check.NeedsPrompt = check.DownloadBytes > 0 && check.DownloadBytes >= m_settings.PromptBytes;
+                    check.Missing = m_store.Releases.FindDamaged(check.Release);
+                    check.DownloadBytes = TotalBytes(check.Missing.FindAll(file => MustDownload(file, entry.Release) ||
+                        !builtin.Contains(file.Path) && m_store.Releases.FindCopies(file, entry.Release).Count == 0));
+                });
+                cancellationToken.ThrowIfCancellationRequested();
+                check.NeedsPrompt = IsWorthAsking(check.DownloadBytes);
                 check.Kind = PatchCheckKind.Download;
                 return check;
             }
@@ -270,6 +272,11 @@ namespace DGame.Patch
                 }
 
                 var downloads = await CopyLocalFilesAsync(check, dir, outcome, cancellationToken);
+                if (IsWorthAsking(TotalBytes(downloads) - check.DownloadBytes))
+                {
+                    outcome.Kind = PatchOutcomeKind.MoreToDownload;
+                    return outcome;
+                }
                 await DownloadAsync(downloads, release.Release, dir, outcome, onProgress, cancellationToken);
                 Place(Path.Combine(dir, PatchProtocol.MANIFEST_FILE), release.EnvelopeBytes);
 
@@ -310,13 +317,16 @@ namespace DGame.Patch
             var downloads = new List<PatchFile>();
             await ForEachAsync(check.Missing, async (file, token) =>
             {
+                if (MustDownload(file, release))
+                {
+                    downloads.Add(file);
+                    return;
+                }
                 string target = Path.Combine(dir, file.Path);
-                bool present = false;
                 bool copied = false;
                 await m_store.Background(() =>
                 {
-                    present = PatchReleaseFiles.IsIntact(target, file);
-                    var copy = present || IsVersionFile(file, release) ? null : m_store.Releases.ReadCopy(file, release);
+                    var copy = m_store.Releases.ReadCopy(file, release);
                     if (copy != null)
                     {
                         Place(target, copy);
@@ -324,11 +334,7 @@ namespace DGame.Patch
                     }
                 });
                 token.ThrowIfCancellationRequested();
-                if (present)
-                {
-                    return;
-                }
-                if (!copied && !IsVersionFile(file, release) && builtin.Contains(file.Path))
+                if (!copied && builtin.Contains(file.Path))
                 {
                     var bytes = await m_builtin.ReadAsync(file.Path, token);
                     token.ThrowIfCancellationRequested();
@@ -344,6 +350,7 @@ namespace DGame.Patch
                 }
                 if (!copied)
                 {
+                    m_mustDownload.Add(file.Sha256);
                     downloads.Add(file);
                     return;
                 }
@@ -356,14 +363,9 @@ namespace DGame.Patch
         private async UniTask DownloadAsync(List<PatchFile> files, string release, string dir, PatchOutcome outcome, Action<PatchProgress> onProgress,
             CancellationToken cancellationToken)
         {
-            long totalBytes = 0;
-            foreach (var file in files)
-            {
-                totalBytes += file.Length;
-            }
+            long totalBytes = TotalBytes(files);
             long doneBytes = 0;
-            int doneFiles = 0;
-            void Report() => onProgress?.Invoke(new PatchProgress(doneFiles, files.Count, doneBytes, totalBytes));
+            void Report() => onProgress?.Invoke(new PatchProgress(doneBytes, totalBytes));
 
             Report();
             await ForEachAsync(files, async (file, token) =>
@@ -386,7 +388,6 @@ namespace DGame.Patch
                 }
                 token.ThrowIfCancellationRequested();
                 outcome.Downloaded++;
-                doneFiles++;
                 doneBytes += file.Length - counted;
                 Report();
             }, cancellationToken);
@@ -432,9 +433,24 @@ namespace DGame.Patch
             }
         }
 
-        /// <summary>资源包版本文件每个版本都不同，总要下载；它们的文件名不含内容哈希，不能按名字估算。</summary>
-        private bool IsVersionFile(PatchFile file, string release) =>
-            Array.IndexOf(PatchProtocol.VersionFiles(m_store.Scope.PackageName, release), file.Path) >= 0;
+        /// <summary>
+        /// 不用找本机的，直接下载：试过复制不了的，和资源包版本文件（每个版本都不同，文件名不含内容哈希，不能按名字估算）。
+        /// </summary>
+        private bool MustDownload(PatchFile file, string release) =>
+            m_mustDownload.Contains(file.Sha256) || Array.IndexOf(PatchProtocol.VersionFiles(m_store.Scope.PackageName, release), file.Path) >= 0;
+
+        /// <summary>要下载（或比说好的多下）这么多字节，值得问一次玩家。</summary>
+        private bool IsWorthAsking(long bytes) => bytes > 0 && bytes >= m_settings.PromptBytes;
+
+        private static long TotalBytes(List<PatchFile> files)
+        {
+            long total = 0;
+            foreach (var file in files)
+            {
+                total += file.Length;
+            }
+            return total;
+        }
 
         /// <summary>
         /// 三个入口共用的失败出口：调用方是不等结果的启动流程，异常跑出去界面就停住，所以除取消外一律转成失败结果。
@@ -461,7 +477,8 @@ namespace DGame.Patch
             }
             try
             {
-                await ReadEntryAsync(cancellationToken);
+                m_trialEntry = await FetchEntryAsync(cancellationToken);
+                m_store.RegisterEntry(m_trialEntry);
                 return await m_store.BeginTrialAsync(pending.Release);
             }
             catch (Exception e) when (!(e is OperationCanceledException))
@@ -470,25 +487,23 @@ namespace DGame.Patch
             }
         }
 
-        /// <summary>读签名入口，验真后记进本地状态。</summary>
-        private async UniTask<PatchEntry> ReadEntryAsync(CancellationToken cancellationToken)
+        /// <summary>读签名入口的内容，还没有验真。</summary>
+        private async UniTask<byte[]> FetchEntryAsync(CancellationToken cancellationToken)
         {
             // 本次启动已经等过一轮，不让玩家再等第二轮
             if (m_entryUnreachable != null)
             {
                 throw m_entryUnreachable;
             }
-            byte[] bytes;
             try
             {
-                bytes = await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
+                return await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
             }
             catch (PatchException e)
             {
                 m_entryUnreachable = e;
                 throw;
             }
-            return m_store.RegisterEntry(bytes);
         }
 
         private async UniTask<byte[]> FetchAsync(string key, PatchStage stage, CancellationToken cancellationToken, Action<long> onReceived = null)
@@ -500,8 +515,8 @@ namespace DGame.Patch
             for (int i = 0; i < m_settings.Sources.Length; i++)
             {
                 string source = m_settings.Sources[i];
-                // 主备相同时入口只读一次
-                if (string.IsNullOrEmpty(source) || isEntry && Array.IndexOf(m_settings.Sources, source) < i)
+                // 主备相同时只读一次，不让玩家对着同一个地址等两遍
+                if (string.IsNullOrEmpty(source) || Array.IndexOf(m_settings.Sources, source) < i)
                 {
                     continue;
                 }
