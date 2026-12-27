@@ -95,6 +95,22 @@ public sealed partial class OfflineMergeBoardTests
     internal static GameObject ChainCard(int piece) => DetailCards("m_gridDetailChain").Single(card =>
         Find(card, "m_btnDetailCard").GetComponent<Image>().sprite.name == TbMergePieceConfig.DataMap[piece].Icon);
 
+    /// <summary>用 GM 把 <paramref name="piece"/> 的来源发射器（来源链里等级最低的发射器）放到空格上，返回它的格子。</summary>
+    private static int PutSourceEmitter(IMergeBoardSession session, int piece)
+    {
+        int sourceChain = TbMergePieceConfig.DataMap[piece].SourceChainId;
+        Assert.That(sourceChain, Is.Not.Zero, $"需求棋子 {piece} 有生产来源链");
+        return PutOnEmptyCell(session, session.Rules.Pieces.Values
+            .Where(item => item.ChainId == sourceChain && item.Kind == PieceKind.Emitter).OrderBy(item => item.Level).First().Id);
+    }
+
+    private static int PutOnEmptyCell(IMergeBoardSession session, int id)
+    {
+        Submit(session, MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, id, 0), $"GM 把 {id} 放到空格上");
+        return Enumerable.Range(0, session.State.Cells.Count).First(index =>
+            session.State.Cells[index] == id && session.State.States[index] == CellState.Normal);
+    }
+
     /// <summary>
     /// 点订单需求图标打开的是需求棋子；从栈底关回棋盘时，棋盘上需求棋子来源链的发射器被提示。
     /// 来源发射器（来源链里等级最低的发射器）用 GM 放到空格上。回到棋盘后从货架打开同一颗棋子并直购。
@@ -104,15 +120,8 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator DetailOpensFromAnOrderRequirementSteps(IMergeBoardSession session, int piece)
     {
-        int sourceChain = TbMergePieceConfig.DataMap[piece].SourceChainId;
-        Assert.That(sourceChain, Is.Not.Zero, $"需求棋子 {piece} 有生产来源链");
-        int emitter = session.Rules.Pieces.Values.Where(item => item.ChainId == sourceChain && item.Kind == PieceKind.Emitter)
-            .OrderBy(item => item.Level).First().Id;
-        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, emitter, 0), out var put) &&
-            put == MergeRejection.None, Is.True, "GM 把来源发射器放到空格上");
+        int cell = PutSourceEmitter(session, piece);
         yield return WaitForPresentation(session);
-        int cell = Enumerable.Range(0, session.State.Cells.Count).First(index =>
-            session.State.Cells[index] == emitter && session.State.States[index] == CellState.Normal);
 
         yield return OpenDetailFromOrder(session, piece);
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "打开的是需求棋子");
@@ -321,11 +330,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => session.State.ShelfRevision > 0, "货架生成");
         yield return WaitForPresentation(session);
         int piece = session.State.ShelfPieces[0];
-        int sourceChain = TbMergePieceConfig.DataMap[piece].SourceChainId;
-        int emitter = session.Rules.Pieces.Values.Where(item => item.ChainId == sourceChain && item.Kind == PieceKind.Emitter)
-            .OrderBy(item => item.Level).First().Id;
-        yield return PutPiece(emitter);
-        int emitterCell = CellOf(emitter);
+        int emitterCell = PutSourceEmitter(session, piece);
+        yield return WaitForPresentation(session);
 
         yield return OpenDetailFromOrder(session, piece);
         yield return BackToTheBottomLayer(piece, "订单");
@@ -334,8 +340,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return AssertBackOnBoard("订单");
         yield return Shot("订单", "3-详情关闭");
 
-        yield return PutPiece(piece);
-        yield return OpenDetailFromInfoBar(CellOf(piece));
+        int pieceCell = PutOnEmptyCell(session, piece);
+        yield return WaitForPresentation(session);
+        yield return OpenDetailFromInfoBar(pieceCell);
         yield return BackToTheBottomLayer(piece, "信息栏");
         yield return PressBoardEscape();
         yield return AssertHinted(new[] { emitterCell }, new int[0], "detail-back-info-hint");
@@ -374,16 +381,6 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressBoardEscape();
         yield return WaitFor(() => !Exists(nameof(MergeProgressPopupUI)), "再按一次关进度弹窗", 3);
         yield return AssertBackOnBoard("今日进度");
-
-        IEnumerator PutPiece(int id)
-        {
-            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, id, 0), out var put) &&
-                put == MergeRejection.None, Is.True, $"GM 把 {id} 放到空格上");
-            yield return WaitForPresentation(session);
-        }
-
-        int CellOf(int id) => Enumerable.Range(0, session.State.Cells.Count).First(index =>
-            session.State.Cells[index] == id && session.State.States[index] == CellState.Normal);
 
         // 只在取图时拍，平时一帧也不等。
         IEnumerator Shot(string entry, string stage)
