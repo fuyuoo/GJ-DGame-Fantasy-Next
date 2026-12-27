@@ -175,7 +175,8 @@ UNIT_TESTS_STEP = "workflow-unit-tests"
 # Python 回归不读的目录和文件（.agents/tests 里的 REPO 取用处核对）；其余路径，包括以后新增的目录，都算它的输入。
 UNIT_TEST_UNRELATED = ("Books/", "GLOSSARY.md", "GameClientTests/", "GameHeadless/", "GameServer/", "GameShared/",
                        "GameUnity/", "docs/")
-UNIT_TEST_INPUTS = ("GameServer/Tests/MergeAuthority/",)  # 上面目录里仍算输入的部分
+# 上面目录里仍算输入的部分
+UNIT_TEST_INPUTS = ("GameServer/Tests/MergeAuthority/", "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs")
 # 被 git 忽略、diff 看不到的输入：导表用例整份复制 GameConfig。
 UNIT_TEST_LOCAL_INPUTS = ("GameConfig/Tools/LubanTools/**/*", "GameConfig/GenerateTool_Binary/path_define.*")
 

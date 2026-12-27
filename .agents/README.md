@@ -60,6 +60,7 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |
 | 客户端纯逻辑（棋盘页界面逻辑、表现队列、确认账本，及新拆出的规则判断、排期和数值计算） | 不开 Unity：`dotnet run --project GameClientTests [-- --filter <用例名片段>]`，`pre-merge` 也会运行。改这些逻辑后先跑它，再跑受影响的 PlayMode；PlayMode 只验界面、Prefab、动效和端到端联机 |
 | 联机脚本（`Run-Isolated.ps1`、`Run-UnityOnline.ps1`、`MergeAuthority.Common.ps1`） | 改后先单跑 `python -X utf8 -m unittest discover -s .agents/tests -p test_unity_online.py`（约 4 分钟，按[后台命令](#后台命令的等待)跑），确认单测替身已跟上，再跑联机 |
+| 玩法候选、玩法模块、候选打包脚本 | 整局验收时跑 `GameplayCandidateCheck`，pre-merge 和门槛都不跑它；路径与用法见 [GameHeadless/README.md](../GameHeadless/README.md) |
 
 直接 CLI 的路径、参数和授权示例见 [操作规程](skills/unity-cli/references/operations.md)。直接编译/测试和等待已有测试默认每阶段设 300 秒总体期限，成功查询不重置计时；到期记录结果未知并保留现场，不自动取消或重放。
 

@@ -86,6 +86,8 @@ class CompareShotsTests(unittest.TestCase):
         icon = self.picture("icon@2x.png", (40, 40), RED, GREEN, (20, 0))
         self.assertEqual((40, 40 + BAND), self.run_ok("side", icon).size)
         self.assertEqual((20, 20 + BAND), self.run_ok("side", f"{icon}@0,0,20,20").size)
+        self.output.unlink()
+        self.assertIn("没有图片 none@2x.png", self.run_error("side", "none@2x.png"))
 
     def test_out_of_range_crop_names_the_image(self):
         for crop in ("150,0,100,50", "-1,0,10,10"):

@@ -94,12 +94,8 @@ def reusable_report(run, state):
     """The newest gate in any worktree that passed on a clean tree and differs from HEAD only in reusable paths."""
     if not state["clean"]:
         return None
-    try:
-        worktrees = worktree_env.list_worktrees(run)
-    except WorkflowError:
-        worktrees = ()  # 列不出来就只查本 worktree
     compared = set()
-    for data in previous_reports(run, worktrees):
+    for data in previous_reports(run, worktree_env.list_worktrees(run)):
         result = data.get("result")
         if (not isinstance(result, dict) or result.get("profile") != "gate" or not data.get("finishedAt")
                 or data.get("status") != "passed" or not result.get("clean")):

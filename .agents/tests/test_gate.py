@@ -658,7 +658,8 @@ class UnitTestReuseTests(GateTestCase):
 
     def test_changed_or_uncommitted_inputs_run_again(self):
         for name in (".agents/tests/test_a.py", "GameConfig/luban.conf", "Tools/BuildTools/build.bat",
-                     "GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1", "NewFolder/unknown.txt"):
+                     "GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1",
+                     "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs", "NewFolder/unknown.txt"):
             with self.subTest(name):
                 self.commit(name)
                 self.assertIn("unittest", self.gate().calls)

@@ -47,7 +47,7 @@ def image_with_crop(text):
     try:
         return Path(path), crop_box(crop)
     except argparse.ArgumentTypeError as error:
-        raise argparse.ArgumentTypeError(f"图片 {path} 的{error}") from None
+        raise argparse.ArgumentTypeError(f"没有图片 {text}；@ 后若是裁剪框，图片 {path} 的{error}") from None
 
 
 def pixels(text):

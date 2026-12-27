@@ -48,8 +48,8 @@ if ($onlyGiven -or $From) {
         $groups = @($known | Where-Object { $_ -in $wanted })
     }
 }
-# 只跑演练阶段时不需要的准备都跳过：Headless 基线文件、版本协商契约、玩法模块检查和切换用的测试变体。
-$complete = -not ($Exercise -or $onlyGiven)
+# 演练之后还有没有别的阶段；没有时跳过它们才需要的准备：Headless 基线文件、版本协商契约、玩法模块检查和切换用的测试变体。
+$laterPhases = -not ($Exercise -or $onlyGiven)
 
 $runDir = if ($RunDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory) }
           else { Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N')) }
@@ -60,7 +60,7 @@ New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 Build-Project $mainProject
 if (!$Exercise) { Build-Project $headlessProject }
 Build-Project $PSScriptRoot
-if ($complete) {
+if ($laterPhases) {
     Build-Project $contractProject
     # 切换阶段的候选模块：同规则、执行诊断不同的实现，和读不出存档的实现。
     dotnet build (Join-Path $root 'GameServer/Server/Gameplay') -p:GameplayTestVariant=true --nologo -clp:ErrorsOnly
@@ -70,7 +70,7 @@ if ($complete) {
 }
 # 验收程序开局后把服务器下发的开局存档交给 Headless，生成的报告写到这里，两个阶段共用。
 $replay = Join-Path $runDir 'headless.json'
-if ($complete) {
+if ($laterPhases) {
     # 玩法模块只在 gameplay/ 里：程序目录若也有一份，就是宿主又静态引用了它。
     $mainOutput = Split-Path $mainPath
     foreach ($name in @('Gameplay.dll', 'DGame.SharedGameplay.dll')) {
@@ -221,7 +221,7 @@ try {
     # 切换阶段（switch）沿用重启阶段的绑定，另绑玩法目录，在同一组进程里激活和撤回；再重启一次（switched）核对激活指针。
     # 结清阶段（settle）接着在同一份数据上发起规则切换，停在没结清完的地方；重启（settled）后接着结清。
     # 放行阶段（release）把规则切过去、撤回来，验收程序在每个中断点杀掉权威 Game 再启动，一个阶段内完成。
-    $phases = if (!$complete) { @('exercise') } else { @('exercise', 'reload', 'switch', 'switched', 'settle', 'settled', 'release') }
+    $phases = if (!$laterPhases) { @('exercise') } else { @('exercise', 'reload', 'switch', 'switched', 'settle', 'settled', 'release') }
     $startupSeconds = 40
     foreach ($phase in $phases) {
         $skipped = $From -and $phase -ne 'exercise' -and $phases.IndexOf($phase) -lt $phases.IndexOf($From)
