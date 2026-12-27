@@ -2124,6 +2124,8 @@ class LubanConfigHelper:
             new_name = new_name.strip()
             if not new_name:
                 raise FieldArgumentError("新字段名不能为空")
+        if new_type is not None and not new_type.split("|")[0].strip():
+            raise FieldArgumentError(f"字段 '{field_name}' 缺少类型")
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False

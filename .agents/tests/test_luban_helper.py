@@ -1383,6 +1383,8 @@ class FieldStructureTests(RegistryTestCase):
     def test_field_commands_need_something_to_write(self):
         self.assert_refused("TbPlain", [("field", ("update", "TbPlain", "Name"), "没有指定"),
                                         ("field", ("update", "TbPlain", "Name", "--new-name", " "), "新字段名"),
+                                        ("field", ("update", "TbPlain", "Name", "--type", ""), "缺少类型"),
+                                        ("field", ("update", "TbPlain", "Name", "--type", "|int"), "缺少类型"),
                                         ("field", ("add", "TbPlain", "Zed"), "缺少类型"),
                                         ("field", ("add", "TbPlain", "Zed", "--type", " "), "缺少类型"),
                                         ("field", ("add", "TbPlain", " ", "--type", "int"), "缺少名字")])
