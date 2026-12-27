@@ -666,7 +666,7 @@ public sealed partial class OnlineMergeBoardTests
     {
         yield return RecoverColdLogin(online, gameplay);
         yield return ReturnToLogin();
-        yield return WaitFor(() => TipText() == null, "之前的提示消失", 4);
+        yield return WaitForTipGone("之前的提示消失");
     }
 
     /// <summary>登录停下：登录页提示 <paramref name="text"/>，不打开棋盘；等提示消失后返回。</summary>
@@ -675,7 +675,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitFor(() => TipText() != null, $"{what}：登录页有提示", 15);
         Assert.That(TipText(), Is.EqualTo(G.R(text)), what);
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, $"{what}：不打开棋盘");
-        yield return WaitFor(() => TipText() == null, "提示消失", 4);
+        yield return WaitForTipGone();
     }
 
     /// <summary>冷登录结清后整批取消：再登录照常进入，进度不变。</summary>

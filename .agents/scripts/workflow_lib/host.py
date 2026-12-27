@@ -1,7 +1,8 @@
 """workflow.py host: free memory, commit headroom, CPU, Unity Editors and the locks held by this repository's worktrees.
 
 Read-only: no report directory, no lock. Command lines are parsed in memory and never printed or stored (a Hub-started
-Editor carries an access token there); only the PID, the project path and whether it is batchmode leave this module.
+Editor carries an access token there); only the PID, the project and log paths and whether it is batchmode leave this
+module.
 The merge gate stores one snapshot at its start and one at its end.
 """
 
@@ -16,7 +17,7 @@ import subprocess
 import time
 
 from .core import LOCK_NAME, lock_owner, owner_running
-from .wait import INTERVAL, LIMIT, UNFINISHED
+from .wait import AGAIN, INTERVAL, LIMIT, UNFINISHED
 
 GB = 1024 ** 3
 CPU_SAMPLE_SECONDS = 3  # Windows 没有现成的历史均值，当场取样
@@ -65,21 +66,22 @@ def query_processes():
 
 
 def unity_processes():
-    """Editors as {pid, project, batchmode}. The project CLI is also named unity.exe but has no -projectPath, and asset
-    import workers belong to an Editor already listed; both are left out. project is None when the command line is
-    unreadable."""
+    """Editors as {pid, project, batchmode, log}. The project CLI is also named unity.exe but has no -projectPath, and
+    asset import workers belong to an Editor already listed; both are left out. project is None when the command line is
+    unreadable, log when there is no -logFile."""
     editors = []
     for process in query_processes():
         line = process.get("CommandLine")
         if line is None:
-            editors.append({"pid": process["ProcessId"], "project": None, "batchmode": None})
+            editors.append({"pid": process["ProcessId"], "project": None, "batchmode": None, "log": None})
             continue
         words = [quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', line)]
         lower = [word.lower() for word in words]
         if "-projectpath" not in lower[:-1] or "-adb2" in lower:
             continue
         editors.append({"pid": process["ProcessId"], "project": os.path.normpath(words[lower.index("-projectpath") + 1]),
-                        "batchmode": "-batchmode" in lower})
+                        "batchmode": "-batchmode" in lower,
+                        "log": words[lower.index("-logfile") + 1] if "-logfile" in lower[:-1] else None})
     return editors
 
 
@@ -166,7 +168,7 @@ def host(context, waiting=False, free=5, commit=10, timeout=LIMIT):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 code = UNFINISHED
-                note = f"未满足（要求空闲 ≥ {free} GB、提交余量 ≥ {commit} GB），再发一次同一命令"
+                note = f"{AGAIN}（未满足：空闲 ≥ {free} GB、提交余量 ≥ {commit} GB）"
                 break
             time.sleep(min(INTERVAL, remaining))
     print(describe(snapshot(context.repo)))

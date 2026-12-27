@@ -64,6 +64,7 @@ namespace GameLogic
         /// <summary>正在播关闭动画，播完就关窗。</summary>
         internal bool Closing { get; private set; }
 
+        // 返回栈在棋盘页手里，框架不能直接关窗；返回键等于点一次关闭。
         public override bool CanEscClose => false;
 
         protected override bool NeedTweenPop => false;
@@ -83,8 +84,8 @@ namespace GameLogic
             {
                 m_backpack = GameModule.UIModule.GetWindow<MergeBackpackUI>() as MergeBackpackUI;
                 m_backpack?.SetDetailOpen(true);
-                SetEscCloseLastOneWindowCallback(OnClickCloseDetailBtn);
             }
+            SetEscCloseLastOneWindowCallback(OnClickCloseDetailBtn);
             // 窗口可能在语言切换后才创建，初次打开也按当前语言刷新固定标题和操作文案。
             foreach (var label in m_goDetailPage.GetComponentsInChildren<UITextIDBinder>(true))
                 label.SetText(Array.Empty<object>());

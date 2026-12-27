@@ -54,7 +54,7 @@ public sealed class C2G_LoginRequestHandler : MessageRPC<C2G_LoginRequest, G2C_L
             // 玩家没有有效会话时，不会有会话来触发下线，在这里安排。
             if (!playerData.Session.IsValid)
             {
-                await playerData.Offline(TbFuncParamConfig.DelayOfflineTime);
+                playerData.Offline(TbFuncParamConfig.DelayOfflineTime);
             }
             response.ErrorCode = ErrorCode.LOGIN_ACCOUNT_ALREADY_ONLINE;
             return;

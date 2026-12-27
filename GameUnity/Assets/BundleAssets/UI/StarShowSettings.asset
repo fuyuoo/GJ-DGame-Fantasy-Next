@@ -549,31 +549,6 @@ MonoBehaviour:
     Vanish:
       From: 3.35
       To: 3.64
-  m_album:
-    Template: 0
-    Stage: 11
-    In:
-      Color: {r: 0, g: 0, b: 0, a: 0}
-      Seconds: 0
-      Curve: 0
-    Out:
-      Color: {r: 0, g: 0, b: 0, a: 0}
-      Seconds: 0
-      Curve: 0
-    Text:
-      From: 0
-      To: 0
-    Hold: 0
-    Petals: 0
-    Dust: 26
-    DustTop: 0
-    DustHeight: 2400
-    Motes: 0
-    Confetti: 0
-    ConfettiAt: 0
-    ButtonWidth: 0
-    ButtonPulse: 0
-    TapAt: 0
   m_shots:
   - Template: 1
     Stage: 1

@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from workflow_testing import TempProjectTestCase, write_files
-from workflow_lib import core, editor_open, editor_wait, host
+from workflow_lib import core, editor_open, editor_wait, host, wait
 
 VERSION = "2022.3.62f3"
 POLL, STABLE, DISCONNECT = 1, 5, 20
@@ -30,6 +30,7 @@ class EditorOpenTests(TempProjectTestCase):
         self.exits_at = None
         self.processes = []
         self.launches = []
+        self.log_text = ""
         self.deny_breakaway = False
 
     def install(self, path):
@@ -40,6 +41,7 @@ class EditorOpenTests(TempProjectTestCase):
         if creationflags & editor_open.BREAKAWAY and self.deny_breakaway:
             raise PermissionError(5, "denied")
         self.launches.append(command)
+        Path(command[4]).write_text(self.log_text, encoding="utf-8")
         exited = lambda: self.exits_at is not None and self.now >= self.exits_at
         return types.SimpleNamespace(pid=4321, poll=lambda: 1 if exited() else None)
 
@@ -89,10 +91,23 @@ class EditorOpenTests(TempProjectTestCase):
         self.ready_at = 200
         code, out = self.open()
         self.assertEqual(code, editor_wait.UNFINISHED)
-        self.assertIn("再发一次同一命令", out)
+        self.assertIn(wait.AGAIN, out)
         code, out = self.open()
         self.assertEqual((code, self.launches), (0, []), out)
         self.assertIn("已在运行：pid=7", out)
+
+    def test_compile_errors_in_the_new_log_return_2_and_the_machine_load_is_printed_first(self):
+        self.install(f"Unity {VERSION}/Editor/Unity.exe")
+        self.processes = [{"pid": 9, "project": "D:\\other", "batchmode": False}]
+        write_files(self.unity, {"Logs/editor-20200101-000000.log": "Starting: bee_backend\nA.cs(1,1): error CS0001: old\n"
+                                                                    "*** Tundra build failed\n"})
+        self.log_text = "Starting: bee_backend\nB.cs(1,1): error CS0002: new\n*** Tundra build failed\n"
+        self.ready_at = 1000
+        code, out = self.open()
+        self.assertEqual(code, 2, out)
+        self.assertIn("error CS0002", out)
+        self.assertNotIn("error CS0001", out)
+        self.assertRegex(out, r"(?s)全机 Unity 1 个，空闲内存 [\d.]+ GB.*已启动 Editor")
 
     def test_editor_that_exits_while_starting_returns_2(self):
         self.install(f"Unity {VERSION}/Editor/Unity.exe")

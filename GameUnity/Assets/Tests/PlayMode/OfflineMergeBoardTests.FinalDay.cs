@@ -129,7 +129,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OnFinalDay(Func<ScheduleRun, IEnumerator> steps)
     {
         yield return LoadLogin();
-        yield return OnEveryScreen("star-final", target => target.width != 1080 || target.height != 2400 ? null : OnStarRun(null, session =>
+        yield return OnScreen(new Vector2Int(1080, 2400), "star-final-1080x2400", target => OnStarRun(null, session =>
         {
             FastForwardTo(session, session.Rules.Days.Count, ForwardStop.AllOrders);
             TakePhoto(session);

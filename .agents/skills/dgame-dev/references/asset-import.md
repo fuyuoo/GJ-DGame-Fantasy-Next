@@ -48,6 +48,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 - Spine 多页图集用 `SkeletonGraphic` 绘制时，`TexturesMultipleCanvasRenderers` 只增不减：核对本帧画了哪些页，贴图列表截到 `MaterialsMultipleCanvasRenderers.Length`，后面是旧页。
 - 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `OfflineMergeBoardTests.ParticlesPlaying`（看有没有活粒子），启用当帧为 0，等一帧再断言。显隐切整个特效实例。编辑模式下取图时，刚激活的 UIParticle 第一次 `Camera.Render` 画不出来，先空渲染一遍再取（#383）。
 - 界面层的缩放只缩 X、Y，Z 一直是 1。挂在 UIParticle 下的粒子若节点绕 X 轴转了 ±90°、缩放模式又是 `Hierarchy`，画面的高会取没缩过的 Z，图案被压窄；`Hierarchy` 还会把父级缩放乘两次。这类粒子把缩放模式设成 `Local`，并放大渲染器的 `Max Particle Size`（默认值会截断尺寸），再在屏幕上量宽高比，不靠调节点缩放去凑。
+- UIParticle 下用代码手动 `Emit` 时，粒子系统会多走一帧，核对时刻要算上；大粒子画出来偏小，先查渲染器的 `Max Particle Size`。
 
 ### TMP 迁入
 
@@ -63,6 +64,8 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。
    - `UIRaw/Atlas` 的新图默认导入成紧密网格，要改成整矩形（见[导入参数约定](#导入参数约定)）。若 `asset_set_import_settings` 预检不支持 `spriteMeshType`，用 Unity CLI `script_eval` 对指定贴图调用 `TextureImporter.ReadTextureSettings`，仅将该字段改为 `FullRect`，再用 `SetTextureSettings`、`SaveAndReimport` 应用并回读，复查实际图集效果。
+   - 改已有同名切片的 rect 后必须回读：命令可能返回 applied 而 rect 没变，这时先把类型改成 Default，再一次设回 Sprite 和切片。
+   - 在 Editor 外改写已导入的文件（如重做增益的 wav）后，编译不会带它重新导入，对该文件单独 `AssetDatabase.ImportAsset`。
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
 5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
    - 取图桥的 `dump` 比画面晚一帧，判断是否命中以连拍拼图（`compare_shots.py sheet`）为准，`dump` 只作参考。后台录屏（FFmpeg `gdigrab`）输出 mkv：只能强制结束的 mp4 缺 moov 头，不能播放（#275）。

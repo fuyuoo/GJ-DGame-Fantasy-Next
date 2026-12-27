@@ -299,6 +299,12 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>等提示框显示文本 <paramref name="textId"/>（提示窗口首次打开要等加载）。</summary>
     internal static IEnumerator WaitForTip(int textId, string what) => WaitFor(() => TipText() == G.R(textId), what, 3);
 
+    /// <summary>等提示消失的期限（秒）：配置的最长显示时长再加 1 秒，调时长不用改用例。</summary>
+    internal static float TipGoneSeconds => TbFuncParamConfig.TipsMaxDuration / 1000f + 1;
+
+    /// <summary>等正在显示的提示消失。</summary>
+    internal static IEnumerator WaitForTipGone(string what = "提示消失") => WaitFor(() => TipText() == null, what, TipGoneSeconds);
+
     /// <summary>选中格 <paramref name="cell"/> 的普通棋子，出售或删除，等落定。</summary>
     private static IEnumerator FreeCell(int cell)
     {

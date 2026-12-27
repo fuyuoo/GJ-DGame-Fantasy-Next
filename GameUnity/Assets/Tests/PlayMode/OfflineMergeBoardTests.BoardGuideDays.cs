@@ -214,7 +214,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
         Submit(session, MergeCommand.GmStoreReward(session.Rules.Tools.Butterfly.PieceId), "临时奖励仓放一只发夹");
         yield return WaitSays(51000908, "满盘");
-        yield return WaitFor(() => TipText() == null, "之前的提示消失", 5);
+        yield return WaitForTipGone("之前的提示消失");
         using var log = new FeedbackLog();
         yield return ClickDetailButton(Find("m_btnDepot"));
         for (float until = Time.realtimeSinceStartup + 0.5f; Time.realtimeSinceStartup < until;)
