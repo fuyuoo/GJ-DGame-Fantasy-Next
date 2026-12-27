@@ -430,6 +430,32 @@ namespace DGame.Tests
             Assert.That(m_fx.Store.Load().Quarantined, Does.Contain("r1"));
         }
 
+        public enum OldRecord
+        {
+            Active,
+            Pending,
+            Previous,
+        }
+
+        /// <summary>#721 V5：在 1.0 的包上装好的补丁，覆盖安装 1.1 之后一个都不能加载。</summary>
+        [Test]
+        public void NewHostIgnoresPatchesOfTheOldOne([Values] OldRecord record)
+        {
+            m_fx.Install("r1", active: record != OldRecord.Previous, previous: record == OldRecord.Previous);
+            if (record == OldRecord.Pending)
+            {
+                m_fx.Publish("r2", "b");
+                m_fx.SetEntry(1, "r2");
+                Prepare("r1");
+            }
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo(record == OldRecord.Pending ? "r2" : "r1"), "旧包上会用它");
+
+            var store = new PatchStore(m_fx.Store.Root, m_fx.ScopeWith(hostVersion: "1.1.0"));
+            var boot = Run(new PatchLaunch(store, m_fx.NewPreparer(store: store)).SelectAsync(CancellationToken.None));
+            Assert.That(boot.IsBuiltin, Is.True, $"{boot.Release}：{boot.Reason}");
+            Assert.That(boot.IsTrial, Is.False);
+        }
+
         [Test]
         public void AndroidPatchBootNeverSelectsAQuarantinedVersion()
         {

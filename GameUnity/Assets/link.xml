@@ -7,4 +7,40 @@
   <assembly fullname="spine-csharp" preserve="all"/>
   <!-- 开场视频：VideoClip 只由 AB 资源引用，热更代码里的 VideoPlayer 对裁剪器不可见（#474）。 -->
   <assembly fullname="UnityEngine.VideoModule" preserve="all"/>
+  <!-- 以下给以后的热更留余地（#721）：补丁改不了安装包，包里裁掉的类型和方法热更代码就用不了。 -->
+  <!-- 粒子、动画、音频、UI、TextMeshPro、DOTween 和 DGame 运行时整体保留。 -->
+  <assembly fullname="UnityEngine.ParticleSystemModule" preserve="all"/>
+  <assembly fullname="UnityEngine.AnimationModule" preserve="all"/>
+  <assembly fullname="UnityEngine.AudioModule" preserve="all"/>
+  <assembly fullname="UnityEngine.UIModule" preserve="all"/>
+  <assembly fullname="UnityEngine.UI" preserve="all"/>
+  <assembly fullname="Unity.TextMeshPro" preserve="all"/>
+  <assembly fullname="DOTween" preserve="all"/>
+  <assembly fullname="DOTween.Modules" preserve="all"/>
+  <assembly fullname="DGame.Runtime" preserve="all"/>
+  <!-- CoreModule 很大，只留材质、网格、贴图、绘制和内存计数（ProfilerRecorder，查 #688 用）的类型。 -->
+  <assembly fullname="UnityEngine.CoreModule">
+    <type fullname="UnityEngine.Material" preserve="all"/>
+    <type fullname="UnityEngine.MaterialPropertyBlock" preserve="all"/>
+    <type fullname="UnityEngine.Shader" preserve="all"/>
+    <type fullname="UnityEngine.Mesh" preserve="all"/>
+    <type fullname="UnityEngine.MeshFilter" preserve="all"/>
+    <type fullname="UnityEngine.Texture" preserve="all"/>
+    <type fullname="UnityEngine.Texture2D" preserve="all"/>
+    <type fullname="UnityEngine.RenderTexture" preserve="all"/>
+    <type fullname="UnityEngine.Sprite" preserve="all"/>
+    <type fullname="UnityEngine.Renderer" preserve="all"/>
+    <type fullname="UnityEngine.MeshRenderer" preserve="all"/>
+    <type fullname="UnityEngine.SkinnedMeshRenderer" preserve="all"/>
+    <type fullname="UnityEngine.SpriteRenderer" preserve="all"/>
+    <type fullname="UnityEngine.LineRenderer" preserve="all"/>
+    <type fullname="UnityEngine.TrailRenderer" preserve="all"/>
+    <type fullname="UnityEngine.Graphics" preserve="all"/>
+    <type fullname="UnityEngine.GL" preserve="all"/>
+    <type fullname="UnityEngine.Rendering.CommandBuffer" preserve="all"/>
+    <type fullname="Unity.Profiling.ProfilerRecorder" preserve="all"/>
+    <type fullname="Unity.Profiling.ProfilerRecorderSample" preserve="all"/>
+    <type fullname="Unity.Profiling.ProfilerRecorderOptions" preserve="all"/>
+    <type fullname="Unity.Profiling.ProfilerCategory" preserve="all"/>
+  </assembly>
 </linker>

@@ -15,6 +15,7 @@
 地址与口令由 C# 在 Editor 里从仓库外文件读取，不进生成脚本、输出和日志。构建前干净、构建后出现改动的文件会让脚本失败。
 -PatchEnvironment 构建成功后、还原前，把 BundleAssets/DLL 的 bytes 快照到 <frozenRoot>/<PackageVersion>/（frozenRoot 取环境文件，-Smoke 时须与正式快照根分开），
 供同一底包的补丁固定 AOT 字节；快照记下的应用 ID 就是补丁清单的宿主。裁剪后的程序集一起存进 stripped/，补丁预览用它核对热更代码用到的方法。
+打完包后、写快照前解开包内全部资源包查登录密钥，查到或没查全都失败，只报数量。构建失败时打印 BuildReport 摘要和第一条错误（build-result.json）。
 
 -AssetBundlesOnly 打同一底包的补丁 AB（发布号即 -PackageVersion；冒烟底包的补丁加 -Smoke），之后交 Publish-AndroidPatch.ps1 预览与上传：
 要求工作区干净；功能参数表按字段名与底包比较，底包已有字段的类型和值须全部相同，只允许多出新字段（只输出字段名）；底包为环境文件的 base，快照取 <frozenRoot>/<base 版本>/。
@@ -29,12 +30,12 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping <部
 不带补丁环境：Offline、占位补丁地址、Unity 调试签名。应用 ID 为 com.dgame.fantasy.qa，不再产出 B1 包（com.dgame.fantasy.qa.b1）。
 
 .EXAMPLE
-pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cos -Keystore <keystore> -KeyAlias <别名> -PassFile <口令文件> -PackageVersion b3-a1 -BundleRoot ~/.dgame-patch/frozen -Output <apk>
-冻结底包：Host 模式、qa-cos 主备地址、自定义签名，DLL 快照写 ~/.dgame-patch/frozen/b3-a1/。加 -Preview 只核对和编译预检。
+pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa2-cos -Keystore <keystore> -KeyAlias <别名> -PassFile <口令文件> -PackageVersion <版本> -BundleRoot ~/.dgame-patch/frozen -Output <apk>
+冻结底包：Host 模式、qa2-cos 主备地址、自定义签名，DLL 快照写 ~/.dgame-patch/frozen/<版本>/。加 -Preview 只核对和编译预检。
 
 .EXAMPLE
-pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cos -AssetBundlesOnly -PackageVersion b3-b1
-补丁 AB：环境文件 qa-cos 的 base 已指向底包版本目录，输出 <buildRoot>/Android/DefaultPackage/b3-b1。
+pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa2-cos -AssetBundlesOnly -PackageVersion <发布号>
+补丁 AB：环境文件 qa2-cos 的 base 已指向底包版本目录，输出 <buildRoot>/Android/DefaultPackage/<发布号>。
 
 .EXAMPLE
 pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cos-probe -Smoke -Keystore <keystore> -KeyAlias <别名> -PassFile <口令文件> -PackageVersion b3-smoke1 -BundleRoot ~/.dgame-patch/smoke -Output <apk>
@@ -183,6 +184,8 @@ if ($AssetBundlesOnly) {
 
 # ---------- 工作区 ----------
 
+if (-not $bundle -and -not (Test-PatchKeylessCommit 'HEAD')) { throw "当前提交不在 $PatchKeylessCommit（登录密钥移出客户端）之后，不能出包" }
+
 if (-not (Test-Clean "GameUnity/$relative")) { throw "$relative 有未提交改动，先处理再构建" }
 $written = @(if ($patch -and -not $AssetBundlesOnly) { $updateAsset, "GameUnity/$entryPrefab" }; if (-not $AssetBundlesOnly -and ($signing -or $Smoke)) { $playerAsset })
 foreach ($path in $written) { if (-not (Test-Clean $path)) { throw "$path 有未提交改动：构建期要写入并还原它，先处理再构建" } }
@@ -240,6 +243,8 @@ if ($bundle) {
 # 补丁地址、渠道与环境标识按行写进仓库外暂存目录，构建脚本运行时读取，构建结束即删。
 $inject = Join-Path $stage 'patch-inject.txt'
 $script = Join-Path $stage 'build.cs'
+# 构建在 Editor 里写下 BuildReport 摘要和第一条错误，失败时打印。
+$resultFile = Join-Path $stage 'build-result.json'
 $cs = [Collections.Generic.List[string]]::new()
 $cs.Add(@"
 // Build-InviteAndroid.ps1 生成：Release Android 整包，隔离输出，不复制到外部地址、不打开目录。
@@ -305,8 +310,6 @@ if ($signing) {
 }
 if ($Smoke) { $cs.Add('    PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, ' + (ConvertTo-CsString $applicationId) + ');') }
 $cs.Add(@"
-    // 与 BuildAll 在同一次调用里执行：单独调菜单会触发脚本重载，CLI 连接中途断开。
-    HybridCLR.Commands.PrebuildCommand.GenerateAll();
     var config = DGame.BuildPipelineConfig.CreateDefault(BuildTarget.Android);
     config.PackageVersion = "$PackageVersion";
     config.AssetBundleOutputRoot = $(ConvertTo-CsString $BundleRoot);
@@ -314,7 +317,12 @@ $cs.Add(@"
     config.DevelopmentBuild = false;
     config.CopyToBuildAddress = false;
     config.OpenOutputDirectory = false;
-    bool ok = DGame.ReleaseTools.BuildAll(config);
+    bool ok = DGame.BuildResultFile.Run($(ConvertTo-CsString $resultFile), () =>
+    {
+        // 与 BuildAll 在同一次调用里执行：单独调菜单会触发脚本重载，CLI 连接中途断开。
+        HybridCLR.Commands.PrebuildCommand.GenerateAll();
+        return DGame.ReleaseTools.BuildAll(config);
+    });
     result = `$"ok={ok} target={config.BuildTarget} dev={config.DevelopmentBuild} version={config.PackageVersion} application={PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android)} playMode={EntryPlayMode()} customKeystore={PlayerSettings.Android.useCustomKeystore}";
 }
 finally
@@ -357,7 +365,7 @@ config.AssetBundleOutputRoot = $(ConvertTo-CsString "$($patch.BuildRoot)");
 config.CopyToBuildAddress = false;
 config.BuildinFileCopyOption = YooAsset.Editor.EBuildinFileCopyOption.None;
 config.OpenOutputDirectory = false;
-bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
+bool ok = DGame.BuildResultFile.Run($(ConvertTo-CsString $resultFile), () => DGame.ReleaseTools.BuildAssetBundles(config));
 `$"ok={ok} target={config.BuildTarget} dev={config.DevelopmentBuild} version={config.PackageVersion}"
 "@ }
 Set-Content -LiteralPath $script -Encoding utf8 -Value $(if ($bundle) { $bundleScript } else { $cs -join "`n" })
@@ -419,9 +427,15 @@ try {
     if ($patch -and -not $bundle) { [IO.File]::WriteAllLines($inject, [string[]] @($patch.Main, $patch.Fallback, $patch.Channel, $patch.Environment)) }
     Copy-Item -LiteralPath $injected -Destination $target -Force
     Switch-Target Android
-    $result = Invoke-Unity @('script', 'eval', '--file', $script, '--timeout', '5400') 5500
-    "构建：$result"
-    if ($result -notmatch 'ok=True') { throw "$(if ($bundle) { 'BuildAssetBundles' } else { 'BuildAll' }) 未成功，见 Editor console" }
+    Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
+    try {
+        $result = Invoke-Unity @('script', 'eval', '--file', $script, '--timeout', '5400') 5500
+        "构建：$result"
+        if ($result -notmatch 'ok=True') { throw "$(if ($bundle) { 'BuildAssetBundles' } else { 'BuildAll' }) 未成功" }
+    } catch {
+        Format-PatchBuildResult $resultFile @(if ($patch) { $patch.Main, $patch.Fallback })
+        throw
+    }
     if ($bundle) {
         # 还原前：收进 AB 的 AOT 元数据 bytes 必须就是底包快照。
         foreach ($name in $settings.AotMeta) {
@@ -433,6 +447,9 @@ try {
         if ($patch -and $result -notmatch 'playMode=HostPlayMode') { throw 'GameEntry 构建时不是 HostPlayMode' }
         if ($signing -and $result -notmatch 'customKeystore=True') { throw '构建时没有用自定义签名' }
         if ($result -notmatch "application=$([regex]::Escape($applicationId)) ") { throw "构建时应用 ID 不是 $applicationId" }
+        $keys = Test-PatchPackageKeys $apk
+        "包内密钥检查：$($keys.Line)"
+        if (-not $keys.Ok) { throw '包内密钥检查未通过，这个安装包不能发出去' }
         if ($snapshot) { Save-DllSnapshot }
     }
 } finally {

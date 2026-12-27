@@ -511,6 +511,35 @@ function Test-PatchAot($Plan, [string] $Stripped = '') {
     $result
 }
 
+# ---------- 出包检查 ----------
+
+# 登录密钥在这个提交移出客户端配置（#284），它之前的提交打出来的包会带着密钥。
+$PatchKeylessCommit = '40344b18'
+function Test-PatchKeylessCommit([string] $Commit) {
+    git -C $PatchRepo merge-base --is-ancestor $PatchKeylessCommit $Commit 2>$null
+    $LASTEXITCODE -eq 0
+}
+
+# 解开安装包里的资源包，查密钥字段名和 PEM 标记（PackageKeyScan.cs）。只给数量，不给内容和位置；没查全也不算通过。
+function Test-PatchPackageKeys([string] $Apk) {
+    if (-not ('DGame.PatchTools.PackageKeyScan' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'PackageKeyScan.cs') -IgnoreWarnings -WarningAction SilentlyContinue 3>$null }
+    $scan = [DGame.PatchTools.PackageKeyScan]::ScanApk($Apk)
+    [pscustomobject]@{
+        Ok = $scan.HasConfig -and $scan.Unreadable -eq 0 -and $scan.FieldNames -eq 0 -and $scan.PemMarkers -eq 0
+        Line = "资源包 $($scan.Bundles) 个，解不开 $($scan.Unreadable) 个；密钥字段名 $($scan.FieldNames) 处，PEM 标记 $($scan.PemMarkers) 处$(if (-not $scan.HasConfig) { '；没有找到功能参数表或它的读表代码' })"
+    }
+}
+
+# 构建留下的 build-result.json（BuildResultFile.cs）：BuildReport 摘要和第一条错误。补丁地址换成占位名。
+function Format-PatchBuildResult([string] $File, [string[]] $Addresses = @()) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return "没有构建结果文件，构建没有开始或 Editor 中途退出：$File" }
+    $info = Get-Content -LiteralPath $File -Raw | ConvertFrom-Json
+    $s = $info.summary
+    $text = "构建结果：$(if ($s) { "$($s.platform) $($s.result)，错误 $($s.errors)、警告 $($s.warnings)，用时 $($s.seconds) 秒" } else { '没有走到打安装包这一步' })`n第一条错误：$(if ($info.firstError) { $info.firstError } else { '无' })"
+    foreach ($address in $Addresses | Where-Object { $_ }) { $text = $text.Replace($address, '<补丁地址>') }
+    $text
+}
+
 # 从现在的版本更新要下载哪些资源包：$Files 是候选清单的文件表，$Have 是玩家已有的文件名（安装包自带的加当前入口版本的）。
 # 文件名带内容摘要，同名即同内容；版本三件套每次都换，不算。按大小从大到小。
 function Get-PatchDownload($Files, [string[]] $Have) {
