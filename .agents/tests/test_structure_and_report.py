@@ -102,11 +102,15 @@ class StructureAndReportTests(TempProjectTestCase):
 
     def test_pre_merge_profile_scans_redlines_before_headless_replay(self):
         steps = []
-        run = types.SimpleNamespace(step=lambda name, function, required=True: steps.append(name))
-        checks.verify(run, "pre-merge")
+
+        def step(name, function, required=True):
+            steps.append(name)
+            return {"name": name, "status": "passed"}
+
+        checks.verify(types.SimpleNamespace(step=step), "pre-merge")
         self.assertEqual(steps, ["workflow-structure", "workflow-unit-tests",
                                  "shared-gameplay-redlines", "python-unused", "headless-replay",
-                                 "merge-authority-build", "client-logic-tests"])
+                                 "merge-authority-build", "deployment-config-check", "client-logic-tests"])
 
     def test_commit_profile_runs_only_structure_redlines_and_python_unused(self):
         steps = []

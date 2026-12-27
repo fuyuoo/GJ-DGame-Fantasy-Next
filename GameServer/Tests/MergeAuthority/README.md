@@ -67,7 +67,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 dotnet run --project GameServer/Tests/MergeAuthority -- --check-deployment-config
 ```
 
-不启动 Fantasy、不连 Unity，也不经 PlayMode 夹具的地址覆盖。服务端就绪检查（`Hotfix/Scene/Shared/Helper/DeploymentCheck.cs`）、客户端认证入口解析（`GameLogic/NetworkMgr/AuthEntry.cs`）和认证响应的区服列表都编译同一份源码。不带参数时在 `.agents/runs/deployment-config-<guid>/` 复制本批导出，生成两组受控入口（回环、合成的内测组）和各类错误配置，逐场景打印 `PASS` / `FAIL`，通过后删除隔离目录：
+`workflow.py verify --profile pre-merge` 的 `deployment-config-check` 步骤自动运行它，改部署配置检查时可用上面的命令单跑。不启动 Fantasy、不连 Unity，也不经 PlayMode 夹具的地址覆盖。服务端就绪检查（`Hotfix/Scene/Shared/Helper/DeploymentCheck.cs`）、客户端认证入口解析（`GameLogic/NetworkMgr/AuthEntry.cs`）和认证响应的区服列表都编译同一份源码。不带参数时在 `.agents/runs/deployment-config-<guid>/` 复制本批导出，生成两组受控入口（回环、合成的内测组）和各类错误配置，逐场景打印 `PASS` / `FAIL`，通过后删除隔离目录：
 
 - 两组入口各在自己的版本目录：服务端就绪，客户端解析出各自的认证入口，认证响应下发各自的区服与 Gate，PlayVersion 不变；未绑定目录时仍按开发约定读取。
 - 非法端口、区服重复、空入口、配置目录缺失、缺表、错版本（含非同批导出的 Binary）、错环境和空环境标识都报出表、行、字段或缺失文件，不回落到其他目录。

@@ -275,25 +275,40 @@ def headless_replay(run):
     return {"report": str(report), "bytes": report.stat().st_size, "sha256": file_hash(report)}
 
 
+def passed_count(run, project, description, *args):
+    """Runs an already built console test project; its count from "N passed, 0 failed", failing without one or at zero."""
+    result = run.execute(["dotnet", "run", "--project", project, "--no-build", *args], cwd=run.context.repo, timeout=300)
+    require_success(result, description)
+    match = re.search(r"^(\d+) passed, 0 failed\s*$", result.stdout, re.M)
+    if not match or int(match.group(1)) == 0:
+        raise WorkflowError(f"{description} reported no passing summary.")
+    return int(match.group(1))
+
+
+def merge_authority_project(run):
+    return run.context.repo / "GameServer" / "Tests" / "MergeAuthority" / "MergeAuthority.csproj"
+
+
 def merge_authority_build(run):
     # MergeAuthority links client source files; building it outside Unity catches Unity-only references.
-    repo = run.context.repo
-    project = repo / "GameServer" / "Tests" / "MergeAuthority" / "MergeAuthority.csproj"
-    dotnet_build(run, project, "MergeAuthority build", cwd=repo)
+    project = merge_authority_project(run)
+    dotnet_build(run, project, "MergeAuthority build", cwd=run.context.repo)
     return {"project": str(project)}
+
+
+def deployment_config_check(run, built):
+    if not built:
+        blocked("merge-authority-build 未通过，不用旧产物执行")
+    project = merge_authority_project(run)
+    passed = passed_count(run, project, "Deployment config check", "--", "--check-deployment-config")
+    return {"project": str(project), "passed": passed}
 
 
 def client_logic_tests(run):
     # GameClientTests links the merge board view logic and presentation queue; it builds and runs them outside Unity.
-    repo = run.context.repo
-    project = repo / "GameClientTests" / "GameClientTests.csproj"
-    dotnet_build(run, project, "Client logic tests build", cwd=repo)
-    result = run.execute(["dotnet", "run", "--project", project, "--no-build"], cwd=repo, timeout=300)
-    require_success(result, "Client logic tests")
-    match = re.search(r"^(\d+) passed, 0 failed\s*$", result.stdout, re.M)
-    if not match or int(match.group(1)) == 0:
-        raise WorkflowError("Client logic tests reported no passing summary.")
-    return {"project": str(project), "passed": int(match.group(1))}
+    project = run.context.repo / "GameClientTests" / "GameClientTests.csproj"
+    dotnet_build(run, project, "Client logic tests build", cwd=run.context.repo)
+    return {"project": str(project), "passed": passed_count(run, project, "Client logic tests")}
 
 
 def verify(run, profile):
@@ -308,7 +323,8 @@ def verify(run, profile):
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
         run.step("python-unused", lambda: python_unused.scan(run.context))
         run.step("headless-replay", lambda: headless_replay(run))
-        run.step("merge-authority-build", lambda: merge_authority_build(run))
+        built = run.step("merge-authority-build", lambda: merge_authority_build(run))["status"] == "passed"
+        run.step("deployment-config-check", lambda: deployment_config_check(run, built))
         run.step("client-logic-tests", lambda: client_logic_tests(run))
     if profile == "code":
         run.step("solution-build", lambda: build(run))

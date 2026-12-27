@@ -109,11 +109,12 @@ return DGame.AtlasRegionExport.Export("MelodyGiftStand", @"<本线绝对路径>/
 
 ## 检查
 
-Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下四项，新增或改名素材后运行：
+Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下五项，新增或改名素材后运行：
 
 | 用例 | 检查内容 |
 |---|---|
 | `BundleAssetTests.CollectedAssetAddressesAreUnique` | 收集器均为 `AddressByFileName`；收集范围内不含扩展名的文件名唯一（不区分大小写），失败时列出重名的全部路径 |
+| `BundleAssetTests.CollectedAssetsAreImportedAsTheirType` | 收集范围内没有主类型为 `DefaultAsset` 的资源（文件损坏、扩展名没有对应的导入器），失败时列出全部路径 |
 | `BundleAssetTests.UiRawTexturesFollowImportConvention` | `UIRaw/Atlas`、`UIRaw/Raw` 下图片符合上表，失败时列出路径、字段、应有值和实际值 |
 | `BundleAssetTests.AtlasSpritesUseFullRectMeshes` | `UIRaw/Atlas` 下图片都是整矩形网格，失败时列出路径 |
 | `BundleAssetTests.RawTexturesAreCompressedOnAndroid` | `UIRaw/Raw` 下图片在 Android 上是压缩格式，例外见 `BundleAssetRules.cs` |

@@ -48,7 +48,8 @@ class FakeTools:
     the given -RunDirectory first; `diagnostics={mode: None}` leaves it out."""
 
     KEYS = ("test list --mode editor", "test list --mode playmode", "test run",
-            "Server.sln", "unittest", "GameHeadless", "MergeAuthority.csproj", "GameClientTests")
+            "Server.sln", "unittest", "GameHeadless", "--check-deployment-config", "MergeAuthority.csproj",
+            "GameClientTests")
 
     def __init__(self, project, diagnostics=None, **responses):
         self.calls, self.invocations = [], []
@@ -61,6 +62,7 @@ class FakeTools:
             f"{ONLINE} SkipCompile": (0, "Unity 联机验收通过：36/36\n"),
             "unittest": (0, "test_x (m.T.test_x) ... ok\n\nRan 1 test in 0.1s\n\nOK\n"),
             "GameHeadless": (0, "{}"),
+            "--check-deployment-config": (0, "PASS TwoEntrySets\nPASS IllegalPort\n2 passed, 0 failed\n"),
             "GameClientTests": (0, "3 passed, 0 failed\n"),
         }
         self.diagnostics = {mode: diagnostics_file(mode) for mode in ("CompileOnly", "PrecheckOnly", "SkipCompile")}
@@ -152,8 +154,8 @@ class GateTests(GateTestCase):
         result = self.gate()
         self.assertEqual(list(result.steps), [
             gate.ENV_STEP, "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "python-unused",
-            "headless-replay", "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
-            gate.WORKSPACE_STEP])
+            "headless-replay", "merge-authority-build", "deployment-config-check", "client-logic-tests",
+            "server-solution-build", *gate.UNITY_STEPS, gate.WORKSPACE_STEP])
         self.assertTrue(Path(result.first.split("：", 1)[1]).is_dir())
         self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS, gate.WORKSPACE_STEP),
                          ["passed"] * 5)
@@ -161,6 +163,28 @@ class GateTests(GateTestCase):
         self.assertEqual(result.steps["unity-playmode-online"]["result"]["tests"], 36)
         self.assertEqual(result.steps["unity-compile"]["result"]["codeLoadCount"], 15)
         self.assertEqual(result.report["host"], {"start": {"cpuPercent": 1}, "end": {"cpuPercent": 2}})
+
+    def test_deployment_config_check_needs_a_passing_summary_from_the_built_product(self):
+        key = "--check-deployment-config"
+        result = self.gate()
+        self.assertEqual(self.status(result, "deployment-config-check"), ["passed"])
+        self.assertEqual(result.steps["deployment-config-check"]["result"]["passed"], 2)
+        self.assertIn("--no-build", next(call.args for call in result.invocations if call.key == key))
+        cases = {
+            "场景失败": ((1, "PASS TwoEntrySets\nFAIL IllegalPort: 没报端口\n1 passed, 1 failed\n"), "FAIL IllegalPort: 没报端口"),
+            "零条": ((0, "0 passed, 0 failed\n"), "no passing summary"),
+            "没有汇总行": ((0, "PASS TwoEntrySets\n"), "no passing summary"),
+        }
+        for name, (response, message) in cases.items():
+            with self.subTest(name):
+                step = self.gate(**{key: response}).steps["deployment-config-check"]
+                self.assertEqual(step["status"], "failed")
+                self.assertIn(message, step["message"])
+
+    def test_deployment_config_check_does_not_run_a_stale_product(self):
+        result = self.gate(**{"MergeAuthority.csproj": (1, "error CS0246\n")})
+        self.assertEqual(self.status(result, "merge-authority-build", "deployment-config-check"), ["failed", "blocked"])
+        self.assertNotIn("--check-deployment-config", result.calls)
 
     def test_report_json_shows_the_running_step(self):
         seen = {}
