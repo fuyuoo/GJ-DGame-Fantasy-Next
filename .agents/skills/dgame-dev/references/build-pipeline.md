@@ -69,8 +69,9 @@ Android 整版补丁不走 AB-only 菜单、`BuildAndroidAB*`、`build_ab_androi
 
 这些批处理会先调生产转表。内测 Android 包不走它们：`Tools/BuildTools/Build-InviteAndroid.ps1` 把 Luban 内测变体导到仓库外、只注入认证入口，再在本线 Editor 里以 `ReleaseTools.BuildAll(config)` 显式传参（Android、Release、隔离输出），见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#5-android-内测包)。
 
-安装包的名字、图标和构建结果：
+安装包的版本、名字、图标和构建结果：
 
+- **版本**：每出一个新安装包，Player Settings 的 `bundleVersion` 和 Android `versionCode` 都往上加；补丁清单按 `bundleVersion` 认安装包，旧版本的补丁不会被新包加载。要不要换补丁渠道（`UpdateSettings.m_patchChannel`）和换渠道的步骤见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#5-android-内测包)第 5 节。
 - **桌面名**：`AndroidAppName` 在出包时写进导出工程的 `app_name`，应用 ID 带 `.smoke` 的是 `Melody Merge Smoke`。不改 `productName`，它决定 Windows 编辑器的本地存档目录。
 - **图标**：`Assets/AssetArt/AppIcon`，自适应图标分前景、底图两层，每个尺寸一张，不靠 Unity 缩放。`AppIcon.png` 是选定的原图，不进包。
 - **构建结果**：`BuildResultFile.Run(<json 路径>, <构建>)` 写 BuildReport 摘要和第一条错误，出包脚本失败时打印。
