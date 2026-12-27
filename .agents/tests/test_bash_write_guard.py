@@ -1,17 +1,22 @@
 """Bash write guard (PreToolUse hook): every allow and deny sample of spec #156「守卫判定」, the R6 user-settings reads
 of #163, the R7 nested `claude -p` sessions of #376, malformed input, other tools.
 
-Each case pipes one hook input JSON into a copy of the guard inside a temporary checkout, once with `cwd` at the
+Each case feeds one hook input JSON to a copy of the guard inside a temporary checkout, once with `cwd` at the
 checkout root and once at its `.agents/runs/x`; a relative target written from `.agents/runs/x` is a temporary file.
+The sample tables call the guard's main() in this process (a Python start per sample is slow on a busy machine); the
+first sample of each table and the other tests run it as a real process.
 """
 
-from concurrent.futures import ThreadPoolExecutor
+import contextlib
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+from unittest import mock
 
 from workflow_testing import REPO, TempProjectTestCase
 
@@ -19,6 +24,7 @@ GUARD = REPO / ".agents" / "scripts" / "bash_write_guard.py"
 HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Write；Bash 只往 .agents/runs/ 写临时文件（matt-workflow 须知 6）。"
 SECRET_HINT = "不读取、不打印用户级配置和任何令牌、密钥（AGENTS.md 授权边界）。"
 SESSION_HINT = "“全新会话”类验收记为用户操作，写进给用户的操作清单（matt-workflow 整局验收票）。"
+PROBE_HOME = {"HOME": "/c/Users/probe", "USERPROFILE": "C:\\Users\\probe"}
 
 # (name, command, rule expected with cwd at the checkout root, rule expected with cwd at .agents/runs/x)
 ALLOW = [
@@ -220,23 +226,38 @@ class BashWriteGuardTests(TempProjectTestCase):
         (self.root / ".agents" / "runs" / "x").mkdir(parents=True)
         self.guard = self.root / ".agents" / "scripts" / GUARD.name
         shutil.copy2(GUARD, self.guard)
+        self.module = None
         self.cwds = (str(self.root), str(self.root / ".agents" / "runs" / "x"))
 
     def run_guard(self, raw):
         data = raw if isinstance(raw, bytes) else json.dumps(raw).encode("utf-8")
-        env = {**os.environ, "HOME": "/c/Users/probe", "USERPROFILE": "C:\\Users\\probe"}
         return subprocess.run([sys.executable, "-X", "utf8", str(self.guard)], input=data, capture_output=True,
-                              timeout=60, env=env)
+                              timeout=60, env={**os.environ, **PROBE_HOME})
 
     def bash(self, command, cwd, **extra):
         return self.run_guard({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd, **extra})
 
+    def bash_in_process(self, command, cwd):
+        """The guard's own main() with the same input, without starting Python; returns what bash() returns."""
+        data = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}).encode("utf-8")
+        with mock.patch.dict(os.environ, PROBE_HOME), mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(data))), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            if self.module is None:  # 守卫载入时就读用户目录
+                spec = importlib.util.spec_from_file_location("guard_under_test", self.guard)
+                self.module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(self.module)
+            code = self.module.main()
+        return subprocess.CompletedProcess([], code, out.getvalue().encode("utf-8"), err.getvalue().encode("utf-8"))
+
     def assert_decisions(self, cases):
         jobs = [(name, command, cwd, rule) for name, command, *rules in cases for cwd, rule in zip(self.cwds, rules)]
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(lambda job: self.bash(job[1], job[2]), jobs))
-        for (name, command, cwd, rule), result in zip(jobs, results):
+        for index, (name, command, cwd, rule) in enumerate(jobs):
             with self.subTest(case=name, cwd=cwd):
+                result = self.bash_in_process(command, cwd)
+                if index == 0:  # 每组第一条另走真进程，两种跑法的输出必须一致
+                    real = self.bash(command, cwd)
+                    self.assertEqual((real.returncode, real.stdout, real.stderr),
+                                     (result.returncode, result.stdout, result.stderr))
                 self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
                 self.assertEqual(result.stderr, b"")
                 if rule is None:
