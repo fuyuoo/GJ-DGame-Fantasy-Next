@@ -58,7 +58,7 @@ public sealed partial class OfflineMergeBoardTests
     private static int MeasureTipBar(string what, List<string> failures)
     {
         var text = Find("m_textTipsContent").GetComponent<Text>();
-        var bar = text.transform.parent.GetComponent<Image>();
+        var bar = text.GetComponentInParent<Image>();
         var box = bar.rectTransform.rect;
         // 九宫画法的投影边不随高度变，整图拉伸时按比例变。
         float shadow = bar.type == Image.Type.Sliced
@@ -78,8 +78,8 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>提示显示时，最上层命中的是它下面的棋盘格。</summary>
     private static void AssertCellUnderTip(IMergeBoardSession session, string what)
     {
-        var bar = Find("m_textTipsContent").transform.parent;
-        var tip =ScreenRect(bar.gameObject, bar.GetComponentInParent<GraphicRaycaster>().eventCamera);
+        var bar = Find("m_textTipsContent").GetComponentInParent<Image>();
+        var tip = ScreenRect(bar.gameObject, bar.GetComponentInParent<GraphicRaycaster>().eventCamera);
         var grid = Find("m_gridBoard").GetComponentInParent<GraphicRaycaster>().eventCamera;
         var (cell, covered) = Enumerable.Range(0, session.State.Cells.Count)
             .Select(index => (Cell: index, Rect: ScreenRect(Find($"MergeCell{index}"), grid)))
