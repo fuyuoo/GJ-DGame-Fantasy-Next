@@ -43,6 +43,29 @@ namespace DGame.Tests
         public void Unload() => m_operation.Result?.UnloadBundleFile();
     }
 
+    /// <summary>按 YooAsset 出包时的格式写一份内置资源目录清单。</summary>
+    public static class BuiltinCatalogProbe
+    {
+        public static byte[] Write(params string[] fileNames)
+        {
+            var catalog = new DefaultBuildinFileCatalog { FileVersion = CatalogDefine.FileVersion, PackageName = "DefaultPackage", PackageVersion = "b1" };
+            foreach (string name in fileNames)
+            {
+                catalog.Wrappers.Add(new DefaultBuildinFileCatalog.FileWrapper { BundleGUID = Guid.NewGuid().ToString("N"), FileName = name });
+            }
+            string path = Path.GetTempFileName();
+            try
+            {
+                CatalogTools.SerializeToBinary(path, catalog);
+                return File.ReadAllBytes(path);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
     /// <summary>内置基线的解包缓存：放进受控的临时目录，写好条目后跑真实的初始化，看哪些条目留下（#301）。</summary>
     public sealed class UnpackCacheProbe : IDisposable
     {

@@ -26,21 +26,20 @@ namespace Launcher
 
         // CreateDownloaderProcedure
         public string Create_Downloader_Begin_Tips = "检查新版本...";
-        public string Create_Downloader_Total_Download_files_Tips = "发现新版本 {0}：{1} 个文件，共 {2:F1}MB\n下载校验完成后，下次启动生效\n\n确定下载，取消继续使用本机版本";
+        public string Create_Downloader_Total_Download_files_Tips = "发现新版本，需要下载 {0:F1} MB\n下载好后，下次启动生效";
 
         // DownloadFileProcedure
-        public string Download_File_Begin_Tips = "开始下载更新文件...";
-        public string Download_File_Error_Tips = "新版本未准备好（{0}）：{1}\n已校验的文件会保留\n\n确定重试，取消继续使用本机版本";
-        public string Download_File_Update_Line1_Tips = "正在更新，已更新 {0}/{1} ({2:F2}%)";
-        public string Download_File_Update_Line2_Tips = "已更新大小 {0}MB/{1}MB";
-        public string Download_File_Update_Line3_Tips = "当前网速 {0}/s，剩余时间 {1}";
+        public string Download_File_Error_Tips = "新版本未准备好（{0}）：{1}\n已下载的部分会保留";
+        public string Download_File_Progress_Tips = "正在下载 {0:F1} / {1:F1} MB，约剩 {2}";
 
         // DownloadOverProcedure
-        public string Download_Over_Tips = "新版本已就绪，下次启动生效";
+        public string Download_Over_Tips = "新版本已下载好，下次启动生效";
 
-        // 整版补丁（#297）：入口检查失败、继续使用本机版本、失败阶段名（顺序同 DGame.Patch.PatchStage，以 | 分隔）
+        // 一闪而过的内部步骤
+        public string Preparing_Tips = "正在准备…";
+
+        // 整版补丁（#297）：入口检查失败、失败阶段名（顺序同 DGame.Patch.PatchStage，以 | 分隔）
         public string Patch_Check_Failed_Tips = "暂时无法确认新版本（{0}）：{1}\n\n确定重试，取消继续使用本机版本";
-        public string Patch_Continue_Local_Tips = "继续使用本机版本 {0}";
         public string Patch_Stage_Names = "发布入口|版本清单|安装包|存储空间|下载|文件校验|写入|登记|上次启动中断|AOT 元数据|热更程序集|预载资源|配置|进入登录页";
 
         // 冷启动试用（#298）：复核候选、上次试用未完成已退回、本次启动失败须重开
@@ -52,10 +51,13 @@ namespace Launcher
         public string Clear_Cache_Begin_Tips = "清理未使用的缓存文件...";
         public string Clear_Cache_Over_Tips = "清理完成 即将进入游戏...";
 
-        // 启动对话框按钮（LoadTipsUI）
+        // 启动画面按钮（LoadTipsUI、LoadUpdateUI）
         public string Dialog_Confirm_Text = "确定";
         public string Dialog_Cancel_Text = "取消";
         public string Dialog_Update_Text = "更新";
+        public string Dialog_Download_Text = "下载";
+        public string Dialog_Retry_Text = "重试";
+        public string Dialog_Play_Now_Text = "先进游戏";
     }
 
     public class UpdateUIDefine : TextDefine
@@ -99,18 +101,17 @@ namespace Launcher
             Create_Downloader_Total_Download_files_Tips = textDefine.Create_Downloader_Total_Download_files_Tips;
 
             // DownloadFileProcedure
-            Download_File_Begin_Tips = textDefine.Download_File_Begin_Tips;
             Download_File_Error_Tips = textDefine.Download_File_Error_Tips;
-            Download_File_Update_Line1_Tips = textDefine.Download_File_Update_Line1_Tips;
-            Download_File_Update_Line2_Tips = textDefine.Download_File_Update_Line2_Tips;
-            Download_File_Update_Line3_Tips = textDefine.Download_File_Update_Line3_Tips;
+            Download_File_Progress_Tips = textDefine.Download_File_Progress_Tips;
 
             // DownloadOverProcedure
             Download_Over_Tips = textDefine.Download_Over_Tips;
 
+            // 一闪而过的内部步骤
+            Preparing_Tips = textDefine.Preparing_Tips;
+
             // 整版补丁
             Patch_Check_Failed_Tips = textDefine.Patch_Check_Failed_Tips;
-            Patch_Continue_Local_Tips = textDefine.Patch_Continue_Local_Tips;
             Patch_Stage_Names = textDefine.Patch_Stage_Names;
             Patch_Trial_Check_Tips = textDefine.Patch_Trial_Check_Tips;
             Patch_Trial_Recovered_Tips = textDefine.Patch_Trial_Recovered_Tips;
@@ -120,10 +121,13 @@ namespace Launcher
             Clear_Cache_Begin_Tips = textDefine.Clear_Cache_Begin_Tips;
             Clear_Cache_Over_Tips = textDefine.Clear_Cache_Over_Tips;
 
-            // 启动对话框按钮
+            // 启动画面按钮
             Dialog_Confirm_Text = textDefine.Dialog_Confirm_Text;
             Dialog_Cancel_Text = textDefine.Dialog_Cancel_Text;
             Dialog_Update_Text = textDefine.Dialog_Update_Text;
+            Dialog_Download_Text = textDefine.Dialog_Download_Text;
+            Dialog_Retry_Text = textDefine.Dialog_Retry_Text;
+            Dialog_Play_Now_Text = textDefine.Dialog_Play_Now_Text;
         }
 
 #if UNITY_EDITOR

@@ -44,8 +44,7 @@ namespace Procedure
         /// <summary>放弃本次候选准备，用本次启动选中的完整版本继续（已校验的候选文件保留，下次续传）。</summary>
         protected void ContinueWithLocalVersion()
         {
-            // 继续使用本机版本 {0}
-            LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Continue_Local_Tips, m_resourceModule.GetPackageVersion()));
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Preparing_Tips);
             SwitchState<PreloadProcedure>();
         }
     }

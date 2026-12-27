@@ -256,7 +256,7 @@ namespace DGame.Tests
             var procedure = new CreateDownloaderProcedure();
             procedure.OnCreate(fsm);
             procedure.HandleCheck(check);
-            Assert.That(DialogText(), Does.Contain($"{check.Missing.Count} 个文件"), "有文件要下时照常确认");
+            Assert.That(DialogText(), Does.Contain("发现新版本"), "有文件要下时照常确认");
             Assert.That(fsm.Switched, Is.Empty);
             LauncherMgr.CloseUI<LoadTipsUI>();
 
@@ -272,6 +272,122 @@ namespace DGame.Tests
             Prepare(preparer, again);
             Assert.That(m_fx.Store.Releases.Verify(m_fx.Store.Load().Pending), Is.Empty, "清单已重写");
         }
+
+        [Test]
+        public void PromptCountsOnlyWhatMustBeDownloaded()
+        {
+            // 要下载：1.5 MB 的界面包、热更代码和三个版本文件；配置包在安装包里，AOT 元数据在 r1 目录里。
+            var bundle = new byte[3 * 1048576 / 2];
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b", uiBundle: bundle);
+            m_fx.SetEntry(1, "r2");
+            m_fx.Builtin.Files["config.bundle"] = m_fx.Transport.Objects[m_fx.FileUrl("r2", "config.bundle")];
+            m_fx.PromptBytes = 1048576;
+            var preparer = m_fx.NewPreparer("r1");
+            var check = Run(preparer.CheckAsync(CancellationToken.None));
+            var fsm = new RecordingFsm();
+            Handle(fsm, check);
+            Assert.That(DialogText(), Is.EqualTo("发现新版本，需要下载 1.5 MB\n下载好后，下次启动生效"));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EquivalentTo(new[] { "下载", "先进游戏" }));
+            Assert.That(fsm.Switched, Is.Empty);
+            LauncherMgr.CloseUI<LoadTipsUI>();
+
+            Prepare(preparer, check);
+            var requested = m_fx.RequestedFiles("r2");
+            Assert.That(requested, Is.EquivalentTo(PatchFixture.VersionFiles("r2").Append("ui.bundle").Append("gamelogic.rawfile")));
+            Assert.That(check.DownloadBytes, Is.EqualTo(m_fx.SizeOf("r2", requested)));
+
+            // 比下限只少 1 字节：不弹框，直接准备。
+            m_fx.Publish("r3", "c", uiBundle: bundle);
+            m_fx.SetEntry(2, "r3");
+            m_fx.PromptBytes = Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None)).DownloadBytes + 1;
+            fsm = new RecordingFsm();
+            Handle(fsm, Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None)));
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null);
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadFileProcedure) }));
+        }
+
+        [Test]
+        public void CancelKeepsVerifiedFiles()
+        {
+            var preparer = NewCandidate(out var check);
+            var late = m_fx.Transport.Defer(m_fx.FileUrl("r2", "ui.bundle"));
+            var fsm = new RecordingFsm();
+            var procedure = new DownloadFileProcedure();
+            procedure.OnCreate(fsm);
+            procedure.Begin(preparer, check, () => UniTask.CompletedTask);
+            m_fx.Transport.Receive(m_fx.FileUrl("r2", "ui.bundle"), 10);
+            Assert.That(NoticeText(), Does.StartWith("正在下载"));
+            Assert.That(fsm.Switched, Is.Empty);
+
+            ClickPlayNow();
+            procedure.OnExit();
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(PreloadProcedure) }), "用本机版本继续");
+            Assert.That(ButtonsOf(LauncherMgr.GetActiveUI<LoadUpdateUI>()), Is.Empty, "离开下载画面后按钮收起");
+
+            // 迟到的数据：内容是对的也不落地，不再切换流程。
+            late.TrySetResult(PatchResponse.Of(m_fx.Transport.Objects[m_fx.FileUrl("r2", "ui.bundle")]));
+            Assert.That(fsm.Switched, Has.Count.EqualTo(1));
+            Assert.That(NoticeText(), Does.Not.Contain("正在下载"));
+            var state = m_fx.Store.Load();
+            Assert.That(state.Pending, Is.Null);
+            Assert.That(state.LastFailure, Is.Null, "取消不是失败");
+            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r1"));
+            Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2"), "*" + PatchStore.PART_SUFFIX), Is.Empty);
+
+            // 下次启动只下剩下的那个。
+            m_fx.Transport.Deferred.Clear();
+            m_fx.Transport.Requests.Clear();
+            var next = m_fx.NewPreparer("r1");
+            Prepare(next, Run(next.CheckAsync(CancellationToken.None)));
+            Assert.That(m_fx.RequestedFiles("r2"), Is.EqualTo(new[] { "ui.bundle" }));
+        }
+
+        [Test]
+        public void RetryResumesWithoutAskingAgain()
+        {
+            var preparer = NewCandidate(out var check);
+            var fsm = new RecordingFsm();
+            Handle(fsm, check);
+            ClickConfirm();
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadFileProcedure) }));
+
+            m_fx.Transport.FailAfter = 2;
+            var procedure = new DownloadFileProcedure();
+            procedure.OnCreate(fsm);
+            fsm.Switched.Clear();
+            Assert.That(Run(procedure.Download(preparer, fsm.GetShareData<PatchCheck>(DownloadFileProcedure.CHECK_KEY), () => UniTask.CompletedTask, CancellationToken.None)).Kind,
+                Is.EqualTo(PatchOutcomeKind.Failed));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EquivalentTo(new[] { "重试", "先进游戏" }));
+            ClickConfirm();
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(CreateDownloaderProcedure) }), "重试先重读入口");
+
+            // 入口没变：不弹框，接着下剩余的。
+            m_fx.Transport.FailAfter = -1;
+            fsm.Switched.Clear();
+            var again = Run(preparer.CheckAsync(CancellationToken.None));
+            Handle(fsm, again);
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "不再问一次");
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadFileProcedure) }));
+            Assert.That(again.DownloadBytes, Is.LessThan(check.DownloadBytes).And.GreaterThan(0));
+
+            // 期间入口换了版本：重新问。
+            m_fx.Publish("r3", "c");
+            m_fx.SetEntry(2, "r3");
+            fsm.Switched.Clear();
+            Handle(fsm, Run(preparer.CheckAsync(CancellationToken.None)));
+            Assert.That(DialogText(), Does.Contain("发现新版本"));
+            Assert.That(fsm.Switched, Is.Empty);
+        }
+
+        private static void Handle(RecordingFsm fsm, PatchCheck check)
+        {
+            var procedure = new CreateDownloaderProcedure();
+            procedure.OnCreate(fsm);
+            procedure.HandleCheck(check);
+        }
+
+        private static string[] ButtonTexts(UIBase ui) => ButtonsOf(ui).Select(button => button.GetComponentInChildren<Text>().text).ToArray();
 
         [Test]
         public void CorruptStateThatCannotBeRewrittenStillKeepsTheHighestGeneration()
@@ -423,7 +539,7 @@ namespace DGame.Tests
             else
             {
                 Assert.That(m_fx.Transport.Requests, Does.Contain(m_fx.Url(PatchProtocol.EntryKey(PatchFixture.CHANNEL))));
-                Assert.That(DialogText(), Does.Contain("r3"), "普通启动照常检查并询问");
+                Assert.That(DialogText(), Does.Contain("发现新版本"), "普通启动照常检查并询问");
                 Assert.That(fsm.Switched, Is.Empty);
             }
             procedure.OnExit();
@@ -690,8 +806,14 @@ namespace DGame.Tests
             }
         }
 
-        private static void ClickConfirm() =>
-            LauncherMgr.GetActiveUI<LoadTipsUI>().gameObject.GetComponentsInChildren<Button>().Single(button => button.name == "m_btnConfirm").onClick.Invoke();
+        private static void ClickConfirm() => Click(LauncherMgr.GetActiveUI<LoadTipsUI>(), "m_btnConfirm");
+
+        private static void ClickPlayNow() => Click(LauncherMgr.GetActiveUI<LoadUpdateUI>(), "m_btnPlayNow");
+
+        private static void Click(UIBase ui, string name) => ButtonsOf(ui).Single(button => button.name == name).onClick.Invoke();
+
+        /// <summary>界面上看得见的按钮。</summary>
+        private static Button[] ButtonsOf(UIBase ui) => ui.gameObject.GetComponentsInChildren<Button>();
 
         private static string DialogText() => TextOf(LauncherMgr.GetActiveUI<LoadTipsUI>(), "m_textDesc");
 
@@ -743,8 +865,9 @@ namespace DGame.Tests
             public TData GetShareData<TData>(string name) => (TData)m_shareData[name];
             public bool TryGetShareData<TData>(string name, out TData data)
             {
-                data = default;
-                return false;
+                bool found = m_shareData.TryGetValue(name, out var value);
+                data = found ? (TData)value : default;
+                return found;
             }
             public void AddShareData<TData>(string name, TData data) => m_shareData[name] = data;
             public void UpdateShareData<TData>(string name, TData data) { }

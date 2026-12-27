@@ -1,4 +1,5 @@
-﻿using UnityEngine.UI;
+﻿using System;
+using UnityEngine.UI;
 
 namespace Launcher
 {
@@ -11,6 +12,8 @@ namespace Launcher
         private Text m_textUpdateDesc;
         private Text m_textVersion;
         private Text m_textLabelAppid;
+        private Button m_btnPlayNow;
+        private Text m_textPlayNow;
 
         protected override void ScriptGenerator()
         {
@@ -19,9 +22,14 @@ namespace Launcher
             m_textUpdateDesc = FindChildComponent<Text>("m_scrollBarProgress/m_textUpdateDesc");
             m_textVersion = FindChildComponent<Text>("m_textVersion");
             m_textLabelAppid = FindChildComponent<Text>("m_textLabelAppid");
+            m_btnPlayNow = FindChildComponent<Button>("m_btnPlayNow");
+            m_textPlayNow = FindChildComponent<Text>("m_btnPlayNow/m_textPlayNow");
+            m_btnPlayNow.onClick.AddListener(OnClickPlayNowBtn);
         }
 
         #endregion
+
+        private Action m_onPlayNow;
 
         protected override bool FullScreen => true;
         protected override bool NeedTween => false;
@@ -31,7 +39,19 @@ namespace Launcher
             base.OnInit(param);
             m_textUpdateDesc.text = param?.ToString();
             RefreshProgress(0f);
+            SetPlayNow(null);
         }
+
+        internal void RefreshText(string text) => m_textUpdateDesc.text = text;
+
+        internal void SetPlayNow(Action onClick)
+        {
+            m_onPlayNow = onClick;
+            m_textPlayNow.text = UpdateUIDefine.Instance.Dialog_Play_Now_Text;
+            m_btnPlayNow.gameObject.SetActive(onClick != null);
+        }
+
+        private void OnClickPlayNowBtn() => m_onPlayNow?.Invoke();
 
         internal void RefreshProgress(float progress)
         {

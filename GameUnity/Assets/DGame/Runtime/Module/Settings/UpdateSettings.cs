@@ -228,6 +228,12 @@ namespace DGame
         [SerializeField, Tooltip("下载候选前在所需空间之外预留的空间（MB）")]
         private int m_patchReserveMegabytes = 32;
 
+        [SerializeField, Tooltip("要下载的不到这么多 MB 时不弹确认框，直接准备")]
+        private int m_patchPromptMegabytes = 1;
+
+        [SerializeField, Min(1), Tooltip("同时下载的补丁文件数")]
+        private int m_patchParallelDownloads = 3;
+
         /// <summary>补丁渠道；为空时不启用整版补丁。</summary>
         public string PatchChannel => m_patchChannel;
 
@@ -241,6 +247,12 @@ namespace DGame
         public int PatchTimeoutSeconds => m_patchTimeoutSeconds;
 
         public int PatchReserveMegabytes => m_patchReserveMegabytes;
+
+        /// <summary>要下载的不到这么多 MB 时不询问玩家。</summary>
+        public int PatchPromptMegabytes => m_patchPromptMegabytes;
+
+        /// <summary>同时下载的补丁文件数。</summary>
+        public int PatchParallelDownloads => m_patchParallelDownloads;
 
         [SerializeField]
         public string packageName = "DefaultPackage";

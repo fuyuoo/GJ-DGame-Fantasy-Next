@@ -72,6 +72,12 @@ namespace Launcher
             }
         }
 
+        internal void SetButtonTexts(string confirm, string cancel)
+        {
+            m_textConfirm.text = confirm ?? UpdateUIDefine.Instance.Dialog_Confirm_Text;
+            m_textCancel.text = cancel ?? UpdateUIDefine.Instance.Dialog_Cancel_Text;
+        }
+
         // 先关本框再回调：回调里同步弹出的新框（如重试立刻又失败）不会被这次点击关掉。
         private void OnClickUpdateBtn()
         {

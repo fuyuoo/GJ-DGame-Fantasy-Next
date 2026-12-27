@@ -83,35 +83,47 @@ namespace DGame.Patch
             }
         }
 
-        /// <summary>别的版本目录里有摘要一致的同名文件就复制到 <paramref name="part"/>，不重复下载。没有可用的返回 false。</summary>
-        public bool TryReuse(PatchFile file, string release, string part)
+        /// <summary>内容的长度、摘要都对。</summary>
+        public static bool IsIntact(byte[] bytes, PatchFile file) => bytes.Length == file.Length && PatchProtocol.Sha256Hex(bytes) == file.Sha256;
+
+        /// <summary><paramref name="release"/> 之外的版本目录里名字、长度都相同的文件；内容没有核对。</summary>
+        public List<string> FindCopies(PatchFile file, string release)
         {
+            var copies = new List<string>();
             if (!Directory.Exists(Root))
             {
-                return false;
+                return copies;
             }
             foreach (string other in Directory.GetDirectories(Root))
             {
-                string source = Path.Combine(other, file.Path);
-                if (Path.GetFileName(other) == release || !IsIntact(source, file))
+                var info = new FileInfo(Path.Combine(other, file.Path));
+                if (Path.GetFileName(other) != release && info.Exists && info.Length == file.Length)
                 {
-                    continue;
+                    copies.Add(info.FullName);
                 }
+            }
+            return copies;
+        }
+
+        /// <summary>从别的版本目录读一份内容相符的，不用再下载；没有、读不出或内容不符返回 null。</summary>
+        public byte[] ReadCopy(PatchFile file, string release)
+        {
+            foreach (string path in FindCopies(file, release))
+            {
                 try
                 {
-                    File.Copy(source, part, true);
+                    var bytes = File.ReadAllBytes(path);
+                    if (IsIntact(bytes, file))
+                    {
+                        return bytes;
+                    }
                 }
-                catch (IOException e)
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    throw new PatchException(PatchStage.Write, $"复制 {file.Path} 失败：{e.Message}");
+                    DLogger.Warning($"======== 别的版本里的补丁文件读不出，不复用：{file.Path} {e.GetType().Name} ========");
                 }
-                if (IsIntact(part, file))
-                {
-                    return true;
-                }
-                File.Delete(part);
             }
-            return false;
+            return null;
         }
 
         /// <summary>删掉 <paramref name="keep"/> 之外的版本目录，以及留下的目录里残留的临时文件。返回删掉的目录名。</summary>

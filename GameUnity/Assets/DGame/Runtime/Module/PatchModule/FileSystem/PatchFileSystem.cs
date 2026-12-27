@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine.Scripting;
 using YooAsset;
 
@@ -25,6 +27,24 @@ namespace DGame.Patch
             // 版本目录与补丁站同构，没有内置目录清单
             directory.AddParameter(FileSystemParametersDefine.DISABLE_CATALOG_FILE, true);
             return directory;
+        }
+
+        /// <summary>安装包内置资源的目录清单，出包时由 YooAsset 写在内置资源目录里。</summary>
+        public const string BUILTIN_CATALOG_FILE = DefaultBuildinFileSystemDefine.BuildinCatalogBinaryFileName;
+
+        /// <summary>安装包内置资源目录里一个文件的读取地址，供 UnityWebRequest 使用。</summary>
+        public static string BuiltinUrl(string packageName, string file) =>
+            DownloadSystemHelper.ConvertToWWWPath(PathUtility.Combine(YooAssetSettingsData.GetYooDefaultBuildinRoot(), packageName, file));
+
+        /// <summary>从内置目录清单取出包内资源文件名；内容不合法时抛出。</summary>
+        public static ICollection<string> ReadBuiltinNames(byte[] catalog)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var wrapper in CatalogTools.DeserializeFromBinary(catalog).Wrappers)
+            {
+                names.Add(wrapper.FileName);
+            }
+            return names;
         }
     }
 

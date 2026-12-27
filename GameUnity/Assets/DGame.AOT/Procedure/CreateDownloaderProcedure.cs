@@ -72,18 +72,20 @@ namespace Procedure
                     break;
 
                 case PatchCheckKind.Download:
-                    DLogger.Info($"======== 候选 {check.Entry.Release}（代次 {check.Entry.Generation}）需要 {check.Missing.Count} 个文件 ========");
+                    DLogger.Info($"======== 候选 {check.Entry.Release}（代次 {check.Entry.Generation}）缺 {check.Missing.Count} 个文件共 {check.MissingBytes} 字节，要下载 {check.DownloadBytes} 字节 ========");
+                    // 上次检查留下的还是这个版本：玩家刚在失败框点了重试，接着准备，不再问一次
+                    bool resuming = TryGetShareData(DownloadFileProcedure.CHECK_KEY, out PatchCheck last) &&
+                                    last.Entry.Release == check.Entry.Release && last.Entry.ManifestSha256 == check.Entry.ManifestSha256;
                     AddShareData(DownloadFileProcedure.CHECK_KEY, check);
-                    if (check.Missing.Count == 0)
+                    if (resuming || !check.NeedsPrompt)
                     {
-                        // 文件都在，只需重写清单并登记：没有要下载的，不用确认
                         SwitchState<DownloadFileProcedure>();
                         break;
                     }
-                    // 发现新版本 {0}：{1} 个文件，共 {2:F1}MB，确定下载，取消继续使用本机版本
-                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips,
-                            check.Entry.Release, check.Missing.Count, check.MissingBytes / 1048576f),
-                        SwitchState<DownloadFileProcedure>, ContinueWithLocalVersion);
+                    // 发现新版本，需要下载 {0} MB
+                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips, check.DownloadBytes / 1048576f),
+                        SwitchState<DownloadFileProcedure>, ContinueWithLocalVersion,
+                        confirmText: UpdateUIDefine.Instance.Dialog_Download_Text, cancelText: UpdateUIDefine.Instance.Dialog_Play_Now_Text);
                     break;
 
                 case PatchCheckKind.Ready:

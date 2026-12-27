@@ -226,6 +226,104 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void UpdateReusesFilesShippedInTheApp()
+        {
+            // 同内容补丁：资源包都在安装包里，只有版本文件是新的。
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            m_fx.ShipInApp("r2");
+            var check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+            Assert.That(check.Missing.Select(f => f.Path), Is.EquivalentTo(m_fx.FileNames("r2")), "空间仍按全部要写入的文件算");
+            var outcome = Run(m_fx.NewPreparer().PrepareAsync(check, null, CancellationToken.None));
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+            Assert.That(m_fx.RequestedFiles("r2"), Is.EquivalentTo(PatchFixture.VersionFiles("r2")));
+            Assert.That(outcome.Reused, Is.EqualTo(m_fx.FileNames("r2").Count - 3));
+            Assert.That(m_fx.Store.Releases.Verify(m_fx.Store.Load().Pending), Is.Empty);
+        }
+
+        [TestCase(true, TestName = "ShippedFileWithAnotherDigestIsDownloaded(内容不同)")]
+        [TestCase(false, TestName = "ShippedFileWithAnotherDigestIsDownloaded(读不出)")]
+        public void ShippedFileWithAnotherDigestIsDownloaded(bool readable)
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            m_fx.ShipInApp("r2");
+            m_fx.Builtin.Files["ui.bundle"] = readable ? Encoding.UTF8.GetBytes("damaged") : null;
+            var preparer = m_fx.NewPreparer();
+            var outcome = Run(preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None));
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+            Assert.That(m_fx.RequestedFiles("r2"), Is.EquivalentTo(PatchFixture.VersionFiles("r2").Append("ui.bundle")));
+            Assert.That(m_fx.Store.Releases.Verify(m_fx.Store.Load().Pending), Is.Empty);
+        }
+
+        [Test]
+        public void ProgressMovesInsideALargeFile()
+        {
+            const int LARGE = 4 * 1048576;
+            m_fx.Publish("r2", "b", uiBundle: new byte[LARGE]);
+            m_fx.SetEntry(1, "r2");
+            var held = m_fx.FileNames("r2").ToDictionary(file => file, file => m_fx.Transport.Defer(m_fx.FileUrl("r2", file)));
+            var progress = new List<PatchProgress>();
+            var preparer = m_fx.NewPreparer();
+            var check = Run(preparer.CheckAsync(CancellationToken.None));
+            var download = preparer.PrepareAsync(check, progress.Add, CancellationToken.None);
+
+            // 除大文件外逐个放行：始终最多三个同时下。
+            int most = m_fx.Transport.InFlight;
+            for (string file; (file = m_fx.RequestedFiles("r2").FirstOrDefault(name => name != "ui.bundle" && held.ContainsKey(name))) != null;)
+            {
+                held[file].TrySetResult(PatchResponse.Of(m_fx.Transport.Objects[m_fx.FileUrl("r2", file)]));
+                held.Remove(file);
+                most = Math.Max(most, m_fx.Transport.InFlight);
+            }
+            Assert.That(most, Is.EqualTo(3));
+            Assert.That(m_fx.Transport.InFlight, Is.EqualTo(1), "只剩大文件");
+
+            long small = check.DownloadBytes - LARGE;
+            progress.Clear();
+            string large = m_fx.FileUrl("r2", "ui.bundle");
+            foreach (long received in new long[] { 1000, 1048576, 3 * 1048576 })
+            {
+                m_fx.Transport.Receive(large, received);
+                Assert.That(progress.Last().DoneBytes, Is.EqualTo(small + received));
+            }
+            held["ui.bundle"].TrySetResult(PatchResponse.Of(new byte[LARGE]));
+            Assert.That(Run(download).Kind, Is.EqualTo(PatchOutcomeKind.Ready));
+            Assert.That(progress.Select(p => p.DoneBytes), Is.Ordered.And.Unique);
+            Assert.That(progress.Last().DoneBytes, Is.EqualTo(check.DownloadBytes));
+            Assert.That(progress.Last().TotalBytes, Is.EqualTo(check.DownloadBytes));
+        }
+
+        [Test]
+        public void FirstFailureStopsTheOtherDownloadsAndIsTheOneReported()
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            m_fx.Transport.AbortOnCancel = true;
+            var held = m_fx.FileNames("r2").ToDictionary(file => file, file => m_fx.Transport.Defer(m_fx.FileUrl("r2", file)));
+            var preparer = m_fx.NewPreparer();
+            var download = preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None);
+            var started = m_fx.RequestedFiles("r2");
+            Assert.That(started, Has.Count.EqualTo(3));
+
+            held[started[1]].TrySetResult(PatchResponse.Of(Encoding.UTF8.GetBytes("broken")));
+            var outcome = Run(download);
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Failed), "其余两个被停下，不算玩家取消");
+            Assert.That(outcome.Stage, Is.EqualTo(PatchStage.Verify));
+            Assert.That(outcome.Detail, Does.Contain(started[1]));
+            Assert.That(m_fx.RequestedFiles("r2"), Is.EqualTo(started), "失败后不再开始新的下载");
+            Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2")), Is.Empty);
+        }
+
+        [Test]
+        public void BuiltinCatalogListsTheShippedBundles()
+        {
+            var names = new[] { "ui_01.bundle", "gamelogic_02.rawfile" };
+            Assert.That(PatchFileSystem.ReadBuiltinNames(BuiltinCatalogProbe.Write(names)), Is.EquivalentTo(names));
+            Assert.That(PatchFileSystem.BuiltinUrl("DefaultPackage", "ui_01.bundle"), Does.StartWith("file:///").And.EndWith("/StreamingAssets/yoo/DefaultPackage/ui_01.bundle"));
+        }
+
+        [Test]
         public void LateCallbacksOfAnOldDownloadCannotSwitchOrCorruptAnything()
         {
             m_fx.Install("r1", active: true);
@@ -500,7 +598,7 @@ namespace DGame.Tests
             Assert.That(UnityEditor.PlayerSettings.insecureHttpOption, Is.EqualTo(UnityEditor.InsecureHttpOption.NotAllowed));
 
             // 请求没能发出的异常（这里用不合法的地址触发）转成失败结果，调用方照常换来源、提示重试，不让启动流程卡住。
-            var response = Run(new UnityPatchTransport().GetAsync("http://[bad/entry.json", 5, CancellationToken.None));
+            var response = Run(new UnityPatchTransport().GetAsync("http://[bad/entry.json", 5, null, CancellationToken.None));
             Assert.That(response.Ok, Is.False);
             Assert.That(response.Error, Is.EqualTo(PatchNetError.Http));
             Assert.That(response.Detail, Does.Contain("UriFormatException"));
@@ -561,7 +659,8 @@ namespace DGame.Tests
             // 真实 UnityWebRequest 对本机慢速站：阈值 1 秒；每 0.3 秒发一块、共约 2.4 秒能下完，发一块后不再发的判 Timeout。
             using (var slow = SlowSite.Start(chunks: 8, stallAfter: -1))
             {
-                var task = new UnityPatchTransport().GetAsync(slow.Url, 1, CancellationToken.None);
+                var received = new List<long>();
+                var task = new UnityPatchTransport().GetAsync(slow.Url, 1, received.Add, CancellationToken.None);
                 while (task.Status == UniTaskStatus.Pending)
                 {
                     yield return null;
@@ -569,10 +668,13 @@ namespace DGame.Tests
                 var response = task.GetAwaiter().GetResult();
                 Assert.That(response.Ok, Is.True, $"{response.Error} {response.Detail}");
                 Assert.That(response.Bytes.Length, Is.EqualTo(8 * SlowSite.CHUNK));
+                Assert.That(received.Count, Is.GreaterThan(3), "收完之前多次报告收到的字节数");
+                Assert.That(received, Is.Ordered.And.Unique);
+                Assert.That(received[0], Is.LessThan(8 * SlowSite.CHUNK));
             }
             using (var stalled = SlowSite.Start(chunks: 8, stallAfter: 1))
             {
-                var task = new UnityPatchTransport().GetAsync(stalled.Url, 1, CancellationToken.None);
+                var task = new UnityPatchTransport().GetAsync(stalled.Url, 1, null, CancellationToken.None);
                 while (task.Status == UniTaskStatus.Pending)
                 {
                     yield return null;
@@ -648,6 +750,9 @@ namespace DGame.Tests
 
         public FakeTransport Transport { get; } = new FakeTransport();
         public FakeDisk Disk { get; } = new FakeDisk();
+        public FakeBuiltin Builtin { get; } = new FakeBuiltin();
+        /// <summary>要下载的不到这么多字节时不弹框；默认有要下的就弹。</summary>
+        public long PromptBytes;
         public PatchStore Store { get; }
 
         public byte[] EntryBytes
@@ -663,7 +768,8 @@ namespace DGame.Tests
         };
 
         public PatchPreparer NewPreparer(string running = PatchProtocol.BUILTIN) =>
-            new PatchPreparer(new PatchStore(Store.Root, Store.Scope), new PatchSettings { Sources = new[] { MAIN, FALLBACK }, ReserveBytes = 10 }, Transport, Disk)
+            new PatchPreparer(new PatchStore(Store.Root, Store.Scope), new PatchSettings { Sources = new[] { MAIN, FALLBACK }, ReserveBytes = 10, PromptBytes = PromptBytes },
+                Transport, Disk, Builtin)
             {
                 Running = running,
             };
@@ -671,6 +777,27 @@ namespace DGame.Tests
         public string Url(string key) => $"{MAIN}/{key}";
 
         public List<string> FileNames(string release) => m_releases[release].Keys.ToList();
+
+        /// <summary>一个版本文件在补丁站主地址的网址。</summary>
+        public string FileUrl(string release, string file) => Url(PatchProtocol.ReleaseKey(CHANNEL, release, file));
+
+        /// <summary>资源包版本文件，每个版本都不同，总要下载。</summary>
+        public static string[] VersionFiles(string release) => new[] { $"{PACKAGE}.version", $"{PACKAGE}_{release}.hash", $"{PACKAGE}_{release}.bytes" };
+
+        /// <summary>向补丁站请求过的版本文件（不含签名清单），按请求顺序。</summary>
+        public List<string> RequestedFiles(string release) => Transport.Requests
+            .Where(url => url.Contains($"/releases/{release}/") && !url.EndsWith(PatchProtocol.MANIFEST_FILE)).Select(Path.GetFileName).ToList();
+
+        public long SizeOf(string release, IEnumerable<string> files) => files.Sum(file => (long)m_releases[release][file].Length);
+
+        /// <summary>安装包里带着这个版本的资源包，不含版本文件。</summary>
+        public void ShipInApp(string release)
+        {
+            foreach (var file in m_releases[release].Where(file => !VersionFiles(release).Contains(file.Key)))
+            {
+                Builtin.Files[file.Key] = file.Value;
+            }
+        }
 
         public bool IsServed(string release, string name) => name == PatchProtocol.MANIFEST_FILE || m_releases[release].ContainsKey(name);
 
@@ -790,17 +917,40 @@ namespace DGame.Tests
         /// <summary>再成功读这么多个版本文件后断网；-1 不限。</summary>
         public int FailAfter = -1;
         public Action<int> OnRequest;
+        /// <summary>挂起的请求在取消时立刻中止，与真实请求一样；默认不响应取消，模拟迟到的回调。</summary>
+        public bool AbortOnCancel;
+        private readonly Dictionary<string, Action<long>> m_receivers = new Dictionary<string, Action<long>>();
         private int m_fileReads;
+
+        /// <summary>挂起中的请求数。</summary>
+        public int InFlight { get; private set; }
 
         public UniTaskCompletionSource<PatchResponse> Defer(string url) => Deferred[url] = new UniTaskCompletionSource<PatchResponse>();
 
-        public UniTask<PatchResponse> GetAsync(string url, int stallSeconds, CancellationToken cancellationToken)
+        /// <summary>挂起的请求累计收到这么多字节，还没收完。</summary>
+        public void Receive(string url, long bytes) => m_receivers[url]?.Invoke(bytes);
+
+        private async UniTask<PatchResponse> Hold(UniTaskCompletionSource<PatchResponse> deferred, CancellationToken cancellationToken)
+        {
+            InFlight++;
+            try
+            {
+                return await (AbortOnCancel ? deferred.Task.AttachExternalCancellation(cancellationToken) : deferred.Task);
+            }
+            finally
+            {
+                InFlight--;
+            }
+        }
+
+        public UniTask<PatchResponse> GetAsync(string url, int stallSeconds, Action<long> onReceived, CancellationToken cancellationToken)
         {
             Requests.Add(url);
             OnRequest?.Invoke(Requests.Count);
             if (Deferred.TryGetValue(url, out var deferred))
             {
-                return deferred.Task;
+                m_receivers[url] = onReceived;
+                return Hold(deferred, cancellationToken);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (FailAll != PatchNetError.None)
@@ -871,6 +1021,17 @@ namespace DGame.Tests
             m_stop.Cancel();
             m_listener.Stop();
         }
+    }
+
+    /// <summary>受控的安装包内置资源；默认什么都没有。</summary>
+    internal sealed class FakeBuiltin : IPatchBuiltinFiles
+    {
+        public readonly Dictionary<string, byte[]> Files = new Dictionary<string, byte[]>();
+
+        public UniTask<ICollection<string>> NamesAsync(CancellationToken cancellationToken) => UniTask.FromResult<ICollection<string>>(Files.Keys);
+
+        public UniTask<byte[]> ReadAsync(string file, CancellationToken cancellationToken) =>
+            UniTask.FromResult(Files.TryGetValue(file, out var bytes) ? bytes : null);
     }
 
     internal sealed class FakeDisk : IPatchDisk

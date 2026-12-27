@@ -9,7 +9,7 @@ namespace DGame.Tests
 {
     /// <summary>
     /// 启动层对话框与下载进度的排版（#299 M02、M09）：按 UIRoot 的参考分辨率 750×1334 排版，
-    /// 长错误详情下最后一行操作提示仍在可见行里，下载进度三行都可见，按钮是随包启动文本。
+    /// 长错误详情下最后一行操作提示仍在可见行里，下载进度一行放得下、不被“先进游戏”按钮压住，按钮是随包启动文本。
     /// </summary>
     public class LauncherDialogLayoutTests
     {
@@ -56,15 +56,32 @@ namespace DGame.Tests
         }
 
         [Test]
-        public void DownloadProgressShowsAllThreeLines()
+        public void DownloadProgressFitsOnOneLineAndThePlayNowButtonDoesNotCoverIt()
         {
-            var define = UpdateUIDefine.Instance;
-            string text = string.Join("\n",
-                Utility.StringUtil.Format(define.Download_File_Update_Line1_Tips, 75, 156, 15.14f),
-                Utility.StringUtil.Format(define.Download_File_Update_Line2_Tips, "9.8", "65.0"),
-                Utility.StringUtil.Format(define.Download_File_Update_Line3_Tips, "456.3KB", "00:02:03"));
+            string text = Procedure.DownloadFileProcedure.ProgressTips(new PatchProgress(75, 156, 100 * 1048576L, 125 * 1048576L), 492);
+            Assert.That(text, Is.EqualTo("正在下载 100.0 / 125.0 MB，约剩 2:03"));
             var window = Open<LoadUpdateUI>(text);
-            AssertLastLineVisible(TextNamed(window, "m_textUpdateDesc"), text);
+            var desc = TextNamed(window, "m_textUpdateDesc");
+            AssertLastLineVisible(desc, text);
+            Assert.That(desc.cachedTextGeneratorForLayout.GetPreferredWidth(text, desc.GetGenerationSettings(Vector2.zero)), Is.LessThan(desc.rectTransform.rect.width));
+
+            var button = window.GetComponentsInChildren<Button>(true).Single(b => b.name == "m_btnPlayNow");
+            var bar = window.GetComponentInChildren<Scrollbar>(true);
+            foreach (var other in new[] { desc.rectTransform, (RectTransform)bar.transform })
+            {
+                Assert.That(ScreenRect((RectTransform)button.transform).Overlaps(ScreenRect(other)), Is.False, $"按钮压住 {other.name}");
+            }
+        }
+
+        [Test]
+        public void RemainingTimeIsUnknownUntilTheFirstBytesArrive() =>
+            Assert.That(Procedure.DownloadFileProcedure.ProgressTips(new PatchProgress(0, 3, 0, 1048576), 5), Is.EqualTo("正在下载 0.0 / 1.0 MB，约剩 --:--"));
+
+        private static Rect ScreenRect(RectTransform transform)
+        {
+            var corners = new Vector3[4];
+            transform.GetWorldCorners(corners);
+            return new Rect(corners[0], corners[2] - corners[0]);
         }
 
         private GameObject Open<T>(string param) where T : UIBase, new()

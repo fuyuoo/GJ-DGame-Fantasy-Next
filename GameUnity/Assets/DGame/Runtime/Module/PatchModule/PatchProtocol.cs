@@ -101,6 +101,10 @@ namespace DGame.Patch
         /// <summary>版本目录里一个文件相对请求根的位置。</summary>
         public static string ReleaseKey(string channel, string release, string path) => $"{channel}/releases/{release}/{path}";
 
+        /// <summary>版本目录里 YooAsset 的三个版本文件。</summary>
+        public static string[] VersionFiles(string packageName, string release) =>
+            new[] { $"{packageName}.version", $"{packageName}_{release}.hash", $"{packageName}_{release}.bytes" };
+
         public static string Sha256Hex(byte[] bytes)
         {
             using (var sha = SHA256.Create())
@@ -273,7 +277,7 @@ namespace DGame.Patch
                     result.Files.Add(file);
                 }
             }
-            foreach (string required in new[] { $"{scope.PackageName}.version", $"{scope.PackageName}_{release}.hash", $"{scope.PackageName}_{release}.bytes" })
+            foreach (string required in VersionFiles(scope.PackageName, release))
             {
                 if (!byPath.ContainsKey(required))
                 {

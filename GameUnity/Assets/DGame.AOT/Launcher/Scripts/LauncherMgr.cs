@@ -112,13 +112,22 @@ namespace Launcher
 
         #region UI调用
 
+        /// <param name="confirmText">确定按钮的文字，不传用默认的。</param>
+        /// <param name="cancelText">取消按钮的文字，不传用默认的。</param>
         public static void ShowMessageBox(string desc, Action onConfirm = null,
-            Action onCancel = null, Action onUpdate = null)
+            Action onCancel = null, Action onUpdate = null, string confirmText = null, string cancelText = null)
         {
             ShowUI<LoadTipsUI>(desc);
             var ui = GetActiveUI<LoadTipsUI>();
             ui?.SetAllCallback(onConfirm, onUpdate, onCancel);
+            ui?.SetButtonTexts(confirmText, cancelText);
         }
+
+        /// <summary>只换更新界面的文字，不重置进度和按钮；下载中逐帧刷新用。</summary>
+        public static void RefreshUpdateText(string text) => GetActiveUI<LoadUpdateUI>()?.RefreshText(text);
+
+        /// <summary>在更新界面显示“先进游戏”按钮，<paramref name="onClick"/> 为空时隐藏；重新 ShowUI 也会隐藏它。</summary>
+        public static void SetPlayNow(Action onClick) => GetActiveUI<LoadUpdateUI>()?.SetPlayNow(onClick);
 
         public static void RefreshProgress(float progress)
         {
