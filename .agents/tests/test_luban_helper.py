@@ -384,6 +384,35 @@ class TableRegisterTests(RegistryTestCase):
         code, _ = self.run_helper("unregister", "TbOld")
         self.assertNotEqual(code, 0)
 
+    def test_first_table_is_found_whatever_the_title_row_count(self):
+        """标题行只有两行时第一张表在第 3 行；只有表名的分区标题行不是登记行。"""
+        def row(name, file):
+            return (None, name, "Old", True, file, *[None] * 6)
+
+        def names():
+            return [values[1] for values in self.registry_rows()[2:]]
+
+        def run_ok(*args, command=None):
+            code, output = self.run_helper(*args, command=command)
+            self.assertEqual(code, 0, output)
+
+        section = (None, "TbOld", *[None] * 9)
+        for title_rows in ((), (("##", "说明"), section)):
+            with self.subTest(title_rows=len(title_rows) + 2):
+                extra = [item[1] for item in title_rows]
+                self.write_registry(*title_rows, row("demo.TbOld", "TbOld.xlsx"), row("TbShare", "TbOld.xlsx"))
+                self.write_data("TbOld.xlsx", {"Sheet": [(1, "一")]})
+                run_ok("update", "TbOld", "--comment", "改过")
+                self.assertEqual(self.registry_rows()[2 + len(extra)][8], "改过")
+                run_ok("TbOld", "TbCopy", command="copy")
+                self.assertEqual(names(), [*extra, "demo.TbOld", "TbShare", "TbCopy"])
+                run_ok("TbOld", "TbNew", "--migrate-data", command="rename")
+                self.assertEqual(names(), [*extra, "TbNew", "TbShare", "TbCopy"])
+                self.assertEqual([values[4] for values in self.registry_rows()[2 + len(extra):]], ["TbNew.xlsx"] * 3)
+                run_ok("delete", "TbNew")
+                self.assertEqual(names(), [*extra, "TbShare", "TbCopy"])
+                (self.data / "TbNew.xlsx").unlink()
+
     def test_table_add_registers_like_register(self):
         self.write_registry((None, "TbOld", "Old", True, "old.xlsx", None, None, None, "旧表", None, None),
                             blank_tail=10)

@@ -1573,23 +1573,13 @@ class LubanConfigHelper:
         wb = self._load_writable_workbook(self.tables_file)
         sheet = wb.active
 
-        # 找到表定义行
-        target_row = None
-        target_input = None
-        target_full_name = None
-
-        for i, row in enumerate(sheet.iter_rows(min_row=4, values_only=True), start=4):
-            full_name = row[1]
-            if full_name == table_name or (full_name and full_name.endswith("." + table_name)):
-                target_row = i
-                target_full_name = full_name
-                target_input = self._cell(row, 4, None)  # E列 = input
-                break
-
+        target_row = self._find_registry_row(sheet, table_name, short=True)
         if not target_row:
             print(f"错误: 未找到表 {table_name}")
             wb.close()
             return False
+        target_full_name = sheet.cell(target_row, 2).value
+        target_input = sheet.cell(target_row, self._registry_column("input")).value
 
         # 删除表定义行
         sheet.delete_rows(target_row)
@@ -1646,14 +1636,7 @@ class LubanConfigHelper:
         wb = self._load_writable_workbook(self.tables_file)
         sheet = wb.active
 
-        # 找到表定义行
-        target_row = None
-        for i, row in enumerate(sheet.iter_rows(min_row=4, values_only=True), start=4):
-            full_name = row[1]  # B列
-            if full_name == table_name or (full_name and full_name.endswith("." + table_name)):
-                target_row = i
-                break
-
+        target_row = self._find_registry_row(sheet, table_name, short=True)
         if not target_row:
             print(f"错误: 未找到表 {table_name}")
             wb.close()
@@ -1719,10 +1702,13 @@ class LubanConfigHelper:
             return False
         return any(cls._cell_text(value) for value in row[2:cls.REGISTRY_LAST_COL])
 
-    def _find_registry_row(self, sheet, full_name: str) -> Optional[int]:
+    def _find_registry_row(self, sheet, table_name: str, short: bool = False) -> Optional[int]:
+        """按表名找登记行，与标题占几行无关；short 时也接受省去模块名的写法，同 get_table。"""
         for row_num, row in enumerate(sheet.iter_rows(max_col=self.REGISTRY_LAST_COL, values_only=True), start=1):
-            if self._is_registry_row(row) and self._cell_text(row[1]) == full_name:
-                return row_num
+            if self._is_registry_row(row):
+                full_name = self._cell_text(row[1])
+                if full_name == table_name or (short and full_name.endswith("." + table_name)):
+                    return row_num
         return None
 
     def register_table(self, full_name: str, columns: Dict[str, Any], update: bool = False) -> bool:
@@ -3777,13 +3763,7 @@ class LubanConfigHelper:
 
         wb = self._load_writable_workbook(self.tables_file)
         sheet = wb.active
-        target_row = None
-        for i, row in enumerate(sheet.iter_rows(min_row=4, values_only=True), start=4):
-            full_name = row[1]
-            if full_name == old_name or (full_name and full_name.endswith("." + old_name)):
-                target_row = i
-                break
-
+        target_row = self._find_registry_row(sheet, old_name, short=True)
         if not target_row:
             print(f"错误: 未找到表 {old_name}")
             wb.close()
@@ -3817,9 +3797,9 @@ class LubanConfigHelper:
                 destination_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(source_path), str(destination_path))
                 moved = True
-                for row in range(4, sheet.max_row + 1):
-                    input_value = sheet.cell(row=row, column=5).value
-                    if not isinstance(input_value, str) or not input_value:
+                for row, values in enumerate(sheet.iter_rows(max_col=self.REGISTRY_LAST_COL, values_only=True), 1):
+                    input_value = values[4]
+                    if not self._is_registry_row(values) or not isinstance(input_value, str) or not input_value:
                         continue
                     try:
                         candidate_path, candidate_sheet = self._resolve_input_path(input_value)
@@ -3886,12 +3866,7 @@ class LubanConfigHelper:
             wb = self._load_writable_workbook(self.tables_file)
             sheet = wb.active
 
-            source_row = None
-            for i, row in enumerate(sheet.iter_rows(min_row=4, values_only=True), start=4):
-                if row[1] == source_name or (row[1] and row[1].endswith("." + source_name)):
-                    source_row = i
-                    break
-
+            source_row = self._find_registry_row(sheet, source_name, short=True)
             if not source_row:
                 wb.close()
                 raise ValueError(f"未找到表 {source_name}")
