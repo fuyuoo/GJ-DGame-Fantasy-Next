@@ -225,6 +225,12 @@ namespace DGame
         [SerializeField, Tooltip("无进展超时（秒）：补丁站请求连续这么久没有收到新数据就中止；只要还在收数据，总时长不限")]
         private int m_patchTimeoutSeconds = 15;
 
+        [SerializeField, Min(1), Tooltip("读入口的期限（秒）：主、备地址各自的总时长，两个都不通时最多等两倍")]
+        private int m_patchEntryTimeoutSeconds = 5;
+
+        [SerializeField, Tooltip("用内置版本启动时手机至少要剩这么多空间（MB），不够先提示：内置资源要解包才能用")]
+        private int m_patchBootMinMegabytes = 120;
+
         [SerializeField, Tooltip("下载候选前在所需空间之外预留的空间（MB）")]
         private int m_patchReserveMegabytes = 32;
 
@@ -245,6 +251,12 @@ namespace DGame
 
         /// <summary>补丁站请求的无进展超时（秒），不是总时限。</summary>
         public int PatchTimeoutSeconds => m_patchTimeoutSeconds;
+
+        /// <summary>主、备地址各自读入口的总时长上限（秒）。</summary>
+        public int PatchEntryTimeoutSeconds => m_patchEntryTimeoutSeconds;
+
+        /// <summary>用内置版本启动时剩余空间的下限（MB）。</summary>
+        public int PatchBootMinMegabytes => m_patchBootMinMegabytes;
 
         public int PatchReserveMegabytes => m_patchReserveMegabytes;
 

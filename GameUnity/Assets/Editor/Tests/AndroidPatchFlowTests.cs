@@ -88,7 +88,7 @@ namespace DGame.Tests
             var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
             AssertWriteFailure(outcome.Kind == PatchOutcomeKind.Failed, outcome.Stage, outcome.Detail);
             Assert.That(m_fx.Store.Load().LastFailure.Stage, Is.EqualTo(PatchStage.Write));
-            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r1"), "继续用本机版本");
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r1"), "继续用本机版本");
         }
 
         [Test]
@@ -128,7 +128,7 @@ namespace DGame.Tests
                 Assert.That(Run(preparer.ConfirmTrialAsync(CancellationToken.None)), Does.Contain("无法核对候选 r2").And.Contain("IOException"));
             }
             Assert.That(m_fx.Store.Load().Trial, Is.Null);
-            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r1"));
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r1"));
         }
 
         [Test]
@@ -332,7 +332,7 @@ namespace DGame.Tests
             var state = m_fx.Store.Load();
             Assert.That(state.Pending, Is.Null);
             Assert.That(state.LastFailure, Is.Null, "取消不是失败");
-            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r1"));
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r1"));
             Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2"), "*" + PatchStore.PART_SUFFIX), Is.Empty);
 
             // 下次启动只下剩下的那个。
@@ -471,7 +471,7 @@ namespace DGame.Tests
             procedure.OnCreate(fsm);
             float enteredAt = Time.realtimeSinceStartup;
             procedure.OnEnter();
-            // 进入后的第一次更新带着上一帧整版校验的长间隔，不能算进停留时长。
+            // 进入后的第一次更新带着上一帧的长间隔，不能算进停留时长。
             procedure.OnUpdate(10f, 10f);
             Assert.That(fsm.Switched, Is.Empty);
             while (fsm.Switched.Count == 0 && Time.realtimeSinceStartup - enteredAt < ProcedureBase.NOTICE_SECONDS + 5f)
@@ -480,7 +480,7 @@ namespace DGame.Tests
                 yield return null;
                 procedure.OnUpdate(0f, 0f);
             }
-            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(ClearCacheProcedure) }), "停够后自动继续");
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(PreloadProcedure) }), "停够后自动继续");
             Assert.That(Time.realtimeSinceStartup - enteredAt, Is.GreaterThanOrEqualTo(ProcedureBase.NOTICE_SECONDS));
         }
 
@@ -529,7 +529,7 @@ namespace DGame.Tests
             var fsm = new RecordingFsm();
             var procedure = new CreateDownloaderProcedure();
             procedure.OnCreate(fsm);
-            procedure.Begin(process.Boot, m_fx.NewPreparer("r2"));
+            procedure.Begin(process.Boot, m_fx.NewPreparer("r2"), () => 0, () => UniTask.CompletedTask);
             if (trial)
             {
                 Assert.That(m_fx.Transport.Requests, Is.Empty, "试用前刚复核过，不再请求入口");
@@ -584,6 +584,205 @@ namespace DGame.Tests
             release.Join();
             Assert.That(boot.Release, Is.EqualTo("r1"));
             AssertStateKept();
+        }
+
+        [Test]
+        public void StateWithoutReadPermissionForAMomentIsReadAgain()
+        {
+            InstallWithQuarantine();
+            // 同名目录占着位置：读它抛的是 UnauthorizedAccessException。
+            string aside = StatePath + ".aside";
+            File.Move(StatePath, aside);
+            Directory.CreateDirectory(StatePath);
+            var restore = new Thread(() =>
+            {
+                Thread.Sleep(30);
+                Directory.Delete(StatePath);
+                File.Move(aside, StatePath);
+            });
+            restore.Start();
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            restore.Join();
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+            AssertStateKept();
+        }
+
+        [TestCase(true, false, TestName = "UnreachableEntryStartsTheGameWithinTheLimit(有待试版本)")]
+        [TestCase(false, false, TestName = "UnreachableEntryStartsTheGameWithinTheLimit(没有待试版本)")]
+        [TestCase(true, true, TestName = "UnreachableEntryStartsTheGameWithinTheLimit(有待试版本，主备相同)")]
+        [TestCase(false, true, TestName = "UnreachableEntryStartsTheGameWithinTheLimit(没有待试版本，主备相同)")]
+        public void UnreachableEntryStartsTheGameWithinTheLimit(bool pending, bool sameSource)
+        {
+            if (pending)
+            {
+                Prepare(NewCandidate(out var check), check);
+            }
+            else
+            {
+                m_fx.Install("r1", active: true);
+            }
+            m_fx.Transport.Crawling = true;
+            m_fx.Transport.Requests.Clear();
+            var preparer = m_fx.NewPreparer(fallback: sameSource ? PatchFixture.MAIN : PatchFixture.FALLBACK);
+            var boot = Run(new PatchLaunch(new PatchStore(m_fx.Store.Root, m_fx.Store.Scope), preparer).SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+
+            var fsm = new RecordingFsm();
+            var procedure = new CreateDownloaderProcedure();
+            procedure.OnCreate(fsm);
+            double noticed = 0;
+            procedure.Begin(boot, preparer, () => m_fx.Transport.Now, () =>
+            {
+                Assert.That(NoticeText(), Is.EqualTo("暂时连不上更新服务器，先进入游戏"));
+                noticed += 0.25;
+                return m_fx.Transport.NextFrame();
+            });
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(PreloadProcedure) }), "不用点，自动用本机版本继续");
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "不弹框");
+            Assert.That(noticed, Is.EqualTo(ProcedureBase.NOTICE_SECONDS));
+            Assert.That(m_fx.Transport.Now, Is.LessThanOrEqualTo(12), "#721 V4：12 秒内进入载入");
+            Assert.That(m_fx.Transport.Requests, Has.Count.EqualTo(sameSource ? 1 : 2), "每个地址只读一次，同一次启动不再读第二遍");
+            procedure.OnExit();
+            Assert.That(m_fx.Store.Load().Pending?.Release, Is.EqualTo(pending ? "r2" : null), "待试版本留到下次启动");
+        }
+
+        [Test]
+        public void OutdatedAppIsToldOnceAndContinuesWithOneTap()
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            var old = new PatchStore(m_fx.Store.Root, m_fx.ScopeWith(hostVersion: "0.9.0"));
+            var fsm = new RecordingFsm();
+            Handle(fsm, Run(m_fx.NewPreparer(store: old).CheckAsync(CancellationToken.None)));
+            Assert.That(DialogText(), Is.EqualTo("这个安装包收不到新版本了\n请安装最新的安装包"));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EqualTo(new[] { "知道了" }));
+            Assert.That(fsm.Switched, Is.Empty);
+            ClickConfirm();
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(PreloadProcedure) }), "用本机版本继续");
+        }
+
+        public enum VerifyAt
+        {
+            CurrentVersion,
+            Trial,
+            Candidate,
+        }
+
+        [UnityTest]
+        public IEnumerator VerificationKeepsTheScreenResponsive([Values] VerifyAt at)
+        {
+            var plain = NewCandidate(out var check);
+            if (at == VerifyAt.Trial)
+            {
+                Prepare(plain, check);
+            }
+            using (var gate = new ManualResetEventSlim())
+            {
+                // 正式环境用的后台执行方式，前面加一道闸：闸没开就是还没校验完。
+                var threads = new System.Collections.Concurrent.ConcurrentBag<int>();
+                var store = new PatchStore(m_fx.Store.Root, m_fx.Store.Scope, work => PatchRuntime.InBackground(() =>
+                {
+                    threads.Add(Thread.CurrentThread.ManagedThreadId);
+                    gate.Wait(10000);
+                    work();
+                }));
+                var preparer = m_fx.NewPreparer("r1", store: store);
+                var process = new PatchLaunch(store, preparer);
+                bool done = false;
+                PatchBoot boot = null;
+                PatchOutcome outcome = null;
+                async UniTaskVoid Start()
+                {
+                    if (at == VerifyAt.Candidate)
+                    {
+                        outcome = await preparer.PrepareAsync(check, null, CancellationToken.None);
+                    }
+                    else
+                    {
+                        boot = await process.SelectAsync(CancellationToken.None);
+                    }
+                    Assert.That(PlayerLoopHelper.IsMainThread, Is.True, "校验完回到主线程");
+                    done = true;
+                }
+                Start().Forget();
+                for (int frame = 0; frame < 5; frame++)
+                {
+                    yield return null;
+                }
+                Assert.That(done, Is.False, "没校验完，主线程照常走");
+                Assert.That(process.Boot, Is.Null, "没校验完不启动");
+                Assert.That(m_fx.Store.Load().Trial, Is.Null);
+                gate.Set();
+                for (int frame = 0; frame < 2000 && !done; frame++)
+                {
+                    yield return null;
+                }
+                Assert.That(done, Is.True);
+                Assert.That(threads, Has.None.EqualTo(Thread.CurrentThread.ManagedThreadId).And.Not.Empty);
+                if (at == VerifyAt.Candidate)
+                {
+                    Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+                }
+                else
+                {
+                    Assert.That(boot.Release, Is.EqualTo(at == VerifyAt.Trial ? "r2" : "r1"));
+                }
+            }
+        }
+
+        [Test]
+        public void LowStorageWarnsBeforeUnpacking()
+        {
+            const long MB = 1048576;
+            var builtin = new PatchBoot { Release = PatchProtocol.BUILTIN };
+            long free = 100 * MB;
+            var wait = InitPackageProcedure.ConfirmStorage(builtin, () => free, 120).Preserve();
+            Assert.That(wait.Status, Is.EqualTo(UniTaskStatus.Pending), "没选之前不往下走");
+            Assert.That(DialogText(), Is.EqualTo("手机空间不足，可能进不了游戏\n请留出至少 120 MB"));
+            Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EquivalentTo(new[] { "重试", "继续" }));
+            ClickConfirm();
+            Assert.That(wait.Status, Is.EqualTo(UniTaskStatus.Pending), "重试时还不够，继续提示");
+            Assert.That(DialogText(), Does.Contain("手机空间不足"));
+            free = 120 * MB;
+            ClickConfirm();
+            Assert.That(wait.Status, Is.EqualTo(UniTaskStatus.Succeeded), "清理后重试通过");
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null);
+
+            free = 0;
+            wait = InitPackageProcedure.ConfirmStorage(builtin, () => free, 120).Preserve();
+            Click(LauncherMgr.GetActiveUI<LoadTipsUI>(), "m_btnCancel");
+            Assert.That(wait.Status, Is.EqualTo(UniTaskStatus.Succeeded), "也可以直接继续");
+
+            wait = InitPackageProcedure.ConfirmStorage(new PatchBoot { Release = "r2", PackageRoot = "r2" }, () => free, 120).Preserve();
+            Assert.That(wait.Status, Is.EqualTo(UniTaskStatus.Succeeded), "补丁版本不解包，不提示");
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null);
+        }
+
+        [UnityTest]
+        public IEnumerator OverwriteInstallClearsTheUnpackCacheOnce([Values(true, false)] bool builtin)
+        {
+            string bootRoot = builtin ? null : m_fx.Store.Releases.Dir("r1");
+            string root = Path.Combine(Path.GetDirectoryName(m_fx.PatchesRoot), "unpack");
+            // 第一轮是换了安装包后的首次启动，第二轮是之后的启动。
+            for (int start = 0; start < 2; start++)
+            {
+                using (var cache = new UnpackCacheProbe(PatchFileSystem.CreateBootParameters(new FileOffsetDecryption(), bootRoot), root, builtin))
+                {
+                    if (start == 0)
+                    {
+                        cache.WriteFootPrint("旧安装包");
+                    }
+                    cache.Write("aa01", "content", "content");
+                    cache.StartInitialize();
+                    for (int frame = 0; frame < 600 && !cache.IsDone; frame++)
+                    {
+                        cache.Update();
+                        yield return null;
+                    }
+                    Assert.That(cache.Succeeded, Is.True, cache.Error);
+                    Assert.That(cache.Contains("aa01"), Is.EqualTo(start == 1), start == 0 ? "旧条目清掉" : "之后不再清");
+                }
+            }
         }
 
         [Test]

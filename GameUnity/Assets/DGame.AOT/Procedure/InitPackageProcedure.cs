@@ -40,6 +40,7 @@ namespace Procedure
                     var boot = await PatchRuntime.SelectBootAsync(CancellationToken.None);
                     m_resourceModule.BootPackageRoot = boot.PackageRoot;
                     DLogger.Info($"======== 启动版本 {boot.Release}{(boot.IsTrial ? "（试用）" : string.Empty)}：{boot.Reason} ========");
+                    await ConfirmStorage(boot, () => new DevicePatchDisk().AvailableBytes(Application.persistentDataPath), Settings.UpdateSettings.PatchBootMinMegabytes);
                 }
                 var initOperation = await InitUnderRecoveredNotice(PatchRuntime.Boot?.TakeRecoveredNotice(),
                     () => m_resourceModule.InitPackage(m_resourceModule.DefaultPackageName),
@@ -84,6 +85,26 @@ namespace Procedure
         }
 
         /// <summary>
+        /// 用内置版本启动而剩余空间低于下限时先提示：内置资源要解包，解到一半写满会一直失败。点“重试”重新量，点“继续”照常启动。
+        /// </summary>
+        internal static async UniTask ConfirmStorage(PatchBoot boot, Func<long> availableBytes, int minMegabytes)
+        {
+            while (boot.IsBuiltin && availableBytes() < minMegabytes * 1048576L)
+            {
+                DLogger.Warning($"======== 用内置版本启动，剩余空间不足 {minMegabytes} MB ========");
+                var retry = new UniTaskCompletionSource<bool>();
+                // 手机空间不足，可能进不了游戏，请留出至少 {0} MB
+                LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Boot_Low_Storage_Tips, minMegabytes),
+                    () => retry.TrySetResult(true), () => retry.TrySetResult(false),
+                    confirmText: UpdateUIDefine.Instance.Dialog_Retry_Text, cancelText: UpdateUIDefine.Instance.Dialog_Continue_Text);
+                if (!await retry.Task)
+                {
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
         /// 初始化资源包；上次试用被退回时先显示退回提示，初始化照常同时进行，做完后提示还没停够 <see cref="ProcedureBase.NOTICE_SECONDS"/> 就等满再继续。
         /// </summary>
         internal static async UniTask<InitializationOperation> InitUnderRecoveredNotice(string recovered, Func<UniTask<InitializationOperation>> init,
@@ -97,10 +118,7 @@ namespace Procedure
             LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Trial_Recovered_Tips, recovered));
             double shownAt = clock();
             var operation = await init();
-            while (clock() - shownAt < NOTICE_SECONDS)
-            {
-                await nextFrame();
-            }
+            await HoldNotice(shownAt, clock, nextFrame);
             return operation;
         }
 

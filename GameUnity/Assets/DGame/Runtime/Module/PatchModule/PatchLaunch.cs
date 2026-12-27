@@ -55,7 +55,7 @@ namespace DGame.Patch
                     reasons.Add(refused);
                 }
             }
-            boot ??= m_store.SelectBoot();
+            boot ??= await m_store.SelectBootAsync();
             if (!string.IsNullOrEmpty(boot.Reason))
             {
                 reasons.Add(boot.Reason);
@@ -78,6 +78,20 @@ namespace DGame.Patch
             }
             Committed = true;
             return Boot.IsTrial && m_store.CommitTrial(Boot.Release);
+        }
+
+        /// <summary>
+        /// 清理用不到的旧版本目录和其他渠道、环境的补丁目录。本次版本进了登录页（<see cref="Commit"/> 之后）才动手：
+        /// 进不去的话，这些旧目录可能还要用。
+        /// </summary>
+        public async UniTask CleanUpAsync()
+        {
+            if (!Committed)
+            {
+                return;
+            }
+            var removed = await m_store.CollectGarbageAsync(Boot.Release);
+            DLogger.Info($"======== 清理旧补丁目录 {removed.Count} 个：{string.Join("、", removed)} ========");
         }
 
         /// <summary>装载或进入业务失败：记下阶段并隔离本次版本。只记第一次；提交之后的错误不算启动失败。</summary>

@@ -70,15 +70,23 @@ namespace DGame.Tests
     public sealed class UnpackCacheProbe : IDisposable
     {
         private const string PACKAGE = "UnpackCacheProbe";
-        private readonly string m_root = Path.Combine(Path.GetTempPath(), "dgame-unpack-cache-" + Guid.NewGuid().ToString("N"));
+        private readonly string m_root;
+        private readonly bool m_ownsRoot;
         private readonly IFileSystem m_fileSystem;
         private FSInitializeFileSystemOperation m_operation;
 
-        public UnpackCacheProbe(FileSystemParameters parameters)
+        /// <param name="root">缓存目录，由调用方删除；不传就自建一个临时目录并自己删。</param>
+        /// <param name="builtin">内置基线的参数；补丁版本目录的参数自己已经关了目录清单。</param>
+        public UnpackCacheProbe(FileSystemParameters parameters, string root = null, bool builtin = true)
         {
+            m_ownsRoot = root == null;
+            m_root = root ?? Path.Combine(Path.GetTempPath(), "dgame-unpack-cache-" + Guid.NewGuid().ToString("N"));
             parameters.AddParameter(FileSystemParametersDefine.UNPACK_FILE_SYSTEM_ROOT, m_root);
-            // Editor 里没有随包资源目录清单，与缓存校验无关
-            parameters.AddParameter(FileSystemParametersDefine.DISABLE_CATALOG_FILE, true);
+            if (builtin)
+            {
+                // Editor 里没有随包资源目录清单，与缓存校验无关
+                parameters.AddParameter(FileSystemParametersDefine.DISABLE_CATALOG_FILE, true);
+            }
             m_fileSystem = parameters.CreateFileSystem(PACKAGE);
         }
 
@@ -96,6 +104,14 @@ namespace DGame.Tests
             File.WriteAllBytes(Path.Combine(dir, DefaultCacheFileSystemDefine.BundleDataFileName), Encoding.UTF8.GetBytes(actual));
         }
 
+        /// <summary>记下上次运行的是哪个安装包；和本次不同就是覆盖安装后的首次启动。</summary>
+        public void WriteFootPrint(string footPrint)
+        {
+            string dir = Path.Combine(m_root, DefaultUnpackFileSystemDefine.SaveManifestFilesFolderName);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, DefaultCacheFileSystemDefine.AppFootPrintFileName), footPrint);
+        }
+
         public void StartInitialize()
         {
             m_operation = m_fileSystem.InitializeFileSystemAsync();
@@ -109,7 +125,7 @@ namespace DGame.Tests
         public void Dispose()
         {
             OperationSystem.ClearPackageOperation(PACKAGE);
-            if (Directory.Exists(m_root))
+            if (m_ownsRoot && Directory.Exists(m_root))
             {
                 Directory.Delete(m_root, true);
             }

@@ -36,12 +36,13 @@ namespace DGame.Patch
 
     /// <summary>
     /// 补丁站读取：只读核准来源，不跟随重定向；连续 <paramref name="stallSeconds"/> 秒没有收到新数据返回 <see cref="PatchNetError.Timeout"/>，
-    /// 总时长不限；取消时抛 <see cref="OperationCanceledException"/>。
+    /// 取消时抛 <see cref="OperationCanceledException"/>。
     /// </summary>
     public interface IPatchTransport
     {
+        /// <param name="limitSeconds">总时长上限（秒），到时还没收完也返回 <see cref="PatchNetError.Timeout"/>；0 表示不限。</param>
         /// <param name="onReceived">收到新数据时报告本次请求累计收到的字节数，可空。</param>
-        UniTask<PatchResponse> GetAsync(string url, int stallSeconds, Action<long> onReceived, CancellationToken cancellationToken);
+        UniTask<PatchResponse> GetAsync(string url, int stallSeconds, int limitSeconds, Action<long> onReceived, CancellationToken cancellationToken);
     }
 
     /// <summary>安装包内置的资源文件。内容不在这里核对，由调用方按签名清单校验。</summary>
@@ -65,14 +66,14 @@ namespace DGame.Patch
         public string[] Sources;
         /// <summary>无进展超时（秒）：单个请求连续这么久没有收到新数据就判失败，不限总时长。</summary>
         public int StallSeconds = 15;
+        /// <summary>读入口时每个地址的总时长上限（秒）。</summary>
+        public int EntrySeconds = 5;
         /// <summary>下载前在所需空间之外预留的字节数。</summary>
         public long ReserveBytes;
         /// <summary>要下载的不到这么多字节时不询问玩家，直接准备。</summary>
         public long PromptBytes;
         /// <summary>同时下载的文件数上限。</summary>
         public int ParallelDownloads = 3;
-        /// <summary>处理完一个本机文件、开始整版校验前让出一帧，画面和按钮不停住；测试用同步完成的替身。</summary>
-        public Func<UniTask> NextFrame = () => UniTask.CompletedTask;
     }
 
     public enum PatchCheckKind
@@ -163,6 +164,8 @@ namespace DGame.Patch
         private readonly IPatchTransport m_transport;
         private readonly IPatchDisk m_disk;
         private readonly IPatchBuiltinFiles m_builtin;
+        /// <summary>本次启动读入口失败的原因；没失败过为空。</summary>
+        private PatchException m_entryUnreachable;
 
         public PatchPreparer(PatchStore store, PatchSettings settings, IPatchTransport transport, IPatchDisk disk, IPatchBuiltinFiles builtin)
         {
@@ -200,7 +203,7 @@ namespace DGame.Patch
                     check.Kind = PatchCheckKind.UpToDate;
                     return check;
                 }
-                if (state.Pending != null && m_store.Releases.Verify(state.Pending).Count == 0)
+                if (state.Pending != null && (await m_store.VerifyAsync(state.Pending)).Count == 0)
                 {
                     check.Kind = PatchCheckKind.Ready;
                     return check;
@@ -208,7 +211,7 @@ namespace DGame.Patch
 
                 var manifestBytes = await FetchAsync(PatchProtocol.ReleaseKey(scope.Channel, entry.Release, PatchProtocol.MANIFEST_FILE), PatchStage.Manifest, cancellationToken);
                 check.Release = PatchProtocol.ReadRelease(manifestBytes, scope, entry);
-                check.Missing = m_store.Releases.FindDamaged(check.Release);
+                await m_store.Background(() => check.Missing = m_store.Releases.FindDamaged(check.Release));
                 var builtin = await m_builtin.NamesAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 foreach (var file in check.Missing)
@@ -254,12 +257,10 @@ namespace DGame.Patch
 
                 var downloads = await CopyLocalFilesAsync(check, dir, outcome, cancellationToken);
                 await DownloadAsync(downloads, release.Release, dir, outcome, onProgress, cancellationToken);
-                await m_settings.NextFrame();
-                cancellationToken.ThrowIfCancellationRequested();
                 Place(Path.Combine(dir, PatchProtocol.MANIFEST_FILE), release.EnvelopeBytes);
 
                 var record = new PatchVersionRecord { Release = release.Release, ManifestSha256 = release.ManifestSha256, Generation = check.Entry.Generation };
-                var problems = m_store.Releases.Verify(record);
+                var problems = await m_store.VerifyAsync(record);
                 if (problems.Count > 0)
                 {
                     throw new PatchException(PatchStage.Verify, $"整版校验未通过：{string.Join("、", problems)}");
@@ -295,29 +296,43 @@ namespace DGame.Patch
             await ForEachAsync(check.Missing, async (file, token) =>
             {
                 string target = Path.Combine(dir, file.Path);
-                if (PatchReleaseFiles.IsIntact(target, file))
+                bool present = false;
+                bool copied = false;
+                await m_store.Background(() =>
+                {
+                    present = PatchReleaseFiles.IsIntact(target, file);
+                    var copy = present || IsVersionFile(file, release) ? null : m_store.Releases.ReadCopy(file, release);
+                    if (copy != null)
+                    {
+                        Place(target, copy);
+                        copied = true;
+                    }
+                });
+                token.ThrowIfCancellationRequested();
+                if (present)
                 {
                     return;
                 }
-                var bytes = IsVersionFile(file, release) ? null : m_store.Releases.ReadCopy(file, release);
-                if (bytes == null && !IsVersionFile(file, release) && builtin.Contains(file.Path))
+                if (!copied && !IsVersionFile(file, release) && builtin.Contains(file.Path))
                 {
-                    bytes = await m_builtin.ReadAsync(file.Path, token);
+                    var bytes = await m_builtin.ReadAsync(file.Path, token);
                     token.ThrowIfCancellationRequested();
-                    if (bytes != null && !PatchReleaseFiles.IsIntact(bytes, file))
+                    if (bytes != null)
                     {
-                        DLogger.Warning($"======== 安装包里的 {file.Path} 与签名清单不符，改为下载 ========");
-                        bytes = null;
+                        copied = await PlaceIfIntactAsync(target, bytes, file);
+                        token.ThrowIfCancellationRequested();
+                        if (!copied)
+                        {
+                            DLogger.Warning($"======== 安装包里的 {file.Path} 与签名清单不符，改为下载 ========");
+                        }
                     }
                 }
-                if (bytes == null)
+                if (!copied)
                 {
                     downloads.Add(file);
                     return;
                 }
-                Place(target, bytes);
                 outcome.Reused++;
-                await m_settings.NextFrame();
             }, cancellationToken);
             return downloads;
         }
@@ -350,11 +365,11 @@ namespace DGame.Patch
                         Report();
                     }
                 });
-                if (!PatchReleaseFiles.IsIntact(bytes, file))
+                if (!await PlaceIfIntactAsync(Path.Combine(dir, file.Path), bytes, file))
                 {
                     throw new PatchException(PatchStage.Verify, $"{file.Path} 的长度或摘要与签名清单不符");
                 }
-                Place(Path.Combine(dir, file.Path), bytes);
+                token.ThrowIfCancellationRequested();
                 outcome.Downloaded++;
                 doneFiles++;
                 doneBytes += file.Length - counted;
@@ -432,7 +447,7 @@ namespace DGame.Patch
             try
             {
                 await ReadEntryAsync(cancellationToken);
-                return m_store.BeginTrial(pending.Release);
+                return await m_store.BeginTrialAsync(pending.Release);
             }
             catch (Exception e) when (!(e is OperationCanceledException))
             {
@@ -441,15 +456,35 @@ namespace DGame.Patch
         }
 
         /// <summary>读签名入口，验真后记进本地状态。</summary>
-        private async UniTask<PatchEntry> ReadEntryAsync(CancellationToken cancellationToken) =>
-            m_store.RegisterEntry(await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken));
+        private async UniTask<PatchEntry> ReadEntryAsync(CancellationToken cancellationToken)
+        {
+            // 本次启动已经等过一轮，不让玩家再等第二轮
+            if (m_entryUnreachable != null)
+            {
+                throw m_entryUnreachable;
+            }
+            byte[] bytes;
+            try
+            {
+                bytes = await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
+            }
+            catch (PatchException e)
+            {
+                m_entryUnreachable = e;
+                throw;
+            }
+            return m_store.RegisterEntry(bytes);
+        }
 
         private async UniTask<byte[]> FetchAsync(string key, PatchStage stage, CancellationToken cancellationToken, Action<long> onReceived = null)
         {
+            bool isEntry = stage == PatchStage.Entry;
             var errors = new List<string>();
-            foreach (string source in m_settings.Sources)
+            for (int i = 0; i < m_settings.Sources.Length; i++)
             {
-                if (string.IsNullOrEmpty(source))
+                string source = m_settings.Sources[i];
+                // 主备相同时入口只读一次
+                if (string.IsNullOrEmpty(source) || isEntry && Array.IndexOf(m_settings.Sources, source) < i)
                 {
                     continue;
                 }
@@ -457,7 +492,7 @@ namespace DGame.Patch
                 {
                     DLogger.Warning($"======== 补丁改用备用地址（{stage}）：{Path.GetFileName(key)}，上一地址失败：{errors[errors.Count - 1]} ========");
                 }
-                var response = await m_transport.GetAsync($"{source}/{key}", m_settings.StallSeconds, onReceived, cancellationToken);
+                var response = await m_transport.GetAsync($"{source}/{key}", m_settings.StallSeconds, isEntry ? m_settings.EntrySeconds : 0, onReceived, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (response.Ok)
                 {
@@ -466,6 +501,21 @@ namespace DGame.Patch
                 errors.Add($"{response.Error} {response.Detail}");
             }
             throw new PatchException(stage, $"{Path.GetFileName(key)} 读取失败：{string.Join("；", errors)}");
+        }
+
+        /// <summary>在后台核对内容，长度、摘要都对才放到正式位置；不对返回 false。</summary>
+        private async UniTask<bool> PlaceIfIntactAsync(string target, byte[] bytes, PatchFile file)
+        {
+            bool intact = false;
+            await m_store.Background(() =>
+            {
+                intact = PatchReleaseFiles.IsIntact(bytes, file);
+                if (intact)
+                {
+                    Place(target, bytes);
+                }
+            });
+            return intact;
         }
 
         /// <summary>先写临时文件再放到正式位置；不论因什么失败，临时文件都不留下。</summary>
@@ -515,7 +565,7 @@ namespace DGame.Patch
             }
             catch (Exception e)
             {
-                DLogger.Warning($"======== 补丁临时文件没有删掉：{Path.GetFileName(path)} {e.GetType().Name} ========");
+                PatchReleaseFiles.Warn($"======== 补丁临时文件没有删掉：{Path.GetFileName(path)} {e.GetType().Name} ========");
             }
         }
     }

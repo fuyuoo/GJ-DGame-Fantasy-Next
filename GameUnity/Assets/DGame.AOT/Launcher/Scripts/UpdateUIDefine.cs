@@ -47,9 +47,10 @@ namespace Launcher
         public string Patch_Trial_Recovered_Tips = "新版本 {0} 上次没能启动，已退回本机版本";
         public string Patch_Boot_Failed_Tips = "启动失败（{0}）：{1}\n下次启动将退回上一个可用版本\n\n请重新打开游戏";
 
-        // ClearCacheProcedure
-        public string Clear_Cache_Begin_Tips = "清理未使用的缓存文件...";
-        public string Clear_Cache_Over_Tips = "清理完成 即将进入游戏...";
+        // 启动等待与空间（#725）：读不到入口、安装包过旧、解包前空间太少
+        public string Patch_Entry_Unreachable_Tips = "暂时连不上更新服务器，先进入游戏";
+        public string Patch_Host_Outdated_Tips = "这个安装包收不到新版本了\n请安装最新的安装包";
+        public string Boot_Low_Storage_Tips = "手机空间不足，可能进不了游戏\n请留出至少 {0} MB";
 
         // 启动画面按钮（LoadTipsUI、LoadUpdateUI）
         public string Dialog_Confirm_Text = "确定";
@@ -58,6 +59,8 @@ namespace Launcher
         public string Dialog_Download_Text = "下载";
         public string Dialog_Retry_Text = "重试";
         public string Dialog_Play_Now_Text = "先进游戏";
+        public string Dialog_Got_It_Text = "知道了";
+        public string Dialog_Continue_Text = "继续";
     }
 
     public class UpdateUIDefine : TextDefine
@@ -117,9 +120,10 @@ namespace Launcher
             Patch_Trial_Recovered_Tips = textDefine.Patch_Trial_Recovered_Tips;
             Patch_Boot_Failed_Tips = textDefine.Patch_Boot_Failed_Tips;
 
-            // ClearCacheProcedure
-            Clear_Cache_Begin_Tips = textDefine.Clear_Cache_Begin_Tips;
-            Clear_Cache_Over_Tips = textDefine.Clear_Cache_Over_Tips;
+            // 启动等待与空间
+            Patch_Entry_Unreachable_Tips = textDefine.Patch_Entry_Unreachable_Tips;
+            Patch_Host_Outdated_Tips = textDefine.Patch_Host_Outdated_Tips;
+            Boot_Low_Storage_Tips = textDefine.Boot_Low_Storage_Tips;
 
             // 启动画面按钮
             Dialog_Confirm_Text = textDefine.Dialog_Confirm_Text;
@@ -128,6 +132,8 @@ namespace Launcher
             Dialog_Download_Text = textDefine.Dialog_Download_Text;
             Dialog_Retry_Text = textDefine.Dialog_Retry_Text;
             Dialog_Play_Now_Text = textDefine.Dialog_Play_Now_Text;
+            Dialog_Got_It_Text = textDefine.Dialog_Got_It_Text;
+            Dialog_Continue_Text = textDefine.Dialog_Continue_Text;
         }
 
 #if UNITY_EDITOR

@@ -1,3 +1,5 @@
+using System;
+using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.Patch;
 using Launcher;
@@ -38,8 +40,17 @@ namespace Procedure
             return Utility.StringUtil.Format(template, StageName(stage), detail);
         }
 
-        /// <summary>一闪而过会看不清的提示（新版本已就绪、已退回本机版本）至少停留这么多秒，停够自动继续，不需要点击。</summary>
+        /// <summary>一闪而过会看不清的提示（新版本已就绪、已退回本机版本、连不上更新服务器）至少停留这么多秒，停够自动继续，不需要点击。</summary>
         public const float NOTICE_SECONDS = 2f;
+
+        /// <summary>等到 <paramref name="shownAt"/> 起显示的提示停够 <see cref="NOTICE_SECONDS"/>。</summary>
+        protected static async UniTask HoldNotice(double shownAt, Func<double> clock, Func<UniTask> nextFrame)
+        {
+            while (clock() - shownAt < NOTICE_SECONDS)
+            {
+                await nextFrame();
+            }
+        }
 
         /// <summary>放弃本次候选准备，用本次启动选中的完整版本继续（已校验的候选文件保留，下次续传）。</summary>
         protected void ContinueWithLocalVersion()

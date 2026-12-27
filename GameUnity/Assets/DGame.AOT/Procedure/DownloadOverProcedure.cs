@@ -11,7 +11,7 @@ namespace Procedure
     {
         public override bool UseNativeDialog { get; }
 
-        // 不累加帧间隔：进入前那一帧刚做完整版校验，间隔可能有一两秒，会把提示时长吃掉
+        // 不累加帧间隔：进入后的第一个间隔算的是进入前那一帧，长了会把提示时长吃掉
         private float m_shownAt;
 
         public override void OnEnter()
@@ -28,7 +28,7 @@ namespace Procedure
             {
                 return;
             }
-            SwitchState<ClearCacheProcedure>();
+            SwitchState<PreloadProcedure>();
         }
     }
 }

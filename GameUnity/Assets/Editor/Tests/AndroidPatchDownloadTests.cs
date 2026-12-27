@@ -34,7 +34,7 @@ namespace DGame.Tests
         [Test]
         public void FirstLaunchWithoutRecordsBootsTheBuiltinVersionWhenThePatchSiteIsOfflineSlowOrEmpty()
         {
-            Assert.That(m_fx.Store.SelectBoot().IsBuiltin, Is.True, "没有版本记录用完整内置版本");
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).IsBuiltin, Is.True, "没有版本记录用完整内置版本");
 
             foreach (var error in new[] { PatchNetError.Offline, PatchNetError.Timeout })
             {
@@ -54,7 +54,7 @@ namespace DGame.Tests
             var state = m_fx.Store.Load();
             Assert.That(state.Pending, Is.Null);
             Assert.That(state.Active, Is.Null);
-            Assert.That(m_fx.Store.SelectBoot().IsBuiltin, Is.True, "检查失败后仍用内置版本");
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).IsBuiltin, Is.True, "检查失败后仍用内置版本");
         }
 
         [Test]
@@ -62,15 +62,15 @@ namespace DGame.Tests
         {
             m_fx.Install("r1", previous: true);
             m_fx.Install("r2", active: true);
-            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r2"));
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r2"));
 
             m_fx.Damage("r2", "ui.bundle");
-            var boot = m_fx.Store.SelectBoot();
+            var boot = Run(m_fx.Store.SelectBootAsync());
             Assert.That(boot.Release, Is.EqualTo("r1"), "当前版本缺损时用上个可用版本");
             Assert.That(boot.Reason, Does.Contain("r2").And.Contain("ui.bundle"));
 
             File.Delete(Path.Combine(m_fx.Store.Releases.Dir("r1"), PatchProtocol.MANIFEST_FILE));
-            boot = m_fx.Store.SelectBoot();
+            boot = Run(m_fx.Store.SelectBootAsync());
             Assert.That(boot.IsBuiltin, Is.True, "两个记录都不完整时回内置");
             Assert.That(boot.Reason, Does.Contain("缺签名清单"));
             Assert.That(m_fx.Store.Load().Active.Release, Is.EqualTo("r2"), "选启动版本只读，不改记录");
@@ -189,7 +189,7 @@ namespace DGame.Tests
             Assert.That(m_fx.Snapshot("r1") + m_fx.Snapshot("r2"), Is.EqualTo(before), "当前与上个可用版本的文件逐字节不变");
             Assert.That(m_fx.Store.Releases.Verify(state.Active), Is.Empty);
             Assert.That(m_fx.Store.Releases.Verify(state.Previous), Is.Empty);
-            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r2"), "下次启动仍用当前可用版本（内置基线不在受控缓存里，始终可回）");
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r2"), "下次启动仍用当前可用版本（内置基线不在受控缓存里，始终可回）");
             string candidateDir = m_fx.Store.Releases.Dir("r3");
             var written = Directory.Exists(candidateDir) ? Directory.GetFiles(candidateDir) : Array.Empty<string>();
             foreach (string path in written.Where(p => !p.EndsWith(PatchStore.PART_SUFFIX)))
@@ -221,7 +221,7 @@ namespace DGame.Tests
             Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
             Assert.That(outcome.Downloaded, Is.EqualTo(retry.Missing.Count));
             Assert.That(m_fx.Transport.Requests.Count(url => url.Contains("/releases/r2/") && !url.EndsWith(PatchProtocol.MANIFEST_FILE)), Is.EqualTo(retry.Missing.Count));
-            Assert.That(m_fx.Store.CollectGarbage(PatchProtocol.BUILTIN), Is.Empty);
+            Assert.That(Run(m_fx.Store.CollectGarbageAsync(PatchProtocol.BUILTIN)), Is.Empty);
             Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2"), "*" + PatchStore.PART_SUFFIX), Is.Empty, "回收清掉残留临时文件");
         }
 
@@ -413,7 +413,7 @@ namespace DGame.Tests
             Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
             state = m_fx.Store.Load();
             Assert.That(state.Active.Release, Is.EqualTo("r1"));
-            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r1"), "断网时不切换到候选");
+            Assert.That(Run(m_fx.Store.SelectBootAsync()).Release, Is.EqualTo("r1"), "断网时不切换到候选");
         }
 
         [Test]
@@ -512,6 +512,39 @@ namespace DGame.Tests
             Assert.That(check.Missing, Is.Empty, "已下载的文件不重下");
         }
 
+        [TestCase("r3", TestName = "SameGenerationStaysRefusedAfterStateIsLost(另一个版本)")]
+        [TestCase("r2", TestName = "SameGenerationStaysRefusedAfterStateIsLost(另一份清单)")]
+        [TestCase(PatchProtocol.BUILTIN, TestName = "SameGenerationStaysRefusedAfterStateIsLost(内置版本)")]
+        public void SameGenerationStaysRefusedAfterStateIsLost(string release)
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(5, "r2");
+            byte[] realEntry = m_fx.EntryBytes;
+            Prepare(PatchProtocol.BUILTIN);
+            if (release == PatchProtocol.BUILTIN)
+            {
+                m_fx.SetEntry(5, release, manifestSha: string.Empty);
+            }
+            else
+            {
+                m_fx.Publish(release, "other");
+                m_fx.SetEntry(5, release);
+            }
+            byte[] otherEntry = m_fx.EntryBytes;
+
+            File.WriteAllText(Path.Combine(m_fx.Store.Root, "state.json"), "{");
+            // 连着两个进程都拒绝：第一次读坏后重写的记录也带着它。
+            for (int start = 0; start < 2; start++)
+            {
+                m_fx.EntryBytes = otherEntry;
+                var check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+                Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
+                Assert.That(check.Stage, Is.EqualTo(PatchStage.Entry));
+                Assert.That(check.Detail, Does.Contain("同代次异物"));
+            }
+            Assert.That(m_fx.Store.RegisterEntry(realEntry).Release, Is.EqualTo("r2"), "原来的入口照常接受");
+        }
+
         [Test]
         public void UnreadableLocalFilesAreDownloadedInsteadOfFailingTheUpdate()
         {
@@ -575,7 +608,7 @@ namespace DGame.Tests
             m_fx.SetEntry(1, "r3");
             Prepare("r9");
 
-            var removed = m_fx.Store.CollectGarbage("r9");
+            var removed = Run(m_fx.Store.CollectGarbageAsync("r9"));
             Assert.That(removed, Is.EqualTo(new[] { "r0" }));
             Assert.That(Directory.GetDirectories(m_fx.Store.Releases.Root).Select(Path.GetFileName), Is.EquivalentTo(new[] { "r1", "r2", "r3", "r9" }));
         }
@@ -598,7 +631,7 @@ namespace DGame.Tests
             Assert.That(UnityEditor.PlayerSettings.insecureHttpOption, Is.EqualTo(UnityEditor.InsecureHttpOption.NotAllowed));
 
             // 请求没能发出的异常（这里用不合法的地址触发）转成失败结果，调用方照常换来源、提示重试，不让启动流程卡住。
-            var response = Run(new UnityPatchTransport().GetAsync("http://[bad/entry.json", 5, null, CancellationToken.None));
+            var response = Run(new UnityPatchTransport().GetAsync("http://[bad/entry.json", 5, 0, null, CancellationToken.None));
             Assert.That(response.Ok, Is.False);
             Assert.That(response.Error, Is.EqualTo(PatchNetError.Http));
             Assert.That(response.Detail, Does.Contain("UriFormatException"));
@@ -660,7 +693,7 @@ namespace DGame.Tests
             using (var slow = SlowSite.Start(chunks: 8, stallAfter: -1))
             {
                 var received = new List<long>();
-                var task = new UnityPatchTransport().GetAsync(slow.Url, 1, received.Add, CancellationToken.None);
+                var task = new UnityPatchTransport().GetAsync(slow.Url, 1, 0, received.Add, CancellationToken.None);
                 while (task.Status == UniTaskStatus.Pending)
                 {
                     yield return null;
@@ -674,7 +707,7 @@ namespace DGame.Tests
             }
             using (var stalled = SlowSite.Start(chunks: 8, stallAfter: 1))
             {
-                var task = new UnityPatchTransport().GetAsync(stalled.Url, 1, null, CancellationToken.None);
+                var task = new UnityPatchTransport().GetAsync(stalled.Url, 1, 0, null, CancellationToken.None);
                 while (task.Status == UniTaskStatus.Pending)
                 {
                     yield return null;
@@ -767,9 +800,14 @@ namespace DGame.Tests
             PublicKeyXml = m_key.ToXmlString(false),
         };
 
-        public PatchPreparer NewPreparer(string running = PatchProtocol.BUILTIN) =>
-            new PatchPreparer(new PatchStore(Store.Root, Store.Scope), new PatchSettings { Sources = new[] { MAIN, FALLBACK }, ReserveBytes = 10, PromptBytes = PromptBytes },
-                Transport, Disk, Builtin)
+        /// <summary>本机所有环境、渠道的补丁总目录。</summary>
+        public string PatchesRoot => Path.Combine(m_root, "DGamePatch");
+
+        public PatchPreparer NewPreparer(string running = PatchProtocol.BUILTIN, string fallback = FALLBACK, PatchStore store = null) =>
+            new PatchPreparer(store ?? new PatchStore(Store.Root, Store.Scope), new PatchSettings
+            {
+                Sources = new[] { MAIN, fallback }, ReserveBytes = 10, PromptBytes = PromptBytes, EntrySeconds = Settings.UpdateSettings.PatchEntryTimeoutSeconds,
+            }, Transport, Disk, Builtin)
             {
                 Running = running,
             };
@@ -943,10 +981,33 @@ namespace DGame.Tests
             }
         }
 
-        public UniTask<PatchResponse> GetAsync(string url, int stallSeconds, Action<long> onReceived, CancellationToken cancellationToken)
+        /// <summary>连着网但不通：每秒只来 1 个字节，永远收不完，走到期限才返回。时间走 <see cref="Now"/>。</summary>
+        public bool Crawling;
+
+        /// <summary>受控时钟（秒），<see cref="NextFrame"/> 每次走 0.25 秒。</summary>
+        public double Now { get; private set; }
+
+        public UniTask NextFrame()
+        {
+            Now += 0.25;
+            return UniTask.CompletedTask;
+        }
+
+        private async UniTask<PatchResponse> Crawl(int stallSeconds, int limitSeconds, CancellationToken cancellationToken)
+        {
+            double start = Now;
+            await PatchStall.WaitAsync(() => Now - start > 600, () => (long)(Now - start), stallSeconds, () => Now, NextFrame, cancellationToken, limitSeconds: limitSeconds);
+            return PatchResponse.Fail(PatchNetError.Timeout, "受控");
+        }
+
+        public UniTask<PatchResponse> GetAsync(string url, int stallSeconds, int limitSeconds, Action<long> onReceived, CancellationToken cancellationToken)
         {
             Requests.Add(url);
             OnRequest?.Invoke(Requests.Count);
+            if (Crawling)
+            {
+                return Crawl(stallSeconds, limitSeconds, cancellationToken);
+            }
             if (Deferred.TryGetValue(url, out var deferred))
             {
                 m_receivers[url] = onReceived;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Cysharp.Threading.Tasks;
 
 namespace DGame.Patch
 {
@@ -10,6 +11,9 @@ namespace DGame.Patch
     /// </summary>
     public sealed class PatchReleaseFiles
     {
+        /// <summary>本机所有环境、渠道的补丁目录的总目录名。</summary>
+        public const string ROOT_DIRECTORY = "DGamePatch";
+
         private readonly PatchScope m_scope;
 
         internal PatchReleaseFiles(string root, PatchScope scope)
@@ -78,7 +82,7 @@ namespace DGame.Patch
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                DLogger.Warning($"======== 补丁文件读不出，按不完整处理：{file.Path} {e.GetType().Name} ========");
+                Warn($"======== 补丁文件读不出，按不完整处理：{file.Path} {e.GetType().Name} ========");
                 return false;
             }
         }
@@ -120,10 +124,23 @@ namespace DGame.Patch
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    DLogger.Warning($"======== 别的版本里的补丁文件读不出，不复用：{file.Path} {e.GetType().Name} ========");
+                    Warn($"======== 别的版本里的补丁文件读不出，不复用：{file.Path} {e.GetType().Name} ========");
                 }
             }
             return null;
+        }
+
+        /// <summary>打警告日志。日志工具不能在后台线程用（共用一个拼接缓冲），不在主线程时转到主线程再打。</summary>
+        internal static void Warn(string message)
+        {
+            if (PlayerLoopHelper.IsMainThread)
+            {
+                DLogger.Warning(message);
+            }
+            else
+            {
+                UniTask.Post(() => DLogger.Warning(message));
+            }
         }
 
         /// <summary>删掉 <paramref name="keep"/> 之外的版本目录，以及留下的目录里残留的临时文件。返回删掉的目录名。</summary>
@@ -139,16 +156,81 @@ namespace DGame.Patch
                 string name = Path.GetFileName(dir);
                 if (!keep.Contains(name))
                 {
-                    Directory.Delete(dir, true);
-                    removed.Add(name);
+                    if (TryDelete(dir, Root))
+                    {
+                        removed.Add(name);
+                    }
                     continue;
                 }
                 foreach (string part in Directory.GetFiles(dir, "*" + PatchStore.PART_SUFFIX))
                 {
-                    File.Delete(part);
+                    TryDelete(part, Root);
                 }
             }
             return removed;
+        }
+
+        /// <summary>
+        /// 删掉总目录 <see cref="ROOT_DIRECTORY"/>/&lt;环境&gt;/&lt;渠道&gt; 里不属于本渠道的目录。本目录不在这个结构里时什么都不删。
+        /// 返回删掉的目录（环境/渠道）。
+        /// </summary>
+        internal List<string> DeleteOtherScopes()
+        {
+            var removed = new List<string>();
+            var channel = Directory.GetParent(Path.GetFullPath(Root));
+            var environment = channel?.Parent;
+            var all = environment?.Parent;
+            if (all == null || all.Name != ROOT_DIRECTORY || !all.Exists)
+            {
+                return removed;
+            }
+            foreach (string environmentDir in Directory.GetDirectories(all.FullName))
+            {
+                bool own = IsSamePath(environmentDir, environment.FullName);
+                foreach (string channelDir in Directory.GetDirectories(environmentDir))
+                {
+                    if (!(own && IsSamePath(channelDir, channel.FullName)) && TryDelete(channelDir, all.FullName))
+                    {
+                        removed.Add($"{Path.GetFileName(environmentDir)}/{Path.GetFileName(channelDir)}");
+                    }
+                }
+                if (!own)
+                {
+                    TryDelete(environmentDir, all.FullName);
+                }
+            }
+            return removed;
+        }
+
+        // 不分大小写：文件系统不分大小写时，磁盘上的写法可能和设置里的不同，宁可多留
+        private static bool IsSamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>删一个文件或目录；不在 <paramref name="root"/> 里面的不删，删不掉只写日志，不影响其余。</summary>
+        private static bool TryDelete(string path, string root)
+        {
+            string full = Path.GetFullPath(path);
+            if (!full.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                Warn($"======== 不在补丁目录里，不删：{Path.GetFileName(full)} ========");
+                return false;
+            }
+            try
+            {
+                if (Directory.Exists(full))
+                {
+                    Directory.Delete(full, true);
+                }
+                else
+                {
+                    File.Delete(full);
+                }
+                return true;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Warn($"======== 旧补丁文件没有删掉，下次再清：{Path.GetFileName(full)} {e.GetType().Name} ========");
+                return false;
+            }
         }
     }
 }

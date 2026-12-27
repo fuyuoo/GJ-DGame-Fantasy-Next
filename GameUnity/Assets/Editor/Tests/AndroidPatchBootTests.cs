@@ -251,7 +251,7 @@ namespace DGame.Tests
 
             var process = NewProcess();
             Assert.That(Run(process.SelectAsync(CancellationToken.None)).IsTrial, Is.True);
-            Assert.That(m_fx.Store.CollectGarbage("r2"), Is.EqualTo(new[] { "r0" }), "试用期间保留试用与当前可用版本");
+            Assert.That(Run(m_fx.Store.CollectGarbageAsync("r2")), Is.EqualTo(new[] { "r0" }), "试用期间保留试用与当前可用版本");
             Assert.That(process.Commit(), Is.True);
             Assert.That(process.Commit(), Is.False, "只提交一次");
             var state = m_fx.Store.Load();
@@ -282,6 +282,77 @@ namespace DGame.Tests
             state = m_fx.Store.Load();
             Assert.That(state.Active.Release, Is.EqualTo("r1"));
             Assert.That(state.HighestGeneration, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void OldChannelFoldersAreRemovedAfterLogin()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Install("r0");
+            m_fx.Install("r7");
+            // 玩家点了“先进游戏”：r2 只下了一部分，下次还要接着用。
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            var preparer = m_fx.NewPreparer("r1");
+            m_fx.Transport.FailAfter = 2;
+            Run(preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None));
+
+            string sameEnvironment = Folder(m_fx.PatchesRoot, PatchFixture.ENVIRONMENT, "old");
+            string lockedChannel = Folder(m_fx.PatchesRoot, "invite-old", "aa");
+            string otherChannel = Folder(m_fx.PatchesRoot, "invite-old", "qa");
+            string otherEnvironment = Folder(m_fx.PatchesRoot, "invite-older", "qa");
+            string outside = Folder(Path.GetDirectoryName(m_fx.PatchesRoot), "saves", "qa");
+            string[] old = { m_fx.Store.Releases.Dir("r0"), m_fx.Store.Releases.Dir("r7"), sameEnvironment, lockedChannel, otherChannel, otherEnvironment };
+
+            var process = NewProcess();
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            Run(process.CleanUpAsync());
+            Assert.That(old, Is.All.Matches<string>(Directory.Exists), "还没进登录页，什么都不删");
+            var failed = NewProcess();
+            Run(failed.SelectAsync(CancellationToken.None));
+            failed.Fail(PatchStage.Startup, "受控");
+            failed.Commit();
+            Run(failed.CleanUpAsync());
+            Assert.That(old, Is.All.Matches<string>(Directory.Exists), "启动失败的版本也不删");
+
+            // r1 刚被隔离，换回可用记录再走一遍：这次进了登录页。
+            var state = m_fx.Store.Load();
+            state.Quarantined.Clear();
+            m_fx.Store.Save(state);
+            m_fx.Install("r1", active: true);
+            process = NewProcess();
+            Run(process.SelectAsync(CancellationToken.None));
+            process.Commit();
+            using (Lock(m_fx.Store.Releases.Dir("r0"), "ui.bundle"))
+            using (Lock(lockedChannel, "file"))
+            {
+                Run(process.CleanUpAsync());
+            }
+            Assert.That(Directory.Exists(m_fx.Store.Releases.Dir("r0")), Is.True, "删不掉的留着");
+            Assert.That(Directory.Exists(lockedChannel), Is.True);
+            Assert.That(new[] { m_fx.Store.Releases.Dir("r7"), sameEnvironment, otherChannel, otherEnvironment }, Is.All.Not.Matches<string>(Directory.Exists), "其余照删");
+            Assert.That(Directory.Exists(outside), Is.True, "补丁总目录之外不碰");
+            Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2")), Has.Length.EqualTo(3), "没下完的候选留给下次：下好的两个和从 r1 复制的一个");
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+
+            // 下次进登录页再删一次就干净了。
+            Run(process.CleanUpAsync());
+            Assert.That(old, Is.All.Not.Matches<string>(Directory.Exists));
+        }
+
+        private static string Folder(params string[] parts)
+        {
+            string dir = Path.Combine(parts);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "file"), "旧文件");
+            return dir;
+        }
+
+        private static FileStream Lock(string dir, string file) => new FileStream(Path.Combine(dir, file), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        private static void Run(UniTask task)
+        {
+            Assert.That(task.Status, Is.EqualTo(UniTaskStatus.Succeeded));
         }
 
         [Test]
