@@ -433,7 +433,7 @@ public sealed partial class OfflineMergeBoardTests
             Submit(session, MergeCommand.GmAddAssistStars(session.Rules.Assist.LaterTarget), "加到满星");
         yield return WaitFor(() => Exists("m_btnAssistReady") && GiftBoard().AssistGift is { Prepared: true }, "待领，画面备好");
         yield return WaitForIdle();
-        yield return WaitFor(() => TipText() == null, "之前的提示消失");
+        yield return WaitForTipGone("之前的提示消失");
     }
 
     private static void ClaimGift(IMergeBoardSession session)

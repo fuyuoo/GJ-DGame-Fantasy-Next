@@ -41,7 +41,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return Click(Find("m_btnLogin"));
         yield return WaitFor(() => TipText() == G.R(Texts.WrongAccount), "口令错误只提示账号或密码错误", 5);
         Assert.That(Exists("m_btnStartGame"), Is.False);
-        yield return WaitFor(() => TipText() == null, "提示消失", 4);
+        yield return WaitForTipGone();
 
         password.text = online.Password;
         online.HoldAccountRequest = true;

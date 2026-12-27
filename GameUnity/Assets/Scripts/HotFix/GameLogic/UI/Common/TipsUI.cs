@@ -1,4 +1,5 @@
 using DGame;
+using GameProto;
 
 namespace GameLogic
 {
@@ -17,7 +18,14 @@ namespace GameLogic
 
 			CancelGameTimer();
 			m_textTipsContent.text = tips;
-			m_timer = GameModule.GameTimerModule.CreateUnscaledOnceGameTimer(TIPS_DURATION, OnTipsDurationEnd);
+			int duration = TipDuration.Of(tips, TbFuncParamConfig.TipsMinDuration, TbFuncParamConfig.TipsCharDuration,
+				TbFuncParamConfig.TipsMaxDuration, out var error);
+			if (error != null)
+			{
+				DLogger.Error(error);
+			}
+
+			m_timer = GameModule.GameTimerModule.CreateUnscaledOnceGameTimer(duration / 1000f, OnTipsDurationEnd);
 		}
 
 		protected override ModelType GetModelType() => ModelType.NoneType;
@@ -34,7 +42,6 @@ namespace GameLogic
 		#region 字段
 
 		private GameTimer m_timer;
-		private const float TIPS_DURATION = 1.0f;
 
 		#endregion
 

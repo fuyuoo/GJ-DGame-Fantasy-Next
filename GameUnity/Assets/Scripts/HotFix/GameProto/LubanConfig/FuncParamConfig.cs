@@ -44,6 +44,9 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         OpeningVideoAddress = _buf.ReadString();
         OpeningVideoSkipDelay = _buf.ReadInt();
         SyncHintDelay = _buf.ReadInt();
+        TipsMinDuration = _buf.ReadInt();
+        TipsCharDuration = _buf.ReadInt();
+        TipsMaxDuration = _buf.ReadInt();
     }
 
     public static FuncParamConfig DeserializeFuncParamConfig(ByteBuf _buf)
@@ -143,6 +146,18 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
     /// 连接正常时，操作超过多久还没确认就在状态栏显示“正在同步”(毫秒)
     /// </summary>
     public int SyncHintDelay;
+    /// <summary>
+    /// 提示最短显示时长(毫秒)
+    /// </summary>
+    public int TipsMinDuration;
+    /// <summary>
+    /// 提示每字时长(毫秒)：中文、全角标点算 1 个字，半角字符算半个
+    /// </summary>
+    public int TipsCharDuration;
+    /// <summary>
+    /// 提示最长显示时长(毫秒)，不小于最短显示时长 TipsMinDuration
+    /// </summary>
+    public int TipsMaxDuration;
 
     public const int __ID__ = -1155611477;
     public override int GetTypeId() => __ID__;
@@ -176,6 +191,9 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         other.OpeningVideoAddress = OpeningVideoAddress;
         other.OpeningVideoSkipDelay = OpeningVideoSkipDelay;
         other.SyncHintDelay = SyncHintDelay;
+        other.TipsMinDuration = TipsMinDuration;
+        other.TipsCharDuration = TipsCharDuration;
+        other.TipsMaxDuration = TipsMaxDuration;
     }
 
 
@@ -226,6 +244,9 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         + "OpeningVideoAddress:" + OpeningVideoAddress + ","
         + "OpeningVideoSkipDelay:" + OpeningVideoSkipDelay + ","
         + "SyncHintDelay:" + SyncHintDelay + ","
+        + "TipsMinDuration:" + TipsMinDuration + ","
+        + "TipsCharDuration:" + TipsCharDuration + ","
+        + "TipsMaxDuration:" + TipsMaxDuration + ","
         + "}";
     }
 }

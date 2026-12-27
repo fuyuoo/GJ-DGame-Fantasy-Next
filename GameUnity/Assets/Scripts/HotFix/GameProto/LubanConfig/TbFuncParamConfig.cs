@@ -129,6 +129,18 @@ public partial class TbFuncParamConfig
     /// 连接正常时，操作超过多久还没确认就在状态栏显示“正在同步”(毫秒)
     /// </summary>
      public static int SyncHintDelay => Instance._data.SyncHintDelay;
+    /// <summary>
+    /// 提示最短显示时长(毫秒)
+    /// </summary>
+     public static int TipsMinDuration => Instance._data.TipsMinDuration;
+    /// <summary>
+    /// 提示每字时长(毫秒)：中文、全角标点算 1 个字，半角字符算半个
+    /// </summary>
+     public static int TipsCharDuration => Instance._data.TipsCharDuration;
+    /// <summary>
+    /// 提示最长显示时长(毫秒)，不小于最短显示时长 TipsMinDuration
+    /// </summary>
+     public static int TipsMaxDuration => Instance._data.TipsMaxDuration;
     
     public void ResolveRef(Tables tables)
     {

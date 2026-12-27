@@ -123,7 +123,7 @@ public sealed partial class OnlineMergeBoardTests
             online.LoginFromAnotherSession(online.LoginData.Token, online.LoginData.CurServerInfo.ServerID).Coroutine();
             yield return WaitFor(() => TipText() == G.R(51000234), "提示顶号", 5);
             Release(ref online.HeldOpening);
-            yield return WaitFor(() => TipText() == null && Exists("m_btnOpenLogin"), "提示消失，停在登录页", 5);
+            yield return WaitFor(() => TipText() == null && Exists("m_btnOpenLogin"), "提示消失，停在登录页", TipGoneSeconds);
             Assert.That(failureTips, Is.Zero, "没有再提示开局失败");
         }
         finally
@@ -406,7 +406,7 @@ public sealed partial class OnlineMergeBoardTests
     {
         yield return online.Register();
         yield return WaitFor(() => TipText() == G.R(1014), "注册成功", 5);
-        yield return WaitFor(() => TipText() == null && !Exists(nameof(WaitingUI)), "注册提示消失", 5);
+        yield return WaitFor(() => TipText() == null && !Exists(nameof(WaitingUI)), "注册提示消失", TipGoneSeconds);
     }
 
     /// <summary>注册并认证，停在“进入游戏”页，之前的提示和等待都已消失。</summary>
@@ -426,7 +426,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(TipText(), Is.EqualTo(text));
         Assert.That(Time.realtimeSinceStartupAsDouble - start, Is.InRange(from, to), "提示的时刻（秒）");
         yield return WaitFor(() => !Exists(nameof(WaitingUI)), "等待提示随之消失", 1);
-        yield return WaitFor(() => TipText() == null, "提示消失", 3);
+        yield return WaitForTipGone();
         var end = After(3);
         while (!end())
         {
