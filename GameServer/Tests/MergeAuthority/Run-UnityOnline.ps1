@@ -93,7 +93,7 @@ $describe = {
         '本轮已启动的隔离服务和自建夹具已按原流程收尾，失败轮 MongoDB 数据目录保留在上方“保留 MongoDB 数据目录”所列位置'
     } else { '本轮未启动隔离库、服务和 PlayMode' }
     "blocked: [$($diag.Current)] $reason。已知状态：$known。下一步：$scope；核对 editor status 的 projectPath 为 $project 且 status=ready、" +
-        "test status 不是 running/pending/starting、scene list_open 没有 isDirty=true 的场景、联机夹具 $fixture 不存在后再重跑。" +
+        "test status 不是 running/pending/starting、scene list_open 没有 isDirty=true 的场景、没有另一次联机验收在运行后再重跑（没人占用的联机夹具会自动清掉）。" +
         '脚本没有保存或丢弃场景，没有重发编译或测试，没有取消测试或重启 Editor'
 }.GetNewClosure()
 
@@ -259,9 +259,6 @@ $checkScenes = {
 # 返回这次读到的 editor status（编译后核对从中取 codeLoadCount）。
 $check = {
     param([switch] $OwnFixture)
-    if (-not $OwnFixture -and (Test-Path -LiteralPath $fixture)) {
-        throw "blocked: 已存在联机夹具：$fixture，可能有另一次联机验收在运行；脚本不删除它"
-    }
     $editor = & $readEditor
     if ($editor.status -ne 'ready') { throw "blocked: Unity Editor 状态为 $($editor.status)，不是 ready" }
     $tests = & $read @('test', 'status', '--detail', 'summary')
@@ -270,6 +267,13 @@ $check = {
     if ($tests.Activity -eq 'busy') { throw "blocked: 已有 Unity 测试在运行（test status=$($tests.status)），等它结束；脚本不取消或覆盖" }
     if ($tests.Activity -ne 'idle') { throw "blocked: Unity 测试状态未知：$($tests.status)" }
     & $checkScenes
+    # 建夹具的脚本在运行期间一直占着它，进程一结束系统就放开：删得掉就是中断留下的，删不掉就是另一次验收还在跑。
+    # 放在测试空闲之后，脚本被停掉而 Editor 里的测试还在跑时不会清。
+    if (-not $OwnFixture -and (Test-Path -LiteralPath $fixture)) {
+        try { [IO.File]::Delete($fixture) }
+        catch { throw "blocked: 联机夹具正被占用：$fixture，另一次联机验收在运行，等它结束（$($_.Exception.InnerException.Message)）" }
+        Write-Host "已清掉上次中断留下的联机夹具：$fixture"
+    }
     $editor
 }.GetNewClosure()
 
@@ -394,10 +398,13 @@ $exercise = {
     & $enter '服务启动后核对'
     $null = & $check
     # CreateNew 确保只清理本次运行创建的夹具。
-    $file = [IO.File]::Open($fixture, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    $file = [IO.File]::Open($fixture, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+    $held = $null
     $parkedShots = $null
     try {
         try {
+            # 占到收尾为止（见 $check）；用只读句柄，Unity 里的 File.ReadAllLines 才打得开。先占再放写句柄，中间没有空档。
+            $held = [IO.File]::Open($fixture, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
             # 第三行是玩法目录，换规则的用例在那里交运维命令。
             $bytes = [Text.Encoding]::UTF8.GetBytes("$AuthPort`n$GatePort`n$(Join-Path $RunDirectory 'gameplay')`n")
             $file.Write($bytes, 0, $bytes.Length)
@@ -466,6 +473,7 @@ $exercise = {
                 catch { "取图目录没能挪回（$($_.Exception.InnerException.Message)），留在 $parkedShots" }
             }
         }
+        if ($held) { $held.Dispose() }
         Remove-Item -LiteralPath $fixture
     }
 }.GetNewClosure()
