@@ -143,6 +143,20 @@ namespace DGame.Patch
             }
         }
 
+        /// <summary>清理时列一个目录；列不出来（无权限、坏块）只写日志、当作空的，不影响清其余的。</summary>
+        private static string[] List(string dir, Func<string, string[]> entries)
+        {
+            try
+            {
+                return entries(dir);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Warn($"======== 补丁目录列不出来，下次再清：{Path.GetFileName(dir)} {e.GetType().Name} ========");
+                return Array.Empty<string>();
+            }
+        }
+
         /// <summary>删掉 <paramref name="keep"/> 之外的版本目录，以及留下的目录里残留的临时文件。返回删掉的目录名。</summary>
         internal List<string> DeleteExcept(ICollection<string> keep)
         {
@@ -151,7 +165,7 @@ namespace DGame.Patch
             {
                 return removed;
             }
-            foreach (string dir in Directory.GetDirectories(Root))
+            foreach (string dir in List(Root, Directory.GetDirectories))
             {
                 string name = Path.GetFileName(dir);
                 if (!keep.Contains(name))
@@ -162,7 +176,7 @@ namespace DGame.Patch
                     }
                     continue;
                 }
-                foreach (string part in Directory.GetFiles(dir, "*" + PatchStore.PART_SUFFIX))
+                foreach (string part in List(dir, path => Directory.GetFiles(path, "*" + PatchStore.PART_SUFFIX)))
                 {
                     TryDelete(part, Root);
                 }
@@ -184,10 +198,10 @@ namespace DGame.Patch
             {
                 return removed;
             }
-            foreach (string environmentDir in Directory.GetDirectories(all.FullName))
+            foreach (string environmentDir in List(all.FullName, Directory.GetDirectories))
             {
                 bool own = IsSamePath(environmentDir, environment.FullName);
-                foreach (string channelDir in Directory.GetDirectories(environmentDir))
+                foreach (string channelDir in List(environmentDir, Directory.GetDirectories))
                 {
                     if (!(own && IsSamePath(channelDir, channel.FullName)) && TryDelete(channelDir, all.FullName))
                     {

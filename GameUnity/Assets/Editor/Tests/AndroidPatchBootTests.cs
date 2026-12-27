@@ -290,8 +290,7 @@ namespace DGame.Tests
         public void OldChannelFoldersAreRemovedAfterLogin()
         {
             m_fx.Install("r1", active: true);
-            m_fx.Install("r0");
-            m_fx.Install("r7");
+            var old = OldFolders();
             // 玩家点了“先进游戏”：r2 只下了一部分，下次还要接着用。
             m_fx.Publish("r2", "b");
             m_fx.SetEntry(1, "r2");
@@ -299,47 +298,109 @@ namespace DGame.Tests
             m_fx.Transport.FailAfter = 2;
             Run(preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None));
 
-            string sameEnvironment = Folder(m_fx.PatchesRoot, PatchFixture.ENVIRONMENT, "old");
-            string lockedChannel = Folder(m_fx.PatchesRoot, "invite-old", "aa");
-            string otherChannel = Folder(m_fx.PatchesRoot, "invite-old", "qa");
-            string otherEnvironment = Folder(m_fx.PatchesRoot, "invite-older", "qa");
             string outside = Folder(Path.GetDirectoryName(m_fx.PatchesRoot), "saves", "qa");
-            string[] old = { m_fx.Store.Releases.Dir("r0"), m_fx.Store.Releases.Dir("r7"), sameEnvironment, lockedChannel, otherChannel, otherEnvironment };
-
-            var process = NewProcess();
-            Assert.That(Run(process.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
-            Run(process.CleanUpAsync());
-            Assert.That(old, Is.All.Matches<string>(Directory.Exists), "还没进登录页，什么都不删");
-            var failed = NewProcess();
-            Run(failed.SelectAsync(CancellationToken.None));
-            failed.Fail(PatchStage.Startup, "受控");
-            failed.Commit();
-            Run(failed.CleanUpAsync());
-            Assert.That(old, Is.All.Matches<string>(Directory.Exists), "启动失败的版本也不删");
-
-            // r1 刚被隔离，换回可用记录再走一遍：这次进了登录页。
-            var state = m_fx.Store.Load();
-            state.Quarantined.Clear();
-            m_fx.Store.Save(state);
-            m_fx.Install("r1", active: true);
-            process = NewProcess();
-            Run(process.SelectAsync(CancellationToken.None));
-            process.Commit();
-            using (Lock(m_fx.Store.Releases.Dir("r0"), "ui.bundle"))
-            using (Lock(lockedChannel, "file"))
-            {
-                Run(process.CleanUpAsync());
-            }
-            Assert.That(Directory.Exists(m_fx.Store.Releases.Dir("r0")), Is.True, "删不掉的留着");
-            Assert.That(Directory.Exists(lockedChannel), Is.True);
-            Assert.That(new[] { m_fx.Store.Releases.Dir("r7"), sameEnvironment, otherChannel, otherEnvironment }, Is.All.Not.Matches<string>(Directory.Exists), "其余照删");
+            Run(EnterLogin().CleanUpAsync());
+            Assert.That(old, Is.All.Not.Matches<string>(Directory.Exists));
             Assert.That(Directory.Exists(outside), Is.True, "补丁总目录之外不碰");
             Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2")), Has.Length.EqualTo(3), "没下完的候选留给下次：下好的两个和从 r1 复制的一个");
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+        }
 
-            // 下次进登录页再删一次就干净了。
+        [TestCase(false, TestName = "OldFoldersStayUntilTheVersionReachesLogin(还没进登录页)")]
+        [TestCase(true, TestName = "OldFoldersStayUntilTheVersionReachesLogin(启动失败)")]
+        public void OldFoldersStayUntilTheVersionReachesLogin(bool failed)
+        {
+            m_fx.Install("r1", active: true);
+            var old = OldFolders();
+            var process = NewProcess();
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            if (failed)
+            {
+                process.Fail(PatchStage.Startup, "受控");
+                process.Commit();
+            }
+            Run(process.CleanUpAsync());
+            Assert.That(old, Is.All.Matches<string>(Directory.Exists));
+        }
+
+        [Test]
+        public void FoldersThatCannotBeDeletedAreLeftForTheNextTime()
+        {
+            m_fx.Install("r1", active: true);
+            var old = OldFolders();
+            string release = m_fx.Store.Releases.Dir("r0");
+            string channel = Path.Combine(m_fx.PatchesRoot, "invite-old", "aa");
+            var process = EnterLogin();
+            using (Lock(release, "ui.bundle"))
+            using (Lock(channel, "file"))
+            {
+                Run(process.CleanUpAsync());
+            }
+            Assert.That(old.Where(Directory.Exists), Is.EquivalentTo(new[] { release, channel }), "删不掉的留着，其余照删");
             Run(process.CleanUpAsync());
             Assert.That(old, Is.All.Not.Matches<string>(Directory.Exists));
+        }
+
+        [Test]
+        public void FoldersThatCannotBeListedDoNotStopTheCleaning()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None));
+            var old = OldFolders();
+            // 目录联接指向已不存在的位置：看得见这个目录，但列不出内容。
+            string candidate = m_fx.Store.Releases.Dir("r2");
+            string environment = Path.Combine(m_fx.PatchesRoot, "invite-a");
+            try
+            {
+                BrokenFolder(candidate);
+                BrokenFolder(environment);
+                Assert.That(() => Directory.GetFiles(candidate), Throws.InstanceOf<IOException>());
+                Run(EnterLogin().CleanUpAsync());
+                Assert.That(old, Is.All.Not.Matches<string>(Directory.Exists), "其余照清");
+            }
+            finally
+            {
+                Command($"rmdir \"{candidate}\" & rmdir \"{environment}\"");
+            }
+        }
+
+        /// <summary>用不到的旧目录：同渠道的两个旧版本、同环境的别的渠道、别的环境。</summary>
+        private string[] OldFolders()
+        {
+            m_fx.Install("r0");
+            m_fx.Install("r7");
+            return new[]
+            {
+                m_fx.Store.Releases.Dir("r0"), m_fx.Store.Releases.Dir("r7"), Folder(m_fx.PatchesRoot, PatchFixture.ENVIRONMENT, "old"),
+                Folder(m_fx.PatchesRoot, "invite-old", "aa"), Folder(m_fx.PatchesRoot, "invite-old", "qa"), Folder(m_fx.PatchesRoot, "invite-older", "qa"),
+            };
+        }
+
+        private PatchLaunch EnterLogin()
+        {
+            var process = NewProcess();
+            Run(process.SelectAsync(CancellationToken.None));
+            process.Commit();
+            return process;
+        }
+
+        private static void BrokenFolder(string path)
+        {
+            string target = path + ".target";
+            Directory.CreateDirectory(target);
+            Command($"mklink /J \"{path}\" \"{target}\"");
+            Directory.Delete(target);
+        }
+
+        private static void Command(string text)
+        {
+            var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c \"{text}\"") { UseShellExecute = false, CreateNoWindow = true };
+            using (var process = System.Diagnostics.Process.Start(info))
+            {
+                process.WaitForExit();
+            }
         }
 
         private static string Folder(params string[] parts)
