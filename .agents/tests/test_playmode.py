@@ -119,8 +119,7 @@ class PlayModeTests(GateTestCase):
             if self.now >= killed_at:
                 raise KeyboardInterrupt
             return 0, {"status": "running"}
-        with self.assertRaises(KeyboardInterrupt):
-            self.play("--filter", "Alpha", "--timeout", "3600", **{STATUS: status})
+        self.assertEqual(self.play("--filter", "Alpha", "--timeout", "3600", **{STATUS: status}).code, 2)
         self.answers = done
         self.assertEqual(self.play("--filter", "Alpha").calls, [STATUS])
 
