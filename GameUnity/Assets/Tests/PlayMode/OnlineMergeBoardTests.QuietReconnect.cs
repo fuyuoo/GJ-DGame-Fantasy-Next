@@ -207,7 +207,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return online.Login();
         yield return MakeEmptyCells(online, 1);
         yield return WaitForIdle();
-        yield return WaitFor(() => TipText() == null, "登录前后的提示消失");
+        yield return WaitForTipGone("登录前后的提示消失");
     }
 
     /// <summary>

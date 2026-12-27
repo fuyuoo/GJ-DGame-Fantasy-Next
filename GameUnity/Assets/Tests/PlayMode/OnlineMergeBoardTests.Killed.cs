@@ -344,7 +344,7 @@ public sealed partial class OnlineMergeBoardTests
         LoginNetMgr.Instance.LoginAuthRequest(first, Guid.NewGuid().ToString("N")).Coroutine();
         yield return WaitFor(() => TipText() == G.R(Texts.WrongAccount), "口令输错一次", 5);
         Assert.That(BacklogFiles(online), Has.Length.EqualTo(1), "手动输入被拒时保留");
-        yield return WaitFor(() => TipText() == null && !Exists(nameof(WaitingUI)), "提示消失", 4);
+        yield return WaitFor(() => TipText() == null && !Exists(nameof(WaitingUI)), "提示消失", TipGoneSeconds);
         yield return online.Relogin();
         Assert.That(online.OpenedSequence, Is.EqualTo(confirmed));
         Assert.That(online.BoardSession.SavedProgress is { Resumed: true, Steps: 3 }, Is.True, "A 的三步仍能接上");

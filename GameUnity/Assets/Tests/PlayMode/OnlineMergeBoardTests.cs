@@ -59,7 +59,7 @@ public sealed partial class OnlineMergeBoardTests
             yield return WaitFor(() => TipText() == G.R(1010), button + " 提示补齐输入", 3);
             Assert.That(Exists("m_goAccountNode"), Is.True);
             Assert.That(online.AuthRequests, Is.Zero, "空输入不提交");
-            yield return WaitFor(() => TipText() == null, "提示消失", 3);
+            yield return WaitForTipGone();
         }
     }
 
@@ -176,7 +176,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return TapLoginControl(Find("m_btnStartGame"));
         yield return WaitFor(() => TipText() == G.R(51000233), "未同意协议时提示", 3);
         Assert.That(online.GateLogins, Is.Zero);
-        yield return WaitFor(() => TipText() == null, "提示消失", 4);
+        yield return WaitForTipGone();
         var language = GameModule.LocalizationModule.CurrentLanguage;
         try
         {
