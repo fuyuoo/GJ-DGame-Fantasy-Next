@@ -12,11 +12,11 @@ using UnityEngine.UI;
 /// <summary>通用提示的底条（spec #692「提示」，票 #694）。</summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    // 底图整图高 132，上下各 24 是投影和透明边，看得见的在 24～108。
-    private const float TIP_BAR_SHADOW = 24;
+    // 底图整图高 132，上下各 24 是投影和亮边，文字要落在中间 24～108 的底色里。
+    private const float TIP_BAR_EDGE = 24;
 
     /// <summary>
-    /// 中英文各四句，覆盖一、二、三行：文字全部显示，文字框在底条看得见的部分里；提示显示时点得到它下面的棋盘格。每句各取一张图。
+    /// 中英文各四句，覆盖一、二、三行：文字全部显示，文字框在底条的底色里；提示显示时点得到它下面的棋盘格。每句各取一张图。
     /// </summary>
     [UnityTest]
     public IEnumerator TipBarHoldsEveryLine() => Run(OnPointerBoard(TipBarSteps));
@@ -44,7 +44,7 @@ public sealed partial class OfflineMergeBoardTests
                     yield return CaptureSettled($"tip-bar-{locale}-{id}");
                 }
             }
-            Assert.That(failures, Is.Empty, "文字全部显示，文字框在底条看得见的部分里");
+            Assert.That(failures, Is.Empty, "文字全部显示，文字框在底条的底色里");
             Assert.That(lines, Is.SupersetOf(new[] { 1, 2, 3 }), "一、二、三行都验到了");
         }
         finally
@@ -54,21 +54,21 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>量正在显示的提示，返回它有几行；文字被截掉或文字框伸出底条看得见的部分，记进 <paramref name="failures"/>。</summary>
+    /// <summary>量正在显示的提示，返回它有几行；文字被截掉或文字框伸出底条的底色，记进 <paramref name="failures"/>。</summary>
     private static int MeasureTipBar(string what, List<string> failures)
     {
         var text = Find("m_textTipsContent").GetComponent<Text>();
         var bar = text.GetComponentInParent<Image>();
         var box = bar.rectTransform.rect;
-        // 九宫画法的投影边不随高度变。
-        float shadow = TIP_BAR_SHADOW / (bar.pixelsPerUnit * bar.pixelsPerUnitMultiplier);
+        // 九宫画法的边不随高度变。
+        float edge = TIP_BAR_EDGE / (bar.pixelsPerUnit * bar.pixelsPerUnitMultiplier);
         var content = RectTransformUtility.CalculateRelativeRectTransformBounds(bar.transform, text.transform);
         int lines = text.cachedTextGenerator.lineCount;
-        string measured = $"{what} 行数={lines} 底条高={box.height:0.0} 投影边={shadow:0.0} 文字高={text.preferredHeight:0.0} " +
+        string measured = $"{what} 行数={lines} 底条高={box.height:0.0} 边={edge:0.0} 文字高={text.preferredHeight:0.0} " +
                           $"文字框={content.min.y:0.0}～{content.max.y:0.0}";
         Debug.Log($"[TipBar] {measured}");
-        if (text.preferredHeight > text.rectTransform.rect.height + 1e-3f || content.max.y > box.yMax - shadow + 1e-3f ||
-            content.min.y < box.yMin + shadow - 1e-3f)
+        if (text.preferredHeight > text.rectTransform.rect.height + 1e-3f || content.max.y > box.yMax - edge + 1e-3f ||
+            content.min.y < box.yMin + edge - 1e-3f)
             failures.Add(measured);
         return lines;
     }
