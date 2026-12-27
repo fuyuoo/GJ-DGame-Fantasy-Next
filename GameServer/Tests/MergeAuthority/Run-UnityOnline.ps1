@@ -270,9 +270,10 @@ $check = {
     # 建夹具的脚本在运行期间一直占着它，进程一结束系统就放开：删得掉就是中断留下的，删不掉就是另一次验收还在跑。
     # 放在测试空闲之后，脚本被停掉而 Editor 里的测试还在跑时不会清。
     if (-not $OwnFixture -and (Test-Path -LiteralPath $fixture)) {
+        $leftBy = Get-Content -LiteralPath $fixture -ErrorAction SilentlyContinue | Select-Object -Index 2  # 上次的玩法目录
         try { [IO.File]::Delete($fixture) }
         catch { throw "blocked: 联机夹具正被占用：$fixture，另一次联机验收在运行，等它结束（$($_.Exception.InnerException.Message)）" }
-        Write-Host "已清掉上次中断留下的联机夹具：$fixture"
+        Write-Host "已清掉上次中断留下的联机夹具：$fixture（玩法目录 $leftBy）；上次起的 mongod 和 Fantasy 可能还在运行，不影响本轮，核对后自行结束"
     }
     $editor
 }.GetNewClosure()
@@ -474,7 +475,7 @@ $exercise = {
             }
         }
         if ($held) { $held.Dispose() }
-        Remove-Item -LiteralPath $fixture
+        [IO.File]::Delete($fixture)  # 放开之后可能已被别的运行当残留清掉，不存在时不报错
     }
 }.GetNewClosure()
 

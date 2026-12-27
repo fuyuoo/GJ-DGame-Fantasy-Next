@@ -129,11 +129,11 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    /// <summary>共用点击：按钮第一次显示的当帧就点也能点中；被别的界面盖住时当帧就失败，不等。</summary>
+    /// <summary>共用点击：按钮第一次显示的当帧就点也能点中。</summary>
     [UnityTest]
-    public IEnumerator ClickingWaitsOnlyForTheCanvasRebuild() => Run(OnDetailBoard(ClickingWaitsOnlyForTheCanvasRebuildSteps));
+    public IEnumerator ClickingWaitsForTheFirstCanvasBuild() => Run(OnDetailBoard(ClickingWaitsForTheFirstCanvasBuildSteps));
 
-    private static IEnumerator ClickingWaitsOnlyForTheCanvasRebuildSteps(IMergeBoardSession session, DetailCells cells)
+    private static IEnumerator ClickingWaitsForTheFirstCanvasBuildSteps(IMergeBoardSession session, DetailCells cells)
     {
         yield return Tap(cells.Product);
         yield return WaitFor(() => Exists("m_btnPieceDetail"), "选中后信息栏显示详情按钮");
@@ -152,10 +152,16 @@ public sealed partial class OfflineMergeBoardTests
         {
             UnityEngine.Object.Destroy(fresh);
         }
+    }
 
-        yield return null;
-        yield return OpenDetailFromInfoBar(cells.Emitter);
-        var covered = ClickDetailButton(original);
+    /// <summary>共用点击：已经画过的按钮被别的界面盖住时当帧就失败，不等。</summary>
+    [UnityTest]
+    public IEnumerator ClickingACoveredButtonFailsAtOnce() => Run(OnDetailBoard(ClickingACoveredButtonFailsAtOnceSteps));
+
+    private static IEnumerator ClickingACoveredButtonFailsAtOnceSteps(IMergeBoardSession session, DetailCells cells)
+    {
+        yield return OpenDetailFromInfoBar(cells.Product);
+        var covered = ClickDetailButton(Find("m_btnPieceDetail"));
         Assert.Throws<AssertionException>(() => covered.MoveNext(), "被详情页盖住");
         yield return CloseDetailOnce();
         yield return WaitDetailClosed("关闭按钮关回棋盘");

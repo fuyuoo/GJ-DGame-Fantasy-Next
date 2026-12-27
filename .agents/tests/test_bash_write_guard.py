@@ -253,9 +253,10 @@ class BashWriteGuardTests(TempProjectTestCase):
         jobs = [(name, command, cwd, rule) for name, command, *rules in cases for cwd, rule in zip(self.cwds, rules)]
         for index, (name, command, cwd, rule) in enumerate(jobs):
             with self.subTest(case=name, cwd=cwd):
+                # 每组第一条另走真进程，两种跑法的输出必须一致；真进程有期限，先跑它，守卫死循环时在这里就失败。
+                real = self.bash(command, cwd) if index == 0 else None
                 result = self.bash_in_process(command, cwd)
-                if index == 0:  # 每组第一条另走真进程，两种跑法的输出必须一致
-                    real = self.bash(command, cwd)
+                if real:
                     self.assertEqual((real.returncode, real.stdout, real.stderr),
                                      (result.returncode, result.stdout, result.stderr))
                 self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))

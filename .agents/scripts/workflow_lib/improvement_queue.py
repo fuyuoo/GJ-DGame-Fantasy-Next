@@ -30,13 +30,17 @@ CLOSED = "- [x] "
 SEPARATOR = " · "
 IDLE, EXPIRES = "轮空 ", 3
 ATTEMPTS = 3
-LOCK_WAIT_SECONDS = 60
+LOCK_WAIT_SECONDS, GH_SECONDS = 60, 30
 # 疑似重复的口径，按 2026-12 的真实清单校准：同一问题的几行都能命中，误报只有个位数。
 SHARED_WORDS, WORD_RATIO, UNIQUE_WORD, PHRASE_RATIO, MIN_PHRASES = 3, 0.5, 24, 0.4, 6
 
 
 def run_gh(args, stdin=None):
-    result = subprocess.run(["gh", *args], input=stdin, capture_output=True, text=True, encoding="utf-8")
+    try:
+        result = subprocess.run(["gh", *args], input=stdin, capture_output=True, text=True, encoding="utf-8",
+                                timeout=GH_SECONDS)  # 写入时持着锁，卡住会拖住别的会话
+    except subprocess.TimeoutExpired as exc:
+        raise WorkflowError(f"gh {' '.join(args[:3])} 超过 {GH_SECONDS} 秒没有返回；先看 #{ISSUE} 正文再决定是否重发") from exc
     return result.returncode, result.stdout, result.stderr
 
 
@@ -62,14 +66,19 @@ def writer_lock():
     the empty file stays."""
     import msvcrt  # 只有 Windows 有；放在这里，其他平台仍能载入 workflow.py
 
-    with open(lock_path(), "ab") as stream:
+    path = lock_path()
+    try:
+        stream = open(path, "ab")
+    except OSError as exc:
+        raise WorkflowError(f"打不开锁文件 {path}：{exc}") from exc
+    with stream:
         deadline = time.monotonic() + LOCK_WAIT_SECONDS
         while True:
             stream.seek(0)
             try:
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
                 break
-            except OSError:
+            except PermissionError:  # 别人持锁
                 if time.monotonic() >= deadline:
                     blocked(f"另一个会话正在写 #{ISSUE}，等了 {LOCK_WAIT_SECONDS} 秒，没有写入；再发一次同一命令")
                 time.sleep(0.2)
