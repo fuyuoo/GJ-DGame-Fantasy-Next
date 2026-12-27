@@ -25,7 +25,7 @@ python .agents/skills/luban-dev/scripts/luban_ai.py validate --conf .agents/runs
 python .agents/skills/luban-dev/scripts/luban_helper.py table get TbItemConfig
 ```
 
-Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`；`--conf` 查询或校验隔离副本（`luban.conf`、`Defines`、`Datas` 一起复制），默认是本仓库的。MCP 的 `list_tables`、`get_schema`、`describe`、`validate` 调用应传本工程 `GameConfig/luban.conf` 的绝对路径和目标 `client`。工具未暴露时直接用 CLI，不假定技能加载就代表 MCP 可用。
+Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`；`--conf` 查询或校验隔离副本，做法见 [Agent CLI](references/official-ai.md#agent-cli)。MCP 的 `list_tables`、`get_schema`、`describe`、`validate` 调用应传本工程 `GameConfig/luban.conf` 的绝对路径和目标 `client`。工具未暴露时直接用 CLI，不假定技能加载就代表 MCP 可用。
 
 ## 项目约定
 
@@ -36,7 +36,7 @@ Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`；`--
 - 桥接文件来源于模板，改动应落在模板：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 来自 `CustomTemplate/Client/Bin/`，服务端 `ConfigSystem.cs` 来自 `CustomTemplate/Server/Bin/`。生成代码不手改。
 - 命名空间为 `GameProto`，总表为 `Tables`。业务访问通过 `GameLogic/ConfigMgr/XxxConfigMgr` 封装；运行时沿用 ConfigSystem、LazyLoad 和 DGame 资源加载规则。
 - 运行时消费遵守项目文本规范，不将玩家可见文本硬编码进业务代码。
-- 字段分组以现有定义和需求为准：加字段不写分组时，helper 沿用该 Sheet 全部字段一致的分组，否则留空（两端都导），并打印导到哪一端，写完核对这一行；联合导表分别校验 client / server，保证各目标的表主键可见。
+- 字段分组以现有定义和需求为准：写完核对 helper 打印的“导出到”，不写分组的结果见 [分组不写时](references/operating-guide.md#分组不写时)；联合导表分别校验 client / server，保证各目标的表主键可见。
 - 正式导表、Agent CLI 和 MCP 统一固定 5.1.0；部署方式见 [官方工具接入](references/official-ai.md)。不能将上游 `main` 的示例视为本地命令保证。
 
 ## 配置修改流程

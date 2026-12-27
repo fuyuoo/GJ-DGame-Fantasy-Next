@@ -278,8 +278,15 @@ class BashWriteGuardTests(TempProjectTestCase):
 
     def test_inline_python_too_deep_to_follow_keeps_literal_targets(self):
         deep = "s = " + "+".join(["'x'"] * 1500)
-        self.assert_decisions([("deep-literal-target", inline(deep, "open('docs/a.md', 'w').write(s)"), "R4", None),
-                               ("deep-joined-target", inline(deep, "open('docs/' + 'a.md', 'w')"), None, None)])
+        self.assert_decisions([("deep-literal-target", inline(deep, "open('docs/a.md', 'w').write(s)"), "R4", None)])
+
+    def test_script_file_under_runs_allowed(self):
+        script = self.root / ".agents/runs/x/replace.py"
+        script.write_text("open('docs/a.md', 'w').write('x')\n", encoding="utf-8")
+        self.assert_decisions([
+            ("python-script-file", "python -X utf8 .agents/runs/x/replace.py docs/a.md", None, None),
+            ("python-script-absolute", f"python {script.as_posix()} docs/a.md", None, None),
+            ("bash-script-file", "bash .agents/runs/x/replace.sh docs/a.md", None, None)])
 
     def test_user_settings_read_denied(self):
         self.assert_decisions([(name, command, "R6", "R6") for name, command in SECRET_DENY])

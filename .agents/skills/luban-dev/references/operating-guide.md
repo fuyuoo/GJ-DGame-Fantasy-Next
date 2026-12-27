@@ -24,14 +24,14 @@ PowerShell 中传递 JSON 前先查相应子命令的 `--help`；仅在该命令
 | 退出码 | 含义 |
 |---|---|
 | 0 | 成功。包括幂等跳过（重复登记同样内容、重复禁用或启用、主键和内容都相同的行）、列表结果为空、`diff` 有差异 |
-| 1 | 失败。包括找不到表、Sheet 或文件，查询没找到（`get`、`query`、`resolve`、`ref`、`type info` / `search`、`variant list`），`validate` 有错误，`type validate` 无效，`batch` 或 `import` 有任一项失败（其余项已写入），JSON 内容写坏，删除时没有确认 |
+| 1 | 失败。包括找不到表、Sheet 或文件，查询没找到（`get`、`query`、`resolve`、`ref`、`type info` / `search`、`variant list`），`validate` 有错误，`type validate` 无效，`batch` 或 `import` 有任一项失败（其余项已写入），JSON 内容写坏，要更新却一项都没给，删除时没有确认（非交互运行要加 `--force`） |
 | 2 | 参数用法错误：缺少子命令或必填参数，选项互相冲突（如行索引与 `--key`、`--data` 与 `--file` 同给），取值不支持（如 `import --mode replace`、负的 `--limit`） |
 
 ### 数据位置与 `--sheet`
 
 带表名的命令（`field`、`row`、`export`、`import`、`batch`、`table get`、`tag`、`validate` 等）按同一规则找文件和 Sheet：
 
-- 不给 `--sheet`：用缺省位置。input 带 `@Sheet` 时取该 Sheet，否则取文件的活动 Sheet；多文件表（input 逗号分隔，如 TbTextConfig）的缺省位置落在最后一个文件。
+- 不给 `--sheet`：用缺省位置（`validate`、`row get` 和 `--key` 查全部位置）。input 带 `@Sheet` 时取该 Sheet，否则取文件的活动 Sheet；多文件表（input 逗号分隔，如 TbTextConfig）的缺省位置落在最后一个文件。
 - `--sheet <名>`：在表的全部 input 文件里找这个 Sheet，例如 `field list TbTextConfig --sheet 道具表文本` 找到 `通用/文本配置表.xlsx`。
   - 多个文件里有同名 Sheet 时拒绝，退出 1，并按 `<相对路径>@Sheet` 列出候选；只有 `row add`、`batch rows` 能用 `--target` 指定其中一个。
   - 哪个文件都没有时报 `Sheet '<名>' 不存在`。
@@ -145,9 +145,9 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--comment`: Bean 注释（可选）
 - `--value-type`: 是否为值类型（0=普通类，1=值类型/struct）
 - `--sep`: 分隔符（用于 list 类型元素分隔）
-- `--group`: Bean 的分组（如 `c`、`c,s`），不填时两端都导。Bean 只导一端时，字段也只到那一端；写完打印“导出到: …”
+- `--group`: Bean 的分组（如 `c`、`c,s`），不填时两端都导；字段的分组见 [分组不写时](#分组不写时)
 
-**字段参数写坏时**（`bean add`、`table add`、`batch fields`、`auto create` 相同）：解析失败、没有字段、字段缺名字或类型，都不写任何文件，退出 1。
+**字段参数写坏时**（`bean add`、`table add`、`batch fields`、`auto create` 相同）：解析失败、没有字段、字段缺名字或类型、名字重复，都不写任何文件，退出 1。
 
 ### bean delete - 删除 Bean
 ```bash
@@ -191,7 +191,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：
 - `bean`、`name`（位置参数）— Bean 名称、字段名；`add` 还有位置参数 `type`，`list,int` 可直接写
-- `add`：`--comment`、`--alias`、`--group`。加在最后一个字段之后；不写分组时沿用该 Bean 全部字段一致的分组，否则留空，并打印“导出到: …”
+- `add`：`--comment`、`--alias`、`--group`。加在最后一个字段之后；分组见 [分组不写时](#分组不写时)
 - `update`：`--new-name`、`--type`、`--comment`、`--group`，只改给出的几项；注释和分组给 `""` 表示清空
 - `delete`：`--force` 跳过确认
 
@@ -232,7 +232,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--comment`: 表注释
 - `--index`: 主键定义（如 `id` 或 `id1+id2`）
 - `--read-schema-from-file` / `--schema-in-defines`: 明确指定 schema 来自业务 Excel 标记行或 Defines；不建议省略，工具会根据实际输入表头记录布尔值。
-- `--groups`: 没写分组的字段统一用的分组（如 `c,s`）；不填就留空，两端都导
+- `--groups`: 没写分组的字段统一用的分组（如 `c,s`）；不填时见 [分组不写时](#分组不写时)
 - `--output`: 登记行 K 列输出文件名
 - `--auto-import`: 使用 `#` 前缀自动导入格式（DGame 支持但不默认推荐，默认在 `__tables__.xlsx` 显式注册）
 - `--vertical`: 生成工程现有版式的纵表（A1 `##column#var`，见下方「纵表（单例表）」）
@@ -304,7 +304,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table add TbGlobalConfig --fields "GuildOpenLevel:int:公会开启等级,BagInitSize:int:初始格子数" --input "二合/全局配置表.xlsx" --comment "全局配置" --vertical
 ```
 
-生成的版式与工程现有竖表一致（见 [excel-format.md](excel-format.md#纵表vertical-table)），Sheet 名取文件名，登记 `mode=one`、input 只写文件路径。值列按类型给默认值（数值 0、bool false，其余留空）；分组没给时留空，要分组就在 `--fields` 里逐个写明，或用 `--groups` 统一给。类型里带逗号（如 `(list#sep=;),int`）时 `--fields` 用 JSON 数组。纵表上的命令：
+生成的版式与工程现有竖表一致（见 [excel-format.md](excel-format.md#纵表vertical-table)），Sheet 名取文件名，登记 `mode=one`、input 只写文件路径。值列按类型给默认值（数值 0、bool false，其余留空）。类型里带逗号（如 `(list#sep=;),int`）时 `--fields` 用 JSON 数组。纵表上的命令：
 - `field list` / `row get <表> --field <字段名> --value -`：读字段、类型、值、分组、注释
 - `row update <表> --key <字段名> --data '{"value": 120}'`（或 `{"<字段名>": 120}`）：只改值列
 - `field add` / `field update` / `field delete`：加、改、删一个字段行；`row add` / `row delete` 拒绝
@@ -333,25 +333,26 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 **参数**：
 - `table`（位置参数）— 表名称
 - `name`（位置参数）— 字段名
-- `--type`: 字段类型
-- `--comment`: 字段注释，用 `|` 依次写进各行 `##` 注释；段数超过表头现有注释行数时拒绝，不加行
+- `--type`: 字段类型，必须给出；不给时拒绝，退出 1
+- `--comment`: 字段注释，用 `|` 依次写进各行 `##` 注释，空段跳过那一行（`"|说明"` 只写第二行）；段数超过表头现有注释行数时拒绝，不加行
 - `--group`: 字段分组（可选），见 [分组不写时](#分组不写时)
 - `--sheet`: Sheet名称
 - `--position N`: 插到 `field list` 的第 N 个字段之前（从 0 开始，备注列和多列字段的续列不计数）；-1 或超出范围表示末尾
 
 **横表表头**（`field`、`variant add`、`multirow`、`batch fields` 相同）：
-- 一个字段占的列是 `##var` 行里盖住它的合并区，没有合并区就是一列。插列、删列时表头合并区跟着平移，不会插进多列字段中间；写入时顺带删掉没有内容的列。
+- 一个字段占的列是 `##var` 行里盖住它的合并区，没有合并区就是一列，所以占多列的字段（文本表 `Content`、引导表 `StepParam` 和各 `Pos`）必须在 `##var` 行把它的列合并。插列、删列时表头合并区跟着平移，不会插进多列字段中间；写入时顺带删掉没有内容的列。
 - 保存前先写临时文件再读回。除本次改的字段外，其余字段的名字、类型、分组、列数有任何变化就列出差异、退出 1，不动原文件。
 - 只保证表头合并区；列宽、条件格式、数据验证和公式里引用的列不随之调整。
-- 文件里已有字段名被合并区盖住时，`validate` 报错，任何写命令都拒绝并点出字段；先改好合并区再写。
+- 文件里已有字段名被合并区盖住时，`validate` 报错，任何写命令都拒绝并点出字段；先改好合并区再写。要写的格子被别处的合并区盖住（如注释跨字段合并）时同样拒绝，并点出格子和合并区。
+- 改名、启用、禁用的结果与已有字段重名时拒绝。
 
 纵表上加的是一个字段行（字段、类型、分组、注释），值列留空，再用 `row update --key <字段名>` 填；`field delete` 删该字段行。
 
 #### 分组不写时
 
-横表、纵表和 `batch fields` 相同，不看字段名：
-- 该 Sheet 现有字段的分组全部相同就沿用，否则留空；`--group ""`（JSON 里 `"group": ""`）是明确留空。`batch fields` 按加之前的表决定。新建的表没有现有字段，留空。
-- 留空表示客户端和服务端都导；表登记的 `group` 只有一端时，字段也只到那一端。
+横表、纵表、`batch fields` 和 Bean 字段相同，不看字段名：
+- 该 Sheet（Bean）现有字段的分组全部相同就沿用，否则留空；`--group ""`（JSON 里 `"group": ""`）是明确留空。`batch fields` 按加之前的表决定。新建的表和 Bean 没有现有字段，留空。`variant add` 的列沿用原字段的分组。
+- 留空表示客户端和服务端都导；表登记（或 Bean 自己）的 `group` 只有一端时，字段也只到那一端。
 - 写入后打印“导出到: …”，与预期不符就用 `field update --group` 改。
 - 表头没有 `##group` 行（纵表为列）时，给出分组会被拒绝，退出 1。
 
@@ -366,7 +367,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--new-name`: 新字段名
 - `--type`: 新类型；多行 `##type` 按行使用 `|` 分隔，例如 `Bean?|int`。只传一个类型会清空该字段的所有续行；类型段数量超过现有 `##type` 行数会拒绝修改。
 - `--comment`: 新注释，规则同 `field add`；整组替换，没给到的注释行清空（文本表 `Content` 的首个语言名在第二行注释里）
-- `--group`: 新分组，`--group ""` 清空
+- `--group`: 新分组，`--group ""` 清空；改完打印“导出到: …”
 - `--sheet`: Sheet名称
 
 纵表按字段名定位行，参数相同，只改给出的列；改值用 `row update`。
@@ -575,7 +576,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：
 - `table`（位置参数，可选）— 表名称，不指定则验证所有表
-- `--sheet`: Sheet名称
+- `--sheet`: 只验证这个 Sheet；不给时验证表的全部 input 文件和 Sheet，多于一个位置时每条写明 `<相对路径>@Sheet`
 - `--all`: 验证所有表
 
 **验证内容**：
@@ -738,12 +739,12 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `*fields` 列（J列开始）= 字段数据
 
 ```
-| ##var | full_name          | parent | valueType | sep | alias | comment | group | tags | *fields      |
-|-------|-------------------|--------|-----------|-------|-----|---------|------|-------|--------------|
-| ##var | name              | alias  | type      | group | comment | tags | variants |            |
-| ##    | 全名              | 父类   | 是否值类型 | 别名  | 分隔符 | 字段名  | 别名 | 类型  | 分组 | 注释 |
-|       | test.TestBean1    |        |           |       |     | 测试Bean | c    |       | x1 | int | 最高品质 |
-|       |                   |        |           |       |     |         |      |       | x2 | string | 黑色的 |
+| ##var | full_name      | parent | valueType  | sep    | alias | comment  | group | tags | *fields |       |        |       |          |      |          |
+|-------|----------------|--------|------------|--------|-------|----------|-------|------|---------|-------|--------|-------|----------|------|----------|
+| ##var |                |        |            |        |       |          |       |      | name    | alias | type   | group | comment  | tags | variants |
+| ##    | 全名           | 父类   | 是否值类型 | 分隔符 | 别名  | 注释     | 分组  | 标签 | 字段名  | 别名  | 类型   | 分组  | 注释     | 标签 | 字段变体 |
+|       | test.TestBean1 |        | 0          |        |       | 测试Bean | c     |      | x1      |       | int    |       | 最高品质 |      |          |
+|       |                |        |            |        |       |          |       |      | x2      |       | string |       | 黑色的   |      |          |
 ```
 
 ---

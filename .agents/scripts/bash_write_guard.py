@@ -6,16 +6,20 @@ Registered in the project `.claude/settings.json` (`hooks.PreToolUse`, matcher `
 on stdin (`tool_name`, `tool_input.command`, `cwd`) and prints at most one decision JSON on stdout.
 
 Rules (spec #156「守卫判定」): R1 redirections, R2 tee, R3 sed/perl in-place edits, R4 inline Python writing files,
-R5 Python that would open the interactive interpreter. R4 also follows reassigned names, joined constants and
-loops over literal lists (#702); the inline code is only parsed, never run.
+R5 Python that would open the interactive interpreter. R4 also follows reassigned names (including `+=` and tuple
+assignment), constants joined with `+`, f-strings, `Path` or `os.path.join`, and loops or comprehensions over literal
+lists, written in place or stored in a variable first (#702); the inline code is only parsed, never run.
 Protected: everything under this checkout and the other git worktrees of the same repository, except each checkout's
-own `.agents/runs/`; a worktree nested inside the main checkout (`.claude/worktrees/`) is judged against itself. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
+own `.agents/runs/`; a worktree nested inside the main checkout (`.claude/worktrees/`) is judged against itself.
+R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
 an input redirection, a path inside interpreter code, or a recursive search of `~/.claude` or a parent directory;
 the home directory comes from the environment. R7 (#376): a command named `claude` with `-p` or `--print` before any
 `--`, in any segment of a pipe or `&&` chain; other `claude` uses, arguments after `--` (`claude mcp add s -- node x -p 1`)
 and the text `claude -p` inside arguments are allowed.
-Anything that cannot be resolved statically is allowed. Any
-internal error prints one line to stderr and exits 1, which Claude Code treats as a non-blocking error, so the
+Anything that cannot be resolved statically is allowed. Two visible cases are allowed on purpose (#697): an outer
+variable assigned more than once and used inside a function, and a path a loop body changes after writing to it.
+Running a script file under `.agents/runs/` is not inspected; bulk mechanical replacements may be done that way.
+Any internal error prints one line to stderr and exits 1, which Claude Code treats as a non-blocking error, so the
 command still runs. Rollback: delete the `hooks` key from `.claude/settings.json`.
 """
 
