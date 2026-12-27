@@ -101,7 +101,8 @@ class LubanHelperTests(TempProjectTestCase):
 
         write_sheet()
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertFalse(helper.update_field("TbAudit", "StepParam", new_type="int|string|long"))
+            with self.assertRaisesRegex(ValueError, "需要 3 行 ##type"):
+                helper.update_field("TbAudit", "StepParam", new_type="int|string|long")
         workbook = openpyxl.load_workbook(workbook_path, data_only=True)
         self.assertEqual(workbook.active.cell(2, 2).value, "GuideStepParam?")
         workbook.close()
@@ -1385,6 +1386,11 @@ class FieldArgumentTests(RegistryTestCase):
         self.assertEqual(code, 0, output)
         self.assertEqual([self.groups("TbClient")[name] for name in "ABC"], ["s", "c", None])
         self.assertEqual(re.findall(r"导出到: (\S+)", output), ["服务端", "客户端", self.BOTH])
+        # null 等于没写：注释留空，分组沿用（此时各字段已不一致，所以留空）
+        code, output = self.run_helper("batch", "fields", "TbClient", "--data",
+                                       '[{"name": "D", "type": "int", "comment": null, "group": null}]')
+        self.assertEqual(code, 0, output)
+        self.assertIsNone(self.groups("TbClient")["D"])
 
         code, output = self.run_helper("table", "add", "TbNew", "--fields", "Id:int:编号,Icon:string:图标,Level:int:等级",
                                        "--input", "new.xlsx")
@@ -1469,6 +1475,7 @@ class ExitCodeTests(RegistryTestCase):
     """退出码：成功（含幂等跳过）0，失败和没找到 1，参数用法错误 2；失败都打印原因。"""
 
     COMMAND = None
+    INTERNAL = "Traceback|object has no attribute|object is not|MergedCell|NoneType|EOF when|not a zip"
 
     def setUp(self):
         super().setUp()
@@ -1556,7 +1563,50 @@ class ExitCodeTests(RegistryTestCase):
                     code, output = self.run_helper(*args, command=command)
                     self.assertEqual(code, 1, output)
                     self.assertRegex(output, "错误|未找到|警告|error")
+                    self.assertNotRegex(output, self.INTERNAL)
                     self.assertEqual(self.files(), before)
+
+    def test_failures_say_what_to_fix(self):
+        """输入写坏、没有确认、文件打不开：点出原因，不露堆栈和内部错误文字，不写任何文件。"""
+        (self.data / "TbLost.xlsx").write_text("不是工作簿", encoding="utf-8")
+        bare_rows = self.write_json("bare.json", {"rows": 5})
+        before = self.files()
+        with mock.patch("builtins.input", side_effect=EOFError):  # 非交互运行，标准输入为空
+            for notice, commands in {
+                    "--force": [("row", "delete", "TbItem", "0"), ("row", "delete", "TbItem", "--key", "1"),
+                                ("field", "delete", "TbItem", "Name"), ("bean", "field", "delete", "Gift", "Mode")],
+                    "--data 要写成 JSON 对象，": [("row", "add", "TbItem", "--data", "5"),
+                                            ("row", "update", "TbItem", "0", "--data", "[1]")],
+                    "--conditions 要写成 JSON 对象，": [("row", "query", "TbItem", "--conditions", "[1]")],
+                    "JSON 对象的数组": [("batch", "rows", "TbItem", "--data", value)
+                                   for value in ('{"Id": 3}', "5", "[null]", "[1]")] + [("import", "TbItem", bare_rows)],
+                    "fields": [("diff", "TbItem", self.write_json("list.json", [1]), "--json")],
+                    ".xlsx 结尾": [("table", "add", "TbNew", "--fields", "Id:int", "--input", "t/p1.xlsx@nope")],
+                    "打不开": [("field", "list", "TbLost"), ("field", "add", "TbLost", "A", "--type", "int"),
+                            ("row", "list", "TbLost"), ("row", "update", "TbLost", "0", "--data", '{"Id": 2}')],
+            }.items():
+                for args in commands:
+                    with self.subTest(args):
+                        code, output = self.run_helper(*args)
+                        self.assertEqual(code, 1, output)
+                        self.assertIn(notice, output)
+                        self.assertNotRegex(output, self.INTERNAL)
+                        self.assertEqual(self.files(), before)
+        self.assertFalse((self.data / "t").exists())
+
+    def test_json_files_may_start_with_a_bom(self):
+        """PowerShell 写出的 JSON 常带 BOM，读文件的命令都认。"""
+        def write(name, value):
+            return self.write_json(name, "\ufeff" + json.dumps(value, ensure_ascii=False))
+
+        row = {"Id": 3, "Name": "三"}
+        for args in (("bean", "add", "New", "--file", write("bean.json", [{"name": "A", "type": "int"}])),
+                     ("import", "TbItem", write("rows.json", [row])),
+                     ("row", "add", "TbOther", "--file", write("row.json", row)),
+                     ("diff", "TbItem", write("diff.json", {"fields": []}), "--json")):
+            with self.subTest(args):
+                code, output = self.run_helper(*args)
+                self.assertEqual(code, 0, output)
 
     def test_partial_batch_failure_exits_nonzero(self):
         """有一项失败就算失败，其余照写。"""
