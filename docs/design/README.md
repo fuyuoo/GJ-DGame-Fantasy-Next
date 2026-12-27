@@ -69,5 +69,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 策划先行版 S8 · 应援教学、道具教学与常驻提示 | [新手引导](系统/新手引导/设计.md) | [#615](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/615) | 已验收 |
 | 策划先行版 · 第 1～4 天演出、结算与相册对齐 | [明星日程](系统/明星日程/设计.md) | [#625](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/625) | 已验收（3 条英文对白超出气泡，转维护） |
 | 体验小修 · 返回键关闭棋子详情、长提示显示更久 | [合成链详情](系统/合成链详情/设计.md#内容)、[界面换皮](系统/Melody%20Merge%20界面换皮/设计.md#通用提示) | [#692](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/692) | 已验收 |
-| 开发工具链 · 配表工具防写错与新部件绑定顺序 | [开发工具链](系统/开发工具链/设计.md#状态)、[界面绑定](系统/界面绑定/设计.md#状态) | [#697](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/697) | 规划 |
+| 开发工具链 · 配表工具防写错与新部件绑定顺序 | [开发工具链](系统/开发工具链/设计.md#状态)、[界面绑定](系统/界面绑定/设计.md#状态) | [#697](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/697) | 已验收 |
 | 棋盘代码整理 · 订单栏与信息栏拆出、窗口显隐回调、订单角色加载 | [棋盘与生产](系统/棋盘与生产/设计.md)、[新手引导](系统/新手引导/设计.md) | [#708](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/708) | 规划 |
