@@ -33,7 +33,7 @@
 |---|---|
 | `交接：<入口> #<spec号> [分支]` | 每个入口收尾时在 spec issue 发的评论首行 |
 | `基线：<SHA> passed\|failed\|blocked [引用 <PR 或 run-id>]` | feature-build 起点门槛结果的 spec 评论首行 |
-| 「另行处理」小节、`工具摩擦：` 行（没有写「工具摩擦：无」） | 每张票的证据评论 |
+| 「另行处理」小节、`工具摩擦：` 行（有才写） | 每张票的证据评论 |
 | `上级：<会话名> <会话 id>` | 开会话或转达的消息里，标出上级 |
 | `推荐：<做法>（<一句理由>）；其他：<选项>…` | 交给用户或上级的提问 |
 
@@ -106,7 +106,7 @@ python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<�
 ## 验证与合并门槛
 
 1. **分层**：票内只验本票改到的部分；整局验收票跑 pre-merge 加本 spec 受影响的用例；全量只由合并门槛跑（[ADR 0001](../adr/0001-full-tests-only-before-merge.md)），门槛只在三处运行：合并前、feature-build 基线引用不到结果时、维护收尾就地重构的等价性核对。
-2. **复用**：同一份代码已通过的结果，任何线、任何阶段都直接引用（写报告路径与提交号），不重跑。门槛通过后只改了测试用例、没有碰共用夹具（判定见[失败后的补跑](#失败后的补跑)）时，只重跑改到的用例，其余引用那次门槛。
+2. **复用**：同一份代码已通过的结果，任何线、任何阶段都直接引用（写报告路径与提交号），不重跑。门槛通过后只改了测试用例、没有碰共用夹具（判定见[失败后的补跑](#失败后的补跑)）时，只重跑改到的用例，其余引用那次门槛。门槛中途被停、代码没变时，引用已通过的步骤，只补跑没出结果的；`gate.py` 只自动引用 passed 的报告，其他状态的在 PR 里手动写明报告路径与提交号。
 3. **先归因再重跑**：失败后只重跑失败部分；门槛失败后改了代码的，按[失败后的补跑](#失败后的补跑)。单跑通过且与本次改动无关的记为偶发、追加到改进队列，结论写“通过（偶发 N 条已记录）”。
 4. **证据写耗时**：每条验证命令写耗时。
 
@@ -131,7 +131,7 @@ python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<�
 - **起点**：集成分支从 spec 写明的提交切出（可以是另一条线的集成分支）；新 worktree 先按 [新 worktree 的环境](../../.agents/README.md#新-worktree-的环境) 补齐，打开本线 Editor 完成导入和编译后再派第一张票。首次导入改写的 `Editor/SpineSettings.asset` 不属于本线，还原不提交。
 - **延后**：依赖另一条线产出的票或入口在 spec 里标为延后，等那条线合入 `main` 并同步过来后再做。
 - **共用写入点**：Luban 多线共用表见 luban-dev [多线共用表](../../.agents/skills/luban-dev/references/operating-guide.md#多线共用表)；`*.prefab`、`*.unity` 的合并见 unity-cli [Prefab 与场景合并](../../.agents/skills/unity-cli/references/operations.md#prefab-与场景合并)；来源素材查重见 dgame-dev [asset-import](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步；`GLOSSARY.md` 和设计文档按文本合并、两边都保留。共用工具文件（`.agents/scripts/**`、`GameServer/Tests/MergeAuthority/Run-*.ps1`、流程文档）只由工具链线、维护收尾和调度安排的规则变更修改，功能线不够用时用命令参数临时放宽并记 `工具摩擦：`。
-- **合入**：按 spec 写明的顺序；后一条线合入前先把最新 `origin/main` 合进集成分支，在同步后的 HEAD 上跑合并门槛。
+- **合入**：按 spec 写明的顺序；单独合入的线先把最新 `origin/main` 合进集成分支，在同步后的 HEAD 上跑合并门槛。几条线差不多同时可合入时由调度安排**合跑**：最后合入的线把 `origin/main` 和其余各线都合进来，只跑一次门槛；通过后按顺序连续合入，各 PR 写同一份报告。
 
 ### 调度
 
