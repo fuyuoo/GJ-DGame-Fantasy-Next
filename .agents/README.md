@@ -174,7 +174,7 @@ python -X utf8 .agents/scripts/workflow.py editor-open
 
 ### 代理的 Shell 与文件约定
 
-- **改仓库文件**：先 Read，再用 Write / Edit；相同旧文本用 `replace_all`，各处改法不同就在一条消息里并行发多个 Edit。不用 Bash 里的 Python、`sed -i` 或重定向写仓库文件：[Bash 写入守卫](#客户端读取入口)会拦下。Bash 只往 `.agents/runs/` 写临时文件（例外：取图桥与 `compare_shots.py` 输出到 `docs/design/**/基准/`）。被拦就按拒绝原因改用 Edit / Write；误拦合规写法记为守卫缺陷，不换写法绕过。仓库文本统一 LF。
+- **改仓库文件**：先 Read，再用 Write / Edit；相同旧文本用 `replace_all`，各处改法不同就在一条消息里并行发多个 Edit；大批机械替换用脚本的条件见 matt-workflow [「实现子代理须知」](../docs/agents/matt-workflow.md#实现子代理须知)第 4 条。不用 Bash 里的 Python、`sed -i` 或重定向写仓库文件：[Bash 写入守卫](#客户端读取入口)会拦下。Bash 只往 `.agents/runs/` 写临时文件（例外：取图桥与 `compare_shots.py` 输出到 `docs/design/**/基准/`）。被拦就按拒绝原因改用 Edit / Write；误拦合规写法记为守卫缺陷，不换写法绕过。仓库文本统一 LF。
 - **改 issue 正文**：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。
 - **临时文件**写 `.agents/runs/<run-id>/`，用仓库相对路径：Windows Python 打不开 Git Bash 的 `/tmp`。
 - **全库搜索**：`rg --hidden --glob '!.git/**' --glob '!.agents/runs/**' -e <模式> <路径>`。不带 `--hidden` 会漏掉 `.agents/`，写在 `--` 之后的 `--glob` 会被当成路径。
