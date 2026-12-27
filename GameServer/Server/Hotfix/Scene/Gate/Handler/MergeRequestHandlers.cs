@@ -97,8 +97,8 @@ public static class MergeGate
 
         try
         {
-            // 邀请已撤销的账号不再转发；已转发的由 Game 在玩家锁内再查一次。
-            if (await AccountAccess.IsRevoked(session.Scene.World.Database, player.AccountID))
+            // 邀请已撤销的账号不再转发；已转发的由 Game 在玩家锁内再查一次。查询期间连接已断开的也不再转发。
+            if (await AccountAccess.IsRevoked(session.Scene.World.Database, player.AccountID) || session.IsDisposed)
             {
                 request.Dispose();
                 return failed(MergePlayStatus.NotAuthenticated);
