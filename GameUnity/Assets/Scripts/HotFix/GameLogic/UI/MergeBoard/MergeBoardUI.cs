@@ -153,6 +153,7 @@ namespace GameLogic
             }
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
             Application.focusChanged += OnFocusChanged;
+            MemoryLog.BoardOpened();
         }
 
         // 失去焦点（下拉通知栏、系统弹窗）收不到松手，不能接着连发。
@@ -500,6 +501,7 @@ namespace GameLogic
             m_grid?.Dispose();
             m_feedback.Dispose();
             m_icons.Dispose();
+            MemoryLog.BoardClosed();
         }
 
         // 切到后台时未播完的表现直接跳到终态。
