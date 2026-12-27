@@ -1,36 +1,14 @@
 using System.Collections.Generic;
 using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GameLogic
 {
     // 第 1～4 天的结算：相纸升起、显影、扫光、盖章、缩小让位，领取后停留一会儿再回棋盘。
-    // 位置、字号和颜色取自策划版 index.html 里各天脚本的 result，时刻、位移和彩带数在 StarShowSettings。
+    // 位置、字号和颜色在 StarTemplate.Result，取自策划版 index.html 里各天脚本的 result；时刻、位移和彩带数在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        /// <summary>一天结算的摆法，1080 × 2400 设计坐标。</summary>
-        readonly struct ResultStyle
-        {
-            /// <summary>照片显影前露出的底色，奖励标题的颜色。</summary>
-            public readonly int Plate, PrizeTone;
-            public readonly int CaptionY, CaptionSize, PrizeY, PrizeSize, CountY, CountSize, ActionY, LinkY;
-            /// <summary>标题两侧的星星离标题中心的位置。</summary>
-            public readonly Vector2 LeftStar, RightStar;
-            public readonly StarLights.StampFace Stamp;
-
-            public ResultStyle(int plate, int captionY, int captionSize, int prizeY, int prizeSize, int prizeTone, int countY, int countSize, int actionY, int linkY,
-                float left, float right, float drop, in StarLights.StampFace stamp)
-            {
-                (Plate, PrizeTone) = (plate, prizeTone);
-                (CaptionY, CaptionSize, PrizeY, PrizeSize) = (captionY, captionSize, prizeY, prizeSize);
-                (CountY, CountSize, ActionY, LinkY) = (countY, countSize, actionY, linkY);
-                (LeftStar, RightStar) = (new Vector2(left, 0), new Vector2(right, drop));
-                Stamp = stamp;
-            }
-        }
-
         const int LINK_SIZE = 44;
 
         StarLights m_shine, m_flare, m_cometGlow, m_cometSpark, m_actionSpark;
@@ -45,18 +23,6 @@ namespace GameLogic
         bool Framed => Settling && !OwnsFrame;
         bool Staying => m_stayAt >= 0;
         StarShowSettings.Settlement Motion => m_show.SettlementOf(m_row.Template);
-        Image[] ClaimPieces => new[] { m_imgClaimPiece0, m_imgClaimPiece1, m_imgClaimPiece2 };
-
-        ResultStyle ResultLook => m_row.Template switch
-        {
-            MergeScheduleTemplate.Concert => new ResultStyle(0x342043, 358, 43, 1518, 48, 0xffebce, 1661, 55, 1892, 2116, -284, 284, 9,
-                new StarLights.StampFace(232, 84, 12, 4, StarLights.Rgb(0x311034, .635f), StarLights.Rgb(0xffebc1))),
-            MergeScheduleTemplate.Toast => new ResultStyle(0x302346, 364, 46, 1520, 46, 0xffeba9, 1665, 52, 1894, 2118, -291, 291, -11,
-                new StarLights.StampFace(248, 88, 13, 5, StarLights.Rgb(0x3e3428, .44f), StarLights.Rgb(0xffebb8))),
-            MergeScheduleTemplate.Signing => new ResultStyle(0x362334, 360, 47, 1530, 49, 0xffeaa9, 1662, 62, 1893, 2118, -318, 318, 9,
-                new StarLights.StampFace(232, 88, 12, 5, StarLights.Rgb(0x491637, .525f), StarLights.Rgb(0xffefb8))),
-            _ => new ResultStyle(0x103d49, 359, 45, 1529, 48, 0xffeec9, 1663, 51, 1892, 2112, -310, 311, 8, StarLights.StampFace.Album)
-        };
 
         void InitializePrints()
         {
@@ -114,7 +80,7 @@ namespace GameLogic
         void PreparePrint()
         {
             TintAction();
-            var look = ResultLook;
+            var look = m_template.Result;
             Place(m_textSceneCaption, 540, look.CaptionY, look.CaptionSize);
             m_textSceneCaption.color = Color.white;
             m_textSceneCaption.GetComponent<Outline>().enabled = false;
@@ -126,11 +92,6 @@ namespace GameLogic
             alt.sizeDelta = new Vector2(500, 142);
             Caption(m_textStarAlt, m_textStarAlt.rectTransform.anchoredPosition, LINK_SIZE, StarLights.Rgb(0xfff4ef));
             m_stamp.Stamp(1, look.Stamp);
-            foreach (var (_, count) in Prizes)
-            {
-                Caption(count, count.rectTransform.anchoredPosition, look.CountSize, Color.white);
-                StarFont.Count(count, look.CountSize);
-            }
         }
 
         CardPose PoseAt(float t)
@@ -145,7 +106,7 @@ namespace GameLogic
         void DrawPrint(float t)
         {
             var motion = Motion;
-            var look = ResultLook;
+            var look = m_template.Result;
             float ready = motion.Settle.Smooth(t), stay = Staying ? m_seconds - m_stayAt : 0;
             float away = Staying ? motion.Bar.Smooth(stay) : 0, rest = ready * (1 - away);
             var pose = PoseAt(t);
@@ -158,7 +119,7 @@ namespace GameLogic
             m_rectSweep.gameObject.SetActive(sweep is > 0 and < 1);
             m_shine.Sweep(sweep, motion.SweepTones);
 
-            foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(rest);
+            FadeRewards(rest);
             m_textSceneTitle.canvasRenderer.SetAlpha(ready);
             m_textSceneCaption.canvasRenderer.SetAlpha(ready);
             m_textSceneLine.color = StarLights.Rgb(look.PrizeTone);
@@ -178,8 +139,8 @@ namespace GameLogic
             };
             if (m_snapped)
             {
-                Cue(motion.GlitterAt, SOUND_GLITTER);
-                Cue(motion.RewardAt, SOUND_REWARD);
+                Cue(motion.GlitterAt, m_current.LaterSounds[0]);
+                Cue(motion.RewardAt, m_current.LaterSounds[1]);
             }
             float sticker = m_photo != null ? motion.Sticker.Linear(t) : 0;
             m_imgDiaryCollected.gameObject.SetActive(sticker > 0);
@@ -206,18 +167,7 @@ namespace GameLogic
             Money(m_imgClaimStamina, m_textClaimStamina, RewardType.Stamina, state.Stamina);
             Money(m_imgClaimGold, m_textClaimGold, RewardType.Gold, state.Gold);
             Money(m_imgClaimDiamond, m_textClaimDiamond, RewardType.Diamond, state.Diamond);
-            var rewards = Session.Rules.Days[m_day - 1].Rewards;
-            var pieces = ClaimPieces;
-            bool any = false;
-            for (int i = 0; i < pieces.Length; i++)
-            {
-                bool flies = i < rewards.Count && rewards[i].Type == RewardType.Piece;
-                pieces[i].gameObject.SetActive(flies);
-                if (!flies) continue;
-                pieces[i].sprite = m_assets.Get(MergeIcons.Of(rewards[i]));
-                any = true;
-            }
-            m_imgClaimDepot.gameObject.SetActive(any);
+            ShowFlyers();
         }
 
         /// <returns>窗口已经关闭。</returns>
@@ -246,22 +196,21 @@ namespace GameLogic
         {
             m_canvasGroupClaim.alpha = shown;
             float fly = motion.Fly.Linear(stay), go = Mathf.SmoothStep(0, 1, fly), arc = Mathf.Sin(Mathf.PI * fly);
-            var pieces = ClaimPieces;
-            var prizes = Prizes;
+            // 奖励多到整排缩小时，飞的棋子跟着小。
+            float size = m_show.FlySize * m_prizeRow.Scale;
             m_comets.Clear();
-            for (int i = 0; i < pieces.Length; i++)
+            for (int i = 0; i < m_flyers.Count; i++)
             {
-                if (!pieces[i].gameObject.activeSelf) continue;
-                var rect = pieces[i].rectTransform;
-                rect.anchoredPosition = Vector2.Lerp(prizes[i].Icon.rectTransform.anchoredPosition, m_imgClaimDepot.rectTransform.anchoredPosition, go)
-                    + m_show.FlyArc * arc;
-                rect.sizeDelta = Vector2.one * (fly < 1 ? m_show.FlySize * (1 + m_show.FlySwell * arc) : m_show.LandSize);
-                pieces[i].canvasRenderer.SetAlpha(fly > 0 ? 1 : 0);
+                var icon = m_flyers[i].Icon;
+                var rect = icon.rectTransform;
+                rect.anchoredPosition = Vector2.Lerp(PrizePlace(m_flying[i]), m_imgClaimDepot.rectTransform.anchoredPosition, go) + m_show.FlyArc * arc;
+                rect.sizeDelta = Vector2.one * (fly < 1 ? size * (1 + m_show.FlySwell * arc) : m_show.LandSize);
+                icon.canvasRenderer.SetAlpha(fly > 0 ? 1 : 0);
                 if (fly is > 0 and < 1) m_comets.Add(new Vector2(540, 1200) + new Vector2(rect.anchoredPosition.x, -rect.anchoredPosition.y));
             }
             var centers = m_comets.ToArray();
-            m_cometGlow.Comets(centers, m_show.FlySize, false);
-            m_cometSpark.Comets(centers, m_show.FlySize, true);
+            m_cometGlow.Comets(centers, size, false);
+            m_cometSpark.Comets(centers, size, true);
         }
     }
 }

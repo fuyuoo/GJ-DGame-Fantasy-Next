@@ -229,7 +229,7 @@ namespace GameLogic
         // 领取可能还没被服务器确认，照样打开：被改判时快照恢复会关掉它。
         void IMergeBoardView.ShowFinale(int finishedDay)
         {
-            if (m_viewLogic.Session.Rules.Schedules.ContainsKey(finishedDay))
+            if (StarScheduleBook.OnDay(m_viewLogic.Session, finishedDay) != null)
                 ShowSchedule(true);
         }
 
@@ -240,24 +240,20 @@ namespace GameLogic
 
         private readonly StarScheduleDraft m_starDraft = new();
         private AudioSourceAgent m_lobby;
-        private int m_lobbyDay;
+        private int m_lobbySchedule;
 
-        private void RefreshStarMusic(int day)
+        /// <param name="scheduleId">放哪个日程的大厅曲，0 为停下。</param>
+        private void RefreshStarMusic(int scheduleId)
         {
-            if (day == m_lobbyDay) return;
-            m_lobbyDay = day;
+            if (scheduleId == m_lobbySchedule) return;
+            m_lobbySchedule = scheduleId;
             m_lobby?.Stop();
             m_lobby = null;
-            if (!m_viewLogic.Session.Rules.Schedules.TryGetValue(day, out var schedule)) return;
-            foreach (var shot in TbMergeShotConfig.DataList)
-                if (shot.ScheduleId == schedule.Id && shot.Stage == MergeShotStage.Result)
-                {
-                    m_lobby = SoundConfigMgr.Instance.Play(shot.Music, DGame.AudioType.Music, false, false);
-                    if (m_lobby == null) return;
-                    m_lobby.IsLoop = true;
-                    if (m_musicHolds > 0) m_lobby.Pause();
-                    return;
-                }
+            if (scheduleId == 0) return;
+            m_lobby = SoundConfigMgr.Instance.Play(StarScheduleBook.Row(scheduleId).LobbyMusic, DGame.AudioType.Music, false, false);
+            if (m_lobby == null) return;
+            m_lobby.IsLoop = true;
+            if (m_musicHolds > 0) m_lobby.Pause();
         }
 
         private int m_musicHolds;
@@ -310,22 +306,17 @@ namespace GameLogic
         }
 
         private bool m_resumePhoto = true;
-        private int m_sceneryDay;
+        private int m_scenerySchedule;
         private Sprite m_sceneryArt;
-
-        private MergeScheduleConfig ScheduleForDay(int day) =>
-            m_viewLogic.Session.Rules.Schedules.TryGetValue(day, out var rule)
-                ? TbMergeScheduleConfig.DataMap[rule.Id] : null;
 
         // 放行后进度卡已经显示下一天的 0/N，此时一起换景。跳过、重登及快照纠正也经过 Render。
         private void RenderOrderBackdrop(MergeBoardViewData data)
         {
-            int day = data.ProgressCard == MergeProgressCard.Released ? m_viewLogic.Session.State.Day : data.Day;
-            if (day != m_sceneryDay)
+            if (data.SceneryScheduleId != m_scenerySchedule)
             {
-                m_sceneryDay = day;
+                m_scenerySchedule = data.SceneryScheduleId;
                 ReleaseOrderBackdrop();
-                var schedule = ScheduleForDay(day);
+                var schedule = StarScheduleBook.Row(data.SceneryScheduleId);
                 if (schedule != null)
                     m_sceneryArt = GameModule.ResourceModule.LoadAsset<Sprite>(schedule.OrderBackdrop);
                 if (m_sceneryArt != null)
@@ -449,11 +440,11 @@ namespace GameLogic
             ShowTakes();
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && !StarScheduleUI.Showing)
-                RefreshStarMusic(m_viewLogic.Session.State.Day);
+                RefreshStarMusic(m_viewData.LobbyScheduleId);
             if (m_resumePhoto && m_viewLogic.Session.State != null)
             {
                 m_resumePhoto = false;
-                if (MergeGame.HasPendingPhoto(m_viewLogic.Session.State))
+                if (m_viewData.EntryResumesPhoto)
                     ShowSchedule(false);
             }
         }
@@ -481,10 +472,10 @@ namespace GameLogic
                 CloseBoardPopups();
                 m_resumePhoto = true;
             }
-            if (session == m_viewLogic.Session && session.State != null &&
-                !MergeGame.SchedulePrepared(session.Rules, session.State))
-                m_starDraft.Clear();
             m_viewLogic.OnStateRestored(session);
+            // 恢复后当天的日程还没就绪：选到一半的不留。
+            if (session == m_viewLogic.Session && session.State != null && m_viewData.EntryScheduleId == 0)
+                m_starDraft.Clear();
         }
 
         protected override void OnDestroy()
@@ -834,20 +825,20 @@ namespace GameLogic
         void IMergeBoardView.OpenProgressPopup()
         {
             m_progressPopup.View = m_viewData.ProgressPopup;
-            m_progressPopup.OpenAlbum = m_viewLogic.CanOpenAlbum ? () => ShowSchedule(true) : null;
+            m_progressPopup.OpenAlbum = m_viewData.CanOpenAlbum ? () => ShowSchedule(true) : null;
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
         void IMergeBoardView.PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token)
         {
-            var next = ScheduleForDay(newDay);
-            var rules = m_viewLogic.Session.Rules;
+            var session = m_viewLogic.Session;
+            var next = StarScheduleBook.OnDay(session, newDay);
             OpenNewDay(new MergeNewDayPopupData
             {
                 OldDay = oldDay, NewDay = newDay, Finished = complete, Token = token,
                 Schedule = next,
-                PreviewOrders = next != null || rules.Schedules.ContainsKey(oldDay),
-                OrderCount = rules.Days[newDay - 1].OrderIds.Count
+                PreviewOrders = next != null || StarScheduleBook.OnDay(session, oldDay) != null,
+                OrderCount = session.Rules.Days[newDay - 1].OrderIds.Count
             }).Forget();
         }
 
@@ -942,7 +933,7 @@ namespace GameLogic
             design.sizeDelta = new Vector2(design.sizeDelta.x, window.rect.height / design.localScale.y);
     }
 
-    /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID；各窗口独有的留在窗口里）与播放入口。</summary>
+    /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID 和日程窗口不随镜头变的两条；各窗口独有的留在窗口里，日程随镜头变的在日程镜头表）与播放入口。</summary>
     internal static class MergeSounds
     {
         /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。应援弹窗的按钮也用它，与策划版的点击音是同一段。</summary>
@@ -956,15 +947,19 @@ namespace GameLogic
         public const int PopupOpen = 1100046;
         /// <summary>弹窗关闭：详情页（含链卡数量角标）、进度弹窗。</summary>
         public const int PopupClose = 1100044;
+        /// <summary>日程相册点开照片。</summary>
+        public const int PageFlip = 1100399;
+        /// <summary>日程窗口回头重来：重新试色、换色重演、重签和重写。</summary>
+        public const int Retry = 1100285;
 
         /// <summary>按界面音效播放。</summary>
         public static void PlayUI(int soundId) => Play(soundId, DGame.AudioType.UISound);
 
         /// <summary>按给定类型播放，发起时在 <see cref="MergeFeedbackOutput.SoundRecorded"/> 记一条 <see cref="MergeSoundCause.Window"/>。</summary>
-        public static AudioSourceAgent Play(int soundId, DGame.AudioType type)
+        public static AudioSourceAgent Play(int soundId, DGame.AudioType type, bool isAsync = true, bool isInPool = true)
         {
             MergeFeedbackOutput.RecordWindow(soundId);
-            return SoundConfigMgr.Instance.Play(soundId, type);
+            return SoundConfigMgr.Instance.Play(soundId, type, isAsync, isInPool);
         }
     }
 }

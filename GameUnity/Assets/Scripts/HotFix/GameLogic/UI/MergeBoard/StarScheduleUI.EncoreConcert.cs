@@ -8,13 +8,8 @@ namespace GameLogic
     // 人气爆棚演唱会：训练室跟三拍 → 侧台选应援棒颜色 → 点亮 → 副歌 → 取景。坐标和时刻取自策划版 performance.js 的 training、sideStage、lightShow、chorus。
     public partial class StarScheduleUI
     {
+        // 训练和副歌的动作数，镜头表这两个镜头的分步文字和音效按它填，由 StarScheduleConfigTests 查个数。
         internal const int BEATS = 3;
-        // 三个动作的名字和声音，各自连号；三段灯海的进度从点亮镜头的说明起连号。都由 StarScheduleConfigTests 查齐。
-        internal const int TEXT_MOVE = 51000755;
-        internal const int SOUND_MOVE = 1100265;
-        private const int SOUND_TICK = 1100264;
-        private const int SOUND_PASS = 1100268;
-        private const int SOUND_CONFETTI = 1100275;
 
         bool IsEncore => m_row.Template == MergeScheduleTemplate.EncoreConcert;
         StarLights.EncoreFrame m_encore;
@@ -24,10 +19,7 @@ namespace GameLogic
         int m_ticks, m_step;
         float m_hitAt, m_encoreFlash;
 
-        (Button Button, Text Label)[] Options => new[]
-            { (m_btnTone0, m_textTone0), (m_btnTone1, m_textTone1), (m_btnTone2, m_textTone2) };
-
-        void PrepareEncore()
+        internal void PrepareEncore()
         {
             PrepareFrame(m_stage is Stage.Training or Stage.LightUp or Stage.Chorus);
             m_encore = new StarLights.EncoreFrame { Tones = m_tones, Lights = m_lights, Deeps = m_deeps, Pick = m_picked ? m_choice : -1 };
@@ -46,12 +38,12 @@ namespace GameLogic
                     ShowColors();
                     break;
                 case Stage.LightUp:
-                    m_step = 0;
+                    m_step = -1;
                     break;
                 case Stage.Chorus:
                     if (!OpenGrid(m_current)) return;
                     m_step = -1;
-                    Overlay(SOUND_MOVE);
+                    Overlay(m_current.StepSounds[0]);
                     break;
                 case Stage.Selfie:
                     if (FrameSelfie()) PlaceSelfie();
@@ -59,7 +51,7 @@ namespace GameLogic
             }
         }
 
-        void DrawEncore(float t)
+        internal void DrawEncore(float t)
         {
             switch (m_stage)
             {
@@ -105,12 +97,12 @@ namespace GameLogic
                 // 每个整秒响一下，开场的 3 秒里也响。
                 if ((int)t == m_ticks) return;
                 m_ticks = (int)t;
-                Overlay(SOUND_TICK);
+                Overlay(m_current.LaterSounds[0]);
             }
             else if (!m_passed && sinceHit >= .2f)
             {
                 m_passed = true;
-                Overlay(SOUND_PASS);
+                Overlay(m_current.LaterSounds[1]);
             }
         }
 
@@ -122,12 +114,11 @@ namespace GameLogic
             float lit = StarLights.Ease(1.43f, 2.29f, t), zoom = 1 + .08f * lit, bright = Mathf.Min(1, .15f + .95f * lit);
             Cast(540, 1188 - 238 * zoom, 1040 * zoom);
             m_imgCast.color = new Color(bright, bright, bright);
-            // 三段的进度文字在文本表里连号。
-            int zone = Mathf.Min(2, (int)(t / StarLights.ZONE_DELAY));
+            int zone = Mathf.Min(StarLights.ZONES - 1, (int)(t / StarLights.ZONE_DELAY));
             if (zone != m_step)
             {
                 m_step = zone;
-                m_textSceneCaption.text = ShotText(m_current.CaptionTextId + zone);
+                m_textSceneCaption.text = ShotText(m_current.StepTextIds[zone]);
             }
             Cue(.8f, m_row.Tunes[m_choice]);
             Cue(1.6f, m_row.Tunes[m_choice]);
@@ -148,19 +139,19 @@ namespace GameLogic
             {
                 m_step = move;
                 // 屏幕更宽时画面放大，动作名跟着画面下边走，不压在人物脚上。
-                if (move < BEATS) Say($"0{move + 1}   {G.R(TEXT_MOVE + move)}", m_frame.Top + m_frame.Height + 160);
+                if (move < BEATS) Say($"0{move + 1}   {G.R(m_current.StepTextIds[move])}", m_frame.Top + m_frame.Height + 160);
                 else Tell("", 1680);
             }
-            Cue(1, SOUND_MOVE + 1);
-            Cue(StarLights.CONFETTI_START, SOUND_CONFETTI);
-            Cue(2, SOUND_MOVE + 2);
+            Cue(1, m_current.StepSounds[1]);
+            Cue(StarLights.CONFETTI_START, m_current.LaterSounds[0]);
+            Cue(2, m_current.StepSounds[2]);
             m_encoreFlash = .72f * Mathf.Max(0, 1 - 6 * t, 1 - 8 * Mathf.Abs(t - 2));
         }
 
         // 2×2 四格图铺成横贯屏幕的主画面。
         bool OpenGrid(MergeShotConfig shot)
         {
-            var sprite = m_assets.Get(shot.Image);
+            var sprite = Art(shot.Image);
             if (sprite == null)
             {
                 MissingArt();
@@ -186,22 +177,22 @@ namespace GameLogic
             m_rimgVocal.rectTransform.anchoredPosition = Vector2.up * (1200 - m_frame.Top - size * .5f);
         }
 
-        // 训练进度、三个拍点和三拍之后的按钮。
+        // 训练进度、拍点和点完之后的按钮。
         void ShowBeats()
         {
             int beat = m_encore.Beat;
             bool done = beat == BEATS;
             m_textSceneCaption.text = G.R(m_current.CaptionTextId, beat);
-            var options = Options;
+            LayOptions(BEATS, StarLights.BEAT_GAP, StarLights.BEAT_Y);
+            m_encore.Row = m_optionRow;
+            m_rectOptions.gameObject.SetActive(m_encore.Open);
             for (int i = 0; i < BEATS; i++)
             {
-                var (button, label) = options[i];
-                button.gameObject.SetActive(m_encore.Open);
-                label.gameObject.SetActive(m_encore.Open);
-                button.interactable = i == beat;
+                var option = m_options[i];
+                option.Button.interactable = i == beat;
+                option.Lay(new Vector2(265, 276), 0, 2);
                 // 点过的拍点数字换成勾，见 StarLights.Beats。
-                PlaceOption(button, label, new Rect(235 + i * 305, 1875, 265, 276), 1877,
-                    $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(TEXT_MOVE + i)}", 44,
+                WriteOption(option.Label, $"<size={StarFont.Convert(60)}>{(i < beat ? " " : (i + 1).ToString())}</size>\n{G.R(m_current.StepTextIds[i])}", 44,
                     i == beat ? new Color32(101, 52, 82, 255) : Color.white);
             }
             if (m_encore.Open) Tell(ShotText(done ? m_current.LaterTitleTextId : m_current.NoteTextId), TipY());
@@ -220,7 +211,7 @@ namespace GameLogic
         void HitBeat(int index)
         {
             if (!m_encore.Open || index != m_encore.Beat) return;
-            Overlay(SOUND_MOVE + index);
+            Overlay(m_current.StepSounds[index]);
             m_encore.Beat++;
             m_hitAt = m_clock;
             ShowBeats();
@@ -237,19 +228,18 @@ namespace GameLogic
             Draw();
         }
 
-        // 三个色球和选色后的点亮全场。没选颜色时只有提示。
+        // 色球和选色后的点亮全场。没选颜色时只有提示。
         void ShowColors()
         {
             m_encore.Pick = m_picked ? m_choice : -1;
-            var options = Options;
-            for (int i = 0; i < options.Length; i++)
+            LayOptions(m_row.Choices.Count, StarLights.BALL_GAP, StarLights.BALL_Y);
+            m_encore.Row = m_optionRow;
+            for (int i = 0; i < m_options.Count; i++)
             {
-                var (button, label) = options[i];
-                button.gameObject.SetActive(true);
-                label.gameObject.SetActive(true);
-                button.interactable = true;
-                PlaceOption(button, label, new Rect(221 + i * 319, 1803, 279, 342), 1925, G.R(m_row.NameTextIds[i]), 46,
-                    i == m_encore.Pick ? m_lights[i] : Color.white);
+                var option = m_options[i];
+                option.Button.interactable = true;
+                option.Lay(new Vector2(279, 342), 47, 169);
+                WriteOption(option.Label, G.R(m_row.NameTextIds[i]), 46, i == m_encore.Pick ? m_lights[i] : Color.white);
             }
             Tell(m_picked ? "" : ShotText(m_current.LineTextId), 2120);
             ShowNext(m_picked);
@@ -262,13 +252,8 @@ namespace GameLogic
             m_btnStarAction.transform.localPosition = Vector3.down * 920;
         }
 
-        // area 是点击范围的中心和宽高，labelY 是文字中心，都是设计坐标。
-        static void PlaceOption(Button button, Text label, Rect area, float labelY, string text, int size, Color color)
+        static void WriteOption(Text label, string text, int size, Color color)
         {
-            var rect = (RectTransform)button.transform;
-            rect.anchoredPosition = new Vector2(area.x - 540, 1200 - area.y);
-            rect.sizeDelta = area.size;
-            label.rectTransform.anchoredPosition = new Vector2(area.x - 540, 1200 - labelY);
             label.resizeTextForBestFit = false;
             label.supportRichText = true;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;

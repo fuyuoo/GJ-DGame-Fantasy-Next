@@ -59,7 +59,7 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_data = (MergeProgressPopupData)UserData;
             m_btnStarAlbum.gameObject.SetActive(m_data.OpenAlbum != null);
-            m_textStarAlbum.text = G.R(51000613);
+            m_textStarAlbum.text = G.R(StarScheduleUI.TEXT_ALBUM);
             m_rootAnimation = m_goProgressPopupRoot.GetComponent<Animation>();
             m_rewardsAnimation = m_rectProgressRewards.GetComponent<Animation>();
             m_pageAnimation = gameObject.GetComponent<Animation>();

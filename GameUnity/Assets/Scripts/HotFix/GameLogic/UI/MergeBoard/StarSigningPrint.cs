@@ -70,12 +70,12 @@ namespace GameLogic
 
         /// <summary>
         /// 把笔迹画到照片上，落点、颜色和粗细取日程行。先画出每层盖住的比例，再由外到内一次混色：
-        /// 后一笔的外沿不会盖住前一笔的高光，笔画交叉处也不会叠深。见面会的边缘平滑，签售的是整像素。
+        /// 后一笔的外沿不会盖住前一笔的高光，笔画交叉处也不会叠深。
         /// </summary>
         /// <param name="mesh">反复使用的网格。</param>
-        internal static void Paint(Material brush, Mesh mesh, Texture plate, RenderTexture image, ScheduleInk ink, MergeScheduleConfig row)
+        /// <param name="smooth">边缘平滑、不画出签名区；为假时是整像素。</param>
+        internal static void Paint(Material brush, Mesh mesh, Texture plate, RenderTexture image, ScheduleInk ink, MergeScheduleConfig row, bool smooth)
         {
-            bool smooth = row.Template == MergeScheduleTemplate.FanMeeting;
             Vector4 radiusX = Vector4.zero, radiusY = Vector4.zero;
             float reach = 0;
             for (int layer = 0; layer < row.InkPrintTones.Count; layer++)

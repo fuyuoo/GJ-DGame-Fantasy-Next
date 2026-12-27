@@ -56,14 +56,14 @@ public sealed partial class OfflineMergeBoardTests
         var session = run.Session;
         yield return TalkCoversScreen(run, MergeShotStage.Reveal, false, null);
         yield return PressStar("m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_btnTone0"), "跳过到试色");
+        yield return WaitFor(() => Exists(STAR_OPTION + 0), "跳过到试色");
         yield return CoversScreen(run, "mirror", true, "m_rimgMirror");
         int count = run.Row.Choices.Count, selected = count - 1;
         var lips = new Color32[count];
         for (int i = 0; i < count; i++)
         {
             int shade = i;
-            yield return PressStar("m_btnTone" + i);
+            yield return PressStar(STAR_OPTION + i);
             yield return ReadLip(run.Target, color => lips[shade] = color);
         }
         Assert.That(lips.Distinct().Count(), Is.EqualTo(count), "每个色号的镜中唇色不同");
@@ -78,7 +78,7 @@ public sealed partial class OfflineMergeBoardTests
             first = SignedImage("m_rimgSelfie");
             selected = 0;
             yield return PressStar("m_btnStarAlt");
-            yield return PressStar("m_btnTone" + selected);
+            yield return PressStar(STAR_OPTION + selected);
             Color32 again = default;
             yield return ReadLip(run.Target, color => again = color);
             Assert.That(again, Is.EqualTo(lips[selected]), "回到试色后换成所选色号");

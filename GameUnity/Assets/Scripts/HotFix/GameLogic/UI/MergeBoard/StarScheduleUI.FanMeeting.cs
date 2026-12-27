@@ -10,17 +10,10 @@ namespace GameLogic
     public partial class StarScheduleUI
     {
         private const int TEXT_OUTSIDE_CARD = 51000768;
-        // 镜头表每个阶段只有一个音效，阶段内后来响起的写在这里。
-        private const int SOUND_PAPER_B = 1100254;
-        private const int SOUND_INK_FINISH = 1100255;
-        private const int SOUND_POP = 1100280;
-        private const int SOUND_GLITTER = 1100283;
-        private const int SOUND_REWARD = 1100284;
-        private const int SOUND_RETRY = 1100285;
 
         bool IsFanMeeting => m_row.Template == MergeScheduleTemplate.FanMeeting;
         // 第 5、6 天每帧自己铺背景、标题区和遮罩，不走前四天的布局。
-        bool OwnsFrame => IsFanMeeting || IsEncore;
+        bool OwnsFrame => m_template.OwnsFrame;
         StarLights.ShowFrame m_frame;
         // m_cuedTo：阶段内这一刻之前该响的都响过了，见 Cue。
         float m_hintStart, m_presetStart, m_presetDuration, m_cuedTo;
@@ -53,7 +46,7 @@ namespace GameLogic
             if (m_stage == Stage.Result) PrepareSettlement();
         }
 
-        void PrepareFanMeeting()
+        internal void PrepareFanMeeting()
         {
             PrepareFrame(m_stage == Stage.Welcome);
             m_presetStart = -1;
@@ -64,7 +57,7 @@ namespace GameLogic
                     m_textSceneLine.text = "";
                     break;
                 case Stage.Sign:
-                    OpenPad(new Color32(230, 185, 149, 255), TEXT_OUTSIDE_CARD);
+                    OpenPad(new Color32(230, 185, 149, 255), TEXT_OUTSIDE_CARD, true, CardSigned);
                     m_hintStart = 0;
                     m_pad.Show(m_ink);
                     CardSigned(m_ink);
@@ -85,7 +78,7 @@ namespace GameLogic
             m_frame.Pills = new[] { (540f, 383f) };
         }
 
-        void DrawFanMeeting(float t)
+        internal void DrawFanMeeting(float t)
         {
             switch (m_stage)
             {
@@ -104,7 +97,7 @@ namespace GameLogic
                     if (m_cuedTo < 2.7f) Say(ShotText(m_current.LineTextId), 2045);
                     float fade = StarLights.Ease(2.7f, 3, t);
                     FadeLine(2010 + 35 * (1 - fade), fade);
-                    Cue(2.91f, SOUND_POP);
+                    Cue(2.91f, m_current.LaterSounds[0]);
                     break;
                 case Stage.Sign:
                     CoverScene(1.04f);
@@ -115,7 +108,7 @@ namespace GameLogic
                         m_pad.Reveal(Mathf.SmoothStep(0, 1, drawn));
                         if (drawn < 1) break;
                         m_presetStart = -1;
-                        Sound(SOUND_INK_FINISH);
+                        Sound(Shot(Stage.Flower).LaterSounds[0]);
                     }
                     else if (m_ink == null) m_pad.Demo(t - m_hintStart);
                     break;

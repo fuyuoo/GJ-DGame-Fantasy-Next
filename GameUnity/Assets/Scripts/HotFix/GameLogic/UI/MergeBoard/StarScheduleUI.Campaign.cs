@@ -1,5 +1,4 @@
 using System.Linq;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 using Stage = GameProto.MergeShotStage;
@@ -9,12 +8,10 @@ namespace GameLogic
     // 第 4 天：快闪店（转场）→ 片名和对白 → 试色 → 试香 → 喷雾 → 取景。坐标取自策划版 index.html 里第 4 天的演出脚本，时刻在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        private const int SOUND_MIST = 1100376;
         // 转场里响起片名的提示音；对白快完时翻到试色；喷洒后水雾散开。都从各自镜头开始算起。
         private const float SHOP_CHIME = .61f, FITTING_FLIP = 3.59f, MIST_AT = .68f;
         private const int MIRROR_WIDTH = StarLipColor.MIRROR_WIDTH, MIRROR_HEIGHT = StarLipColor.MIRROR_HEIGHT;
 
-        bool IsCampaign => m_row.Template == MergeScheduleTemplate.Campaign;
         // 涂好的试妆图和它的色号，换色时画在同一张上，留到结算。
         RenderTexture m_lips;
         int m_lipShade;
@@ -30,7 +27,7 @@ namespace GameLogic
             if (m_stage == Stage.Bottle && !m_submitting && CanTap()) Enter(Stage.Mist);
         }
 
-        void PrepareCampaign()
+        internal void PrepareCampaign()
         {
             m_btnStarSkip.gameObject.SetActive(m_stage == Stage.Reveal);
             m_textSceneTitle.color = m_textSceneCaption.color = Color.white;
@@ -61,10 +58,8 @@ namespace GameLogic
                     if (m_stage == Stage.Bottle) ShowRetry(2241, 345);
                     break;
                 case Stage.Campaign:
-                    var plate = m_assets.Get(m_row.Photo);
-                    var backdrop = m_assets.Get(m_row.BlurBackdrop);
-                    if (plate == null || backdrop == null) { MissingArt(); return; }
-                    m_imgScene.sprite = m_imgStarCover.sprite = backdrop;
+                    var plate = Art(m_row.Photo);
+                    if (plate == null) { MissingArt(); return; }
                     m_preview = m_composer.Compose(plate, m_row, m_row.Choices[m_choice], null);
                     m_rimgSelfie.texture = m_preview;
                     m_rimgSelfie.rectTransform.anchoredPosition = Vector2.up * (1200 - StarLights.PHOTO_Y);
@@ -108,21 +103,16 @@ namespace GameLogic
 
         void PrepareFitting()
         {
-            if (m_assets.Get(m_current.Image) == null) { MissingArt(); return; }
+            if (Art(m_current.Image) == null) { MissingArt(); return; }
             m_shadeTops ??= m_row.SwatchGradients.Select(shade => StarPhotoComposer.Hue(shade.Top)).ToArray();
             m_shadeMiddles ??= m_row.SwatchGradients.Select(shade => StarPhotoComposer.Hue(shade.Middle)).ToArray();
             m_shadeBottoms ??= m_row.SwatchGradients.Select(shade => StarPhotoComposer.Hue(shade.Bottom)).ToArray();
             ShowAction(2129, ShotText(m_current.ActionTextId));
-            var options = Options;
-            for (int i = 0; i < options.Length; i++)
+            LayChoices(StarLights.SHADE_GAP, StarLights.SHADE_Y);
+            foreach (var option in m_options)
             {
-                var (button, label) = (options[i].Button, options[i].Label);
-                float x = (i - 1) * StarLights.SHADE_GAP;
-                var hit = (RectTransform)button.transform;
-                hit.anchoredPosition = new Vector2(x, 1200 - 1794);
-                hit.sizeDelta = new Vector2(234, 313);
-                label.rectTransform.anchoredPosition = new Vector2(x, 1200 - 1898);
-                var edge = label.GetComponent<Outline>();
+                option.Lay(new Vector2(234, 313), 52, 156);
+                var edge = option.Label.GetComponent<Outline>();
                 edge.effectColor = StarLights.Rgb(0x492235);
                 edge.effectDistance = new Vector2(2.5f, -2.5f);
             }
@@ -137,7 +127,7 @@ namespace GameLogic
             Draw();
         }
 
-        void DrawCampaign(float t)
+        internal void DrawCampaign(float t)
         {
             var style = m_show.PopUp;
             var frame = new StarLights.CampaignFrame { Stage = m_stage.Value, Age = t, Panel = Appear, Pick = m_choice, Style = style };
@@ -172,7 +162,7 @@ namespace GameLogic
                     float pressed = style.Press.Smooth(t) * (1 - style.Release.Smooth(t));
                     m_imgScene.rectTransform.anchoredPosition = m_sceneOrigin + Vector2.down * (style.PressDepth * pressed);
                     m_mist.Show(style, t, m_clock);
-                    Cue(MIST_AT, SOUND_MIST);
+                    Cue(MIST_AT, m_current.LaterSounds[0]);
                     break;
                 case Stage.Campaign:
                     float width = 1 + (m_fadesIn ? style.SettleZoom * (1 - style.Settle.Out(t)) : 0);
@@ -205,15 +195,14 @@ namespace GameLogic
             frame.Brush = new Vector2(540 + (433 + 145 * stroke - MIRROR_WIDTH * .5f) * pixel, 1200 + (796 - 22 * stroke - MIRROR_HEIGHT * .5f) * pixel);
             frame.BrushSize = .77f * pixel;
             frame.BrushAlpha = frame.Pulse = Mathf.Sin(Mathf.PI * style.Beat.Linear(since));
-            (frame.Tops, frame.Middles, frame.Bottoms) = (m_shadeTops, m_shadeMiddles, m_shadeBottoms);
+            (frame.Tops, frame.Middles, frame.Bottoms, frame.Shades) = (m_shadeTops, m_shadeMiddles, m_shadeBottoms, m_optionRow);
 
             m_title.Fade = m_actionFade.alpha = frame.Panel;
-            var options = Options;
-            for (int i = 0; i < options.Length; i++)
+            for (int i = 0; i < m_options.Count; i++)
             {
                 bool on = i == m_choice;
-                StarFont.Size(options[i].Label, on ? 47 : 41);
-                options[i].Label.color = StarLights.Rgb(on ? 0xffeebc : 0xfffbfc, frame.Panel);
+                StarFont.Size(m_options[i].Label, on ? 47 : 41);
+                m_options[i].Label.color = StarLights.Rgb(on ? 0xffeebc : 0xfffbfc, frame.Panel);
             }
         }
 

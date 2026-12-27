@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameProto;
@@ -11,8 +12,6 @@ namespace GameLogic
     public partial class StarScheduleUI
     {
         private const int TEXT_OUTSIDE_POCKET = 51000678;
-        private const int SOUND_CLOTH_B = 1100371;
-        private const int SOUND_GOLD_INK = 1100372;
         // 转场里响起对白的提示音；对白快完时翻到签名页；一键签名描到爱心、描完。都从各自镜头开始算起。
         private const float TALK_CHIME = .55f, PAGE_FLIP = 4.16f, HEART_CLOTH = 1.29f, INK_DONE = 2.04f;
         // 对白时左上角那张昨天的照片。
@@ -31,7 +30,7 @@ namespace GameLogic
         // 签名镜头的文字分两组：未落笔取签名镜头，落笔后取落笔镜头。
         MergeShotConfig SignShot(ScheduleInk ink) => Shot(ink == null ? Stage.Sign : Stage.Pen);
 
-        void PrepareSigning()
+        internal void PrepareSigning()
         {
             m_btnStarSkip.gameObject.SetActive(m_stage is Stage.Terrace or Stage.Fan);
             if (m_stage != Stage.Selfie) ReleaseSelfie();
@@ -47,7 +46,7 @@ namespace GameLogic
                     break;
                 case Stage.Sign:
                 case Stage.Flower:
-                    OpenPad(StarLights.Rgb(0xfff9d2, .86f), TEXT_OUTSIDE_POCKET);
+                    OpenPad(StarLights.Rgb(0xfff9d2, .86f), TEXT_OUTSIDE_POCKET, false, SignatureChanged);
                     m_hintExpires = 0;
                     // 顺着演出进来的，等画面淡入完再示范。
                     m_hintStart = m_fadesIn ? m_show.Signing.DemoAt : 0;
@@ -71,17 +70,18 @@ namespace GameLogic
             }
         }
 
-        void OpenPad(Color32 guide, int outsideText)
+        /// <param name="onCard">签在纪念卡上：笔迹边缘平滑，写到签名区外就抬笔；为假时签在布上。</param>
+        void OpenPad(Color32 guide, int outsideText, bool onCard, Action<ScheduleInk> changed)
         {
             if (m_pad != null) return;
             m_pad = m_rectSigning.gameObject.AddComponent<StarSigningPad>();
             m_pad.Areas = StarSigningPrint.Areas(m_row.InkAreas);
             m_pad.Tones = m_row.InkTones.Select(tone => (Color32)StarPhotoComposer.Hue(tone)).ToArray();
             m_pad.Widths = m_row.InkWidths;
-            m_pad.Smooth = m_pad.LiftsPen = m_pad.OnPaper = IsFanMeeting;
+            m_pad.Smooth = m_pad.LiftsPen = m_pad.OnPaper = onCard;
             m_pad.Guide = guide;
             m_pad.OutsideText = outsideText;
-            m_pad.Changed = IsFanMeeting ? CardSigned : SignatureChanged;
+            m_pad.Changed = changed;
             m_pad.Hint = SigningHint;
             m_pad.PenSound = PenSound;
             m_pad.CanWrite = CanTap;
@@ -92,13 +92,14 @@ namespace GameLogic
         {
             m_presetStart = -1;
             m_oddStroke = !m_oddStroke;
-            Sound(m_oddStroke ?Shot(Stage.Pen).Sound : IsFanMeeting ? SOUND_PAPER_B : SOUND_CLOTH_B);
+            var pen = Shot(Stage.Pen);
+            Sound(m_oddStroke ? pen.Sound : pen.LaterSounds[0]);
         }
 
         // 合影取景，和成片用同一张合成图。没有底片、签名日没有签名时进行不下去。
         bool FrameSelfie()
         {
-            var plate = m_assets.Get(m_row.Photo);
+            var plate = Art(m_row.Photo);
             if (plate == null || m_row.RequiresInk && m_ink == null)
             {
                 MissingArt();
@@ -119,7 +120,7 @@ namespace GameLogic
             foreach (var photo in Session.State.Photos)
             {
                 if (photo.Day != m_day - 1) continue;
-                var row = TbMergeScheduleConfig.DataMap[Session.Rules.Schedules[photo.Day].Id];
+                var row = StarScheduleBook.OnDay(Session, photo.Day);
                 m_photo = GetPrint(photo, row);
                 if (m_photo == null) return;
                 m_rimgPhotograph.texture = m_photo;
@@ -135,7 +136,7 @@ namespace GameLogic
             }
         }
 
-        void DrawSigning(float t, float q)
+        internal void DrawSigning(float t, float q)
         {
             var motion = m_show.Signing;
             var frame = new StarLights.SigningFrame { Stage = m_stage.Value };
@@ -191,8 +192,8 @@ namespace GameLogic
             if (m_stage == Stage.Flower)
             {
                 m_pad.Reveal(q);
-                Cue(HEART_CLOTH, SOUND_CLOTH_B);
-                Cue(INK_DONE, SOUND_GOLD_INK);
+                Cue(HEART_CLOTH, m_current.LaterSounds[0]);
+                Cue(INK_DONE, m_current.LaterSounds[1]);
             }
             else if (page == Page.Blank) m_pad.Demo(t - m_hintStart, m_clock);
             else if (page == Page.Signed) frame.Sparkles = motion.Sparkles;
@@ -265,7 +266,7 @@ namespace GameLogic
         void FinishFlower()
         {
             // 掉帧时描完的声音可能还没响。
-            Cue(INK_DONE, SOUND_GOLD_INK);
+            Cue(INK_DONE, m_current.LaterSounds[1]);
             m_ink = ScheduleInk.Flower;
             Enter(Stage.Sign);
         }
@@ -280,7 +281,7 @@ namespace GameLogic
                 if (IsSigning) m_ink = null;
                 Enter(Stage.Sign);
             }
-            Sound(SOUND_RETRY);
+            Sound(MergeSounds.Retry);
         }
 
         void ReleaseSelfie()

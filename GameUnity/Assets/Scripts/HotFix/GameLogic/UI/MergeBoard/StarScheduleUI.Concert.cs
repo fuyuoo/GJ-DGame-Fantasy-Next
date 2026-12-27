@@ -9,9 +9,7 @@ namespace GameLogic
     // 第 1 天首演：后台 → 选色 → 点亮 → 登台、独唱、对唱、合唱 → 取景。坐标和颜色取自策划版 index.html 里的首演脚本，时刻和移动多少在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        // 点亮途中远处传来的欢呼。镜头表一个镜头只有一个音效，阶段内后来响起的写在这里。
-        private const int SOUND_FAR_FANS = 1100370;
-        // 后台三件道具的间隔、大小，和它们在订单里的先后：第二、三、一单。
+        // 后台道具的间隔和大小。
         private const float LOOK_GAP = 169, LOOK_SIZE = 117;
         // 取景的“换色重演”。
         private const float REPLAY_Y = 2241, REPLAY_WIDTH = 302, REPLAY_HEIGHT = 84;
@@ -21,7 +19,7 @@ namespace GameLogic
         // 当前镜头开始时，从点亮算起已经过了多少秒。灯光的节拍跨镜头连续。
         float m_showLead;
 
-        void PrepareConcert()
+        internal void PrepareConcert()
         {
             m_textSceneTitle.color = m_textSceneLine.color = Color.white;
             StarFont.Size(m_textSceneNote, 48);
@@ -44,6 +42,7 @@ namespace GameLogic
                     m_colorTime = float.MinValue;
                     PaintJewel();
                     Place(m_textSceneNote, 540, 2281, 36);
+                    LaySwatches(true);
                     break;
                 case Stage.Ignite:
                     // 选色的文字和按钮跟着淡出，点不了。
@@ -53,12 +52,7 @@ namespace GameLogic
                     Place(m_textSceneNote, 540, 2281, 36);
                     m_textStarAction.text = ShotText(choose.ActionTextId);
                     m_btnStarAction.gameObject.SetActive(true);
-                    var options = Options;
-                    for (int i = 0; i < options.Length; i++)
-                    {
-                        options[i].Label.gameObject.SetActive(true);
-                        options[i].Label.text = G.R(m_row.NameTextIds[i]);
-                    }
+                    LaySwatches(false);
                     break;
                 case Stage.Intro:
                     Place(m_textSceneCaption, 540, 143, 40);
@@ -70,6 +64,12 @@ namespace GameLogic
                     Caption(m_textStarAlt, m_textStarAlt.rectTransform.anchoredPosition, 37, Color.white);
                     break;
             }
+        }
+
+        void LaySwatches(bool open)
+        {
+            LayChoices(StarLights.SWATCH_GAP, StarLights.SWATCH_Y);
+            foreach (var option in m_options) option.Button.gameObject.SetActive(open);
         }
 
         // 星星按当前颜色着色，贴在后台原画上，跟着原画缩放。
@@ -87,7 +87,7 @@ namespace GameLogic
         void ShowPill(float y, float width, float height, float thick, Color fill, Color edge, float alpha) => m_audience.Alt =
             new StarLights.Pill { Y = y, Width = width, Height = height, Thick = thick, Fill = fill, Edge = edge, Alpha = alpha };
 
-        void DrawConcert(float t, float q)
+        internal void DrawConcert(float t, float q)
         {
             float panel = Appear, show = m_showLead + t;
             var motion = m_show.Debut;
@@ -99,7 +99,7 @@ namespace GameLogic
                     Cast(540 + back.x, 1167 + back.y, m_viewSize.x + back.z);
                     m_title.Fade = panel;
                     m_textSceneCaption.color = StarLights.Rgb(0xffdcaf, panel);
-                    foreach (var piece in new[] { m_imgLook0, m_imgLook1, m_imgLook2, m_imgLook3 }) piece.color = new Color(1, 1, 1, .95f * panel);
+                    foreach (var look in m_looks) look.Icon.color = new Color(1, 1, 1, .95f * panel);
                     RiseLine(m_textSceneLine, StarLights.Rgb(0xffe7cb), 2040, motion.FirstLine.Smooth(t));
                     RiseLine(m_textSceneNote, Color.white, 2182, motion.SecondLine.Smooth(t));
                     break;
@@ -138,15 +138,15 @@ namespace GameLogic
                 Shut = m_stage == Stage.Camera && Leaving ? m_style.Hold - m_leaveLeft : -1,
                 Pick = m_choice, Tones = m_tones, Lights = m_lights, Deeps = m_deeps,
                 Top = StarPhotoComposer.Hue(shade.Top), Middle = StarPhotoComposer.Hue(shade.Middle), Bottom = StarPhotoComposer.Hue(shade.Bottom),
-                LookGap = LOOK_GAP, Looks = Mathf.Min(4, Session.Rules.Days[m_day - 1].OrderIds.Count),
+                Looks = m_lookRow, Swatches = m_optionRow,
                 Confetti = m_style?.Confetti ?? 0, ConfettiTime = t - (m_style?.ConfettiAt ?? 0), Style = motion
             };
             m_rig.gameObject.SetActive(true);
             m_rig.Concert(frame, m_clock, false);
             m_audience.Concert(frame, m_clock, true);
 
-            // 登台镜头的音效是迸发，合唱镜头的是欢呼，都不在镜头开头响。
-            if (m_stage == Stage.Ignite) Cue(motion.FarFansAt, SOUND_FAR_FANS);
+            // 点亮途中远处传来欢呼。登台镜头的音效是迸发，合唱镜头的是欢呼，都不在镜头开头响。
+            if (m_stage == Stage.Ignite) Cue(motion.FarFansAt, m_current.LaterSounds[0]);
             else if (m_stage == Stage.Intro) Cue(motion.BurstAt, m_current.Sound);
             else if (m_stage == Stage.Duet) Cue(motion.FansAt, Shot(Stage.Live).Sound);
         }
@@ -172,15 +172,14 @@ namespace GameLogic
             m_title.Fade = m_actionFade.alpha = panel;
             m_textSceneNote.color = StarLights.Rgb(0xe8ddff, panel);
             bool faded = m_stage == Stage.Ignite && panel <= 0;
-            var options = Options;
-            for (int i = 0; i < options.Length; i++)
+            for (int i = 0; i < m_options.Count; i++)
             {
-                var label = options[i].Label;
+                var label = m_options[i].Label;
                 bool on = i == m_choice;
                 StarFont.Size(label, on ? 47 : 41);
                 label.color = new Color(1, 1, 1, panel) * (on ? m_lights[i] : Color.white);
-                label.gameObject.SetActive(!faded);
             }
+            m_rectOptions.gameObject.SetActive(!faded);
             m_btnStarAction.gameObject.SetActive(!faded);
         }
 

@@ -1,4 +1,3 @@
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 using Stage = GameProto.MergeShotStage;
@@ -8,7 +7,6 @@ namespace GameLogic
     // 第 2 天：衣帽间（转场）→ 片名 → 对白 → 碰杯。坐标取自策划版 index.html 里第 2 天的演出脚本，时刻在 StarShowSettings。
     public partial class StarScheduleUI
     {
-        bool IsPicnic => m_row.Template == MergeScheduleTemplate.Toast;
         StarShowSettings.Bubble m_subtitle;
         StarShowSettings.Bubble[] m_lines;
 
@@ -21,8 +19,10 @@ namespace GameLogic
             if (m_stage == Stage.Toast && !m_submitting) Enter(Stage.Clink);
         }
 
-        void PreparePicnic(MergeShotConfig shot, bool glasses)
+        internal void PreparePicnic()
         {
+            if (m_stage == Stage.Result) return;
+            bool glasses = m_stage is Stage.Toast or Stage.Clink or Stage.Cheers;
             m_btnStarSkip.gameObject.SetActive(!glasses);
             m_btnStarAction.gameObject.SetActive(m_stage is Stage.Toast or Stage.Clink);
             m_btnStarAction.transform.localPosition = Vector3.down * 810;
@@ -30,8 +30,8 @@ namespace GameLogic
             if (m_stage == Stage.Toast) m_data.Draft.Remember(m_row.Choices[m_choice], true);
             if (glasses)
             {
-                var pair = m_assets.Get(shot.Image);
-                var backdrop = m_assets.Get(m_row.BlurBackdrop);
+                var pair = Art(m_current.Image);
+                var backdrop = Art(m_row.BlurBackdrop);
                 if (pair == null || backdrop == null)
                 {
                     m_btnGlasses.gameObject.SetActive(false);
@@ -56,8 +56,8 @@ namespace GameLogic
                     SeatBubble(m_textSceneCaption, m_subtitle, ShotText(Shot(Stage.Cafe).CaptionTextId));
                     if (m_stage == Stage.Cafe) break;
                     m_lines = m_show.BubblesOf(m_row.Template, Stage.Chat);
-                    SeatBubble(m_textSceneLine, m_lines[0], ShotText(shot.TitleTextId));
-                    SeatBubble(m_textSceneNote, m_lines[1], ShotText(shot.CaptionTextId));
+                    SeatBubble(m_textSceneLine, m_lines[0], ShotText(m_current.TitleTextId));
+                    SeatBubble(m_textSceneNote, m_lines[1], ShotText(m_current.CaptionTextId));
                     break;
                 case Stage.Toast:
                 case Stage.Clink:
@@ -71,7 +71,7 @@ namespace GameLogic
             }
         }
 
-        void DrawPicnic(float t, float q)
+        internal void DrawPicnic(float t, float q)
         {
             var frame = new StarLights.PicnicFrame { Stage = m_stage.Value };
             m_audience.Bubbles.Clear();

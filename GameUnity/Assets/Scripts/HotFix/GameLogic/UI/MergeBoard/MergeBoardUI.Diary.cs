@@ -1,6 +1,5 @@
-using System.Linq;
+using System;
 using DG.Tweening;
-using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
@@ -11,7 +10,6 @@ namespace GameLogic
     {
         private const int TEXT_DIARY_PREVIEW = 51000722;
         internal const int TEXT_DIARY_REMAINING = 51000723;
-        private const int TEXT_DIARY_ALBUM = 51000613;
         private const int TEXT_DIARY_CONTINUE = 51000621;
 
         private CanvasGroup m_diaryDevelop;
@@ -37,7 +35,7 @@ namespace GameLogic
         private void TapOrderProgress() =>
             m_viewLogic.TapProgressCard(ShowsDiaryPreview(m_viewData) ? OpenDiaryPreview : null);
 
-        private void LandDiaryOrder(System.Action land)
+        private void LandDiaryOrder(Action land)
         {
             int day = m_viewData.Day;
             int previous = m_viewData.ProgressDone;
@@ -49,7 +47,7 @@ namespace GameLogic
 
         private void ShowScheduleEntry(MergeBoardViewData data)
         {
-            if (data.ProgressCard != MergeProgressCard.Schedule)
+            if (data.EntryScheduleId == 0)
             {
                 if (m_rectDiaryEntry.gameObject.activeSelf)
                 {
@@ -59,20 +57,19 @@ namespace GameLogic
                 return;
             }
 
-            var schedule = ScheduleForDay(data.Day);
-            bool pendingPhoto = MergeGame.HasPendingPhoto(m_viewLogic.Session.State);
+            var schedule = StarScheduleBook.Row(data.EntryScheduleId);
             bool entering = !m_rectDiaryEntry.gameObject.activeSelf || m_diaryEntryDay != data.Day;
             m_diaryEntryDay = data.Day;
             m_rectDiaryEntry.localScale = m_rectOrders.localScale;
             m_rectDiaryEntry.position = m_rectOrders.TransformPoint(new Vector3(0, 205));
             m_textDiaryTitle.text = G.R(schedule.TitleTextId);
-            m_textStarEntry.text = G.R(pendingPhoto ? TEXT_DIARY_CONTINUE : schedule.EntryTextId);
+            m_textStarEntry.text = G.R(data.EntryResumesPhoto ? TEXT_DIARY_CONTINUE : schedule.EntryTextId);
             ShowDiaryPortrait(schedule);
             if (!entering)
                 return;
 
             m_rectDiaryEntry.gameObject.SetActive(true);
-            if (m_diaryReadyAfterDelivery == data.Day && !pendingPhoto)
+            if (m_diaryReadyAfterDelivery == data.Day && !data.EntryResumesPhoto)
                 PlayDiaryEntry();
             else
                 StopDiaryEntry();
@@ -172,7 +169,7 @@ namespace GameLogic
 
         private partial void OnClickStarAlbumBtn()
         {
-            if (!m_viewLogic.CanOpenAlbum)
+            if (!m_viewData.CanOpenAlbum)
                 return;
             OnClickDiaryDismissBtn();
             ShowSchedule(true);
@@ -196,8 +193,8 @@ namespace GameLogic
             m_rectDiaryPreviewPanel.localScale = Vector3.one * Mathf.Min(viewport.width / 1080f, viewport.height / 2150f);
             m_textDiaryPreviewTitle.text = G.R(TEXT_DIARY_PREVIEW);
             m_textDiaryPreviewDay.text = data.Day.ToString();
-            m_btnStarAlbum.gameObject.SetActive(m_viewLogic.CanOpenAlbum);
-            m_textDiaryPreviewAlbum.text = G.R(TEXT_DIARY_ALBUM);
+            m_btnStarAlbum.gameObject.SetActive(data.CanOpenAlbum);
+            m_textDiaryPreviewAlbum.text = G.R(StarScheduleUI.TEXT_ALBUM);
             m_textDiaryPreviewLine.text = G.R(TEXT_DIARY_REMAINING, data.ProgressTotal - data.ProgressDone);
             m_textDiaryPreviewProgress.text = $"{data.ProgressDone}/{data.ProgressTotal}";
             m_imgDiaryPreviewFill.fillAmount = Mathf.Clamp01((float)data.ProgressDone / data.ProgressTotal);
@@ -209,19 +206,8 @@ namespace GameLogic
                 return;
             ReleaseDiaryPortrait();
             m_diaryPortraitId = schedule.Id;
-            // 头像取该日程某个镜头的原画（镜头表），裁切位置和底色是入口卡片的版式。Left、Span 是横向起点和宽度占原画的比例，默认整幅。
-            (MergeShotStage? Stage, float Left, float Span, float Top, float Size, Color32 Tint) look = schedule.Template switch
-            {
-                MergeScheduleTemplate.Concert => (MergeShotStage.Huddle, 0, 1, .215f, 629f, new Color32(239, 229, 255, 255)),
-                MergeScheduleTemplate.Toast => (MergeShotStage.Chat, 0, 1, .308f, 629f, new Color32(255, 240, 223, 255)),
-                MergeScheduleTemplate.Signing => (MergeShotStage.Fan, 0, 1, .251f, 550f, new Color32(255, 231, 241, 255)),
-                MergeScheduleTemplate.Campaign => (MergeShotStage.Reveal, 0, 1, .208f, 550f, new Color32(231, 247, 255, 255)),
-                MergeScheduleTemplate.FanMeeting => (MergeShotStage.Welcome, 0, 1, .13f, 629f, new Color32(255, 231, 241, 255)),
-                // 四格排练图左上格的三张脸，图片 1256 见方。
-                MergeScheduleTemplate.EncoreConcert => (MergeShotStage.Huddle, 70 / 1256f, 520 / 1256f, 8 / 1256f, 629f, new Color32(239, 229, 255, 255)),
-                _ => (null, 0, 1, 0f, 629f, new Color32(239, 229, 255, 255))
-            };
-            var asset = TbMergeShotConfig.DataList.FirstOrDefault(s => s.ScheduleId == schedule.Id && s.Stage == look.Stage)?.Image;
+            var look = StarTemplate.Of(schedule.Template).Entry;
+            var asset = Array.Find(StarScheduleBook.Shots(schedule.Id), shot => shot.Stage == look.Stage)?.Image;
             m_diaryPortrait = string.IsNullOrEmpty(asset) ? null : GameModule.ResourceModule.LoadAsset<Sprite>(asset);
             SetDiaryPortrait(m_rimgDiaryPortrait, m_imgDiaryTint, m_imgDiaryFade, look.Left, look.Span, look.Top, look.Size, look.Tint);
         }

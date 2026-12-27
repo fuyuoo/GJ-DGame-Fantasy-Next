@@ -13,6 +13,7 @@ internal static class DayClaimCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(ScheduleRequiresPhotoConfirmation), ScheduleRequiresPhotoConfirmation),
+        (nameof(StarBoardDataFollowsTheDay), StarBoardDataFollowsTheDay),
         (nameof(ClaimReleasesRewardsAndMasksTogether), ClaimReleasesRewardsAndMasksTogether),
         (nameof(ClaimRewardsLandOneByOne), ClaimRewardsLandOneByOne),
         (nameof(NewDayPlaysAfterTheWholeClaim), NewDayPlaysAfterTheWholeClaim),
@@ -79,7 +80,7 @@ internal static class DayClaimCases
                 board.AssertShows(board.Session.State, $"{what}：播完");
                 board.AssertProgress(MergeProgressCard.Finished, 1, 1, $"{what}：播完");
                 Check.True(data.Day == 1 && data.CanInteract && board.Logic.Idle, $"{what}：经营日不变，棋盘可操作");
-                Check.Equal(scheduled, board.Logic.CanOpenAlbum, $"{what}：唯一的照片是最后一天的，领取后就能看相册");
+                Check.Equal(scheduled, board.View.Data.CanOpenAlbum, $"{what}：唯一的照片是最后一天的，领取后就能看相册");
                 board.Logic.TapProgressCard();
                 Check.True(board.View.ProgressPopups == 1 && board.View.SchedulesOpened == 0, $"{what}：点进度卡打开进度弹窗");
                 Check.True(board.Logic.Drag(1, 2), $"{what}：拖拽被接受");
@@ -104,13 +105,84 @@ internal static class DayClaimCases
         board.Session.PendingCount = 0;
         board.Logic.OnStateRestored(board.Session);
         Check.Equal(4, board.Session.State.Photos.Single().Choice, "纠正后取快照");
-        Check.Equal(false, board.Logic.CanOpenAlbum, "只有待领取的照片时没有相册入口");
+        Check.Equal(false, board.View.Data.CanOpenAlbum, "只有待领取的照片时没有相册入口");
         Check.Equal(true, board.Logic.ClaimSchedule(), "确认后可领取");
         Check.Equal(false, board.Logic.ClaimSchedule(), "连点不再领取");
         board.View.CompleteAll();
         Check.Equal(2, board.Session.State.Day, "只换一天");
         Check.Equal(1, board.Session.State.Photos.Count, "收藏只增加一次");
-        Check.Equal(true, board.Logic.CanOpenAlbum, "换天后照片已收藏");
+        Check.Equal(true, board.View.Data.CanOpenAlbum, "换天后照片已收藏");
+    }
+
+    /// <summary>
+    /// 第 1 天有日程、第 2 天没有、第 3 天（最后一天）有：入口在订单落地后才出现、领取即收起；换景等放行，大厅曲领取时就跟到新一天；
+    /// 拍下还没领取时入口接着照片、不算收藏；收藏过照片又没有未确认的操作才能开相册；全部完成后留在最后一天。
+    /// </summary>
+    private static void StarBoardDataFollowsTheDay()
+    {
+        const int first = 82, last = 84;
+        var rules = Build(3, "5N 5N 5N 0E 0E 0E",
+            orders: [new(101, [new(Plain, 1)], []), new(102, [new(Plain, 1)], []), new(103, [new(Plain, 1)], [])],
+            days: [new(1, [Gold(1)], [101]), new(2, [Gold(1)], [102]), new(3, [Gold(1)], [103])],
+            schedules: [new MergeSchedule(first, 1, [2, 4]), new MergeSchedule(last, 3, [2, 4])]);
+        var board = new Board(rules);
+        var data = board.View.Data;
+
+        Shows("第 1 天开局", scenery: first, entry: 0, lobby: first);
+        board.Logic.DeliverOrder(0);
+        Shows("第 1 天订单还没落地", scenery: first, entry: 0, lobby: first);
+        board.View.CompleteAll();
+        Shows("第 1 天订单落地", scenery: first, entry: first, lobby: first);
+        Check.True(board.Logic.Photograph(1, 4), "第 1 天拍照");
+        board.View.CompleteAll();
+        Shows("第 1 天待领取", scenery: first, entry: first, lobby: first, resumes: true);
+        board.Session.Restore(board.Session.Game.Clone());
+        Shows("待领取时恢复快照", scenery: first, entry: first, lobby: first, resumes: true);
+
+        Check.True(board.Logic.ClaimSchedule(), "第 1 天领取");
+        Shows("第 1 天领取、还没放行", scenery: first, entry: 0, lobby: 0, album: true);
+        board.View.Pending.Single().Land();
+        Shows("放行到没有日程的第 2 天", scenery: 0, entry: 0, lobby: 0, album: true);
+        board.View.CompleteAll();
+        Shows("第 2 天开局", scenery: 0, entry: 0, lobby: 0, album: true);
+        board.Session.PendingCount = 1;
+        board.Logic.OnBoardChanged(board.Session);
+        Shows("有未确认的操作", scenery: 0, entry: 0, lobby: 0);
+        board.Session.PendingCount = 0;
+        board.Logic.OnBoardChanged(board.Session);
+        Shows("全部确认", scenery: 0, entry: 0, lobby: 0, album: true);
+
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, "第 2 天直接领取，没有入口");
+        Shows("第 2 天订单落地", scenery: 0, entry: 0, lobby: 0, album: true);
+        board.Logic.TapProgressCard();
+        Shows("第 2 天领取、还没放行", scenery: 0, entry: 0, lobby: last, album: true);
+        board.View.Pending.Single().Land();
+        Shows("放行到第 3 天", scenery: last, entry: 0, lobby: last, album: true);
+        board.View.CompleteAll();
+
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        Shows("最后一天订单落地", scenery: last, entry: last, lobby: last, album: true);
+        Check.True(board.Logic.Photograph(3, 2), "最后一天拍照");
+        board.View.CompleteAll();
+        Shows("最后一天待领取", scenery: last, entry: last, lobby: last, resumes: true, album: true);
+        Check.True(board.Logic.ClaimSchedule(), "最后一天领取");
+        board.View.CompleteAll();
+        Shows("全部完成", scenery: last, entry: 0, lobby: last, album: true);
+
+        // 界面在恢复后按入口判断要不要丢掉选到一半的日程：订单表现被打断也要当场显示入口。
+        board = new Board(rules);
+        data = board.View.Data;
+        board.Logic.DeliverOrder(0);
+        board.Session.Restore(board.Session.Game.Clone());
+        Shows("订单还没落地时恢复快照", scenery: first, entry: first, lobby: first);
+
+        void Shows(string what, int scenery, int entry, int lobby, bool resumes = false, bool album = false) =>
+            Check.Equal((scenery, entry, lobby, resumes, album),
+                (data.SceneryScheduleId, data.EntryScheduleId, data.LobbyScheduleId, data.EntryResumesPhoto, data.CanOpenAlbum),
+                $"{what}：换景、入口、大厅曲、接着照片、能开相册");
     }
 
     private const int DayOrder = 101, NextOrder = 102;

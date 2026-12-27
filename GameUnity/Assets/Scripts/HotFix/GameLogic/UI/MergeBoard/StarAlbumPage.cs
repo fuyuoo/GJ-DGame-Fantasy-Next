@@ -131,9 +131,8 @@ namespace GameLogic
             m_grid = grid;
             m_goStarGrid.SetActive(grid);
             m_btnAlbumBack.gameObject.SetActive(!grid);
-            var schedules = m_host.Session.Rules.Schedules;
             int today = m_host.Session.State.Day;
-            var row = TbMergeScheduleConfig.DataMap[schedules[schedules.Keys.Where(day => day <= today).Max()].Id];
+            var row = StarScheduleBook.OnDay(m_host.Session, m_host.Session.Rules.Schedules.Keys.Where(day => day <= today).Max());
             m_imgAlbumScene.sprite = m_host.Icons.Get(row.BlurBackdrop);
             var shade = row.BackdropGradient;
             m_sky.Paint(StarPhotoComposer.Hue(shade.Top), StarPhotoComposer.Hue(shade.Middle), StarPhotoComposer.Hue(shade.Bottom),
@@ -147,8 +146,7 @@ namespace GameLogic
                 if (photos[i].Day == day) m_host.Open(i);
         }
 
-        private MergeScheduleConfig Row(SchedulePhoto photo) =>
-            TbMergeScheduleConfig.DataMap[m_host.Session.Rules.Schedules[photo.Day].Id];
+        private MergeScheduleConfig Row(SchedulePhoto photo) => StarScheduleBook.OnDay(m_host.Session, photo.Day);
 
         private partial void OnClickAlbumBackBtn() => m_host.Back();
     }

@@ -70,29 +70,22 @@ namespace GameLogic
             PulseAction();
         }
 
-        // 第 2、3 天的右下角有背包，印章放左下。
         internal static void StampCard(StarLights plate, Text label, MergeScheduleConfig row, float scale)
         {
-            bool left = row.Template is MergeScheduleTemplate.Toast or MergeScheduleTemplate.Signing;
-            plate.rectTransform.anchoredPosition = new Vector2(left ? -275.4f : 289, -265) * scale;
+            plate.rectTransform.anchoredPosition = new Vector2(StarTemplate.Of(row.Template).StampLeft ? -275.4f : 289, -265) * scale;
             label.text = G.R(row.StampTextId);
         }
 
-        // 结算的片名、编号和印章按当天的配色和字号，相册里统一用 Prefab 上的。
+        // 结算的片名、编号和印章按当天的配色和字号，相册里统一用 Prefab 上的。第 5、6 天是拍立得，不走这里。
         void InkCard()
         {
-            var (title, titleSize, number, numberSize, stampSize) = m_row.Template switch
-            {
-                MergeScheduleTemplate.Concert => (0x513058, 61, 0x614977, 55, 43),
-                MergeScheduleTemplate.Toast => (0x433530, 57, 0x386856, 55, 45),
-                MergeScheduleTemplate.Signing => (0x492c40, 58, 0x834566, 54, 44),
-                _ => (0x43344a, 59, 0x255860, 55, 44)
-            };
-            m_textPhotoTitle.color = StarLights.Rgb(title);
-            m_textPhotoNumber.color = StarLights.Rgb(number);
-            StarFont.Size(m_textPhotoTitle, titleSize);
-            StarFont.Size(m_textPhotoNumber, numberSize);
-            StarFont.Size(m_textStamp, stampSize);
+            var look = m_template.Result;
+            if (look == null) return;
+            m_textPhotoTitle.color = StarLights.Rgb(look.TitleTone);
+            m_textPhotoNumber.color = StarLights.Rgb(look.NumberTone);
+            StarFont.Size(m_textPhotoTitle, look.TitleSize);
+            StarFont.Size(m_textPhotoNumber, look.NumberSize);
+            StarFont.Size(m_textStamp, look.StampSize);
         }
     }
 }

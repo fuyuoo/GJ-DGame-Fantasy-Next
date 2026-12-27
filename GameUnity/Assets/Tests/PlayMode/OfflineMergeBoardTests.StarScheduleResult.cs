@@ -191,7 +191,7 @@ public sealed partial class OfflineMergeBoardTests
             if (day == 1)
             {
                 yield return PressStar("m_btnStarSkip");
-                yield return PressStar("m_btnTone0");
+                yield return PressStar(STAR_OPTION + 0);
                 yield return PressStar("m_btnStarAction");
                 yield return PressStar("m_btnStarSkip");
             }
@@ -205,7 +205,7 @@ public sealed partial class OfflineMergeBoardTests
             }
             if (day == 4)
             {
-                yield return PressStar("m_btnTone0");
+                yield return PressStar(STAR_OPTION + 0);
                 yield return PressStar("m_btnStarAction");
                 yield return PressStar("m_btnPump");
             }
@@ -287,11 +287,11 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(bar, Is.GreaterThanOrEqualTo(shown), "顶栏一路淡入");
                 shown = bar;
                 for (int i = 0; i < 3; i++)
-                    Assert.That(Exists("m_imgClaimPiece" + i), Is.EqualTo(i < rewards.Count && rewards[i].Type == RewardType.Piece), $"第 {i} 项只有棋子才飞");
+                    Assert.That(Exists(STAR_FLYER + i), Is.EqualTo(i < rewards.Count && rewards[i].Type == RewardType.Piece), $"第 {i} 项只有棋子才飞");
                 Assert.That(Exists("m_imgClaimDepot"), Is.EqualTo(rewards.Any(reward => reward.Type == RewardType.Piece)), "有棋子才露出奖励仓");
                 int piece = rewards.ToList().FindIndex(reward => reward.Type == RewardType.Piece);
                 if (piece >= 0)
-                    landed = Find("m_rectStarFrame").transform.InverseTransformPoint(Find("m_imgClaimPiece" + piece).transform.position);
+                    landed = Find("m_rectStarFrame").transform.InverseTransformPoint(Find(STAR_FLYER + piece).transform.position);
             }
             Assert.That(Time.unscaledTime - start, Is.EqualTo(stay).Within(.1f + frame), $"第 {day} 天停留的时长");
             if (stay > 0)

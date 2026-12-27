@@ -19,7 +19,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 前六天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片用自己的返回按钮，也没有。
-    /// 素材缺失、演出进行不下去时有，点它能离开。
+    /// 素材缺失时的返回按钮见 <see cref="StarScheduleWarnsAboutMissingArt"/>。
     /// </summary>
     [UnityTest]
     public IEnumerator StarScheduleShowsNoExitDuringTheShow() => Run(NoExitSteps());
@@ -28,8 +28,6 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), NoExitTour);
-        yield return MissingArtCanLeave(false);
-        yield return MissingArtCanLeave(true);
     }
 
     private static IEnumerator NoExitTour(IMergeBoardSession session)
@@ -250,8 +248,8 @@ public sealed partial class OfflineMergeBoardTests
         if (size.Stamp > 0)
             Han("m_textStamp", size.Stamp);
         // 微软雅黑粗体的“×10”宽 2 个字号、“×1”和“×2”宽 1.38 个；编号在策划版是 Georgia 粗体，宽 3.88 个。
-        for (int i = 0; i < 3 && Exists("m_textPrize" + i); i++)
-            Check("m_textPrize" + i, size.Count * (Shown("m_textPrize" + i).Length == 3 ? 2 : 1.38f));
+        for (int i = 0; i < 3 && Exists(STAR_PRIZE_COUNT + i); i++)
+            Check(STAR_PRIZE_COUNT + i, size.Count * (Shown(STAR_PRIZE_COUNT + i).Length == 3 ? 2 : 1.38f));
         Check("m_textPhotoNumber", 3.88f * size.Number);
     }
 
@@ -312,12 +310,26 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(fill.Select(i => Hex(colors[i])).Distinct().Count(), Is.EqualTo(1), $"{at}：单色");
     }
 
-    /// <summary>第 1 天缺底图：<paramref name="settling"/> 为假时缺开场背景，为真时缺结算照片的底片（领取按钮点不了）。</summary>
-    private static IEnumerator MissingArtCanLeave(bool settling)
+    /// <summary>
+    /// 图片地址不存在时，演出停在当前画面，记一条带日程编号、阶段和地址的警告（停着、从相册回来再进同一画面都不重复），返回按钮能离开（spec #658 V6）。
+    /// 第 1 天缺两处：<paramref name="settling"/> 为假时缺开场背景，为真时缺结算照片的底片（领取按钮点不了）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleWarnsAboutMissingArt([Values] bool settling) => Run(MissingArtSteps(settling));
+
+    private static IEnumerator MissingArtSteps(bool settling)
     {
+        yield return LoadLogin();
+        var warnings = new List<string>();
+        void OnLog(string message, string stack, LogType type)
+        {
+            if (type == LogType.Warning && message.Contains(MISSING_ART))
+                warnings.Add(message);
+        }
         var row = TbMergeScheduleConfig.DataList.Single(item => item.Day == 1);
         var opening = TbMergeShotConfig.DataList.Where(shot => shot.ScheduleId == row.Id).OrderBy(shot => shot.Id).First();
         string plate = row.Photo, image = opening.Image;
+        Application.logMessageReceived += OnLog;
         try
         {
             LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(MISSING_ART)));
@@ -330,24 +342,76 @@ public sealed partial class OfflineMergeBoardTests
                 FastForwardTo(session, 1, ForwardStop.AllOrders);
                 if (settling)
                     TakePhoto(session);
-            }, session => LeaveMissingArt(settling));
+            }, session => LeaveMissingArt(settling, () =>
+            {
+                Assert.That(warnings, Has.Count.EqualTo(1), "同一处缺素材只警告一次");
+                Assert.That(warnings[0], Does.Contain($"日程 {row.Id}，").And.Contain($"阶段 {(settling ? MergeShotStage.Result : opening.Stage)}，"));
+            }));
         }
         finally
         {
+            Application.logMessageReceived -= OnLog;
             row.Photo = plate;
             opening.Image = image;
         }
     }
 
-    private static IEnumerator LeaveMissingArt(bool settling)
+    private static IEnumerator LeaveMissingArt(bool settling, Action warned)
     {
         if (!settling)
             yield return PressStar("m_btnStarEntry");
         yield return WaitFor(() => Exists("m_btnStarExit"), settling ? "结算底片缺失时有返回按钮" : "开场背景缺失时有返回按钮");
+        yield return WaitRealSeconds(.5);
+        warned();
         if (settling)
+        {
             Assert.That(Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), Is.False, "没有成片时不能领取");
+            // 网格里的照片和重进的结算都再取一次底片。
+            yield return PressStar("m_btnStarAlt");
+            yield return WaitFor(() => Exists("m_goStarGrid"), "从缺底片的结算进相册网格");
+            yield return WaitRealSeconds(.5);
+            yield return PressStar("m_btnStarAction");
+            yield return WaitFor(() => Exists("m_btnStarExit"), "从相册回到缺底片的结算");
+            warned();
+        }
         yield return PressStar("m_btnStarExit");
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从缺素材的画面离开");
+    }
+
+    /// <summary>虚化背景的图片地址不存在时，从棋盘仍能打开相册：网格能返回棋盘，点开的大图能回网格。</summary>
+    [UnityTest]
+    public IEnumerator StarAlbumOpensWithoutTheBlurBackdrop() => Run(AlbumWithoutBackdropSteps());
+
+    private static IEnumerator AlbumWithoutBackdropSteps()
+    {
+        yield return LoadLogin();
+        // 第 1 天是照片的日子，窗口垫它的背景；第 2 天是今天，相册页面用它的背景。
+        var rows = TbMergeScheduleConfig.DataList.Where(row => row.Day <= 2).ToArray();
+        var backdrops = rows.Select(row => row.BlurBackdrop).ToArray();
+        try
+        {
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(MISSING_ART)));
+            foreach (var row in rows)
+                row.BlurBackdrop = MISSING_ART;
+            yield return OnStarBoard(null, session => FastForwardTo(session, 2), _ => AlbumWithoutBackdropTour());
+        }
+        finally
+        {
+            for (int i = 0; i < rows.Length; i++)
+                rows[i].BlurBackdrop = backdrops[i];
+        }
+    }
+
+    private static IEnumerator AlbumWithoutBackdropTour()
+    {
+        yield return OpenAlbum();
+        yield return PressAlbum(1);
+        yield return WaitFor(() => Exists("m_btnAlbumBack") && Exists("m_rimgPhotograph"), "点开第 1 天的照片");
+        Assert.That(Find("m_rimgPhotograph").GetComponent<RawImage>().texture, Is.Not.Null, "大图有成片");
+        yield return PressStar("m_btnAlbumBack");
+        yield return WaitFor(() => Exists("m_goStarGrid"), "从大图回到网格");
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从相册返回棋盘");
     }
 
     /// <summary>
@@ -381,8 +445,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForSettlement();
 
         var rewards = session.Rules.Days[day - 1].Rewards;
-        var icons = Enumerable.Range(0, 3).Where(i => Exists("m_imgPrize" + i)).Select(i => Find("m_imgPrize" + i)).ToArray();
-        var texts = Enumerable.Range(0, 3).Where(i => Exists("m_textPrize" + i)).Select(i => Find("m_textPrize" + i)).ToArray();
+        var icons = Enumerable.Range(0, 3).Where(i => Exists(STAR_PRIZE + i)).Select(i => Find(STAR_PRIZE + i)).ToArray();
+        var texts = Enumerable.Range(0, 3).Where(i => Exists(STAR_PRIZE_COUNT + i)).Select(i => Find(STAR_PRIZE_COUNT + i)).ToArray();
         Assert.That(icons.Select(icon => icon.GetComponent<Image>().sprite.name), Is.EqualTo(rewards.Select(RewardIcon)),
             $"{rewards.Count} 项奖励的图标全部显示");
         Assert.That(texts.Select(text => text.GetComponent<Text>().text), Is.EqualTo(rewards.Select(reward => $"×{reward.Count}")),

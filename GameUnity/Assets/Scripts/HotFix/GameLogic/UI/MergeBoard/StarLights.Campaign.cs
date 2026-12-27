@@ -18,7 +18,8 @@ namespace GameLogic
             /// <summary>选中的色号，和换色时色球一胀的程度。</summary>
             public int Pick;
             public float Pulse;
-            /// <summary>三个色球各自的上、中、下三段渐变。</summary>
+            /// <summary>色球怎么排，和各自的上、中、下三段渐变。</summary>
+            public StarRow Shades;
             public Color[] Tops, Middles, Bottoms;
             /// <summary>抹唇色的闪星：位置、大小和不透明度，跟着镜面缩放。</summary>
             public Vector2 Brush;
@@ -96,11 +97,12 @@ namespace GameLogic
             if (m_campaign.BrushAlpha > 0)
                 WhiteSpark(v, m_campaign.Brush.x, m_campaign.Brush.y, m_campaign.BrushSize, m_campaign.BrushAlpha, m_time);
             float alpha = m_campaign.Panel;
-            for (int i = 0; i < m_campaign.Tops.Length && alpha > 0; i++)
+            var row = m_campaign.Shades;
+            for (int i = 0; i < row.Count && alpha > 0; i++)
             {
-                float x = 540 + (i - 1) * SHADE_GAP;
+                float x = row.X(i);
                 bool on = i == m_campaign.Pick;
-                float k = on ? 1.09f + .04f * m_campaign.Pulse : 1;
+                float k = (on ? 1.09f + .04f * m_campaign.Pulse : 1) * row.Scale;
                 if (on) Aura(v, x, SHADE_Y, 136 * k, Rgb(0xffe49e, .6f * alpha), 32);
                 var plate = on ? Rgb(0xfff1bc, alpha) : Rgb(0xffffff, .325f * alpha);
                 Round(v, x, SHADE_Y, 166 * k, 166 * k, 83 * k, plate, plate);

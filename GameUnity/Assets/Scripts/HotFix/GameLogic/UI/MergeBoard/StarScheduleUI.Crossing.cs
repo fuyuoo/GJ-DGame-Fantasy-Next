@@ -37,7 +37,7 @@ namespace GameLogic
             Enter(first, forward: true);
             // 素材缺失时不转场，直接露出返回按钮。
             if (m_stage == null) return;
-            var scene = m_assets.Get(m_shots[0].Image);
+            var scene = Art(m_shots[0].Image);
             if (scene == null)
             {
                 MissingArt();
@@ -47,7 +47,6 @@ namespace GameLogic
             m_openFrame = Time.frameCount;
             m_crossing = true;
             m_seconds = -m_lead;
-            if (m_lead > 0) Sound(SOUND_POP);
             m_btnStarSkip.gameObject.SetActive(false);
             m_imgCrossScene.sprite = scene;
             m_rimgCrossBoard.texture = m_rimgCrossBar.texture = m_rimgCrossStill.texture = m_boardShot;

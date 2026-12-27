@@ -70,7 +70,17 @@ namespace GameLogic
         /// <summary>订单栏进度卡的状态；没有棋盘状态时为 <see cref="MergeProgressCard.Hidden"/>。</summary>
         public MergeProgressCard ProgressCard;
         /// <summary>进度卡当前显示的经营日有明星日程。</summary>
-        public bool ProgressHasSchedule;
+        public bool ProgressHasSchedule => SceneryScheduleId != 0;
+        /// <summary>订单栏背景跟随的日程编号：进度卡当前显示的经营日的日程，放行后就是新一天的；0 为没有日程，露出原夜景。</summary>
+        public int SceneryScheduleId;
+        /// <summary>日程入口的日程编号；0 为不显示入口。</summary>
+        public int EntryScheduleId;
+        /// <summary>大厅曲跟随的日程编号：最新逻辑状态经营日的日程，不等换天的表现；0 为没有大厅曲。</summary>
+        public int LobbyScheduleId;
+        /// <summary>当天的日程照片已经拍下、还没领取：日程入口接着它，重进棋盘时自动打开。</summary>
+        public bool EntryResumesPhoto;
+        /// <summary>有已经收藏的日程照片、没有未确认的操作时可以打开相册；当天待领取的那张不算收藏。</summary>
+        public bool CanOpenAlbum;
         /// <summary>进度卡上的今日进度：完成动画已落地的订单数；已放行时是新一天的 0。</summary>
         public int ProgressDone;
         /// <summary>进度卡上的当天订单总数；已放行时是新一天的总数。</summary>
@@ -127,7 +137,8 @@ namespace GameLogic
             ProgressDone = ProgressTotal = 0;
             ProgressCard = MergeProgressCard.Hidden;
             OrderDayHasSchedule = false;
-            ProgressHasSchedule = false;
+            SceneryScheduleId = EntryScheduleId = LobbyScheduleId = 0;
+            EntryResumesPhoto = CanOpenAlbum = false;
             Selected = -1;
             Title = Description = StaminaRecovery = null;
             DetailPiece = 0;

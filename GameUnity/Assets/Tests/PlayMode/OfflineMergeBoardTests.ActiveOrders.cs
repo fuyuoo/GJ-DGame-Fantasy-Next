@@ -88,7 +88,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 可变需求定为第二候选（开局手上只有它）：订单卡、GM 摆放和日程入口的图标都按它，不按表里写的首选。
-    /// GM 只摆在场订单的，不摆候场的。做完全部 6 单进日程，后台镜头的图标只有 4 个、左右对称。
+    /// GM 只摆在场订单的，不摆候场的。做完全部 6 单进日程，后台镜头每单一个图标。
     /// </summary>
     [UnityTest]
     public IEnumerator VariableNeedDrivesTheCardGmAndSchedule() => Run(OnPointerBoard(VariableNeedSteps, ArrangeVariableNeed));
@@ -139,11 +139,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarEntry");
         try
         {
-            yield return WaitFor(() => Exists("m_imgLook3"), "后台镜头显示订单的棋子");
-            var looks = Enumerable.Range(0, 4).Select(index => Find($"m_imgLook{index}")).ToArray();
+            yield return WaitFor(() => Exists(STAR_LOOK + 0), "后台镜头显示订单的棋子");
+            var looks = Enumerable.Range(0, VARIABLE_ORDERS).Select(index => Find(STAR_LOOK + index)).ToArray();
             Assert.That(looks.Select(look => look.GetComponent<Image>().sprite.name), Is.EqualTo(
-                new[] { pieces[2], pieces[3], pieces[4], chosen }.Select(piece => TbMergePieceConfig.DataMap[piece].Icon)), "图标按当前需求，第一单排在最后");
-            Assert.That(looks.Average(look => ((RectTransform)look.transform).anchoredPosition.x), Is.EqualTo(0f).Within(1e-3f), "4 个图标左右对称");
+                pieces.Skip(2).Append(chosen).Select(piece => TbMergePieceConfig.DataMap[piece].Icon)), "图标按当前需求，第一单排在最后");
             yield return CaptureSettled("schedule-looks");
         }
         finally

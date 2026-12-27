@@ -49,20 +49,33 @@ namespace GameLogic
         {
             int choice = row.Choices.IndexOf(option);
             var negative = plate.texture;
-            return Develop(SIZE, SIZE, row.Template switch
-            {
-                MergeScheduleTemplate.Concert => image =>
-                    Paint(negative, image, StarBrush.CONCERT, Hue(row.Tones[choice]), Hue(row.Lights[choice]), Hue(row.Deeps[choice])),
-                MergeScheduleTemplate.Signing or MergeScheduleTemplate.FanMeeting => image =>
-                    StarSigningPrint.Paint(m_brush, m_ink, negative, image, ink, row),
-                MergeScheduleTemplate.Campaign => image => StarLipColor.Paint(m_brush, negative, image, row, choice, choice, 1, false),
-                // 生活照使用原底片，不在饮料上叠加首演星棒。
-                MergeScheduleTemplate.Toast => image => Graphics.Blit(negative, image),
-                MergeScheduleTemplate.EncoreConcert => image =>
-                    Paint(negative, image, StarBrush.ENCORE, Hue(row.Tones[choice]), Hue(row.Lights[choice]), Color.clear),
-                _ => throw new System.IO.InvalidDataException("Unknown photo template " + row.Template)
-            });
+            var paint = StarTemplate.Of(row.Template).Photo;
+            return Develop(SIZE, SIZE, image => paint(this, negative, image, row, choice, ink));
         }
+
+        /// <summary>照片的一种着色法，由 <see cref="StarTemplate.Photo"/> 选。</summary>
+        internal delegate void Painter(StarPhotoComposer composer, Texture negative, RenderTexture image, MergeScheduleConfig row, int choice, ScheduleInk ink);
+
+        internal static void PaintDebut(StarPhotoComposer composer, Texture negative, RenderTexture image, MergeScheduleConfig row, int choice, ScheduleInk ink) =>
+            composer.Paint(negative, image, StarBrush.CONCERT, Hue(row.Tones[choice]), Hue(row.Lights[choice]), Hue(row.Deeps[choice]));
+
+        /// <summary>生活照使用原底片，不在饮料上叠加首演星棒。</summary>
+        internal static void PaintPlain(StarPhotoComposer composer, Texture negative, RenderTexture image, MergeScheduleConfig row, int choice, ScheduleInk ink) =>
+            Graphics.Blit(negative, image);
+
+        /// <summary>签在布上，笔迹是整像素。</summary>
+        internal static void PaintPocket(StarPhotoComposer composer, Texture negative, RenderTexture image, MergeScheduleConfig row, int choice, ScheduleInk ink) =>
+            StarSigningPrint.Paint(composer.m_brush, composer.m_ink, negative, image, ink, row, false);
+
+        /// <summary>签在纪念卡上，笔迹边缘平滑。</summary>
+        internal static void PaintCard(StarPhotoComposer composer, Texture negative, RenderTexture image, MergeScheduleConfig row, int choice, ScheduleInk ink) =>
+            StarSigningPrint.Paint(composer.m_brush, composer.m_ink, negative, image, ink, row, true);
+
+        internal static void PaintLips(StarPhotoComposer composer, Texture negative, RenderTexture image, MergeScheduleConfig row, int choice, ScheduleInk ink) =>
+            StarLipColor.Paint(composer.m_brush, negative, image, row, choice, choice, 1, false);
+
+        internal static void PaintEncore(StarPhotoComposer composer, Texture negative, RenderTexture image, MergeScheduleConfig row, int choice, ScheduleInk ink) =>
+            composer.Paint(negative, image, StarBrush.ENCORE, Hue(row.Tones[choice]), Hue(row.Lights[choice]), Color.clear);
 
         /// <summary>
         /// 试妆镜，唇色从 <paramref name="from"/> 过渡到 <paramref name="to"/>，色号是日程行里的下标，-1 是没涂的原唇；
