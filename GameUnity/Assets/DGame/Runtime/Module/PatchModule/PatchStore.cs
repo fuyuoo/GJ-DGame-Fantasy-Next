@@ -107,6 +107,9 @@ namespace DGame.Patch
         /// </summary>
         internal Func<Action, UniTask> Background { get; }
 
+        /// <summary>重读状态文件前怎样等（毫秒）；测试换掉它，在等的时候恢复文件。</summary>
+        internal Action<int> ReadRetryWait { get; set; } = Thread.Sleep;
+
         public string Root { get; }
         public PatchScope Scope { get; }
 
@@ -162,7 +165,7 @@ namespace DGame.Patch
         }
 
         /// <summary>读文本，没有这个文件返回 null；可能只是被短暂占用或暂时没有权限，稍等重试几次，仍失败才抛出。</summary>
-        private static string ReadText(string path)
+        private string ReadText(string path)
         {
             for (int attempt = 1; ; attempt++)
             {
@@ -176,7 +179,7 @@ namespace DGame.Patch
                 }
                 catch (Exception e) when (attempt < 5 && (e is IOException || e is UnauthorizedAccessException))
                 {
-                    Thread.Sleep(20 * attempt);
+                    ReadRetryWait(20 * attempt);
                 }
             }
         }

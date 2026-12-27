@@ -103,8 +103,8 @@ namespace DGame.Patch
     /// </summary>
     internal static class PatchStall
     {
-        /// <summary>请求结束返回 false，停滞或超过 <paramref name="limitSeconds"/> 总时长（0 表示不限）返回 true；取消时抛 <see cref="OperationCanceledException"/>。</summary>
-        public static async UniTask<bool> WaitAsync(Func<bool> isDone, Func<long> receivedBytes, int stallSeconds, Func<double> clock,
+        /// <summary>请求结束返回 null，停滞或超过 <paramref name="limitSeconds"/> 总时长（0 表示不限）返回是哪一种，写日志用；取消时抛 <see cref="OperationCanceledException"/>。</summary>
+        public static async UniTask<string> WaitAsync(Func<bool> isDone, Func<long> receivedBytes, int stallSeconds, Func<double> clock,
             Func<UniTask> nextFrame, CancellationToken cancellationToken, Action<long> onReceived = null, int limitSeconds = 0)
         {
             long bytes = 0;
@@ -117,7 +117,7 @@ namespace DGame.Patch
                 double now = clock();
                 if (limitSeconds > 0 && now - startedAt >= limitSeconds)
                 {
-                    return true;
+                    return $"{limitSeconds} 秒内没有读完";
                 }
                 if (received != bytes)
                 {
@@ -127,11 +127,11 @@ namespace DGame.Patch
                 }
                 else if (now - since >= stallSeconds)
                 {
-                    return true;
+                    return $"连续 {stallSeconds} 秒没有收到新数据";
                 }
                 await nextFrame();
             }
-            return false;
+            return null;
         }
     }
 
@@ -149,10 +149,10 @@ namespace DGame.Patch
                 {
                     request.redirectLimit = 0;
                     var operation = request.SendWebRequest();
-                    bool stalled;
+                    string timedOut;
                     try
                     {
-                        stalled = await PatchStall.WaitAsync(() => operation.isDone, () => (long)request.downloadedBytes, stallSeconds,
+                        timedOut = await PatchStall.WaitAsync(() => operation.isDone, () => (long)request.downloadedBytes, stallSeconds,
                             () => Time.realtimeSinceStartupAsDouble, () => UniTask.Yield().ToUniTask(), cancellationToken, onReceived, limitSeconds);
                     }
                     finally
@@ -162,11 +162,9 @@ namespace DGame.Patch
                             request.Abort();
                         }
                     }
-                    if (stalled)
+                    if (timedOut != null)
                     {
-                        return PatchResponse.Fail(PatchNetError.Timeout, limitSeconds > 0
-                            ? $"{limitSeconds} 秒内没有读完（已收 {request.downloadedBytes} 字节）"
-                            : $"连续 {stallSeconds} 秒没有收到新数据（已收 {request.downloadedBytes} 字节）");
+                        return PatchResponse.Fail(PatchNetError.Timeout, $"{timedOut}（已收 {request.downloadedBytes} 字节）");
                     }
                     switch (request.result)
                     {

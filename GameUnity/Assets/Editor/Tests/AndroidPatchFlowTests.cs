@@ -709,14 +709,23 @@ namespace DGame.Tests
         {
             InstallWithQuarantine();
             var reader = new FileStream(StatePath, FileMode.Open, FileAccess.Read, FileShare.None);
-            var release = new Thread(() =>
+            AssertBootsAfterOneWait(reader.Dispose);
+        }
+
+        /// <summary>第一次重试等待时恢复状态文件，之后照常启动，记录都在。</summary>
+        private void AssertBootsAfterOneWait(Action restore)
+        {
+            int waits = 0;
+            var store = new PatchStore(m_fx.Store.Root, m_fx.Store.Scope)
             {
-                Thread.Sleep(30);
-                reader.Dispose();
-            });
-            release.Start();
-            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
-            release.Join();
+                ReadRetryWait = _ =>
+                {
+                    waits++;
+                    restore();
+                },
+            };
+            var boot = Run(new PatchLaunch(store, m_fx.NewPreparer(store: store)).SelectAsync(CancellationToken.None));
+            Assert.That(waits, Is.EqualTo(1));
             Assert.That(boot.Release, Is.EqualTo("r1"));
             AssertStateKept();
         }
@@ -729,9 +738,8 @@ namespace DGame.Tests
             string aside = StatePath + ".aside";
             File.Move(StatePath, aside);
             Directory.CreateDirectory(StatePath);
-            var restore = new Thread(() =>
+            AssertBootsAfterOneWait(() =>
             {
-                Thread.Sleep(30);
                 Directory.Delete(StatePath);
                 File.Move(aside, StatePath);
             });

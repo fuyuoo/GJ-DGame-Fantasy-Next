@@ -699,25 +699,25 @@ namespace DGame.Tests
                 return UniTask.CompletedTask;
             }
 
-            bool stalled = Run(PatchStall.WaitAsync(() => received >= FILE, () => received, STALL, () => now,
+            string timedOut = Run(PatchStall.WaitAsync(() => received >= FILE, () => received, STALL, () => now,
                 () => Frame(1048576, double.MaxValue), CancellationToken.None));
-            Assert.That(stalled, Is.False, "慢但一直有进展不算超时");
+            Assert.That(timedOut, Is.Null, "慢但一直有进展不算超时");
             Assert.That(now, Is.GreaterThan(STALL * 6), "总时长远超阈值仍能下完");
 
             // 收到 3 MB 后再无数据：最后一批之后满阈值即判停滞，不再等。
             now = 0;
             received = 0;
-            stalled = Run(PatchStall.WaitAsync(() => received >= FILE, () => received, STALL, () => now,
+            timedOut = Run(PatchStall.WaitAsync(() => received >= FILE, () => received, STALL, () => now,
                 () => Frame(1048576, 30), CancellationToken.None));
-            Assert.That(stalled, Is.True, "停滞超过阈值即失败");
+            Assert.That(timedOut, Does.Contain("没有收到新数据"), "停滞超过阈值即失败");
             Assert.That(received, Is.EqualTo(3 * 1048576L));
             Assert.That(now, Is.EqualTo(30 + STALL), "从最后一次收到数据起算");
 
             // 连上后一个字节都没有：从请求开始起算。
             now = 0;
             received = 0;
-            stalled = Run(PatchStall.WaitAsync(() => false, () => 0, STALL, () => now, () => Frame(0, 0), CancellationToken.None));
-            Assert.That(stalled, Is.True);
+            timedOut = Run(PatchStall.WaitAsync(() => false, () => 0, STALL, () => now, () => Frame(0, 0), CancellationToken.None));
+            Assert.That(timedOut, Does.Contain("没有收到新数据"));
             Assert.That(now, Is.EqualTo(STALL));
 
             // 取消照常向外抛，由下载流程转成取消结果。
@@ -750,7 +750,8 @@ namespace DGame.Tests
             }
             using (var stalled = SlowSite.Start(chunks: 8, stallAfter: 1))
             {
-                var task = new UnityPatchTransport().GetAsync(stalled.Url, 1, 0, null, CancellationToken.None);
+                // 设了总时长也一样：先停住的就写停住，不写成没读完。
+                var task = new UnityPatchTransport().GetAsync(stalled.Url, 1, 30, null, CancellationToken.None);
                 while (task.Status == UniTaskStatus.Pending)
                 {
                     yield return null;
