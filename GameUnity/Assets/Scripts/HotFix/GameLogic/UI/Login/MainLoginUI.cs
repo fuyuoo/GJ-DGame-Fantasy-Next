@@ -33,12 +33,14 @@ namespace GameLogic
 			// 内测首屏只有受邀登录和本地 GM：注册入口不显示。
 			m_btnGm.gameObject.SetActive(ClientGM.EntryEnabled);
 			m_btnRegister.gameObject.SetActive(!TbFuncParamConfig.InviteOnly);
+			MemoryLog.LoginOpened();
 		}
 
 		protected override void OnUpdate()
 		{
 			if (m_windowSize != rectTransform.rect.size)
 				FitLogin();
+			MemoryLog.TickOnLogin();
 		}
 
 		#endregion

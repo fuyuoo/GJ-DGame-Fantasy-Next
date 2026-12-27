@@ -5438,38 +5438,6 @@
     ]
   },
   {
-    "ID": 51000436,
-    "ArgNum": 0,
-    "Content": [
-      "更新下载失败，可重试或继续使用当前版本",
-      "Update download failed. Retry or keep using the current version."
-    ]
-  },
-  {
-    "ID": 51000437,
-    "ArgNum": 0,
-    "Content": [
-      "更新文件校验失败，继续使用当前版本",
-      "Update files failed verification. Keeping the current version."
-    ]
-  },
-  {
-    "ID": 51000438,
-    "ArgNum": 0,
-    "Content": [
-      "新版本启动失败，已退回上一个可用版本",
-      "The new version failed to start. Reverted to the previous version."
-    ]
-  },
-  {
-    "ID": 51000439,
-    "ArgNum": 0,
-    "Content": [
-      "已恢复为安装包自带的版本",
-      "Reverted to the version included in the app."
-    ]
-  },
-  {
     "ID": 51000440,
     "ArgNum": 0,
     "Content": [
@@ -5515,14 +5483,6 @@
     "Content": [
       "内测邀请已失效，版本切换已终止",
       "Your beta invite is no longer valid. The version switch has stopped."
-    ]
-  },
-  {
-    "ID": 51000446,
-    "ArgNum": 0,
-    "Content": [
-      "新版本已下载，下次启动时生效",
-      "New version downloaded. It takes effect next launch."
     ]
   },
   {

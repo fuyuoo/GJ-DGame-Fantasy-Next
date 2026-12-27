@@ -1,8 +1,8 @@
 namespace GameLogic
 {
     /// <summary>
-    /// 整版热更、版本协商与回退的界面文本（界面文本表 51000430–51000459，spec #291）。
-    /// 只在热更层、文本表初始化后使用；业务 DLL 加载前的启动层用随包的 UpdateUIDefine，不读这里。
+    /// 版本协商、规则切换与 GM 档保护的界面文本（界面文本表 51000430–51000459 区段里现有的行，spec #291）。
+    /// 只在热更层、文本表初始化后使用；更新下载、校验失败和回退的提示由启动层显示，文字只在随包的 UpdateUIDefine。
     /// </summary>
     public static class PatchTexts
     {
@@ -14,17 +14,12 @@ namespace GameLogic
         public const int SETTLED_AWAIT_BATCH = 51000433;
         public const int UPDATE_RELOGIN = 51000434;
         public const int UPGRADE_HOST = 51000435;
-        public const int DOWNLOAD_FAILED = 51000436;
-        public const int VERIFY_FAILED = 51000437;
-        public const int REVERTED_PREVIOUS = 51000438;
-        public const int REVERTED_BUILT_IN = 51000439;
         public const int GM_SAVE_OTHER_VERSION = 51000440;
         public const int GM_SAVE_UNREADABLE = 51000441;
         public const int GM_SAVE_CONFIRM_SEPARATE = 51000442;
         public const int GM_SAVE_SEPARATE = 51000443;
         public const int SWITCH_CANCELLED = 51000444;
         public const int SWITCH_INVITE_REVOKED = 51000445;
-        public const int CANDIDATE_READY = 51000446;
         /// <summary>按权威恢复结清、本机没有积压，等待整批放行（#301）。</summary>
         public const int RECOVERED_AWAIT_BATCH = 51000447;
         /// <summary>棋盘页的恢复提示：未同步的操作已丢弃，要重做。</summary>
@@ -33,9 +28,8 @@ namespace GameLogic
         public static readonly int[] Status =
         {
             VERSION_UNKNOWN, RECONNECT_KEPT, SETTLE_WAITING, SETTLED_AWAIT_BATCH, UPDATE_RELOGIN, UPGRADE_HOST,
-            DOWNLOAD_FAILED, VERIFY_FAILED, REVERTED_PREVIOUS, REVERTED_BUILT_IN, GM_SAVE_OTHER_VERSION,
-            GM_SAVE_UNREADABLE, GM_SAVE_CONFIRM_SEPARATE, GM_SAVE_SEPARATE, SWITCH_CANCELLED, SWITCH_INVITE_REVOKED,
-            CANDIDATE_READY, RECOVERED_AWAIT_BATCH
+            GM_SAVE_OTHER_VERSION, GM_SAVE_UNREADABLE, GM_SAVE_CONFIRM_SEPARATE, GM_SAVE_SEPARATE,
+            SWITCH_CANCELLED, SWITCH_INVITE_REVOKED, RECOVERED_AWAIT_BATCH
         };
 
         /// <summary>登录页内测公告的标题。</summary>

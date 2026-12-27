@@ -132,11 +132,12 @@ namespace GameLogic
         public void Show(string text) => m_textPerfSegment.text = text;
     }
 
-    /// <summary>性能记录的临时棋盘：和离线棋盘同一个页面，没有保存、清空、GM 和关闭按钮，也不启用引导。</summary>
+    /// <summary>性能记录的临时棋盘：和离线棋盘同一个页面，没有保存、清空、GM 和关闭按钮，也不启用引导、不写内存日志。</summary>
     public sealed class PerfRecordBoardUI : MergeBoardUI
     {
         public override string AssetLocation => nameof(MergeBoardUI);
         protected override bool OfflineTools => false;
+        protected override bool LogsMemory => false;
         protected override bool Guided => false;
     }
 }

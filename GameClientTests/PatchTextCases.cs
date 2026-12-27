@@ -5,7 +5,7 @@ using GameProto;
 using Luban;
 
 /// <summary>
-/// 整版热更的提示与登录页内测公告文本（spec #291「兼容内容成套」）都在本批两端导出里；
+/// 版本协商、规则切换与 GM 档保护的提示，以及登录页内测公告文本（spec #291「兼容内容成套」）都在本批两端导出里；
 /// 缺键、参数数与代码期望不符、缺语言都报出源表、行 ID 和字段。只核对结构，不锁定措辞。
 /// </summary>
 internal static class PatchTextCases
