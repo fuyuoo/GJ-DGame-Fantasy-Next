@@ -112,6 +112,18 @@ class PlayModeTests(GateTestCase):
         self.assertIn("PlayMode 通过：2/2", again.output)
         self.assertIn(RUN, self.play("--filter", "Alpha|Bravo").calls)  # 取到结果后，再发就是新的一轮
 
+    def test_a_long_run_killed_after_the_resume_window_is_still_resumed(self):
+        done, killed_at = self.answers, self.now + playmode.RESUME_SECONDS + 100
+
+        def status(run):
+            if self.now >= killed_at:
+                raise KeyboardInterrupt
+            return 0, {"status": "running"}
+        with self.assertRaises(KeyboardInterrupt):
+            self.play("--filter", "Alpha", "--timeout", "3600", **{STATUS: status})
+        self.answers = done
+        self.assertEqual(self.play("--filter", "Alpha").calls, [STATUS])
+
     def test_timeout_defaults_to_170_seconds_and_an_explicit_one_reaches_an_hour(self):
         self.answers = [(0, {"status": "running"})]
         for extra, seconds in (((), 170), (("--timeout", "600"), 600), (("--timeout", "9999"), 3600)):

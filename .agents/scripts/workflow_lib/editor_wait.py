@@ -136,14 +136,6 @@ class EditorLog:
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
 
-    def errors(self):
-        if not self.known:
-            self.find()
-        try:
-            return compile_errors(Path(self.path).read_text(encoding="utf-8", errors="replace")) if self.path else []
-        except OSError:
-            return []
-
     def stalled(self, now):
         """Compile errors once the log has not grown for STALLED_SECONDS, so the Editor is not working on a fix."""
         size = os.path.getsize(self.path) if self.path and os.path.isfile(self.path) else None
@@ -154,7 +146,10 @@ class EditorLog:
         if not self.known:
             self.find()  # 查进程要一两秒，等了一阵才查；找到日志后从下一次起重新计静止时间
             return []
-        return self.errors()
+        try:
+            return compile_errors(Path(self.path).read_text(encoding="utf-8", errors="replace")) if self.path else []
+        except OSError:
+            return []
 
 
 def editor_wait(context, timeout=LIMIT, alive=None, limit=LIMIT, log=None):
@@ -177,7 +172,7 @@ def editor_wait(context, timeout=LIMIT, alive=None, limit=LIMIT, log=None):
     deadline = started + min(timeout, limit)
     editor_log = EditorLog(context.project, log)
     polls = failures = 0
-    state =failing_since = stable_since = last_failure = None
+    state = failing_since = stable_since = last_failure = None
     while True:
         polls += 1
         code, output = query(cli, context.project, max(1, deadline - time.monotonic()))
@@ -215,7 +210,7 @@ def editor_wait(context, timeout=LIMIT, alive=None, limit=LIMIT, log=None):
                 return 0
         remaining = deadline - now
         if stable_since is None:
-            errors = editor_log.errors() if remaining <= 0 else editor_log.stalled(now)
+            errors = editor_log.stalled(now)
             if errors:
                 print("\n".join([f"最近一次编译有 {len(errors)} 个错误，Editor 不会自己稳定（可能停在 Safe Mode 弹窗）；"
                                  f"改好再重新编译或重开 Editor，不要重发本命令：", *errors[:ERRORS_SHOWN],

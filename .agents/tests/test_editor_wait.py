@@ -129,15 +129,12 @@ class EditorWaitTests(TempProjectTestCase):
         self.processes = [{"pid": 1, "project": str(self.unity), "batchmode": False, "log": str(log)}]
         self.states = lambda now: self.status("compiling")
         log.write_text(FAILED, encoding="utf-8")
-        for extra, before in ((), wait.LIMIT), (("--timeout", "3"), 4):  # 停住一阵就报；期限更短时到期也报
-            with self.subTest(extra):
-                self.now = 0
-                code, out = self.wait(*extra)
-                self.assertEqual(code, 2, out)
-                self.assertLess(self.now, before)
-                self.assertEqual(out.count("error CS0246"), 1)
-                self.assertIn("Safe Mode", out)
-                self.assertNotIn(wait.AGAIN, out)
+        code, out = self.wait()  # 停住一阵就报，不等到期
+        self.assertEqual(code, 2, out)
+        self.assertLess(self.now, wait.LIMIT)
+        self.assertEqual(out.count("error CS0246"), 1)
+        self.assertIn("Safe Mode", out)
+        self.assertNotIn(wait.AGAIN, out)
 
         log.write_text(FAILED + SUCCEEDED, encoding="utf-8")
         self.assertEqual(self.wait()[0], wait.UNFINISHED)
@@ -149,14 +146,16 @@ class EditorWaitTests(TempProjectTestCase):
         log.write_text(FAILED, encoding="utf-8")
         self.processes = [{"pid": 1, "project": str(self.unity), "batchmode": False, "log": str(log)}]
 
-        def states(now):
-            if now < 100:
-                with log.open("a", encoding="utf-8") as stream:
-                    stream.write("importing\n")
-                return self.status("compiling")
-            return self.status(code_load=8)
-        self.states = states
-        self.assertEqual(self.wait()[0], 0)
+        for importing, expected in ((100, 0), (wait.LIMIT + 1, wait.UNFINISHED)):  # 一直在导入时，到期也不报旧错误
+            def states(now):
+                if now < importing:
+                    with log.open("a", encoding="utf-8") as stream:
+                        stream.write("importing\n")
+                    return self.status("compiling")
+                return self.status(code_load=8)
+            with self.subTest(importing):
+                self.now, self.states = 0, states
+                self.assertEqual(self.wait()[0], expected)
 
     def test_another_project_returns_2_at_once(self):
         self.states = lambda now: self.status(projectPath="D:\\Other\\GameUnity")

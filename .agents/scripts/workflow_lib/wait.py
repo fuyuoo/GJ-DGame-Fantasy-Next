@@ -40,7 +40,7 @@ def wait(log, timeout=LIMIT):
             return code
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            print(AGAIN +("" if log.exists() else f"（日志还不存在：{log}）"))
+            print(AGAIN + ("" if log.exists() else f"（日志还不存在：{log}）"))
             return UNFINISHED
         time.sleep(min(INTERVAL, remaining))
 

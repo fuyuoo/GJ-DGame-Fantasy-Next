@@ -17,7 +17,7 @@ import subprocess
 import time
 
 from .core import LOCK_NAME, lock_owner, owner_running
-from .wait import AGAIN, INTERVAL,LIMIT, UNFINISHED
+from .wait import AGAIN, INTERVAL, LIMIT, UNFINISHED
 
 GB = 1024 ** 3
 CPU_SAMPLE_SECONDS = 3  # Windows 没有现成的历史均值，当场取样

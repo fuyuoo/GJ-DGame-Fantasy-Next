@@ -74,7 +74,7 @@ class PlayMode:
             if code == editor_wait.UNFINISHED:
                 self.expire("Editor 还没稳定")
             if code:
-                blocked("Editor 不可用，原因见上一行")
+                blocked("Editor 不可用，原因见上文")
         try:
             return self.editor.script(mode, max(1, int(self.left())))[0]
         except WorkflowError as exc:
@@ -108,8 +108,8 @@ class PlayMode:
             failing_since = None if status else now if failing_since is None else failing_since
             if failing_since is not None and now - failing_since > rules["editorWaitDisconnectSeconds"]:
                 blocked("Editor 已断开：" + editor_wait.failure(completed.returncode, completed.stdout))
+            self.mark()  # 每次都记：后台长跑被中断后，再发同一命令也能接上
             if self.left() <= 0:
-                self.mark()
                 self.expire("测试还没结束")
             time.sleep(rules["pollSeconds"])
         self.marker.unlink(missing_ok=True)
