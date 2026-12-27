@@ -100,7 +100,7 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 
 ### 合并前检查与联机验收
 
-`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与只改文档时的复用见下一节。
+`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与何时引用已通过的结果见下一节。
 
 ### 合并门槛的步骤
 
@@ -114,7 +114,9 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；测试没跑完（如 Play 被停掉）为 blocked，原因里写明最后开始的用例。取图目录 `GameUnity/Library/DGame.MergeBoard.Screenshots` 存在时先改名挪开，结束时（含失败和 blocked）挪回，期间又出现同名目录就两份都留；进程被强行终止时来不及挪回，按打印的路径自己改回。
 7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下已跟踪文件被删为 failed（常见原因见 dgame-dev [asset-import](skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步的同名图）。
 
-第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明引用的 run-id；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用。
+第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。
+
+工作区干净、且与某次通过的门槛（当时工作区也干净，可以在本仓库任一 worktree）相比只改了放行路径时，第 3–7 步记 passed，写明引用的 worktree、run-id 和提交；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用，只查本 worktree。放行路径与例外只写在 [gate.py](scripts/workflow_lib/gate.py) 的 `REUSE_PATHS`、`REUSE_EXCEPTIONS`，没列出的一律真跑；Unity 用例新读放行目录里的文件时，要把它加进例外。
 
 ### 后台命令的等待
 

@@ -106,13 +106,23 @@ python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<�
 ## 验证与合并门槛
 
 1. **分层**：票内只验本票改到的部分；整局验收票跑 pre-merge 加本 spec 受影响的用例；全量只由合并门槛跑（[ADR 0001](../adr/0001-full-tests-only-before-merge.md)），门槛只在三处运行：合并前、feature-build 基线引用不到结果时、维护收尾就地重构的等价性核对。
-2. **复用**：同一份代码已通过的结果，任何线、任何阶段都直接引用（写报告路径与提交号），不重跑。门槛通过后只改了测试用例、没有碰共用夹具时，只重跑改到的用例，其余引用那次门槛。
+2. **复用**：同一份代码已通过的结果，任何线、任何阶段都直接引用（写报告路径与提交号），不重跑。门槛通过后只改了测试用例、没有碰共用夹具时，只重跑改到的用例，其余引用那次门槛；门槛只因用例失败时，按[失败后的补跑](#失败后的补跑)。
 3. **先归因再重跑**：失败后只重跑失败部分。单跑通过且与本次改动无关的记为偶发、追加到改进队列，结论写“通过（偶发 N 条已记录）”。
 4. **证据写耗时**：每条验证命令写耗时。
 
 ### 合并门槛
 
-仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因后判为通过，才合并；blocked 时停下报告。只改 `*.md` 时它引用上次通过的 Unity 步骤，Python 回归的输入没改时引用上次通过的那一次。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
+仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因、或按下一节补跑后判为通过，才合并；blocked 时停下报告。只改文档和工具脚本等 `gate.py` 清单里的路径时，它引用任一 worktree 里通过的服务端与 Unity 步骤；Python 回归的输入没改时引用本 worktree 上次通过的那一次。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
+
+### 失败后的补跑
+
+门槛失败、修好后，以下条件全部满足时只补跑用例；有一条不满足或拿不准，就跑整轮：
+
+- 失败的那轮所有步骤都跑完，失败项只有 EditMode 或 PlayMode 用例。
+- 修复只改了测试用例（`GameUnity/Assets/Tests/`、`GameUnity/Assets/Editor/Tests/`）和 `*.md`。
+- 没碰共用夹具：改动处的辅助方法、类没有被别的测试文件用到。
+
+补跑的内容是那轮**全部**失败用例，加改到的测试文件里的全部用例，pre-merge 照跑；PlayMode 用 `Run-UnityOnline.ps1 -TestFilter`。还有失败就继续修、再补跑。PR 写失败那轮和补跑的两份报告、两个提交号。
 
 ## 开发线
 

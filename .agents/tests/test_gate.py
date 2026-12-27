@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -110,6 +111,14 @@ class GateTestCase(TempProjectTestCase):
     def git(self, *args):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.repo,
                               check=True, capture_output=True, text=True).stdout.strip()
+
+    def other_worktree(self):
+        """A second worktree of the temp repository, outside it so that it does not dirty the first."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name).resolve() / "other"
+        self.git("worktree", "add", "-q", "--detach", str(path))
+        return path
 
     def gate(self, diagnostics=None, **responses):
         """Runs `workflow.py verify --profile gate`; returns exit code, report.json, step map, tool calls and stdout."""
@@ -472,46 +481,108 @@ class GateBlocksOnMissingEnvTests(GateTestCase):
 
 
 class GateReuseTests(GateTestCase):
-    """Only *.md changed since the last passed gate on a clean tree → server and Unity steps cite that run."""
+    """Only reusable paths changed since a gate that passed on a clean tree → server and Unity steps cite that run."""
+
+    OLD_RUN = "20000101T000000Z-old"
+    SIGNING_KEY = "Tools/BuildTools/Patch/patch-signing.public.xml"
 
     def setUp(self):
         super().setUp()
-        (self.repo / ".gitignore").write_text("/.agents/runs/\n", encoding="utf-8")
-        (self.repo / "README.md").write_text("v1\n", encoding="utf-8")
-        (self.repo / "Code.cs").write_text("class A {}\n", encoding="utf-8")
+        write_files(self.repo, {".gitignore": "/.agents/runs/\n", "README.md": "v1\n", "Code.cs": "class A {}\n",
+                                ".agents/scripts/workflow_lib/gate.py": "v1\n",
+                                ".agents/scripts/workflow_lib/core.py": "v1\n", self.SIGNING_KEY: "v1\n"})
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
         self.passed_commit = self.git("rev-parse", "HEAD")
-        core.write_json(self.repo / ".agents/runs/20000101T000000Z-old/report.json", {
-            "runId": "20000101T000000Z-old", "status": "passed", "finishedAt": "2000-01-01T00:00:00+00:00",
-            "steps": [], "result": {"profile": "gate", "commit": self.passed_commit, "clean": True}})
+        self.write_report()
 
-    def commit(self, name, text):
-        (self.repo / name).write_text(text, encoding="utf-8")
+    def write_report(self, run_id=OLD_RUN, worktree=None, clean=True, **result):
+        """report.json of an earlier passed gate in this checkout or another worktree."""
+        worktree = worktree or self.repo
+        path = worktree / ".agents/runs" / run_id / "report.json"
+        core.write_json(path, {
+            "runId": run_id, "project": str(worktree / "GameUnity"), "status": "passed",
+            "finishedAt": "2000-01-01T00:00:00+00:00", "steps": [],
+            "result": {"profile": "gate", "commit": self.passed_commit, "clean": clean, **result}})
+        return path
+
+    def commit(self, *names, text="v2\n"):
+        write_files(self.repo, dict.fromkeys(names, text))
         self.git("add", "-A")
-        self.git("commit", "-qm", name)
+        self.git("commit", "-qm", "change")
 
-    def test_only_markdown_changes_reuse_the_passed_gate(self):
-        self.commit("README.md", "v2\n")
+    def reused(self):
+        """What the gate would cite for the current checkout, without running its steps."""
+        run = core.Run(core.Context(self.project_path), "verify --profile gate")
+        return gate.reusable_report(run, core.workspace_state(run))
+
+    def test_only_reusable_paths_cite_the_passed_gate(self):
+        self.commit("README.md", "GameUnity/Assets/说明.MD", "docs/a.png", "Books/a.txt", ".agents/scripts/new.py",
+                    ".agents/scripts/workflow_lib/checks.py", ".claude/settings.json", ".codex/config.toml",
+                    "Tools/MuMu/a.ps1", "Tools/BuildTools/Patch/b.ps1")
         result = self.gate()
         for name in gate.REUSABLE_STEPS:
             self.assertEqual(result.steps[name]["status"], "passed")
             self.assertEqual(result.steps[name]["result"]["reference"],
-                             f"引用 20000101T000000Z-old（{self.passed_commit}）")
+                             f"引用 {self.OLD_RUN}（{self.passed_commit}）")
+            self.assertEqual(result.steps[name]["result"]["worktree"], str(self.repo))
             # 引用不复制那次的计数
             self.assertFalse({"stages", "mode", "scriptRecompileCalls"} & set(result.steps[name]["result"]))
-        self.assertEqual(result.report["result"]["reused"]["runId"], "20000101T000000Z-old")
+        self.assertEqual(result.report["result"]["reused"]["runId"], self.OLD_RUN)
         self.assertTrue(result.report["result"]["clean"])
         self.assertIn("unittest", result.calls)  # pre-merge 照跑
         self.assertFalse([call for call in result.calls
                           if call == "Server.sln" or call == "test run" or call.startswith(ONLINE)])
 
-    def test_non_markdown_change_runs_everything(self):
-        self.commit("Code.cs", "class B {}\n")
+    def test_an_unlisted_path_among_reusable_ones_runs_everything(self):
+        self.commit("README.md", "Code.cs")
         result = self.gate()
         self.assertIsNone(result.report["result"]["reused"])
         self.assertIn("Server.sln", result.calls)
         self.assertIn(f"{ONLINE} SkipCompile", result.calls)
+
+    def test_unlisted_paths_and_exceptions_are_not_reusable(self):
+        for name in (*gate.REUSE_EXCEPTIONS, "Tools/Other/a.ps1", "GameServer/docs/a.cs", "docs2/a.txt", "a.mdx"):
+            with self.subTest(name):
+                self.commit(name)
+                self.assertIsNone(self.reused())
+                self.git("reset", "-q", "--hard", self.passed_commit)
+        self.assertIsNotNone(self.reused())
+
+    def test_moving_or_deleting_an_unlisted_file_is_not_reusable(self):
+        for args in (("mv", "Code.cs", "docs/Code.cs"), ("rm", "-q", "Code.cs"),
+                     ("mv", self.SIGNING_KEY, "docs/key.xml")):
+            with self.subTest(args):
+                (self.repo / "docs").mkdir(exist_ok=True)
+                self.git(*args)
+                self.git("commit", "-qm", "move")
+                self.assertIsNone(self.reused())
+                self.git("reset", "-q", "--hard", self.passed_commit)
+
+    def test_a_gate_passed_in_another_worktree_is_cited_with_that_worktree(self):
+        other = self.other_worktree()
+        self.commit("Code.cs")
+        self.assertIsNone(self.reused())
+        head = self.git("rev-parse", "HEAD")
+        self.write_report("20000102T000000Z-other", other, commit=head)
+        # 更新的一轮属于另一条线、差异不可复用，不挡住更早的那一轮
+        self.write_report("20000103T000000Z-far", other)
+        self.assertEqual(self.reused(), {"runId": "20000102T000000Z-other", "commit": head, "worktree": str(other)})
+
+    def test_a_gate_that_ran_on_a_dirty_tree_is_not_cited(self):
+        self.write_report(clean=False)
+        self.assertIsNone(self.reused())
+
+    def test_unusable_reports_are_skipped(self):
+        """Commits git cannot find and malformed reports neither crash the gate nor hide an older usable run."""
+        for index, commit in enumerate(("0" * 40, "--output=x", None, 5)):
+            self.write_report(f"2000020{index + 1}T000000Z-bad", commit=commit)
+        broken = self.write_report("20000301T000000Z-broken")
+        broken.write_text("{", encoding="utf-8")
+        for index, data in enumerate(([], {"result": []}, {"status": "passed", "finishedAt": "x", "result": {
+                "profile": "gate", "commit": self.passed_commit, "clean": True}})):
+            core.write_json(self.repo / f".agents/runs/2000040{index + 1}T000000Z-odd/report.json", data)
+        self.assertEqual(self.reused()["runId"], self.OLD_RUN)
 
     def test_dirty_worktree_runs_everything(self):
         (self.repo / "README.md").write_text("uncommitted\n", encoding="utf-8")
@@ -586,6 +657,13 @@ class UnitTestReuseTests(GateTestCase):
         self.assertFalse(first.report["result"]["clean"])  # 整轮引用仍要求全部干净
         self.assertNotIn("unittest", self.gate().calls)
         write_files(self.repo, {"GameServer/Tests/MergeAuthority/New/x.ps1": "untracked\n"})
+        self.assertIn("unittest", self.gate().calls)
+
+    def test_a_run_in_another_worktree_is_not_cited(self):
+        other = self.other_worktree()
+        self.assertNotIn("unittest", self.gate().calls)
+        (other / ".agents").mkdir(exist_ok=True)
+        shutil.move(self.repo / ".agents/runs", other / ".agents/runs")
         self.assertIn("unittest", self.gate().calls)
 
     def test_a_later_failed_run_is_not_hidden_by_an_older_pass(self):

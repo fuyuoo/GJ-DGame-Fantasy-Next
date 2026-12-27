@@ -4,13 +4,14 @@ that the Unity steps deleted no tracked asset, in one report."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import re
 import time
 import uuid
 
 from . import checks, host, worktree_env
-from .core import (EDITOR_RULES, WorkflowError, blocked, changed_files, editor_rules, output_tail, previous_reports,
-                   read_json, reference, unity_command, workspace_state)
+from .core import (EDITOR_RULES, WorkflowError, blocked, editor_rules, output_tail, previous_reports, read_json,
+                   reference, unity_command, workspace_state)
 
 ENV_STEP = "worktree-env"  # 在 worktree 里开跑前的只读环境检查；主 checkout 直接通过
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
@@ -18,6 +19,11 @@ UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
 SCRIPT_MODES = dict(zip(UNITY_STEPS, ("CompileOnly", "PrecheckOnly", "SkipCompile")))  # 各步调联机脚本的 -Mode
 WORKSPACE_STEP = "unity-workspace"
 REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS, WORKSPACE_STEP)
+# 相对一次通过的门槛只改了 REUSE_PATHS、没碰 REUSE_EXCEPTIONS 时，REUSABLE_STEPS 引用那一次；没列出的路径一律真跑。
+# 都是 git pathspec，`*.md` 匹配任意目录。Unity 用例新读放行目录里的文件时要加进例外。
+REUSE_PATHS = ("*.md", "docs/", "Books/", ".agents/", ".claude/", ".codex/", "Tools/MuMu/", "Tools/BuildTools/")
+REUSE_EXCEPTIONS = (".agents/scripts/workflow_lib/gate.py", ".agents/scripts/workflow_lib/core.py",  # 门槛自己
+                    "Tools/BuildTools/Patch/patch-signing.public.xml")  # AndroidPatchDownloadTests 会读
 # 门槛从联机脚本的规则文件里读的期限与进程余量（秒）；其余规则只有脚本用。
 RULE_KEYS = ("compileDeadlineSeconds", "editModeDeadlineSeconds", "onlineDeadlineSeconds", "processMarginSeconds")
 DEADLINE_WARNING_RATIO = 0.8  # 联机步骤用时超过期限的这个比例就在结果里提醒
@@ -43,7 +49,7 @@ def run_steps(run):
     checks.verify(run, "pre-merge")
     if previous:
         for name in REUSABLE_STEPS:
-            run.step(name, lambda: reference(previous["runId"], previous["commit"]))
+            run.step(name, lambda: {**reference(previous["runId"], previous["commit"]), "worktree": previous["worktree"]})
         return
     run.step("server-solution-build", lambda: server_build(run))
     deleted_before = deleted_assets(run)
@@ -85,19 +91,43 @@ def check_deleted_assets(run, before):
 
 
 def reusable_report(run, state):
-    """The latest passed gate on a clean tree, if everything changed since then is *.md."""
+    """The newest gate in any worktree that passed on a clean tree and differs from HEAD only in reusable paths."""
     if not state["clean"]:
         return None
-    for data in previous_reports(run):
+    try:
+        worktrees = worktree_env.list_worktrees(run)
+    except WorkflowError:
+        worktrees = ()  # 列不出来就只查本 worktree
+    compared = set()
+    for data in previous_reports(run, worktrees):
         result = data.get("result")
         if (not isinstance(result, dict) or result.get("profile") != "gate" or not data.get("finishedAt")
-                or data.get("status") != "passed" or not result.get("clean") or not result.get("commit")):
+                or data.get("status") != "passed" or not result.get("clean")):
             continue
-        changed = changed_files(run, result["commit"], state["commit"])
-        if changed is not None and all(name.lower().endswith(".md") for name in changed):
-            return {"runId": data["runId"], "commit": result["commit"]}
-        return None
+        cited = {"runId": data.get("runId"), "commit": result.get("commit"), "project": data.get("project")}
+        if not all(isinstance(value, str) for value in cited.values()) or cited["commit"] in compared:
+            continue
+        compared.add(cited["commit"])
+        # 别的线的报告可能和本线差很多，对不上就接着看更早的。
+        if only_reusable_changes(run, cited["commit"], state["commit"]):
+            return {"runId": cited["runId"], "commit": cited["commit"], "worktree": str(Path(cited["project"]).parent)}
     return None
+
+
+def only_reusable_changes(run, old, new):
+    """Whether every path that differs is in REUSE_PATHS and none in REUSE_EXCEPTIONS; False when git cannot compare
+    (e.g. the commit is gone or damaged).
+
+    --quiet instead of a file list: up to a hundred candidates would put megabytes of names into report.json. Without
+    rename detection a move out of a path that is not listed still counts as a deletion there."""
+    if not re.fullmatch(r"[0-9a-f]{40,64}", old):
+        return False
+    try:
+        return all(run.execute(["git", "diff", "--quiet", "--no-renames", old, new, "--", *paths],
+                               cwd=run.context.repo).returncode == 0
+                   for paths in ((".", *(f":(exclude,icase){path}" for path in REUSE_PATHS)), REUSE_EXCEPTIONS))
+    except WorkflowError:
+        return False
 
 
 def server_build(run):
