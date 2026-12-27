@@ -35,9 +35,15 @@ static class Stub
         string name = Path.GetFileNameWithoutExtension(Process.GetCurrentProcess().MainModule.FileName).ToLowerInvariant();
         string dir = Environment.GetEnvironmentVariable("DGAME_STUB_DIR");
         if (name == "unity") return Unity(args, dir);
-        string kind = name == "mongod" ? "start" : args.Contains("build") ? "build" : args.Contains("--prepare-unity-switch") ? "prepare" : "run";
-        File.AppendAllText(Path.Combine(dir, name + ".log"), name + "\t" + kind + "\n");
-        if (kind == "build" || kind == "prepare") return 0;
+        string kind = name == "mongod" ? "start" : args.Contains("build") ? "build" : args.Contains("--prepare-unity-switch") ? "prepare"
+            : args.Contains("--groups") ? "groups" : args.Contains("exercise") ? "exercise" : "run";
+        File.AppendAllText(Path.Combine(dir, name + ".log"), name + "\t" + kind + "\t" + (kind == "build" ? Path.GetFileName(args[1]) : args.LastOrDefault()) + "\n");
+        if (kind == "groups")
+        {
+            byte[] names = File.ReadAllBytes(Path.Combine(dir, "groups.txt"));
+            using (Stream stdout = Console.OpenStandardOutput()) stdout.Write(names, 0, names.Length);
+        }
+        if (kind != "run" && kind != "start") return 0;
         if (name == "mongod")
         {
             for (int i = 0; i + 1 < args.Length; i++)
@@ -434,22 +440,24 @@ class UnknownStateTests(OnlineScriptTestCase):
         self.assertNotIn("test run", result.calls)
         self.assertIsolationKept(result)
 
-    def test_changes_after_the_first_segment_stop_the_second(self):
+    def test_changes_right_before_the_run_or_during_it_block(self):
+        """预检、编译后、服务启动后各核对一次（editor status 编译时还多读一次），之后的变化由 test run 前的那次核对拦下。"""
+        moved = editor(project=r"D:\Moved\GameUnity")
         cases = {
             "末场景脏": ({"scene list_open": [rule(scene()), rule([scene("Assets/A.unity"), scene("Assets/B.unity", dirty=True)],
-                                                                  after={"unity:test run": 1})]}, "Assets/B.unity"),
-            "测试忙": ({"test status": [rule({"status": "no_tests"}), rule(PASSED, after={"unity:test run": 1}),
-                                      rule({"status": "running"}, since=("test run", 1))]}, "已有 Unity 测试在运行"),
-            "路径变化": ({"editor status": [rule(editor()), rule(editor(project=r"D:\Moved\GameUnity"),
-                                                               after={"unity:test run": 1})]}, "工程不符"),
+                                                                  after={"unity:scene list_open": 3})]}, "Assets/B.unity", "未结束", 0),
+            "测试忙": ({"test status": [rule({"status": "no_tests"}), rule({"status": "running"}, after={"unity:test status": 3})]},
+                    "已有 Unity 测试在运行", "未结束", 0),
+            "路径变化": ({"editor status": [rule(editor()), rule(moved, after={"unity:editor status": 4})]}, "工程不符", "未结束", 0),
+            "运行中路径变化": ({"editor status": [rule(editor()), rule(moved, after={"unity:test run": 1})]}, "工程不符", "已结束", 1),
         }
-        for label, (overrides, reason) in cases.items():
+        for label, (overrides, reason, state, runs) in cases.items():
             with self.subTest(label):
-                result = self.online(overrides, "-TestFilter", "LoginOpens|ReconnectResends")
+                result = self.online(overrides)
                 line = self.assertBlocked(result, "PlayMode")
                 self.assertIn(reason, line)
-                self.assertIn("PlayMode=已结束 1/2 段", line)
-                self.assertEqual([entry[3] for entry in result.unity if entry[1] == "test run"], ["LoginOpens"])
+                self.assertIn(f"PlayMode={state}", line)
+                self.assertEqual(result.calls.count("test run"), runs)
                 self.assertIsolationKept(result)
 
 
@@ -497,17 +505,16 @@ class DiagnosticsTests(OnlineScriptTestCase):
 
     def test_success_reports_every_stage_including_zeros_without_raw_output(self):
         result = self.online({}, "-TestFilter", "LoginOpens|ReconnectResends")
-        self.assertPassed(result, 2, 2)
+        self.assertPassed(result, 1, 1)
         self.assertEqual(list(self.stages(result)), ["预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode"])
-        # 每次核对 3 次查询，预检多读一次活动平台，编译后带过滤时多读一次用例清单；编译与每段 PlayMode 各等一次状态与一次 editor status。
-        for stage, polls in {"预检": 4, "编译": 2, "编译后核对": 4, "服务启动": 0, "服务启动后核对": 3, "PlayMode": 10}.items():
+        # 每次核对 3 次查询，预检多读一次活动平台，编译后带过滤时多读一次用例清单；编译与 PlayMode 各等一次状态与一次 editor status。
+        for stage, polls in {"预检": 4, "编译": 2, "编译后核对": 4, "服务启动": 0, "服务启动后核对": 3, "PlayMode": 5}.items():
             self.assertCounts(result, stage, polls, 0, 0)
         self.assertDiagnosticsFile(result, "passed")
         self.assertIsNone(result.diagnostics["lastFailure"])
         self.assertEqual({key: result.diagnostics[key] for key in ("mode", "scriptRecompileCalls", "codeLoadCount")},
                          {"mode": "Full", "scriptRecompileCalls": 1, "codeLoadCount": 7})
         self.assertNoLeak(result)
-        self.assertEqual(result.calls.count("test run"), 2)
 
     def test_query_failures_and_expired_waits_are_counted_apart(self):
         recovered = self.online({"script recompile_status": [rule(LOST, exit=1), rule(CLEAN, since=("script recompile", 2))]})
@@ -738,18 +745,11 @@ class FailureTests(OnlineScriptTestCase):
                     self.assertIn("  at Case () [0x0] in Assets/Tests/Case.cs:12", result.output)
 
 
-class SegmentDetailTests(OnlineScriptTestCase):
-    """失败详情、每段结果文件、过滤通过时的耗时列表与开跑前的零匹配检查。"""
+class FilterAndDetailTests(OnlineScriptTestCase):
+    """失败详情、结果文件、多个片段合成一次运行、过滤通过时的耗时列表与开跑前的零匹配检查。"""
 
-    def segments(self, *statuses, failures=None):
-        """第 n 段 test run 之后 test status 回 statuses[n-1]（(状态, 退出码)），--detail failures 回 failures 里同段的值。"""
-        rules = [rule({"status": "no_tests"})]
-        details = []
-        for number, (status, code) in enumerate(statuses, 1):
-            rules.append(rule(status, exit=code, after={"unity:test run": number}))
-            detail = (failures or {}).get(number, status)
-            details.append(rule(detail, exit=code, detail="failures", after={"unity:test run": number}))
-        return {"test status": rules + details}
+    def failed_run(self, status):
+        return {"test status": [rule({"status": "no_tests"}), rule(status, exit=6, after={"unity:test run": 1})]}
 
     def test_failure_lines_carry_the_message_and_two_asset_frames(self):
         """FailureDetail：Expected / But was 进续行，超过 6 行注明剩余行数和完整结果的路径，Windows 风格 Assets\\ 栈帧取前两条。"""
@@ -761,7 +761,7 @@ class SegmentDetailTests(OnlineScriptTestCase):
         broken = {"status": "completed", "summary": {"total": 1, "passed": 0, "failed": 1, "skipped": 0, "inconclusive": 0},
                   "results": [{"fullName": "OnlineMergeBoardTests.Broken", "status": "Failed", "duration": 9.0,
                                "message": message, "stackTrace": stack}]}
-        result = self.online(self.segments((broken, 6)), "-TestFilter", "Broken")
+        result = self.online(self.failed_run(broken), "-TestFilter", "Broken")
         self.assertEqual(result.code, 1, result.output)
         start = result.lines.index("FAIL OnlineMergeBoardTests.Broken: 等待超时")
         self.assertEqual(result.lines[start + 1:start + 10], [
@@ -773,28 +773,31 @@ class SegmentDetailTests(OnlineScriptTestCase):
         self.assertNotIn("Other.cs", result.output)
         self.assertNotIn("\x1b", result.output)
 
-    def test_each_segment_writes_its_results_and_earlier_failures_survive_a_later_block(self):
-        """SegmentResultsKept：A 失败后接着跑 B，或 B blocked，A 的 FAIL 行照样打印，每段结果写进 results-<段号>.json。"""
-        broken = finished(("OnlineMergeBoardTests.AlphaBroken", "Failed"))
-        both = self.online(self.segments((broken, 6), (PASSED, 0)), "-TestFilter", "Alpha|Bravo")
-        self.assertEqual(both.code, 1, both.output)
-        self.assertIn("FAIL OnlineMergeBoardTests.AlphaBroken: expected 1", both.lines)
-        self.assertIsNone(self.first_blocked(both))
-        self.assertEqual([entry[3] for entry in both.unity if entry[1] == "test run"], ["Alpha", "Bravo"])
-        first = json.loads((both.run_dir / "results-1.json").read_text(encoding="utf-8"))
-        self.assertEqual((first["segment"], first["filter"]), (1, "Alpha"))
-        self.assertEqual([(case["fullName"], case["duration"]) for case in first["status"]["results"]],
-                         [("OnlineMergeBoardTests.AlphaBroken", 1.5)])
-        self.assertEqual(first["failures"]["results"][0]["message"], "expected 1\n  but was 2")
-        self.assertNotIn("Activity", first["status"])
-        second = json.loads((both.run_dir / "results-2.json").read_text(encoding="utf-8"))
-        self.assertEqual((second["filter"], second["status"]["summary"]["passed"], second["failures"]), ("Bravo", 1, None))
-
-        stuck = self.online(self.segments((broken, 6), ({"status": "paused"}, 0)), "-TestFilter", "Alpha|Bravo")
-        self.assertIn("Unity 测试状态未知：paused", self.assertBlocked(stuck, "PlayMode"))
-        fail = stuck.lines.index("FAIL OnlineMergeBoardTests.AlphaBroken: expected 1")
-        self.assertLess(fail, stuck.lines.index(self.first_blocked(stuck)))
-        self.assertTrue((stuck.run_dir / "results-1.json").is_file())
+    def test_several_fragments_share_one_run_and_one_result_file(self):
+        """重叠的片段也只启动一次：过滤原样合并，结果只有 results-1.json，失败时带详情，通过时 failures 为空。"""
+        case, bravo = "OnlineMergeBoardTests.AlphaBroken", "OnlineMergeBoardTests.Bravo"
+        for label, overrides, code in (
+                ("失败", self.failed_run(finished((case, "Failed"), (bravo, "Passed"))), 1),
+                ("通过", {"test status": [rule({"status": "no_tests"}),
+                                        rule(finished((case, "Passed"), (bravo, "Passed")), after={"unity:test run": 1})]}, 0)):
+            with self.subTest(label):
+                result = self.online(overrides, "-TestFilter", "Alpha | AlphaBroken|Bravo")
+                self.assertEqual(result.code, code, result.output)
+                self.assertIsNone(self.first_blocked(result))
+                self.assertEqual([entry[3] for entry in result.unity if entry[1] == "test run"], ["Alpha|AlphaBroken|Bravo"])
+                self.assertEqual([path.name for path in result.run_dir.glob("results-*.json")], ["results-1.json"])
+                written = json.loads((result.run_dir / "results-1.json").read_text(encoding="utf-8"))
+                self.assertEqual(written["filter"], "Alpha|AlphaBroken|Bravo")
+                self.assertEqual([(item["fullName"], item["duration"]) for item in written["status"]["results"]],
+                                 [(case, 1.5), (bravo, 1.5)])
+                self.assertNotIn("Activity", written["status"])
+                if code:
+                    self.assertIn(f"FAIL {case}: expected 1", result.lines)
+                    self.assertIn("Unity 联机验收未通过：通过 1/2，失败 1，跳过 0，不确定 0", result.output)
+                    self.assertEqual(written["failures"]["results"][0]["message"], "expected 1\n  but was 2")
+                else:
+                    self.assertPassed(result, 2, 2)
+                    self.assertIsNone(written["failures"])
 
     def test_unmatched_segments_are_all_listed_before_anything_starts(self):
         """任一段零匹配就在编译后失败：列出全部写错的段（[Explicit] 用例不算匹配），不起服务也不跑测试。"""
@@ -824,6 +827,51 @@ class SegmentDetailTests(OnlineScriptTestCase):
         full = self.online({"test status": [rule({"status": "no_tests"}), rule(passed, after={"unity:test run": 1})]})
         self.assertPassed(full, 7, 7)
         self.assertEqual(len(listed(full)), 5)
+
+
+class IsolatedOnlyTests(OnlineScriptTestCase):
+    """Run-Isolated.ps1 -Only：组名取自验收程序，写错或与 -From、-Exercise 同给时不起服务，跑时只起演练阶段。"""
+
+    def isolated(self, *args, command=None):
+        self.write_stub_responses({})
+        (self.stub / "groups.txt").write_text("主流程\n坏档\n玩家下线\n", encoding="utf-8")
+        script = self.script.with_name("Run-Isolated.ps1")
+        given = ["-Command", f"& '{script}' {command}; exit $LASTEXITCODE"] if command else ["-File", str(script), *args]
+        completed = subprocess.run(["pwsh.exe", "-NoProfile", *given], cwd=self.repo, env=self.env, capture_output=True,
+                                   stdin=subprocess.DEVNULL, timeout=180)
+        log = [line.split("\t") for path in (self.stub / "dotnet.log", self.stub / "mongod.log") if path.exists()
+               for line in path.read_text(encoding="utf-8").splitlines()]
+        return types.SimpleNamespace(code=completed.returncode, log=log, kinds=[entry[1] for entry in log],
+                                     output=(completed.stdout + b"\n" + completed.stderr).decode("utf-8", "replace"),
+                                     runs=list((self.repo / ".agents" / "runs").glob("merge-authority-*")))
+
+    def test_unknown_groups_are_listed_before_anything_starts(self):
+        for only in ("坏档|不存在|也没有", ""):
+            with self.subTest(only):
+                result = self.isolated("-Only", only)
+                self.assertEqual(result.code, 2, result.output)
+                self.assertIn("'不存在'、'也没有'" if only else "''", result.output)
+                self.assertIn("可选的组：主流程、坏档、玩家下线", result.output)
+                self.assertEqual((result.kinds, result.runs), (["build", "groups"], []))
+
+    def test_only_cannot_be_combined_with_from_or_a_callback(self):
+        for label, result in (("-From", self.isolated("-Only", "坏档", "-From", "switch")),
+                              ("-Exercise", self.isolated(command="-Only 坏档 -Exercise { '不该执行' }"))):
+            with self.subTest(label):
+                self.assertEqual(result.code, 2, result.output)
+                self.assertIn("用法错误：-Only 不能与 -From 或 -Exercise 同时给", result.output)
+                self.assertEqual((result.log, result.runs), ([], []))
+
+    def test_only_runs_the_exercise_phase_with_the_chosen_groups(self):
+        result = self.isolated("-Only", "玩家下线| 坏档")
+        self.assertEqual(result.code, 0, result.output)
+        self.assertEqual([entry[2] for entry in result.log if entry[1] == "exercise"], ["坏档|玩家下线"])
+        self.assertEqual({entry[2] for entry in result.log if entry[1] == "build"}, {"MergeAuthority", "Main", "GameHeadless"})
+        self.assertEqual((result.kinds.count("run"), result.kinds.count("start")), (1, 1))
+        self.assertIn("提醒：-Only 只跑了演练阶段的坏档、玩家下线，不是完整结果", result.output)
+        self.assertEqual(len(result.runs), 1)
+        self.assertFalse((result.runs[0] / "database").exists())
+        self.assertFalse((result.runs[0] / "headless-baseline.json").exists())
 
 
 class ScreenshotFolderTests(OnlineScriptTestCase):

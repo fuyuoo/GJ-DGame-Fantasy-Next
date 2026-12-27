@@ -4,8 +4,10 @@ param(
     [scriptblock] $Exercise,
     # 本次运行目录；省略时新建 .agents/runs/merge-authority-<guid>/。带 -Exercise 时作为第三个参数传给演练脚本块。
     [string] $RunDirectory = '',
-    # 改某个阶段的用例时用：演练阶段之后直接跳到它，中间的阶段只做绑定、不起服务也不验收。不能当作完整结果。
-    [ValidateSet('', 'switch', 'settle', 'release')] [string] $From = ''
+    # 改某个阶段的用例时用：演练阶段只跑主流程，之后直接跳到它，中间的阶段只做绑定、不起服务也不验收。不能当作完整结果。
+    [ValidateSet('', 'switch', 'settle', 'release')] [string] $From = '',
+    # 改演练阶段某几组的用例时用："<组名>|<组名>"，只起演练阶段、只跑这几组。组名见 Program.cs 的 ExerciseGroup，写错时会列出全部。不能当作完整结果。
+    [string] $Only = ''
 )
 
 Set-StrictMode -Version Latest
@@ -13,6 +15,10 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'MergeAuthority.Common.ps1')
 # 环境类问题退出码 2；带 -Exercise 时由 Run-UnityOnline.ps1 调用，异常交给调用方统一处理。
 trap { if (-not $Exercise -and $_.Exception.Message -like 'blocked: *') { $_.Exception.Message; exit 2 }; break }
+
+# 用法错误不算一次运行：不建运行目录，退出码 2。
+$onlyGiven = $PSBoundParameters.ContainsKey('Only')
+if ($onlyGiven -and ($From -or $Exercise)) { '用法错误：-Only 不能与 -From 或 -Exercise 同时给'; exit 2 }
 
 $mongoPath = Resolve-MongoExe $MongoExe
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -23,18 +29,39 @@ $headlessPath = Join-Path $headlessProject 'bin/Debug/net10.0/GameHeadless.dll'
 $clientPath = Join-Path $PSScriptRoot 'bin/Debug/net10.0/MergeAuthority.dll'
 $contractProject = Join-Path $root 'GameServer/Tests/MergeContract'
 $contractPath = Join-Path $contractProject 'bin/Debug/net10.0/MergeContract.dll'
+function Build-Project([string] $Project) {
+    dotnet build $Project --nologo -clp:ErrorsOnly
+    if ($LASTEXITCODE -ne 0) { throw "构建失败 $Project" }
+}
+
+# 演练阶段要跑的组，空表示全跑；组名只在验收程序的表里定义，先编译它再取。
+$groups = @()
+if ($onlyGiven -or $From) {
+    Build-Project $PSScriptRoot
+    $known = @(& dotnet $clientPath --groups)
+    if ($LASTEXITCODE -ne 0 -or !$known.Count) { throw '验收程序没有报出演练阶段的组名' }
+    if ($From) { $groups = @($known[0]) }  # 第一组是主流程，后面的阶段只用它留下的数据
+    else {
+        $wanted = @($Only -split '\|' | ForEach-Object Trim)
+        $unknown = @($wanted | Where-Object { $_ -notin $known })
+        if ($unknown.Count) { "用法错误：-Only 没有这些组：'$($unknown -join "'、'")'。可选的组：$($known -join '、')"; exit 2 }
+        $groups = @($known | Where-Object { $_ -in $wanted })
+    }
+}
+# 只跑演练阶段时不需要的准备都跳过：Headless 基线文件、版本协商契约、玩法模块检查和切换用的测试变体。
+$complete = -not ($Exercise -or $onlyGiven)
+
 $runDir = if ($RunDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory) }
           else { Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N')) }
 $dbDir = Join-Path $runDir 'database'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 "隔离测试记录 $runDir"
 
-$projects = if ($Exercise) { @($mainProject, $PSScriptRoot) } else { @($mainProject, $headlessProject, $PSScriptRoot, $contractProject) }
-foreach ($project in $projects) {
-    dotnet build $project --nologo -clp:ErrorsOnly
-    if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
-}
-if (!$Exercise) {
+Build-Project $mainProject
+if (!$Exercise) { Build-Project $headlessProject }
+Build-Project $PSScriptRoot
+if ($complete) {
+    Build-Project $contractProject
     # 切换阶段的候选模块：同规则、执行诊断不同的实现，和读不出存档的实现。
     dotnet build (Join-Path $root 'GameServer/Server/Gameplay') -p:GameplayTestVariant=true --nologo -clp:ErrorsOnly
     if ($LASTEXITCODE -ne 0) { throw '构建失败：玩法模块测试变体' }
@@ -43,7 +70,7 @@ if (!$Exercise) {
 }
 # 验收程序开局后把服务器下发的开局存档交给 Headless，生成的报告写到这里，两个阶段共用。
 $replay = Join-Path $runDir 'headless.json'
-if (!$Exercise) {
+if ($complete) {
     # 玩法模块只在 gameplay/ 里：程序目录若也有一份，就是宿主又静态引用了它。
     $mainOutput = Split-Path $mainPath
     foreach ($name in @('Gameplay.dll', 'DGame.SharedGameplay.dll')) {
@@ -194,7 +221,7 @@ try {
     # 切换阶段（switch）沿用重启阶段的绑定，另绑玩法目录，在同一组进程里激活和撤回；再重启一次（switched）核对激活指针。
     # 结清阶段（settle）接着在同一份数据上发起规则切换，停在没结清完的地方；重启（settled）后接着结清。
     # 放行阶段（release）把规则切过去、撤回来，验收程序在每个中断点杀掉权威 Game 再启动，一个阶段内完成。
-    $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload', 'switch', 'switched', 'settle', 'settled', 'release') }
+    $phases = if (!$complete) { @('exercise') } else { @('exercise', 'reload', 'switch', 'switched', 'settle', 'settled', 'release') }
     $startupSeconds = 40
     foreach ($phase in $phases) {
         $skipped = $From -and $phase -ne 'exercise' -and $phases.IndexOf($phase) -lt $phases.IndexOf($From)
@@ -326,7 +353,8 @@ try {
             } else {
                 $game = if ($phase -like 'switch*' -or $phase -like 'settle*' -or $phase -eq 'release') { ($plan | Where-Object Id -eq $authority.Process).Process }
                 if ($game) { Set-ProcessVariable 'DGAME_MERGE_TEST_AUTHORITY_PID' "$($game.Id)" }
-                & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $headlessPath $replay $phase |
+                $selection = @(if ($phase -eq 'exercise' -and $groups.Count) { $groups -join '|' })
+                & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $headlessPath $replay $phase @selection |
                     Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")
                 if ($LASTEXITCODE -ne 0) { throw "KCP 验收失败 ($LASTEXITCODE)" }
                 # 放行阶段结束时权威 Game 已由验收程序换过几个进程，不在这里查端口。
@@ -353,7 +381,8 @@ try {
     if ($leaked.Count -gt 0) { throw "日志含签发材料：$(($leaked | ForEach-Object Name) -join '、')" }
     "PASS 日志与报告不含签发材料（$(@(Get-ChildItem -LiteralPath $runDir -File -Recurse | Where-Object { $_.FullName -notlike "$dbDir*" }).Count) 个文件）"
     $passed = $true
-    if ($From) { "提醒：-From $From 跳过了中间阶段，不是完整结果" }
+    if ($From) { "提醒：-From $From 的演练阶段只跑了$($groups -join '、')，并跳过了中间阶段，不是完整结果" }
+    if ($onlyGiven) { "提醒：-Only 只跑了演练阶段的$($groups -join '、')，不是完整结果" }
 } finally {
     $mongoStopped = $false
     try {
