@@ -95,10 +95,10 @@ def describe(state):
             f"domainReloadInProgress={state.get('domainReloadInProgress')} codeLoadCount={state.get('codeLoadCount')}")
 
 
-def editor_wait(context, timeout=LIMIT, alive=None):
+def editor_wait(context, timeout=LIMIT, alive=None, limit=LIMIT):
     """0 once settled for the stable window, UNFINISHED at the deadline, 2 for a missing CLI or rules file, another
     project, no Editor or a disconnect. editor-open passes `alive`: while it returns true a starting Editor that does
-    not answer yet is no disconnect."""
+    not answer yet is no disconnect. playmode raises `limit`, the longest single wait, for its background runs."""
     try:
         rules = editor_rules(context.repo, RULE_KEYS)
     except WorkflowError as exc:
@@ -111,7 +111,7 @@ def editor_wait(context, timeout=LIMIT, alive=None):
     stable, disconnect, poll = (rules["editorWaitStableSeconds"], rules["editorWaitDisconnectSeconds"],
                                 rules["pollSeconds"])
     started = time.monotonic()
-    deadline = started + min(timeout, LIMIT)
+    deadline = started + min(timeout, limit)
     polls = failures = 0
     state = failing_since = stable_since = last_failure = None
     while True:

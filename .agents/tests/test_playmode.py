@@ -112,6 +112,23 @@ class PlayModeTests(GateTestCase):
         self.assertIn("PlayMode 通过：2/2", again.output)
         self.assertIn(RUN, self.play("--filter", "Alpha|Bravo").calls)  # 取到结果后，再发就是新的一轮
 
+    def test_timeout_defaults_to_170_seconds_and_an_explicit_one_reaches_an_hour(self):
+        self.answers = [(0, {"status": "running"})]
+        for extra, seconds in (((), 170), (("--timeout", "600"), 600), (("--timeout", "9999"), 3600)):
+            with self.subTest(extra):
+                started = self.now
+                self.assertEqual(self.play("--filter", "Alpha", *extra).code, wait.UNFINISHED)
+                self.assertEqual(self.now - started, seconds)
+
+    def test_a_long_timeout_also_covers_an_editor_that_settles_late(self):
+        ready_at = self.now + 300
+        self.query = lambda cli, project, timeout: (0, json.dumps(
+            {"status": "ready" if self.now >= ready_at else "compiling", "projectPath": str(project)}))
+        with mock.patch.object(editor_wait, "time", types.SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)):
+            result = self.play("--filter", "Alpha", "--timeout", "600")
+        self.assertEqual(result.code, 0, result.output)
+        self.assertIn("PlayMode 通过：2/2", result.output)
+
     def test_an_old_or_different_unfinished_run_is_not_resumed(self):
         done = self.answers
         for seconds, text in ((playmode.RESUME_SECONDS + 1, "Alpha"), (0, "Bravo")):

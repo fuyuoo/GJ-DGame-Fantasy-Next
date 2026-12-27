@@ -101,7 +101,8 @@ def parser():
     playing.add_argument("--no-compile", action="store_true", help="Only check the Editor, do not compile first.")
     playing.add_argument("--shots", action="store_true", help=f"Create GameUnity/{playmode.SHOTS} so the tests save screenshots.")
     playing.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
-                         help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED}: send the same command again.")
+                         help=f"Seconds, default {wait.LIMIT}, at most {playmode.MAX_TIMEOUT}; above {wait.LIMIT} only in "
+                              f"the background; exit {wait.UNFINISHED}: send the same command again.")
     machine = commands.add_parser("host", help="Free memory, CPU, Unity Editors (PID, project, batchmode) and the "
                                   "worktrees holding a Workflow lock or online fixture (no report directory, no lock).")
     machine.add_argument("--wait", action="store_true", help="First wait until --free and --commit are both met.")
