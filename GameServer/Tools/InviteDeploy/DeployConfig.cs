@@ -101,7 +101,7 @@ static class DeployConfig
             if (problems.Count == 0)
             {
                 File.WriteAllBytes(output, bytes);
-                Console.WriteLine($"客户端功能参数表：功能参数表环境标识 {injected.EnvironmentId}（与补丁环境标识是两个值，可以不同），内测 {injected.InviteOnly}，认证端口 {injected.AuthenticationPort}" +
+                Console.WriteLine($"客户端配置：功能参数表环境标识{injected.EnvironmentId}（与补丁环境标识是两个值，可以不同），内测 {injected.InviteOnly}，认证端口 {injected.AuthenticationPort}" +
                                   "（地址已按白名单注入，不打印）；其余客户端 Binary 与本提交一致");
                 return 0;
             }
@@ -152,7 +152,7 @@ static class DeployConfig
         if (config.Tables != null && problems.Count == 0)
         {
             var param = config.Tables.TbFuncParamConfig.Data;
-            Console.WriteLine($"配置目录 {config.ConfigRoot}，环境 {param.EnvironmentId}，内测 {config.InviteOnly}，规则 {config.PlayVersion}");
+            Console.WriteLine($"配置目录 {config.ConfigRoot}，功能参数表环境标识 {param.EnvironmentId}，内测 {config.InviteOnly}，规则 {config.PlayVersion}");
             Console.WriteLine($"认证端口 {param.AuthenticationPort}；区服 {string.Join("、", config.Tables.TbServerConfig.dataList.Select(server => $"{server.ID}→{server.Port}"))}" +
                               "（入口地址由部署注入，不打印）");
             if (exported != null)
