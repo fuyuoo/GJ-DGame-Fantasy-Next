@@ -116,6 +116,10 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>从屏幕命中对象派发点击，避免直接调用按钮绕过遮挡、滚动裁切或安全区。</summary>
     internal static IEnumerator ClickDetailButton(GameObject target)
     {
+        // 第一次显示的那一帧画布还没重建，图形深度都是 -1，射线点不到；只为这一种情况等，最多 3 帧。点空或命中别的界面照旧当帧失败。
+        var graphics = target.GetComponentsInChildren<Graphic>();
+        for (int i = 0; i < 3 && graphics.Length > 0 && graphics.All(graphic => graphic.depth == -1); i++)
+            yield return null;
         var center = ScreenCenter(target);
         var hit = RaycastTop(center);
         Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(target),
@@ -123,6 +127,38 @@ public sealed partial class OfflineMergeBoardTests
         var pointer = new PointerEventData(EventSystem.current) { position = center, button = PointerEventData.InputButton.Left };
         ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerClickHandler);
         yield return null;
+    }
+
+    /// <summary>共用点击：按钮第一次显示的当帧就点也能点中；被别的界面盖住时当帧就失败，不等。</summary>
+    [UnityTest]
+    public IEnumerator ClickingWaitsOnlyForTheCanvasRebuild() => Run(OnDetailBoard(ClickingWaitsOnlyForTheCanvasRebuildSteps));
+
+    private static IEnumerator ClickingWaitsOnlyForTheCanvasRebuildSteps(IMergeBoardSession session, DetailCells cells)
+    {
+        yield return Tap(cells.Product);
+        yield return WaitFor(() => Exists("m_btnPieceDetail"), "选中后信息栏显示详情按钮");
+        var original = Find("m_btnPieceDetail");
+        // 隐藏后再显示会沿用上次的深度，只有从没画过的按钮才是 -1，所以现建一个。
+        var fresh = UnityEngine.Object.Instantiate(original, original.transform.parent);
+        try
+        {
+            int clicks = 0;
+            fresh.GetComponent<Button>().onClick.AddListener(() => clicks++);
+            Assert.That(fresh.GetComponent<Button>().targetGraphic.depth, Is.EqualTo(-1), "刚显示，画布还没重建");
+            yield return ClickDetailButton(fresh);
+            Assert.That(clicks, Is.EqualTo(1));
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(fresh);
+        }
+
+        yield return null;
+        yield return OpenDetailFromInfoBar(cells.Emitter);
+        var covered = ClickDetailButton(original);
+        Assert.Throws<AssertionException>(() => covered.MoveNext(), "被详情页盖住");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭按钮关回棋盘");
     }
 
     internal static IEnumerator CloseDetailOnce() => ClickDetailButton(Find("m_btnCloseDetail"));
