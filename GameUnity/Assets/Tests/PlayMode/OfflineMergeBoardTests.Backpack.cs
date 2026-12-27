@@ -295,6 +295,32 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>背包开着、提示显示时按一次返回键：关掉的是背包，提示还在，棋盘留着。</summary>
+    [UnityTest]
+    public IEnumerator BackKeyIgnoresTheTip() => Run(OnPointerBoard(BackKeyIgnoresTheTipSteps));
+
+    private static IEnumerator BackKeyIgnoresTheTipSteps(IMergeBoardSession session)
+    {
+        const string tip = "提示显示时按返回键，关掉的是下面的窗口";
+        var ui = GameModule.UIModule;
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包");
+        try
+        {
+            ui.ShowTipsUI(tip);
+            yield return WaitFor(() => TipText() == tip, "显示提示");
+            yield return PressBoardEscape();
+            Assert.That(ui.ContainsWindow<MergeBackpackUI>(), Is.False, "背包关闭");
+            Assert.That(TipText(), Is.EqualTo(tip), "提示还在");
+            Assert.That(ui.ContainsWindow<GmMergeBoardUI>(), Is.True, "只关一层，棋盘留着");
+        }
+        finally
+        {
+            ui.CloseWindow<TipsUI>();
+            ui.CloseWindow<MergeBackpackUI>();
+        }
+    }
+
     [UnityTest]
     public IEnumerator BackpackDetailReturnsLayerByLayer() => Run(OnDetailBoard(BackpackDetailNavigation, scrollableBag: true));
 
@@ -406,9 +432,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenBoard(session);
         yield return OpenDetailFromInfoBar(cells.Product);
         yield return PressBoardEscape();
-        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(504)), "信息栏详情不继承背包 Esc");
-        yield return CloseDetailOnce();
-        yield return WaitDetailClosed("信息栏详情关闭");
+        yield return WaitDetailClosed("信息栏详情按返回键关闭");
         yield return ClickDetailButton(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "重新打开背包");
         yield return null;

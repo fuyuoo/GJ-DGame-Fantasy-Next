@@ -272,6 +272,133 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureSettled("detail-buy-landed");
     }
 
+    /// <summary>
+    /// 从商城直购后棋子还在飞时按返回键：详情播关闭动画；动画中再按一次不起作用，商城还开着；棋子照常落进临时奖励仓。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DetailBackKeyDuringTheBuyFlight() =>
+        Run(OnOrderShelfBoard(DetailBackKeyDuringTheBuyFlightSteps, closeShop: false));
+
+    private static IEnumerator DetailBackKeyDuringTheBuyFlightSteps(IMergeBoardSession session, int piece)
+    {
+        yield return OpenDetailFromShelf(0);
+        int before = DepotCount();
+        // 放慢：两次按键都落在飞行和关闭动画里。
+        yield return AtTimeScale(REWARD_FLY_TIME_SCALE, BuyAndLeave());
+
+        IEnumerator BuyAndLeave()
+        {
+            yield return ClickDetailButton(Find(ChainCard(piece), "m_btnDetailCardBuy"));
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "棋子在飞");
+            yield return PressBoardEscape();
+            Assert.That(DetailAnimating(), Is.True, "返回键让详情播关闭动画");
+            yield return PressBoardEscape();
+            Assert.That(DetailAnimating(), Is.True, "第二次按键落在关闭动画里");
+            Assert.That(Exists(nameof(MergeShopUI)), Is.True, "关闭动画中再按不关商城");
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "关详情不中断飞行");
+            Assert.That(DepotCount(), Is.EqualTo(before), "还没落地");
+        }
+
+        yield return WaitDetailClosed("详情关闭");
+        yield return WaitForPresentation(session);
+        Assert.That(session.State.RewardDepot.Last(), Is.EqualTo(piece), "棋子进临时奖励仓");
+        Assert.That(DepotCount(), Is.EqualTo(before + 1), "落地后仓角标加一");
+        Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城还开着");
+    }
+
+    /// <summary>
+    /// 订单、信息栏、商城、今日进度四种入口：来源层按一次返回键退回原来的棋子，底层按一次只关详情，回到打开它的地方。
+    /// 订单和信息栏回棋盘时照样提示来源发射器；商城列表位置不变，再按一次才关商城；进度弹窗同样再按一次才关。
+    /// 用短屏，货架能滚动。背包入口由 <see cref="BackpackDetailReturnsLayerByLayer"/> 覆盖。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DetailBackKeyReturnsOneLayerFromEveryEntry() =>
+        Run(OnShortShopScreen(_ => OnProgressPopupBoard(WithOrderPieceRewards, DetailBackKeySteps,
+            shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool()))));
+
+    private static IEnumerator DetailBackKeySteps(IMergeBoardSession session)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "货架生成");
+        yield return WaitForPresentation(session);
+        int piece = session.State.ShelfPieces[0];
+        int sourceChain = TbMergePieceConfig.DataMap[piece].SourceChainId;
+        int emitter = session.Rules.Pieces.Values.Where(item => item.ChainId == sourceChain && item.Kind == PieceKind.Emitter)
+            .OrderBy(item => item.Level).First().Id;
+        yield return PutPiece(emitter);
+        int emitterCell = CellOf(emitter);
+
+        yield return OpenDetailFromOrder(session, piece);
+        yield return BackToTheBottomLayer(piece, "订单");
+        yield return PressBoardEscape();
+        yield return AssertHinted(new[] { emitterCell }, new int[0], "detail-back-order-hint");
+        yield return AssertBackOnBoard("订单");
+
+        yield return PutPiece(piece);
+        yield return OpenDetailFromInfoBar(CellOf(piece));
+        yield return BackToTheBottomLayer(piece, "信息栏");
+        yield return PressBoardEscape();
+        yield return AssertHinted(new[] { emitterCell }, new int[0], "detail-back-info-hint");
+        yield return AssertBackOnBoard("信息栏");
+
+        yield return OpenShop("m_btnShop");
+        yield return WaitForShelf(session);
+        var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
+        SwipeBag(Find(ShelfSlot(0), "m_btnBuyShelf"), 500);
+        yield return null;
+        const int slot = 5;
+        yield return OpenDetailFromShelf(slot);
+        float offset = scroll.content.anchoredPosition.y;
+        Assert.That(offset, Is.GreaterThan(0), "货架滚动过");
+        yield return BackToTheBottomLayer(session.State.ShelfPieces[slot], "商城");
+        yield return PressBoardEscape();
+        yield return WaitDetailClosed("商城：底层按一次关详情");
+        Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城还在");
+        Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(offset).Within(1), "商城列表位置不变");
+        yield return PressBoardEscape();
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "再按一次关商城", 3);
+        yield return AssertBackOnBoard("商城");
+
+        int reward = session.Rules.Days[0].Rewards.ToList().FindIndex(item => item.PieceId == piece);
+        yield return ClickDetailButton(Find("m_btnDay"));
+        yield return WaitForProgressPopup();
+        yield return ClickDetailButton(Find(ProgressRewardItems()[reward], "m_btnRewardDetail"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "从今日进度打开详情页、开窗动画播完");
+        yield return BackToTheBottomLayer(piece, "今日进度");
+        yield return PressBoardEscape();
+        yield return WaitDetailClosed("今日进度：底层按一次关详情");
+        Assert.That(Exists(nameof(MergeProgressPopupUI)), Is.True, "进度弹窗还在");
+        yield return PressBoardEscape();
+        yield return WaitFor(() => !Exists(nameof(MergeProgressPopupUI)), "再按一次关进度弹窗", 3);
+        yield return AssertBackOnBoard("今日进度");
+
+        IEnumerator PutPiece(int id)
+        {
+            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, id, 0), out var put) &&
+                put == MergeRejection.None, Is.True, $"GM 把 {id} 放到空格上");
+            yield return WaitForPresentation(session);
+        }
+
+        int CellOf(int id) => Enumerable.Range(0, session.State.Cells.Count).First(index =>
+            session.State.Cells[index] == id && session.State.States[index] == CellState.Normal);
+
+        // 详情开着、停在 bottom：点来源发射器压一层，按一次返回键退回 bottom，详情不关。
+        static IEnumerator BackToTheBottomLayer(int bottom, string entry)
+        {
+            Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(bottom)), $"{entry}：打开的棋子");
+            yield return ClickDetailButton(Find("m_btnDetailSource"));
+            Assert.That(Shown("m_textDetailName"), Is.Not.EqualTo(PieceName(bottom)), $"{entry}：进入来源层");
+            yield return PressBoardEscape();
+            Assert.That(DetailShown() && !DetailAnimating(), Is.True, $"{entry}：来源层按一次不关详情");
+            Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(bottom)), $"{entry}：退回上一颗棋子");
+        }
+
+        static IEnumerator AssertBackOnBoard(string entry)
+        {
+            yield return WaitDetailClosed($"{entry}：详情关闭");
+            Assert.That(GameModule.UIModule.ContainsWindow<GmMergeBoardUI>(), Is.True, $"{entry}：棋盘还在");
+        }
+    }
+
     /// <summary>从订单进入：买走同链最后一件后的画面，见 <see cref="BuyLastChainSale"/>。</summary>
     [UnityTest]
     public IEnumerator OrderShopHidesNavigationWhileTheLastPieceFlies() =>
