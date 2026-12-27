@@ -218,6 +218,51 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 角色加载中收到的反馈只记一次：订单卡连收两次，加载完成那一帧笑一次，笑完不再笑；收到后又停下，加载完成后只待机。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator OrderRoleRemembersOneFeedbackWhileLoading() =>
+        Run(OnOrderRulesBoard((_, config) => OrderRoleRemembersOneFeedbackWhileLoadingSteps(config.Small.Id)));
+
+    private static IEnumerator OrderRoleRemembersOneFeedbackWhileLoadingSteps(int orderId)
+    {
+        var board = (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
+        var stage = OrderRoleStage(2);
+        var cards = Array.ConvertAll(stage.Mounts, mount =>
+        {
+            var card = board.CreateWidgetByPrefab<MergeOrderBarCell>(Find("m_itemOrderBarCell", false), mount);
+            card.OpenCard(() => { }, _ => { }, false);
+            return card;
+        });
+        try
+        {
+            foreach (var card in cards)
+            {
+                card.ShowRole(orderId);
+                card.PlayRoleFeedback();
+                card.PlayRoleFeedback();
+            }
+            cards[1].StopRoleFeedback();
+            var role = RoleOf(orderId);
+            yield return WaitFor(() => CardRole(cards[0].gameObject) != null, "角色加载完成");
+            Assert.That(OrderRoleTrack(CardRole(cards[0].gameObject)).Animation.Name, Is.EqualTo(role.FeedbackAnimation), "加载完成时补播");
+            var smiling = new RoleWatch(cards[0].gameObject, role);
+            yield return WaitFor(() => CardRole(cards[1].gameObject) != null, "另一张卡的角色加载完成");
+            var stopped = new RoleWatch(cards[1].gameObject, role);
+            Assert.That(stopped.Idle, Is.True, "停下后不补播");
+            yield return WaitFor(() => smiling.Idle, "笑完回待机", 5);
+            yield return WaitRealSeconds(0.5f);
+            Assert.That((smiling.Count, stopped.Count), Is.EqualTo((0, 0)), "只补一次");
+        }
+        finally
+        {
+            foreach (var card in cards)
+                card.Destroy();
+            UnityEngine.Object.Destroy(stage.Root);
+        }
+    }
+
+    /// <summary>
     /// 受控规则第 1 天三单 Big、Small、Extra（B×1）。先只摆 B：Extra 单独凑齐、排到最前，滑入视口时笑一次，其余不笑。
     /// 读档回到开局后摆 A、A、B：Small 先笑，Big 与 Extra 同时凑齐；排位结束 Extra 仍在视口外时不笑，手动滑到末端只待机
     /// （短屏三单都可见时 Extra 照常笑一次）。
