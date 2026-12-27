@@ -699,21 +699,108 @@ class UpsertOutcomeTests(RegistryTestCase):
 
 
 class BeanFieldsTests(RegistryTestCase):
-    """`bean add --fields` 简写只在括号外的逗号处切分；`bean get` 显示 Bean 与字段的 group。"""
+    """`bean add --fields` 简写只在括号外的逗号处切分；Bean 与字段的分组、字段增改删写完读回一致。"""
 
     COMMAND = "bean"
+    OLD = (None, "Old", None, 1, None, "旧", None, "c", "标签", "X", "横坐标", "int", "s", "横", "t1", "v1")
+
+    def write_beans(self, *rows):
+        blank = (None,) * 8
+        return self.write_sheet("Defines/__beans__.xlsx", "Sheet1", [
+            ("##var", "full_name", "parent", "valueType", "sep", "alias", "comment", "group", "tags", "*fields"),
+            ("##var", *blank, "name", "alias", "type", "group", "comment", "tags", "variants"),
+            ("##", "全名"), *rows])
+
+    def bean_rows(self):
+        """Bean 表第 4 行起的原始内容，按现有布局取 16 列，去掉表尾空行。"""
+        workbook = openpyxl.load_workbook(self.data / "Defines/__beans__.xlsx")
+        rows = list(workbook.active.iter_rows(min_row=4, max_col=16, values_only=True))
+        workbook.close()
+        while rows and not any(rows[-1]):
+            rows.pop()
+        return rows
+
+    def bean(self, name):
+        return json.loads(self.run_ok("get", name))
+
+    def fields(self, name):
+        return [(f["name"], f["type"], f["group"], f["comment"]) for f in self.bean(name)["fields"]]
+
+    def run_ok(self, *args):
+        code, output = self.run_helper(*args)
+        self.assertEqual(code, 0, output)
+        return output
+
+    def test_bean_group_and_field_commands_round_trip(self):
+        blank = (None,) * 16
+        note = ("##", None, *(None,) * 7, "说明", *(None,) * 6)
+        tail = (None, "mod.Tail", *(None,) * 7, "T", None, "int", None, None, None, None)
+        self.write_beans(self.OLD, blank, note, tail)
+
+        output = self.run_ok("add", "Gift", "--group", "c", "--fields", "Level:int:等级,Rate:int:万分比:s")
+        self.assertIn("客户端（Level）；两端都不导（Rate）", output)
+        self.assertEqual(self.bean("Gift")["group"], "c")
+        output = self.run_ok("update", "Gift", "--group", "")
+        self.assertIn("客户端和服务端（Level）；服务端（Rate）", output)
+        self.assertEqual(self.bean("Gift")["group"], "")
+        self.assertIn("导出到: 服务端", self.run_ok("add", "Empty", "--group", "s", "--fields", "[]"))
+        self.assertIn("导出到: 客户端和服务端", self.run_ok("update", "Empty", "--group", "cs"))
+        self.assertEqual(self.bean("Empty")["group"], "c,s")
+        others = self.bean_rows()[4:]
+
+        # 加：写在该 Bean 最后一个字段之后；不写分组时沿用全部字段一致的分组，再受 Bean 的分组限制
+        self.assertIn("两端都不导", self.run_ok("field", "add", "Old", "Y", "int", "--comment", "竖"))
+        self.run_ok("field", "add", "Old", "Z", "list,int", "--group", "c", "--comment", "深", "--alias", "深度")
+        self.assertIn("导出到: 客户端", self.run_ok("field", "add", "Old", "W", "int"))
+        self.assertEqual(self.fields("Old"), [("X", "int", "s", "横"), ("Y", "int", "s", "竖"),
+                                              ("Z", "list,int", "c", "深"), ("W", "int", "", "")])
+        self.assertEqual(self.bean("Old")["fields"][2]["alias"], "深度")
+
+        # 改：只动给出的几项，空串清掉分组
+        self.assertIn("导出到: 客户端", self.run_ok("field", "update", "Old", "Y", "--new-name", "Height", "--type",
+                                                    "float", "--group", "", "--comment", "高"))
+        self.run_ok("field", "update", "Old", "Z", "--comment", "")
+        self.assertEqual(self.fields("Old")[1:3], [("Height", "float", "", "高"), ("Z", "list,int", "c", "")])
+
+        # 删：定义行上的首个字段删掉后由下一个顶上，Bean 自己的列和其他行都不变
+        self.run_ok("field", "delete", "Old", "Z", "--force")
+        self.run_ok("field", "delete", "Old", "X", "--force")
+        self.assertEqual(self.bean_rows()[:4], [(*self.OLD[:9], "Height", None, "float", None, "高", None, None),
+                                                (None,) * 9 + ("W", None, "int", None, None, None, None), blank, note])
+        for name in ("Height", "W"):
+            self.run_ok("field", "delete", "Old", name, "--force")
+        self.assertEqual(self.bean_rows()[:3], [(*self.OLD[:9], *(None,) * 7), blank, note])
+        self.run_ok("field", "add", "Old", "X", "int")
+        self.assertEqual(self.bean_rows()[0], (*self.OLD[:9], "X", None, "int", None, None, None, None))
+        self.assertEqual(self.bean_rows()[3], tail)
+        self.assertEqual(self.bean_rows()[4:], others)
+
+    def test_broken_bean_field_commands_write_nothing(self):
+        path = self.write_beans(self.OLD, (None,) * 9 + ("Y", None, "int", None, None, None, None))
+        before = path.read_bytes()
+        for args, notice in ((("add", "None", "Z", "int"), "未找到 Bean"), (("add", "Old", "Y", "int"), "已存在"),
+                             (("add", "Old", "", "int"), "缺少名字"), (("add", "Old", "Z", " "), "缺少类型"),
+                             (("update", "None", "X", "--type", "int"), "未找到 Bean"),
+                             (("update", "Old", "Z", "--type", "int"), "未找到字段"),
+                             (("update", "Old", "X"), "没有指定"), (("update", "Old", "X", "--type", ""), "缺少类型"),
+                             (("update", "Old", "X", "--new-name", " "), "缺少名字"),
+                             (("update", "Old", "X", "--new-name", "Y"), "已存在"),
+                             (("delete", "None", "X", "--force"), "未找到 Bean"),
+                             (("delete", "Old", "Z", "--force"), "未找到字段")):
+            with self.subTest(args):
+                code, output = self.run_helper("field", *args)
+                self.assertEqual(code, 1, output)
+                self.assertIn(notice, output)
+                self.assertEqual(path.read_bytes(), before)
+        with mock.patch("builtins.input", return_value="no"):
+            self.assertEqual(self.run_helper("field", "delete", "Old", "X")[0], 1)
+        self.assertEqual(path.read_bytes(), before)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            self.run_helper("field")
+        self.assertEqual(stop.exception.code, 2)
 
     def test_fields_keep_bracketed_commas_and_group(self):
-        workbook = openpyxl.Workbook()
-        sheet = workbook.active
-        sheet.append(("##var", "full_name", "parent", "valueType", "sep", "alias", "comment", "group", "tags",
-                      "*fields"))
-        sheet.append(("##var", None, None, None, None, None, None, None, None,
-                      "name", "alias", "type", "group", "comment", "tags", "variants"))
-        sheet.append(("##", "全名"))
-        sheet.append((None, "Old", None, 1, None, "旧", None, "c", None, "X", None, "int", "s", "横"))
-        workbook.save(self.data / "Defines/__beans__.xlsx")
-        workbook.close()
+        self.write_beans(self.OLD)
 
         code, _ = self.run_helper("add", "Gift", "--fields",
                                   "Level:int#range=[0,255]:等级:c,Rate:(int#range=[0,10000]):万分比,Name:string:名称")
@@ -1708,6 +1795,30 @@ class DataLocationTests(RegistryTestCase):
             self.assertIn("重名", output)
             self.assertIn("二合/b.xlsx@棋子", output)
             self.assertIn("二合/c.xlsx@棋子", output)
+
+    def test_batch_rows_writes_to_the_given_target(self):
+        def files():
+            return {name: (self.data / name).read_bytes() for name in self.FILES.split(",")}
+
+        before = files()
+        rows = '[{"Id": 5, "Name": "五"}, {"Id": 6, "Name": "六"}]'
+        code, output = self.run_helper("batch", "rows", "TbText", "--data", rows, "--target", "通用/a.xlsx@道具")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("提示", output)
+        self.assertEqual(self.data_rows("通用/a.xlsx", "道具"), [(2, "二"), (5, "五"), (6, "六")])
+        self.assertEqual(self.data_rows("通用/a.xlsx", "通用"), [(1, "一")])
+        after = files()
+        self.assertEqual({name for name in after if after[name] != before[name]}, {"通用/a.xlsx"})
+
+        # 位置不对或与 --sheet 同给时一行都不写
+        code, output = self.run_helper("batch", "rows", "TbText", "--data", rows, "--target", "二合/没有.xlsx")
+        self.assertEqual(code, 1)
+        self.assertIn("二合/b.xlsx@棋子", output)
+        for command in (("batch", "rows"), ("row", "add")):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+                self.run_helper(*command, "TbText", "--data", rows, "--target", "通用/a.xlsx@道具", "--sheet", "道具")
+            self.assertEqual(stop.exception.code, 2)
+        self.assertEqual(files(), after)
 
     def test_truncated_rows_are_announced_outside_the_json(self):
         self.write_data("二合/c.xlsx", {"界面": [(1, "一"), (2, "二"), (3, "一"), (4, "一")]})

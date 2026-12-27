@@ -138,6 +138,15 @@ class UpsertOutcome:
     written: List[str] = field(default_factory=list)
 
 
+@dataclass
+class BeanRows:
+    """一个 Bean 在 __beans__.xlsx 里占的行：start 到 end，fields 是各字段所在行。"""
+    full_name: str
+    start: int
+    end: int
+    fields: List[int] = field(default_factory=list)
+
+
 class SheetStructureError(ValueError):
     """横表表头不能按要求改：字段名已被合并区盖住、字段不存在、注释或类型段数超出、保存前回读不一致。"""
 
@@ -808,60 +817,70 @@ class LubanConfigHelper:
 
     # ==================== Bean 操作 ====================
 
+    # __beans__.xlsx 的列号（1 基），读写共用；键同 bean get 的输出
+    BEAN_COLUMNS = {"full_name": 2, "parent": 3, "value_type": 4, "sep": 5, "alias": 6, "comment": 7, "group": 8}
+    BEAN_FIELD_COLUMNS = {"name": 10, "alias": 11, "type": 12, "group": 13, "comment": 14}
+
     def list_beans(self) -> List[Dict[str, Any]]:
         """列出所有 Bean"""
         if not self.beans_file.exists():
             return []
 
         wb = openpyxl.load_workbook(self.beans_file)
-        sheet = wb.active
+        try:
+            return [self._read_bean(wb.active, rows) for rows in self._bean_rows(wb.active)]
+        finally:
+            wb.close()
 
+    @classmethod
+    def _bean_rows(cls, sheet) -> List[BeanRows]:
+        """Bean 表里每个 Bean 占的行；A 列以 ## 开头的标题行和注释行不算定义，也不算字段。"""
         beans = []
-        current_bean = None
-
-        for row in sheet.iter_rows(min_row=4, values_only=True):
-            full_name = row[1]  # B列
-
-            if full_name:  # 新 Bean 定义
-                if current_bean:
-                    beans.append(current_bean)
-                current_bean = {
-                    "full_name": full_name,
-                    "parent": self._cell(row, 2),
-                    "value_type": self._cell(row, 3),
-                    "sep": self._cell(row, 4),
-                    "alias": self._cell(row, 5),
-                    "comment": self._cell(row, 6),
-                    "group": self._cell(row, 7),
-                    "fields": []
-                }
-                # 检查同一行是否有第一个字段
-                first_field_name = self._cell(row, 9, None)
-                if first_field_name:
-                    current_bean["fields"].append({
-                        "name": first_field_name,
-                        "alias": self._cell(row, 10),
-                        "type": self._cell(row, 11),
-                        "group": self._cell(row, 12),
-                        "comment": self._cell(row, 13)
-                    })
-            elif current_bean:  # 字段行
-                # *fields 列开始 (I列开始，索引9)
-                field_name = self._cell(row, 9, None)
-                if field_name:
-                    current_bean["fields"].append({
-                        "name": field_name,
-                        "alias": self._cell(row, 10),
-                        "type": self._cell(row, 11),
-                        "group": self._cell(row, 12),
-                        "comment": self._cell(row, 13)
-                    })
-
-        if current_bean:
-            beans.append(current_bean)
-
-        wb.close()
+        for row_num in range(1, sheet.max_row + 1):
+            if str(sheet.cell(row_num, 1).value or "").startswith("##"):
+                continue
+            full_name = sheet.cell(row_num, cls.BEAN_COLUMNS["full_name"]).value
+            if full_name:
+                if beans:
+                    beans[-1].end = row_num - 1
+                beans.append(BeanRows(str(full_name), row_num, sheet.max_row))
+            if beans and sheet.cell(row_num, cls.BEAN_FIELD_COLUMNS["name"]).value:
+                beans[-1].fields.append(row_num)
         return beans
+
+    @classmethod
+    def _find_bean(cls, sheet, bean_name: str) -> Optional[BeanRows]:
+        """按全名或省去模块名的写法找 Bean，同 get_bean；找不到时打印并返回 None。"""
+        for bean in cls._bean_rows(sheet):
+            if bean.full_name == bean_name or bean.full_name.endswith("." + bean_name):
+                return bean
+        print(f"错误: 未找到 Bean {bean_name}")
+        return None
+
+    @classmethod
+    def _read_bean(cls, sheet, rows: BeanRows) -> Dict[str, Any]:
+        return {**cls._read_bean_cells(sheet, rows.start, cls.BEAN_COLUMNS),
+                "fields": [cls._read_bean_cells(sheet, row, cls.BEAN_FIELD_COLUMNS) for row in rows.fields]}
+
+    @staticmethod
+    def _read_bean_cells(sheet, row: int, columns: Dict[str, int]) -> Dict[str, Any]:
+        values = {key: sheet.cell(row, column).value for key, column in columns.items()}
+        return {key: "" if value is None else value for key, value in values.items()}
+
+    @classmethod
+    def _write_bean_cells(cls, sheet, row: int, columns: Dict[str, int], values: Dict[str, Any]) -> None:
+        """按列名写给出的几项，空串清空该格；分组统一成 c,s 写法。"""
+        for key, column in columns.items():
+            if key in values:
+                value = cls._normalize_group(values[key]) if key == "group" else values[key]
+                sheet.cell(row, column).value = None if value == "" else value
+
+    def _open_beans(self):
+        """可写打开 Bean 表；文件不存在时打印并返回 None。"""
+        if not self.beans_file.exists():
+            print(f"错误: 文件不存在 {self.beans_file}")
+            return None
+        return self._load_writable_workbook(self.beans_file)
 
     def get_bean(self, bean_name: str) -> Optional[Dict[str, Any]]:
         """获取指定 Bean"""
@@ -873,7 +892,7 @@ class LubanConfigHelper:
 
     def add_bean(self, full_name: str, fields: List[Dict], parent: str = "",
                  comment: str = "", alias: str = "", value_type: int = 0,
-                 sep: str = "") -> bool:
+                 sep: str = "", group: str = "") -> bool:
         """新增 Bean
 
         Args:
@@ -884,6 +903,7 @@ class LubanConfigHelper:
             alias: 别名
             value_type: 是否为值类型（0=普通类，1=值类型/struct），用于 list,Bean 中的 Bean 必须设为1
             sep: 分隔符（用于 list 类型元素分隔）
+            group: Bean 的分组，空串表示两端都导
         """
         if not self.beans_file.exists():
             print(f"错误: 文件不存在 {self.beans_file}")
@@ -898,75 +918,40 @@ class LubanConfigHelper:
         wb = self._load_writable_workbook(self.beans_file)
         sheet = wb.active
 
-        # 找到最后一行
-        last_row = sheet.max_row
-
-        # 添加 Bean 定义行
-        row_num = last_row + 1
-        sheet.cell(row=row_num, column=2, value=full_name)  # full_name
-        sheet.cell(row=row_num, column=3, value=parent)     # parent
-        sheet.cell(row=row_num, column=4, value=value_type) # valueType
-        sheet.cell(row=row_num, column=5, value=sep)        # sep
-        sheet.cell(row=row_num, column=6, value=alias)      # alias
-        sheet.cell(row=row_num, column=7, value=comment)    # comment
-
-        # 字段从定义行起逐行写：name、alias、type、group、comment（J–N 列）
-        for i, field in enumerate(fields):
-            row_num = last_row + 1 + i
-            sheet.cell(row=row_num, column=10, value=field.get("name"))
-            sheet.cell(row=row_num, column=11, value=field.get("alias", ""))
-            sheet.cell(row=row_num, column=12, value=field.get("type"))
-            sheet.cell(row=row_num, column=13, value=field.get("group", ""))
-            sheet.cell(row=row_num, column=14, value=field.get("comment", ""))
+        # 定义行接在最后一行之后，字段从定义行起逐行写
+        first_row = sheet.max_row + 1
+        self._write_bean_cells(sheet, first_row, self.BEAN_COLUMNS,
+                               {"full_name": full_name, "parent": parent, "value_type": value_type, "sep": sep,
+                                "alias": alias, "comment": comment, "group": group})
+        for row_num, field in enumerate(fields, first_row):
+            self._write_bean_cells(sheet, row_num, self.BEAN_FIELD_COLUMNS, field)
 
         self._save_workbook(wb, self.beans_file)
         wb.close()
 
         print(f"✓ 已添加 Bean: {full_name}")
+        self._print_export_sides(fields or [{"name": full_name}], group)
         return True
 
     def delete_bean(self, bean_name: str) -> bool:
         """删除 Bean"""
-        if not self.beans_file.exists():
-            print(f"错误: 文件不存在 {self.beans_file}")
+        wb = self._open_beans()
+        if not wb:
             return False
-
-        wb = self._load_writable_workbook(self.beans_file)
-        sheet = wb.active
-
-        # 找到 Bean 的起始和结束行
-        start_row = None
-        end_row = None
-
-        for i, row in enumerate(sheet.iter_rows(min_row=4, values_only=True), start=4):
-            full_name = row[1]
-
-            if full_name == bean_name or (full_name and full_name.endswith("." + bean_name)):
-                start_row = i
-            elif start_row and full_name:  # 遇到下一个 Bean
-                end_row = i - 1
-                break
-
-        if not start_row:
-            print(f"错误: 未找到 Bean {bean_name}")
+        try:
+            bean = self._find_bean(wb.active, bean_name)
+            if not bean:
+                return False
+            wb.active.delete_rows(bean.start, bean.end - bean.start + 1)
+            self._save_workbook(wb, self.beans_file)
+        finally:
             wb.close()
-            return False
-
-        if not end_row:
-            end_row = sheet.max_row
-
-        # 从后往前删除行
-        for row_num in range(end_row, start_row - 1, -1):
-            sheet.delete_rows(row_num)
-
-        self._save_workbook(wb, self.beans_file)
-        wb.close()
 
         print(f"✓ 已删除 Bean: {bean_name}")
         return True
 
     def update_bean(self, bean_name: str, sep: str = None, comment: str = None,
-                    alias: str = None, parent: str = None, value_type: int = None) -> bool:
+                    alias: str = None, parent: str = None, value_type: int = None, group: str = None) -> bool:
         """更新 Bean 属性
 
         Args:
@@ -976,56 +961,152 @@ class LubanConfigHelper:
             alias: 别名
             parent: 父类
             value_type: 是否为值类型（0=普通类，1=值类型/struct）
+            group: 分组，空串表示两端都导
         """
-        if not self.beans_file.exists():
-            print(f"错误: 文件不存在 {self.beans_file}")
+        changes = {key: value for key, value in (("sep", sep), ("comment", comment), ("alias", alias),
+                                                 ("parent", parent), ("value_type", value_type), ("group", group))
+                   if value is not None}
+        wb = self._open_beans()
+        if not wb:
             return False
-
-        wb = self._load_writable_workbook(self.beans_file)
-        sheet = wb.active
-
-        # 找到 Bean 定义行
-        target_row = None
-        for i, row in enumerate(sheet.iter_rows(min_row=4, values_only=True), start=4):
-            full_name = row[1]  # B列 = full_name
-            if full_name == bean_name or (full_name and full_name.endswith("." + bean_name)):
-                target_row = i
-                break
-
-        if not target_row:
-            print(f"错误: 未找到 Bean {bean_name}")
+        try:
+            rows = self._find_bean(wb.active, bean_name)
+            if not rows:
+                return False
+            if not changes:
+                print("警告: 没有指定要更新的属性")
+                return False
+            self._write_bean_cells(wb.active, rows.start, self.BEAN_COLUMNS, changes)
+            bean = self._read_bean(wb.active, rows)
+            self._save_workbook(wb, self.beans_file)
+        finally:
             wb.close()
-            return False
-
-        # 更新属性（列索引：B=2 full_name, C=3 parent, D=4 valueType, E=5 sep, F=6 alias, G=7 comment）
-        updated = []
-        if sep is not None:
-            sheet.cell(row=target_row, column=5, value=sep)  # E列 = sep
-            updated.append(f"sep={sep}")
-        if comment is not None:
-            sheet.cell(row=target_row, column=7, value=comment)  # G列 = comment
-            updated.append(f"comment={comment}")
-        if alias is not None:
-            sheet.cell(row=target_row, column=6, value=alias)  # F列 = alias
-            updated.append(f"alias={alias}")
-        if parent is not None:
-            sheet.cell(row=target_row, column=3, value=parent)  # C列 = parent
-            updated.append(f"parent={parent}")
-        if value_type is not None:
-            sheet.cell(row=target_row, column=4, value=value_type)  # D列 = valueType
-            updated.append(f"valueType={value_type}")
-
-        if not updated:
-            print("警告: 没有指定要更新的属性")
-            wb.close()
-            return False
-
-        self._save_workbook(wb, self.beans_file)
-        wb.close()
 
         print(f"✓ 已更新 Bean: {bean_name}")
-        print(f"  更新属性: {', '.join(updated)}")
+        print(f"  更新属性: {', '.join(f'{key}={value}' for key, value in changes.items())}")
+        if group is not None:
+            self._print_export_sides(bean["fields"] or [{"name": bean_name}], bean["group"])
         return True
+
+    def add_bean_field(self, bean_name: str, field_name: str, field_type: str, comment: str = "",
+                       group: str = None, alias: str = "") -> bool:
+        """给 Bean 加一个字段，写在它最后一个字段之后；其余行的内容与顺序不变。
+
+        group 为 None 时沿用该 Bean 全部字段一致的分组，不一致就留空；空串表示明确留空。
+        """
+        item = {"name": field_name.strip(), "type": field_type.strip(), "comment": comment, "alias": alias}
+        _checked_fields([item])
+        wb = self._open_beans()
+        if not wb:
+            return False
+        try:
+            sheet = wb.active
+            rows = self._find_bean(sheet, bean_name)
+            if not rows:
+                return False
+            bean = self._read_bean(sheet, rows)
+            if any(known["name"] == item["name"] for known in bean["fields"]):
+                print(f"错误: Bean {bean_name} 的字段 '{item['name']}' 已存在")
+                return False
+            item["group"] = self._shared_group(bean["fields"]) if group is None else group
+
+            row_num = rows.start  # 还没有字段时写在定义行
+            if rows.fields:
+                row_num = rows.fields[-1] + 1
+                sheet.insert_rows(row_num)
+                for column in range(1, sheet.max_column + 1):
+                    sheet.cell(row_num, column)._style = copy.copy(sheet.cell(row_num - 1, column)._style)
+            self._write_bean_cells(sheet, row_num, self.BEAN_FIELD_COLUMNS, item)
+            self._save_workbook(wb, self.beans_file)
+        finally:
+            wb.close()
+
+        print(f"✓ 已添加 Bean 字段: {bean_name}.{item['name']} ({item['type']})（第 {row_num} 行）")
+        self._print_export_sides([item], bean["group"])
+        return True
+
+    def update_bean_field(self, bean_name: str, field_name: str, new_name: str = None, new_type: str = None,
+                          comment: str = None, group: str = None) -> bool:
+        """改 Bean 的一个字段，只写给出的几项；comment、group 给空串表示清空。"""
+        changes = {key: value for key, value in (("name", new_name and new_name.strip()),
+                                                 ("type", new_type and new_type.strip()),
+                                                 ("comment", comment), ("group", group)) if value is not None}
+        wb = self._open_beans()
+        if not wb:
+            return False
+        try:
+            found = self._find_bean_field(wb.active, bean_name, field_name)
+            if not found:
+                return False
+            rows, index = found
+            if not changes:
+                print("警告: 没有指定要更新的属性")
+                return False
+            bean = self._read_bean(wb.active, rows)
+            item = {**bean["fields"][index], **changes}
+            _checked_fields([item])
+            if any(known["name"] == item["name"] for known in bean["fields"][:index] + bean["fields"][index + 1:]):
+                print(f"错误: Bean {bean_name} 的字段 '{item['name']}' 已存在")
+                return False
+            self._write_bean_cells(wb.active, rows.fields[index], self.BEAN_FIELD_COLUMNS, changes)
+            self._save_workbook(wb, self.beans_file)
+        finally:
+            wb.close()
+
+        print(f"✓ 已修改 Bean 字段: {bean_name}.{field_name}")
+        print(f"  更新属性: {', '.join(f'{key}={value}' for key, value in changes.items())}")
+        if group is not None:
+            self._print_export_sides([item], bean["group"])
+        return True
+
+    def delete_bean_field(self, bean_name: str, field_name: str, force: bool = False) -> bool:
+        """删除 Bean 的一个字段；删的是定义行上的首个字段时，由下一个字段顶上。"""
+        wb = self._open_beans()
+        if not wb:
+            return False
+        try:
+            sheet = wb.active
+            found = self._find_bean_field(sheet, bean_name, field_name)
+            if not found:
+                return False
+            if not force:
+                try:
+                    confirmed = input(f"确认删除 Bean 字段 '{bean_name}.{field_name}'? (yes/N): ").lower() == "yes"
+                except EOFError:
+                    confirmed = False
+                if not confirmed:
+                    print("错误: 没有确认，已取消；要跳过确认请加 --force")
+                    return False
+
+            rows, index = found
+            surplus = rows.fields[index]
+            if surplus == rows.start:
+                surplus = rows.fields[1] if len(rows.fields) > 1 else None
+                for column in range(self.BEAN_FIELD_COLUMNS["name"], sheet.max_column + 1):
+                    target = sheet.cell(rows.start, column)
+                    target.value = None
+                    if surplus:
+                        source = sheet.cell(surplus, column)
+                        target.value, target._style = source.value, copy.copy(source._style)
+            if surplus:
+                sheet.delete_rows(surplus)
+            self._save_workbook(wb, self.beans_file)
+        finally:
+            wb.close()
+
+        print(f"✓ 已删除 Bean 字段: {bean_name}.{field_name}")
+        return True
+
+    def _find_bean_field(self, sheet, bean_name: str, field_name: str) -> Optional[Tuple[BeanRows, int]]:
+        """返回 (Bean 占的行, 字段序号)；Bean 或字段找不到时打印并返回 None。"""
+        rows = self._find_bean(sheet, bean_name)
+        if not rows:
+            return None
+        names = [sheet.cell(row, self.BEAN_FIELD_COLUMNS["name"]).value for row in rows.fields]
+        if field_name not in names:
+            print(f"错误: Bean {bean_name} 未找到字段 '{field_name}'")
+            return None
+        return rows, names.index(field_name)
 
     # ==================== 表操作 ====================
 
@@ -2861,7 +2942,7 @@ class LubanConfigHelper:
         count = len(located.scope())
         if not located.target and count > 1 and self._row_write_refusal(located.selected) is None:
             print(f"提示: 表 {located.name} 有 {count} 个数据位置，本次写入 "
-                  f"{located.selected.target}；可用 --target <相对路径>[@Sheet] 指定")
+                  f"{located.selected.target}；row add、batch rows 可用 --target <相对路径>[@Sheet] 指定")
 
     def _report_upsert(self, located: TableLocations, data: Dict[str, Any], smart_insert: bool = True,
                        update: bool = False, lang: Any = None) -> bool:
@@ -3203,15 +3284,16 @@ class LubanConfigHelper:
         return valid
 
     def batch_add_rows(self, table_name: str, rows: List[Dict[str, Any]],
-                       sheet_name: str = None) -> bool:
+                       sheet_name: str = None, target: str = None) -> bool:
         """批量添加数据行
 
         Args:
             table_name: 表名称
             rows: 数据行列表
             sheet_name: Sheet名
+            target: 写入位置，同 add_row
         """
-        located = self._locate_or_report(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name, target)
         if not located:
             return False
 
@@ -5291,6 +5373,7 @@ def _run() -> bool:
     bean_add.add_argument("--comment", default="", help="Bean 注释")
     bean_add.add_argument("--value-type", type=int, default=0, dest="value_type", help="是否为值类型（0=普通类，1=值类型/struct），用于 list,Bean 中的 Bean 必须设为1")
     bean_add.add_argument("--sep", default="", help="分隔符（用于 list 类型元素分隔）")
+    bean_add.add_argument("--group", default="", help="Bean 的分组 (如 c 或 c,s)；不填时两端都导")
     bean_delete = bean_subparsers.add_parser("delete", help="删除 Bean")
     bean_delete.add_argument("name", metavar="NAME", help="Bean 名称")
     bean_delete.add_argument("--force", action="store_true", help="强制删除，忽略引用检查")
@@ -5303,6 +5386,30 @@ def _run() -> bool:
     bean_update.add_argument("--alias", default=None, help="别名")
     bean_update.add_argument("--parent", default=None, help="父类名称")
     bean_update.add_argument("--value-type", type=int, default=None, dest="value_type", help="是否为值类型（0=普通类，1=值类型/struct）")
+    bean_update.add_argument("--group", default=None, help="分组 (如 c 或 c,s)；\"\" 表示两端都导")
+
+    # Bean 字段命令
+    bean_field_parser = bean_subparsers.add_parser("field", help="Bean 字段的增改删")
+    bean_field_subparsers = bean_field_parser.add_subparsers(dest="bean_field_command", required=True)
+    bean_field_add = bean_field_subparsers.add_parser("add", help="在最后一个字段之后加一个字段")
+    bean_field_add.add_argument("bean", metavar="BEAN", help="Bean 名称")
+    bean_field_add.add_argument("name", metavar="NAME", help="字段名")
+    bean_field_add.add_argument("type", metavar="TYPE", help="字段类型")
+    bean_field_add.add_argument("--comment", default="", help="字段注释")
+    bean_field_add.add_argument("--alias", default="", help="字段别名")
+    bean_field_add.add_argument("--group", default=None, help="字段分组；不填时沿用该 Bean 全部字段一致的分组，"
+                                                              "不一致就留空，\"\" 表示明确留空")
+    bean_field_update = bean_field_subparsers.add_parser("update", help="修改字段，只改给出的几项")
+    bean_field_update.add_argument("bean", metavar="BEAN", help="Bean 名称")
+    bean_field_update.add_argument("name", metavar="NAME", help="原字段名")
+    bean_field_update.add_argument("--new-name", default=None, help="新字段名")
+    bean_field_update.add_argument("--type", default=None, help="新类型")
+    bean_field_update.add_argument("--comment", default=None, help="新注释，\"\" 表示清空")
+    bean_field_update.add_argument("--group", default=None, help="新分组，\"\" 表示清空")
+    bean_field_delete = bean_field_subparsers.add_parser("delete", help="删除字段")
+    bean_field_delete.add_argument("bean", metavar="BEAN", help="Bean 名称")
+    bean_field_delete.add_argument("name", metavar="NAME", help="字段名")
+    bean_field_delete.add_argument("--force", action="store_true", help="跳过确认")
 
     # 表命令
     table_parser = subparsers.add_parser("table", help="表操作")
@@ -5445,10 +5552,12 @@ def _run() -> bool:
     row_add_data = row_add.add_mutually_exclusive_group(required=True)
     row_add_data.add_argument("--data", help="数据JSON格式，如 '{\"id\":1,\"name\":\"test\"}'")
     row_add_data.add_argument("--file", help="从JSON文件读取数据（推荐用于PowerShell）")
-    row_add.add_argument("--sheet", default="", help="Sheet名称")
     row_add.add_argument("--update", action="store_true", help="同主键不同内容时覆盖给出的字段")
-    row_add.add_argument("--target", help="写入位置 <相对路径>[@Sheet]，也接受登记表 input 列的 Sheet@<相对路径>；"
-                                          "多文件或多 Sheet 表缺省写 helper 解析到的位置")
+    row_add_place = row_add.add_mutually_exclusive_group()
+    row_add_place.add_argument("--sheet", default="", help="Sheet名称")
+    target_help = ("写入位置 <相对路径>[@Sheet]，也接受登记表 input 列的 Sheet@<相对路径>；"
+                   "多文件或多 Sheet 表缺省写 helper 解析到的位置")
+    row_add_place.add_argument("--target", help=target_help)
     row_add.add_argument("--lang", help="数组横向续列只写一列：索引或语言名（见 field list 的 langs）")
 
     # 更新数据行
@@ -5498,7 +5607,9 @@ def _run() -> bool:
     batch_rows = batch_subparsers.add_parser("rows", help="批量添加数据行")
     batch_rows.add_argument("table", metavar="TABLE", help="表名称")
     batch_rows.add_argument("--data", required=True, help="数据行JSON数组")
-    batch_rows.add_argument("--sheet", default="", help="Sheet名称")
+    batch_rows_place = batch_rows.add_mutually_exclusive_group()
+    batch_rows_place.add_argument("--sheet", default="", help="Sheet名称")
+    batch_rows_place.add_argument("--target", help=target_help)
 
     # 导入导出命令
     export_parser = subparsers.add_parser("export", help="导出表数据为JSON")
@@ -5725,7 +5836,7 @@ def _run() -> bool:
                     fields_str = f.read().strip()
             fields = _parse_fields_arg(fields_str, allow_empty=True)
             return helper.add_bean(args.name, fields, args.parent, args.comment,
-                                   value_type=args.value_type, sep=args.sep)
+                                   value_type=args.value_type, sep=args.sep, group=args.group)
         elif args.bean_command == "delete":
             return helper.delete_bean_safe(args.name, args.force)
         elif args.bean_command == "update":
@@ -5735,8 +5846,16 @@ def _run() -> bool:
                 comment=args.comment,
                 alias=args.alias,
                 parent=args.parent,
-                value_type=args.value_type
+                value_type=args.value_type,
+                group=args.group
             )
+        elif args.bean_command == "field":
+            if args.bean_field_command == "add":
+                return helper.add_bean_field(args.bean, args.name, args.type, args.comment, args.group, args.alias)
+            elif args.bean_field_command == "update":
+                return helper.update_bean_field(args.bean, args.name, args.new_name, args.type, args.comment, args.group)
+            elif args.bean_field_command == "delete":
+                return helper.delete_bean_field(args.bean, args.name, args.force)
 
     # 表操作
     elif args.command == "table":
@@ -5939,7 +6058,8 @@ def _run() -> bool:
             return helper.batch_add_rows(
                 table_name=args.table,
                 rows=_load_json("--data", args.data),
-                sheet_name=sheet_name
+                sheet_name=sheet_name,
+                target=args.target
             )
 
     # 导入导出操作

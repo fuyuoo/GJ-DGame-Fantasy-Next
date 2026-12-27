@@ -72,6 +72,27 @@ class LubanAiTests(unittest.TestCase):
         self.assertEqual(command[command.index("-t") + 1], "server")
         self.assertEqual(kwargs["cwd"], self.root)
 
+    def test_validate_accepts_another_conf(self):
+        def run(*args):
+            with patch.object(self.launcher, "REPO", self.root), \
+                    patch.object(self.launcher, "check_install"), \
+                    patch.object(sys, "argv", ["luban_ai.py", *args]), \
+                    patch.object(self.launcher.subprocess, "call", return_value=0) as call:
+                self.assertEqual(self.launcher.main(), 0)
+            command = call.call_args.args[0]
+            return command[command.index("--conf") + 1]
+
+        copy = self.root / "copy/luban.conf"
+        for mode in ("validate", "list-tables", "describe", "schema"):
+            self.assertEqual(run(mode, "--conf", str(copy)), str(copy))
+            self.assertEqual(run(mode), str(self.root / "GameConfig/luban.conf"))
+        with contextlib.chdir(self.root):  # 相对路径按调用者所在目录算，官方工具在仓库根运行
+            self.assertEqual(run("validate", "--conf", "copy/luban.conf"), str(Path("copy/luban.conf").resolve()))
+        for mode in ("capabilities", "mcp", "configure-mcp"):
+            with self.subTest(mode), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+                run(mode, "--conf", str(copy))
+            self.assertEqual(stop.exception.code, 2)
+
     def test_generator_switch_preserves_the_old_directory_and_is_idempotent(self):
         tools = self.root / "LubanTools"
         incoming = tools / "AI/Luban"

@@ -60,7 +60,11 @@ def main():
                                          "mcp", "configure-mcp"))
     parser.add_argument("--target", choices=("client", "server", "all"), default="client")
     parser.add_argument("--name", help="Table/bean/enum name for describe or schema filtering")
+    parser.add_argument("--conf", type=Path, help="Another luban.conf, e.g. an isolated copy; "
+                                                  "only for list-tables, describe, schema and validate")
     args = parser.parse_args()
+    if args.conf and args.mode in ("capabilities", "mcp", "configure-mcp"):
+        parser.error(f"--conf does not apply to {args.mode}")
     check_install()
     if args.mode == "configure-mcp":
         configure_mcp()
@@ -73,7 +77,8 @@ def main():
                                cwd=TOOLS / "Luban.Agent", env=env)
     command = ["dotnet", str(TOOLS / "Luban.Agent/Luban.Agent.dll"), args.mode]
     if args.mode != "capabilities":
-        command += ["--conf", str(REPO / "GameConfig/luban.conf"), "-t", args.target]
+        conf = args.conf.resolve() if args.conf else REPO / "GameConfig/luban.conf"
+        command += ["--conf", str(conf), "-t", args.target]
     if args.name:
         command += ["--name", args.name]
     # The official Agent loads nlog.xml relative to cwd; use its stderr-only logger.

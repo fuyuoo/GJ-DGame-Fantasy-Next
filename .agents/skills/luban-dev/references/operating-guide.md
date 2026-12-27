@@ -33,9 +33,9 @@ PowerShell 中传递 JSON 前先查相应子命令的 `--help`；仅在该命令
 
 - 不给 `--sheet`：用缺省位置。input 带 `@Sheet` 时取该 Sheet，否则取文件的活动 Sheet；多文件表（input 逗号分隔，如 TbTextConfig）的缺省位置落在最后一个文件。
 - `--sheet <名>`：在表的全部 input 文件里找这个 Sheet，例如 `field list TbTextConfig --sheet 道具表文本` 找到 `通用/文本配置表.xlsx`。
-  - 多个文件里有同名 Sheet 时拒绝，退出 1，并按 `<相对路径>@Sheet` 列出候选；只有 `row add` 能用 `--target` 指定其中一个。
+  - 多个文件里有同名 Sheet 时拒绝，退出 1，并按 `<相对路径>@Sheet` 列出候选；只有 `row add`、`batch rows` 能用 `--target` 指定其中一个。
   - 哪个文件都没有时报 `Sheet '<名>' 不存在`。
-- `--target`：只有 `row add` 有，见 [row add](#row-add---添加数据行)。
+- `--target`：只有 `row add`、`batch rows` 有，见 [row add](#row-add---添加数据行)；与 `--sheet` 同给是用法错误，退出 2。
 
 ### 参数类型说明
 
@@ -145,6 +145,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--comment`: Bean 注释（可选）
 - `--value-type`: 是否为值类型（0=普通类，1=值类型/struct）
 - `--sep`: 分隔符（用于 list 类型元素分隔）
+- `--group`: Bean 的分组（如 `c`、`c,s`），不填时两端都导。Bean 只导一端时，字段也只到那一端；写完打印“导出到: …”
 
 **字段参数写坏时**（`bean add`、`table add`、`batch fields`、`auto create` 相同）：解析失败、没有字段、字段缺名字或类型，都不写任何文件，退出 1。
 
@@ -171,6 +172,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--alias`: 别名
 - `--parent`: 父类名称
 - `--value-type`: 是否为值类型
+- `--group`: 分组，`""` 表示两端都导
 
 **分隔符说明**：
 
@@ -179,6 +181,21 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 | 默认 `;` | `1001,10;2003,50;5003,10` | 默认分隔符 |
 | `|` | `1001,10|2003,50|5003,10` | 更清晰（推荐） |
 | `#` | `1001,10#2003,50#5003,10` | 自定义分隔符 |
+
+### bean field add / update / delete - Bean 字段的增改删
+```bash
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas bean field add test.Weapon range float --comment "射程"
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas bean field update test.Weapon range --new-name distance --type int --group c --comment "距离"
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas bean field delete test.Weapon distance --force
+```
+
+**参数**：
+- `bean`、`name`（位置参数）— Bean 名称、字段名；`add` 还有位置参数 `type`，`list,int` 可直接写
+- `add`：`--comment`、`--alias`、`--group`。加在最后一个字段之后；不写分组时沿用该 Bean 全部字段一致的分组，否则留空，并打印“导出到: …”
+- `update`：`--new-name`、`--type`、`--comment`、`--group`，只改给出的几项；注释和分组给 `""` 表示清空
+- `delete`：`--force` 跳过确认
+
+字段顺序就是单元格里的填写顺序。增删已被引用的 Bean 的字段后，用 `ref` 找到引用处，改表数据并跑官方校验。
 
 ---
 
@@ -458,7 +475,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - 数组续列与写入口径一致：给数组时只比给出的那几列（差异写成 `Content[欧美]`），`--lang` 只比那一列，单值只比首列；票证据记 `row get` 得到的整组数组，重放时就覆盖全部语言列
 - 纵表（`mode=one`）没有数据行，`row add` 拒绝，加字段用 `field add`
 
-**写入位置**：多文件或多 Sheet 的表（如 TbTextConfig）不给 `--target` 时仍写 helper 缺省解析到的位置，并提示可用 `--target`（`batch rows`、`import` 只提示一次）。这类表的票证据里，重放命令必须带 `--target`：行在 `main` 上还不存在时，不带就会落进缺省位置。
+**写入位置**：多文件或多 Sheet 的表（如 TbTextConfig）不给 `--target` 时仍写 helper 缺省解析到的位置，并提示可用 `--target`（`batch rows`、`import` 只提示一次；`import` 没有 `--target`，要指定位置改用 `batch rows`）。这类表的票证据里，重放命令必须带 `--target`：行在 `main` 上还不存在时，不带就会落进缺省位置。
 
 **智能插入**：数据行按横表模型认定（`##` 注释行与空行不算），存在数值 `id` 字段时按升序插入到合适位置。操作遵循最小改动原则，只修改目标表和目标行。
 - ID 在中间 → 插到第一条 ID 更大的数据行之前
@@ -511,12 +528,14 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 ### batch rows - 批量添加数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas batch rows TbItemConfig --data '[{"id":1001,"name":"宝剑"},{"id":1002,"name":"铁剑"}]'
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas batch rows TbTextConfig --data '[{"ID":51000100,"Content":["背包","Bag"]}]' --target 二合/界面文本表.xlsx@界面文本
 ```
 
 **参数**：
 - `table`（位置参数）— 表名称
 - `--data`: JSON 数组数据
 - `--sheet`: Sheet名称
+- `--target`: 写入位置，同 `row add`；`--update`、`--lang` 不支持
 
 ---
 

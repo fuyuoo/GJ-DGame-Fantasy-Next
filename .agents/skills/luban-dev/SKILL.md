@@ -10,7 +10,7 @@ description: DGame Luban 配置开发与排错。用于 GameConfig 数据、表�
 | 任务 | 入口 |
 | --- | --- |
 | 查询编译后的表、Bean、Enum、Schema，执行 Luban 校验 | 官方 Agent CLI；已加载时也可用 Luban MCP |
-| 修改 Excel、字段、数据行、枚举（加一项用 `enum add-item`），检查引用 | `scripts/luban_helper.py`；`row list`、`row query` 提示截断时调大 `--limit`；写入前读取 [操作指南](references/operating-guide.md) |
+| 修改 Excel、字段、数据行、枚举（加一项用 `enum add-item`）、Bean（字段用 `bean field`），检查引用 | `scripts/luban_helper.py`；`row list`、`row query` 提示截断时调大 `--limit`；写入前读取 [操作指南](references/operating-guide.md) |
 | 校验现有导表流程、隔离导表、生产导表 | 仓库 Workflow，见下方导表流程 |
 | 工具安装、恢复、版本、MCP 配置 | [工具恢复指南](references/tool-recovery.md)；来源与部署见 [官方工具接入](references/official-ai.md) |
 
@@ -21,10 +21,11 @@ python .agents/skills/luban-dev/scripts/luban_ai.py list-tables
 python .agents/skills/luban-dev/scripts/luban_ai.py describe --name TbItemConfig
 python .agents/skills/luban-dev/scripts/luban_ai.py schema --name TbItemConfig
 python .agents/skills/luban-dev/scripts/luban_ai.py validate
+python .agents/skills/luban-dev/scripts/luban_ai.py validate --conf .agents/runs/<目录>/luban.conf
 python .agents/skills/luban-dev/scripts/luban_helper.py table get TbItemConfig
 ```
 
-Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`。MCP 的 `list_tables`、`get_schema`、`describe`、`validate` 调用应传本工程 `GameConfig/luban.conf` 的绝对路径和目标 `client`。工具未暴露时直接用 CLI，不假定技能加载就代表 MCP 可用。
+Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`；`--conf` 查询或校验隔离副本（`luban.conf`、`Defines`、`Datas` 一起复制），默认是本仓库的。MCP 的 `list_tables`、`get_schema`、`describe`、`validate` 调用应传本工程 `GameConfig/luban.conf` 的绝对路径和目标 `client`。工具未暴露时直接用 CLI，不假定技能加载就代表 MCP 可用。
 
 ## 项目约定
 
