@@ -84,6 +84,64 @@ DENY = [
     ("fd-append", "cmd 2>> docs/e.log", "R1", None),
 ]
 
+
+def inline(*lines):
+    return "python -X utf8 - <<'EOF'\nimport os, sys\nfrom pathlib import Path\n" + "\n".join(lines) + "\nEOF"
+
+
+# R4 paths visible in the code (#702): reassignment, joined constants, loops over literal lists.
+PATH_FLOW_DENY = [(name, inline(*lines), "R4", None) for name, *lines in (
+    ("reassigned-both-repo", "p = 'docs/a.md'", "s = open(p).read()", "open(p, 'w').write(s)",
+     "p = 'docs/b.md'", "s = open(p).read()", "open(p, 'w').write(s)"),
+    ("reassigned-second-repo", "p = '.agents/runs/x/a'", "open(p, 'w')", "p = 'docs/b.md'", "open(p, 'w')"),
+    ("branch-may-be-repo", "p = '.agents/runs/x/a'", "if len(sys.argv) > 1:", "    p = 'docs/a.md'", "open(p, 'w')"),
+    ("branch-both-sides", "if len(sys.argv) > 1:", "    p = 'docs/a.md'", "else:", "    p = '.agents/runs/x/a'",
+     "open(p, 'w')"),
+    ("tuple-assignment", "p, s = 'docs/a.md', 'x'", "p2 = p", "Path(p2).write_text(s)"),
+    ("string-add", "root = 'docs/'", "open(root + 'a' + '.md', 'w')"),
+    ("string-augmented", "p = 'docs/a'", "p += '.md'", "open(p, 'w')"),
+    ("f-string", "root = 'docs'", "open(f'{root}/a.md', 'w')"),
+    ("os-path-join", "root = 'docs'", "open(os.path.join(root, 'a.md'), 'w')"),
+    ("path-div", "root = Path('docs')", "(root / 'design' / 'a.md').write_text('x')"),
+    ("path-arguments", "root = 'docs'", "p = Path(root, 'a.md')", "with p.open('w') as f:", "    f.write('x')"),
+    ("loop-list", "for p in ['.agents/runs/x/a', 'docs/a.md']:", "    s = open(p).read()", "    open(p, 'w').write(s)"),
+    ("loop-list-variable", "paths = ('docs/a.md', 'docs/b.md')", "for p in paths:", "    Path(p).write_text('x')"),
+    ("loop-tuples", "for p, old, new in [('docs/a.md', 'a', 'b'), ('docs/b.md', 'c', 'd')]:",
+     "    s = open(p).read().replace(old, new)", "    open(p, 'w').write(s)"),
+    ("loop-joined", "root = Path('docs')", "for n in ('a', 'b'):", "    (root / f'{n}.md').write_text('x')"),
+    ("loop-comprehension", "[open(p, 'w').write('') for p in ['docs/a.md', 'docs/b.md']]"),
+    ("loop-break", "for p in ['docs/a.md', '.agents/runs/x/a']:", "    if os.path.exists(p):", "        break",
+     "open(p, 'w')"),
+    ("function-uses-constant", "def save(s):", "    out = ROOT / 'a.md'", "    out.write_text(s)",
+     "ROOT = Path('docs')", "save('x')"),
+)]
+PATH_FLOW_ALLOW = [(name, inline(*lines), None, None) for name, *lines in (
+    ("reassigned-runs", "p = '.agents/runs/x/a'", "open(p, 'w')", "p = '.agents/runs/x/b'", "open(p, 'w')"),
+    ("reassigned-outside", "p = 'C:/tmp/a'", "open(p, 'w')", "p = '/tmp/b'", "open(p, 'w')"),
+    ("read-repo-then-reassign-runs", "p = 'docs/a.md'", "s = open(p).read()", "p = '.agents/runs/x/a'",
+     "open(p, 'w').write(s)"),
+    ("write-runs-then-read-repo", "p = '.agents/runs/x/a'", "open(p, 'w')", "p = 'docs/a.md'", "print(open(p).read())"),
+    ("reassigned-from-argv", "p = 'docs/a.md'", "s = open(p).read()", "p = sys.argv[1]", "open(p, 'w').write(s)"),
+    ("joined-runs", "root = '.agents/runs'", "open(root + '/x/a', 'w')", "open(f'{root}/x/b', 'w')",
+     "open(os.path.join(root, 'x', 'c'), 'w')", "(Path(root) / 'x' / 'd').write_text('x')"),
+    ("joined-outside", "root = Path('C:/tmp')", "(root / 'docs' / 'a.md').write_text('x')",
+     "(Path('docs') / 'C:/tmp/a').write_text('x')"),
+    ("joined-unknown", "root = Path(sys.argv[1])", "(root / 'docs/a.md').write_text('x')",
+     "open(sys.argv[1] + '/a.md', 'w')", "open(f'{sys.argv[1]}/a.md', 'w')"),
+    ("loop-runs", "for p in ['.agents/runs/x/a', 'C:/tmp/b']:", "    open(p, 'w')"),
+    ("loop-read-repo-write-runs", "for src, out in [('docs/a.md', '.agents/runs/x/a'), ('docs/b.md', 'C:/tmp/b')]:",
+     "    open(out, 'w').write(open(src).read())"),
+    ("loop-argv", "for p in sys.argv[1:]:", "    open(p, 'w')"),
+    ("function-parameter", "src = 'docs/a.md'", "def save(p, s, root='docs'):", "    open(p, 'w').write(s)",
+     "    (Path(root) / 'a.md').write_text(s)", "save(sys.argv[1], open(src).read())"),
+    ("parameter-shadows-global", "p = 'docs/a.md'", "def save(p, s):", "    Path(p).write_text(s)",
+     "save('.agents/runs/x/a', open(p).read())"),
+    ("comprehension-shadows-global", "p = 'docs/a.md'", "[open(p, 'w') for p in sys.argv[1:]]"),
+    ("function-uses-changing-global", "p = '.agents/runs/x/a'", "def save():", "    open(p, 'w')", "save()",
+     "p = 'docs/a.md'", "print(open(p).read())"),
+    ("joined-after-chdir", "os.chdir('.agents/runs/x')", "root = Path('sub')", "(root / 'a').write_text('x')"),
+)]
+
 # R6 (#163): the guard takes the home directory from HOME / USERPROFILE, faked here as C:\Users\probe.
 LOGS = "~/.claude/projects/D--WorkSpace-GJ-DGame-Fantasy-Next"
 SECRET_DENY = [
@@ -196,6 +254,32 @@ class BashWriteGuardTests(TempProjectTestCase):
 
     def test_deny_samples(self):
         self.assert_decisions(DENY)
+
+    def test_inline_python_visible_paths_denied(self):
+        self.assert_decisions(PATH_FLOW_DENY)
+
+    def test_inline_python_runs_outside_and_unknown_paths_allowed(self):
+        self.assert_decisions(PATH_FLOW_ALLOW)
+
+    def test_inline_python_checks_every_reassigned_path(self):
+        lines = ("p = 'docs/{}.md'", "open(p, 'w')", "p = 'docs/{}.md'", "open(p, 'w')")
+        for first, second, named in (("a", "b", "docs/a.md"), ("../.agents/runs/x/a", "b", "docs/b.md")):
+            with self.subTest(named=named):
+                result = self.bash(inline(lines[0].format(first), lines[1], lines[2].format(second), lines[3]),
+                                   self.cwds[0])
+                self.assertIn(f"内联 Python 写入 {named}。",
+                              json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_inline_python_huge_nested_loop_ends(self):
+        items = ", ".join("'a'" for _ in range(300))
+        code = inline(f"items = [{items}]", "for a in items:", "    for b in items:", "        for c in items:",
+                      "            open('.agents/runs/x/' + a + b + c, 'w')")
+        self.assert_decisions([("nested-loops", code, None, None)])  # 27 million rounds unless the guard stops
+
+    def test_inline_python_too_deep_to_follow_keeps_literal_targets(self):
+        deep = "s = " + "+".join(["'x'"] * 1500)
+        self.assert_decisions([("deep-literal-target", inline(deep, "open('docs/a.md', 'w').write(s)"), "R4", None),
+                               ("deep-joined-target", inline(deep, "open('docs/' + 'a.md', 'w')"), None, None)])
 
     def test_user_settings_read_denied(self):
         self.assert_decisions([(name, command, "R6", "R6") for name, command in SECRET_DENY])

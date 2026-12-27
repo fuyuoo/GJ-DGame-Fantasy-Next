@@ -6,9 +6,10 @@ Registered in the project `.claude/settings.json` (`hooks.PreToolUse`, matcher `
 on stdin (`tool_name`, `tool_input.command`, `cwd`) and prints at most one decision JSON on stdout.
 
 Rules (spec #156「守卫判定」): R1 redirections, R2 tee, R3 sed/perl in-place edits, R4 inline Python writing files,
-R5 Python that would open the interactive interpreter. Protected: everything under this checkout and the other
-git worktrees of the same repository, except each checkout's own `.agents/runs/`; a worktree nested inside the
-main checkout (`.claude/worktrees/`) is judged against itself. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
+R5 Python that would open the interactive interpreter. R4 also follows reassigned names, joined constants and
+loops over literal lists (#702); the inline code is only parsed, never run.
+Protected: everything under this checkout and the other git worktrees of the same repository, except each checkout's
+own `.agents/runs/`; a worktree nested inside the main checkout (`.claude/worktrees/`) is judged against itself. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
 an input redirection, a path inside interpreter code, or a recursive search of `~/.claude` or a parent directory;
 the home directory comes from the environment. R7 (#376): a command named `claude` with `-p` or `--print` before any
 `--`, in any segment of a pipe or `&&` chain; other `claude` uses, arguments after `--` (`claude mcp add s -- node x -p 1`)
@@ -583,9 +584,11 @@ def check_python(cmd, name, args, cwd):
 
 
 def python_targets(code):
-    """String targets of file-writing calls in inline Python; unresolvable expressions are skipped."""
+    """String targets of file-writing calls in inline Python; unresolvable expressions are skipped. A literal or a
+    name that is the same literal everywhere counts wherever it stands; other visible paths come from `PathFlow`."""
     if not re.search(r"open|write_|shutil|os\.re", code):
         return []
+    global ast
     import ast  # only inline Python pays the import
 
     try:
@@ -625,10 +628,8 @@ def python_targets(code):
     def writes(mode):
         return isinstance(mode, ast.Constant) and isinstance(mode.value, str) and any(c in mode.value for c in "wax+")
 
-    found = []
-    for node in nodes:
-        if not isinstance(node, ast.Call):
-            continue
+    def written(node):
+        """Path expression of a file-writing call, or None."""
         func, path = node.func, None
         owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else None
         if (isinstance(func, ast.Name) and func.id == "open") or (
@@ -641,10 +642,212 @@ def python_targets(code):
         elif (owner == "shutil" and func.attr in ("copy", "copy2", "copyfile", "copytree", "move")) or (
                 owner == "os" and func.attr in ("replace", "rename")):
             path = arg(node, 1, "dst")
-        value = literal(path, names) if path is not None else None
-        if value is not None:
-            found.append(value)
+        return path
+
+    paths = [written(node) for node in nodes if isinstance(node, ast.Call)]
+    found = [value for value in (literal(path, names) for path in paths if path is not None) if value is not None]
+    if any(path is not None for path in paths):
+        flow = PathFlow(written)
+        try:
+            flow.scope(tree.body, {})
+        except RecursionError:  # expressions nested too deep to follow: keep what was found so far
+            pass
+        # After `os.chdir` a relative path is no longer relative to the shell's directory.
+        found += [path for path in flow.found if "chdir(" not in code or os.path.isabs(path)]
     return found
+
+
+class PathFlow:
+    """Follows assignments, joined constants and loops over literal lists in statement order, without running the
+    code (#702). `env` maps a name to a tuple of the values it may hold at that point: strings, or a tuple of such
+    value sets for a literal list. `()` means unknown; a branch adds its values to those of the other branches."""
+
+    LIMIT = 100_000  # visited nodes; nested loops over long lists stop being followed here
+
+    def __init__(self, written):
+        self.written = written
+        self.found = []
+        self.visited = 0
+        self.functions = []  # bodies met in the current scope, with their parameter names
+        self.history = {}  # every value set bound to each name in the current scope
+
+    def scope(self, body, env):
+        """Follow a module or function body, then the functions defined in it. A function may run at any time, so
+        it only sees the outer names that held one single value throughout."""
+        outer, self.functions, self.history = (self.functions, self.history), [], {}
+        self.run(body, env)
+        functions = self.functions
+        constants = {**env, **{name: sets.pop() if len(sets) == 1 else () for name, sets in self.history.items()}}
+        constants = {name: values for name, values in constants.items() if len(values) == 1}
+        for function, parameters in functions:
+            self.scope(function, {name: v for name, v in constants.items() if name not in parameters})
+        self.functions, self.history = outer
+
+    def run(self, body, env):
+        for statement in body:
+            self.step(statement, env)
+
+    def branches(self, bodies, env):
+        ends = []
+        for body in bodies:
+            ends.append(dict(env))
+            self.run(body, ends[-1])
+        self.merge(env, ends)
+
+    @staticmethod
+    def merge(env, ends):
+        for name in {name for end in ends for name in end}:
+            env[name] = tuple(dict.fromkeys(value for end in ends for value in end.get(name, ())))
+
+    def step(self, node, env):
+        if self.visited > self.LIMIT:
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            self.functions.append((node.body, self.parameters(node)))
+        elif isinstance(node, ast.ClassDef):
+            self.run(node.body, dict(env))
+        elif isinstance(node, ast.If):
+            self.visit(node.test, env)
+            self.branches([node.body, node.orelse], env)
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            self.visit(node.iter, env)
+            self.loop(node, env)
+            self.run(node.orelse, env)
+        elif isinstance(node, ast.While):
+            self.visit(node.test, env)
+            self.branches([node.body, []], env)
+            self.run(node.orelse, env)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                self.visit(item.context_expr, env)
+                if item.optional_vars:
+                    self.bind(item.optional_vars, (), env)
+            self.run(node.body, env)
+        elif hasattr(node, "handlers"):  # try, try-star
+            self.branches([node.body + node.orelse, *(handler.body for handler in node.handlers)], env)
+            self.run(node.finalbody, env)
+        elif hasattr(node, "cases"):  # match
+            self.visit(node.subject, env)
+            self.branches([[], *(case.body for case in node.cases)], env)
+        else:
+            self.visit(node, env)
+            if isinstance(node, ast.Assign):
+                values = self.values(node.value, env)
+                for target_node in node.targets:
+                    self.bind(target_node, values, env)
+            elif isinstance(node, ast.AnnAssign) and node.value:
+                self.bind(node.target, self.values(node.value, env), env)
+            elif isinstance(node, ast.AugAssign):
+                self.bind(node.target, self.values(ast.BinOp(node.target, node.op, node.value), env), env)
+
+    def loop(self, node, env):
+        rounds = self.rounds(node.iter, env)
+        if not rounds:  # unknown list: the body may run or not
+            inner = dict(env)
+            self.bind(node.target, (), inner)
+            self.run(node.body, inner)
+            self.merge(env, [env.copy(), inner])
+            return
+        ends = []
+        for values in rounds:
+            self.bind(node.target, values, env)
+            self.run(node.body, env)
+            ends.append(dict(env))
+        if any(isinstance(child, ast.Break) for child in ast.walk(node)):
+            self.merge(env, ends)
+
+    def rounds(self, node, env):
+        """Value sets the loop variable takes one after another, or `()` when the list is unknown."""
+        lists = [value for value in self.values(node, env) if isinstance(value, tuple)]
+        return lists[0] if len(lists) == 1 else ()
+
+    @staticmethod
+    def parameters(node):
+        a = node.args
+        return {p.arg for p in [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg] if p}
+
+    def bind(self, node, values, env):
+        if isinstance(node, ast.Name):
+            env[node.id] = values
+            self.history.setdefault(node.id, set()).add(values)
+        elif isinstance(node, ast.Starred):
+            self.bind(node.value, (), env)
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            fits = values and all(isinstance(v, tuple) and len(v) == len(node.elts) for v in values) and not any(
+                isinstance(element, ast.Starred) for element in node.elts)
+            for k, element in enumerate(node.elts):
+                self.bind(element, tuple(dict.fromkeys(x for v in values for x in v[k])) if fits else (), env)
+
+    def visit(self, node, env):
+        """Check every file-writing call inside an expression or simple statement."""
+        self.visited += 1
+        if self.visited > self.LIMIT:
+            return
+        if isinstance(node, ast.Lambda):
+            self.visit(node.body, {k: v for k, v in env.items() if k not in self.parameters(node)})
+            return
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            self.comprehension(node, node.generators, dict(env))
+            return
+        if isinstance(node, ast.Call):
+            path = self.written(node)
+            if path is not None:
+                self.found += [value for value in self.values(path, env) if isinstance(value, str)]
+        for child in ast.iter_child_nodes(node):
+            self.visit(child, env)
+        if isinstance(node, ast.NamedExpr):
+            self.bind(node.target, self.values(node.value, env), env)
+
+    def comprehension(self, node, generators, env):
+        if not generators:
+            for part in ([node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]):
+                self.visit(part, env)
+            return
+        first = generators[0]
+        self.visit(first.iter, env)
+        for values in self.rounds(first.iter, env) or ((),):
+            if self.visited > self.LIMIT:
+                return
+            self.bind(first.target, values, env)
+            for condition in first.ifs:
+                self.visit(condition, env)
+            self.comprehension(node, generators[1:], env)
+
+    def values(self, node, env):
+        """Possible values of an expression; `()` when any part of it is unknown."""
+        if isinstance(node, ast.Constant):
+            return (node.value,) if isinstance(node.value, str) else ()
+        if isinstance(node, ast.Name):
+            return env.get(node.id, ())
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            if any(isinstance(element, ast.Starred) for element in node.elts):
+                return ()
+            return (tuple(self.values(element, env) for element in node.elts),)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Div)):
+            return self.joined([node.left, node.right], env, "".join if isinstance(node.op, ast.Add) else join_path)
+        if isinstance(node, ast.JoinedStr):
+            parts = [part.value if isinstance(part, ast.FormattedValue) and part.conversion == -1
+                     and part.format_spec is None else part for part in node.values]
+            return self.joined(parts, env, "".join)
+        if isinstance(node, ast.Call) and node.args and not node.keywords and ast.unparse(node.func) in (
+                "Path", "pathlib.Path", "os.path.join"):
+            return self.joined(node.args, env, join_path)
+        return ()
+
+    def joined(self, nodes, env, join):
+        combined = [()]
+        for node in nodes:
+            strings = [value for value in self.values(node, env) if isinstance(value, str)]
+            if len(combined) * len(strings) > 100:
+                return ()
+            combined = [parts + (value,) for parts in combined for value in strings]
+        if any(sum(map(len, parts)) > 4096 for parts in combined):  # file content, not a path
+            return ()
+        return tuple(dict.fromkeys(join(parts) for parts in combined))
+
+
+def join_path(parts):
+    return os.path.join(*parts)
 
 
 def check_command(cmd, name, args, cwd):
