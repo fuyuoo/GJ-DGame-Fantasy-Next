@@ -3,17 +3,22 @@ done: tick rows and note where they went; age: count one more idle round for the
 
 The row format is defined in the issue body. The body is read again right before writing; if it changed meanwhile,
 nothing is written. It is read back after writing; a change someone else overwrote is redone from the latest body,
-at most ATTEMPTS writes. No report directory, no lock.
-Exit codes: 0 done, 1 `gh` failed or the change did not stay, 2 nothing written (suspected duplicate, bad arguments or a changed body).
+at most ATTEMPTS writes. Writers on this machine take turns through a lock file in the shared git directory; the
+read-backs only cover edits made elsewhere (web page, other machines). No report directory.
+Exit codes: 0 done, 1 `gh` failed or the change did not stay, 2 nothing written (suspected duplicate, bad arguments,
+a changed body, or another writer kept the lock).
 """
 
 from __future__ import annotations
 
 from collections import Counter
+import contextlib
 import datetime
+from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 from .core import WorkflowError, blocked
 
@@ -25,6 +30,7 @@ CLOSED = "- [x] "
 SEPARATOR = " · "
 IDLE, EXPIRES = "轮空 ", 3
 ATTEMPTS = 3
+LOCK_WAIT_SECONDS = 60
 # 疑似重复的口径，按 2026-12 的真实清单校准：同一问题的几行都能命中，误报只有个位数。
 SHARED_WORDS, WORD_RATIO, UNIQUE_WORD, PHRASE_RATIO, MIN_PHRASES = 3, 0.5, 24, 0.4, 6
 
@@ -39,6 +45,39 @@ def gh(args, stdin=None):
     if code:
         raise WorkflowError(f"gh {' '.join(args[:3])} 失败（退出码 {code}）：{(err or out).strip()}")
     return out
+
+
+def lock_path():
+    """One file for every worktree of this repository."""
+    found = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=Path(__file__).parent,
+                           capture_output=True, text=True, encoding="utf-8")
+    if found.returncode:
+        raise WorkflowError(f"找不到共用的 git 目录：{found.stderr.strip()}")
+    return Path(found.stdout.strip()) / "workflow-queue.lock"
+
+
+@contextlib.contextmanager
+def writer_lock():
+    """Held from the first read to the last read-back. Windows frees it when the process dies, so none is left behind;
+    the empty file stays."""
+    import msvcrt  # 只有 Windows 有；放在这里，其他平台仍能载入 workflow.py
+
+    with open(lock_path(), "ab") as stream:
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while True:
+            stream.seek(0)
+            try:
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    blocked(f"另一个会话正在写 #{ISSUE}，等了 {LOCK_WAIT_SECONDS} 秒，没有写入；再发一次同一命令")
+                time.sleep(0.2)
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def read_body():
@@ -178,18 +217,19 @@ def kept(before, changed):
 
 def write(change, dry_run):
     try:
-        for _ in range(ATTEMPTS):
-            body = read_body()
-            changed, message = change(body)
-            if not changed or dry_run:
-                break
-            if read_body() != body:
-                blocked(f"读取之后 #{ISSUE} 正文在此期间被改过，没有写入；再发一次同一命令")
-            gh(["issue", "edit", ISSUE, "--body-file", "-"], changed)
-            if kept(body, changed):
-                break
-        else:
-            raise WorkflowError(f"写了 {ATTEMPTS} 次都被别人的写入覆盖，#{ISSUE} 正文里没有本次改动；稍后再发一次同一命令")
+        with contextlib.nullcontext() if dry_run else writer_lock():
+            for _ in range(ATTEMPTS):
+                body = read_body()
+                changed, message = change(body)
+                if not changed or dry_run:
+                    break
+                if read_body() != body:
+                    blocked(f"读取之后 #{ISSUE} 正文在此期间被改过，没有写入；再发一次同一命令")
+                gh(["issue", "edit", ISSUE, "--body-file", "-"], changed)
+                if kept(body, changed):
+                    break
+            else:
+                raise WorkflowError(f"写了 {ATTEMPTS} 次都被别人的写入覆盖，#{ISSUE} 正文里没有本次改动；稍后再发一次同一命令")
     except WorkflowError as exc:
         print(exc, file=sys.stderr)
         return 2 if exc.status == "blocked" else 1
