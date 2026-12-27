@@ -216,7 +216,7 @@ class RegistryTestCase(TempProjectTestCase):
         command = command or self.COMMAND
         argv = ["luban_helper.py", "--data-dir", str(self.data), *([command] if command else []), *args]
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
-            code = self.module.main() or 0
+            code = self.module.main()
         return code, output.getvalue()
 
     def registry_rows(self):
@@ -1325,6 +1325,185 @@ class FieldArgumentTests(RegistryTestCase):
         self.assertIn("客户端（Path）", output)
 
 
+class ExitCodeTests(RegistryTestCase):
+    """退出码：成功（含幂等跳过）0，失败和没找到 1，参数用法错误 2；失败都打印原因。"""
+
+    COMMAND = None
+
+    def setUp(self):
+        super().setUp()
+        self.write_registry(*[(None, name, name[2:], True, f"{name}.xlsx", *[None] * 6)
+                              for name in ("TbFirst", "TbItem", "TbOther", "TbLost")],
+                            (None, "TbNoSheet", "NoSheet", True, "无此页@TbItem.xlsx", *[None] * 6))
+        self.write_data("TbItem.xlsx", {"Sheet": [(1, "一"), (2, "二")]})
+        self.write_data("TbOther.xlsx", {"Sheet": [(1, "一")]})
+        self.write_data("#Auto.xlsx", {"Sheet": []})
+        blank = (None,) * 6
+        self.write_sheet("Defines/__enums__.xlsx", "通用", [
+            ("##var", "full_name"), ("##var",), ("##", "全名"),
+            (None, "EMode", False, True, None, "模式", None, "Manual", "手动", 1, None, None)])
+        self.write_sheet("Defines/__beans__.xlsx", "Sheet", [
+            ("##var", "full_name"), ("##var",), ("##", "全名"),
+            (None, "Gift", None, 0, *blank[:5], "Mode", None, "EMode", None, None)])
+        self.write_sheet("__constalias__.xlsx", "constalias", [("name", "value", "comment"), ("MAX", "100", None)])
+
+    def write_json(self, name, value):
+        path = Path(self.tmp.name) / name
+        path.write_text(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        return str(path)
+
+    def files(self):
+        return {path.relative_to(self.data).as_posix(): path.read_bytes()
+                for path in self.data.rglob("*") if path.is_file()}
+
+    def test_failed_commands_exit_nonzero(self):
+        lost_file = str(Path(self.tmp.name) / "没有.json")
+        conflict = '{"Id": 1, "Name": "改"}'
+        cases = {
+            "enum": [("get", "ENone"), ("add", "EMode", "--values", "A=1", "--sheet", "通用"),
+                     ("add", "ENew", "--values", "A=1", "--sheet", "无此页"),
+                     ("add", "ENew", "--values", "A=x", "--sheet", "通用"),
+                     ("delete", "ENone"), ("delete", "EMode"), ("update", "ENone", "--comment", "x"),
+                     ("update", "EMode"), ("add-item", "EMode", "Manual", "--value", "2")],
+            "bean": [("get", "None"), ("add", "Gift", "--fields", "A:int"), ("add", "New", "--file", lost_file),
+                     ("delete", "None"), ("update", "None", "--comment", "x"), ("update", "Gift")],
+            "table": [("get", "TbNone"), ("get", "TbLost"), ("get", "TbNoSheet"),
+                      ("add", "TbItem", "--fields", "Id:int"),
+                      ("register", "TbItem", "--value-type", "Other", "--input", "x.xlsx"), ("unregister", "TbNone"),
+                      ("delete", "TbNone"), ("update", "TbNone", "--comment", "x"), ("update", "TbItem"),
+                      ("migrate-auto",)],
+            "field": [("list", "TbNone"), ("list", "TbItem", "--sheet", "无此页"), ("add", "TbNone", "A"),
+                      ("add", "TbItem", "Name"), ("update", "TbItem", "None", "--comment", "x"),
+                      ("delete", "TbItem", "None", "--force"), ("disable", "TbItem", "None"),
+                      ("enable", "TbItem", "None")],
+            "row": [("list", "TbNone"), ("list", "TbItem", "--sheet", "无此页"),
+                    ("get", "TbNone", "--field", "Id", "--value", "1"), ("get", "TbItem", "--field", "Id", "--value", "9"),
+                    ("query", "TbItem", "--conditions", '{"Id": 9}'), ("query", "TbItem", "--conditions", "{bad"),
+                    ("add", "TbItem", "--data", conflict), ("add", "TbItem", "--data", "{bad"),
+                    ("add", "TbItem", "--file", lost_file), ("update", "TbItem", "--file", lost_file, "--key", "1"),
+                    ("delete", "TbItem", "--key", "9", "--force")],
+            "tag": [("list", "TbNone"), ("list", "TbItem", "--sheet", "无此页"), ("add", "TbItem", "9", "T")],
+            "variant": [("list", "TbNone", "Name"), ("list", "TbItem", "None"),
+                        ("list", "TbItem", "Name", "--sheet", "无此页"),
+                        ("add", "TbNone", "Name", "zh"), ("add", "TbItem", "None", "zh")],
+            "multirow": [("TbNone", "Name"), ("TbItem", "None")],
+            "batch": [("rows", "TbNone", "--data", "[]"), ("rows", "TbItem", "--data", "[]"),
+                      ("rows", "TbItem", "--data", "{bad"), ("rows", "TbItem", "--data", f"[{conflict}]"),
+                      ("fields", "TbNone", "--data", '[{"name": "A", "type": "int"}]'),
+                      ("fields", "TbItem", "--data", '[{"name": "Name", "type": "int"}]')],
+            "rename": [("TbNone", "TbNew"), ("TbLost", "TbNew", "--migrate-data")],
+            "copy": [("TbNone", "TbNew"), ("TbItem", "TbOther"), ("TbLost", "TbNew", "--copy-data")],
+            "template": [("create", "none", "TbNew")],
+            "auto": [("create", "#Auto", "--fields", "Id:int")],
+            "alias": [("add", "MAX", "1"), ("delete", "NONE"), ("resolve", "NONE")],
+            "cleanup": [("blank-rows", "TbNone"), ("blank-rows", "TbItem", "--sheet", "无此页")],
+            "xlsm": [("edit", lost_file, "--output", "x.xlsm", "--changes", "[]"),
+                     ("edit", "没有.xlsm", "--output", "x.xlsm", "--changes", "{bad"),
+                     ("edit", "没有.xlsm", "--output", "x.xlsm", "--file", lost_file)],
+            "import": [("TbItem", lost_file), ("TbItem", self.write_json("empty.json", [])),
+                       ("TbNone", self.write_json("row.json", [{"Id": 1}])),
+                       ("TbItem", self.write_json("conflict.json", f"[{conflict}]"))],
+            "export": [("TbNone",), ("TbItem", "--sheet", "无此页"), ("TbItem", "--output", str(Path(self.tmp.name)))],
+            "diff": [("TbItem", "TbNone"), ("TbNone", "TbItem"), ("TbItem", lost_file, "--json")],
+            "ref": [("None",)],
+            "pref": [("get", "none")],
+            "type": [("info", "None"), ("validate", "None"), ("search", "没有这个词")],
+        }
+        before = self.files()
+        for command, commands in cases.items():
+            for args in commands:
+                with self.subTest(command=command, args=args), contextlib.redirect_stderr(io.StringIO()):
+                    code, output = self.run_helper(*args, command=command)
+                    self.assertEqual(code, 1, output)
+                    self.assertRegex(output, "错误|未找到|警告|error")
+                    self.assertEqual(self.files(), before)
+
+    def test_partial_batch_failure_exits_nonzero(self):
+        """有一项失败就算失败，其余照写。"""
+        rows = [{"Id": 1, "Name": "改"}, {"Id": 3, "Name": "三"}]
+        code, output = self.run_helper("batch", "rows", "TbItem", "--data", json.dumps(rows))
+        self.assertEqual(code, 1)
+        self.assertRegex(output, "(?m)^批量添加完成: 1/2")
+        self.assertEqual(self.data_rows("TbItem.xlsx"), [(1, "一"), (2, "二"), (3, "三")])
+        code, output = self.run_helper("import", "TbOther", self.write_json("rows.json", rows))
+        self.assertEqual(code, 1)
+        self.assertRegex(output, "(?m)^导入完成: 1/2")
+        self.assertEqual(self.data_rows("TbOther.xlsx"), [(1, "一"), (3, "三")])
+
+    def test_creation_without_its_definition_file_writes_nothing(self):
+        """登记表或 Bean 表不在时，建表命令不能只建出数据文件就报成功。"""
+        (self.data / "Defines/__beans__.xlsx").unlink()
+        before = self.files()
+        code, output = self.run_helper("template", "create", "reward", "TbReward")
+        self.assertEqual(code, 1)
+        self.assertIn("__beans__.xlsx", output)
+        self.assertEqual(self.files(), before)
+        self.registry.unlink()
+        before = self.files()
+        code, output = self.run_helper("table", "add", "TbNew", "--fields", "Id:int")
+        self.assertEqual(code, 1)
+        self.assertIn("__tables__.xlsx", output)
+        self.assertEqual(self.files(), before)
+
+    def test_idempotent_skips_exit_zero(self):
+        row = '{"Id": 1, "Name": "一"}'
+        register = ("table", "register", "TbNew", "--value-type", "New", "--input", "new.xlsx")
+        self.assertEqual(self.run_helper(*register)[0], 0)
+        self.assertEqual(self.run_helper("field", "disable", "TbOther", "Name")[0], 0)
+        before = self.files()
+        for args, notice in ((register, "已登记，跳过"),
+                             (("field", "disable", "TbOther", "##Name"), "已被禁用"),
+                             (("field", "enable", "TbItem", "Name"), "未被禁用"),
+                             (("row", "add", "TbItem", "--data", row), "跳过"),
+                             (("batch", "rows", "TbItem", "--data", f"[{row}]"), "跳过"),
+                             (("import", "TbItem", self.write_json("same.json", f"[{row}]")), "跳过")):
+            with self.subTest(args):
+                code, output = self.run_helper(*args)
+                self.assertEqual(code, 0, output)
+                self.assertIn(notice, output)
+                self.assertEqual(self.files(), before)
+
+    def test_reads_exit_zero_and_validate_reports_errors(self):
+        for args in (("enum", "list"), ("enum", "get", "EMode"), ("bean", "list"), ("bean", "get", "Gift"),
+                     ("table", "list"), ("table", "get", "TbItem"), ("table", "check-legacy"), ("pref", "list"),
+                     ("pref", "get", "prefer_auto_import"), ("field", "list", "TbItem"), ("row", "list", "TbItem"),
+                     ("row", "query", "TbItem", "--conditions", '{"Id": 1}'), ("export", "TbItem"), ("ref", "EMode"),
+                     ("template", "list"), ("diff", "TbItem", "TbOther"), ("auto", "list"), ("alias", "list"),
+                     ("alias", "resolve", "MAX"), ("tag", "list", "TbItem"), ("variant", "list", "TbItem", "Name"),
+                     ("type", "list"), ("type", "info", "EMode"), ("type", "validate", "list,int"),
+                     ("type", "suggest", "level"), ("type", "search", "Gift"), ("type", "guide"),
+                     ("cleanup", "blank-rows", "TbItem"), ("cache", "build"), ("cache", "clear"),
+                     ("validate", "TbItem")):
+            with self.subTest(args), contextlib.redirect_stderr(io.StringIO()) as error:
+                code, output = self.run_helper(*args)
+                self.assertEqual(code, 0, output)
+                if args[0] == "ref":  # 读不到的表没法检查引用，提醒但不算失败，也不混进 JSON
+                    json.loads(output)
+                    self.assertIn("未找到表 TbLost 的数据文件", error.getvalue())
+
+        self.write_data("TbOther.xlsx", {"Sheet": [("bad", "一")]})
+        for args in (("validate", "TbOther"), ("validate", "TbNone"), ("validate",), ("validate", "--all")):
+            with self.subTest(args):
+                code, output = self.run_helper(*args)
+                self.assertEqual(code, 1)
+                json.loads(output)
+
+    def test_usage_errors_exit_two(self):
+        rows = self.write_json("rows.json", [{"Id": 1}])
+        for args in ((), ("enum",), ("type",), ("row", "add", "TbItem"), ("row", "update", "TbItem", "0"),
+                     ("row", "update", "TbItem", "--data", "{}"), ("row", "delete", "TbItem", "0", "--key", "1"),
+                     ("row", "list", "TbItem", "--limit", "-1"),
+                     ("row", "query", "TbItem", "--conditions", "{}", "--limit", "-1"),
+                     ("xlsm", "edit", "a.xlsm", "--output", "b.xlsm"), ("import", "TbItem", rows, "--mode", "replace")):
+            with self.subTest(args), contextlib.redirect_stderr(io.StringIO()) as error:
+                try:
+                    code, output = self.run_helper(*args)
+                except SystemExit as stop:  # argparse 自己以 2 结束
+                    code, output = stop.code, ""
+                self.assertEqual(code, 2)
+                self.assertTrue(output + error.getvalue())
+
+
 class SheetModelTests(RegistryTestCase):
     """横表读模型：多行表头的类型、`##` 注释行与空行不算数据，行索引与 row list 的 _index 同源。"""
 
@@ -1380,7 +1559,7 @@ class SheetModelTests(RegistryTestCase):
             _, output = self.run_helper("row", "get", "TbItem", "--field", field, "--value", value)
             self.assertIn("未找到", output)
             _, output = self.run_helper("row", "query", "TbItem", "--conditions", json.dumps({field: value}))
-            self.assertEqual(output.strip(), "")
+            self.assertIn("未找到", output)
         self.assertEqual(self.json_output("validate", "TbItem")["errors"], [])
 
     def test_blank_row_index(self):
@@ -1452,7 +1631,7 @@ class SheetModelTests(RegistryTestCase):
         workbook.save(path)
         workbook.close()
 
-        self.assertEqual(self.json_output("validate", "TbCount")["errors"],
+        self.assertEqual(json.loads(self.run_helper("validate", "TbCount")[1])["errors"],
                          ["行 1，字段 'Count': 值 'bad' 不是有效的整数"])
         report = self.json_output("cleanup", "blank-rows", "TbCount")
         self.assertEqual((report["last_data_row"], report["max_row"], report["trailing_blank_rows"]), (9, 13, 4))

@@ -17,6 +17,16 @@ PowerShell 中传递 JSON 前先查相应子命令的 `--help`；仅在该命令
 
 表尾空白行警告先用 `cleanup blank-rows TABLE` 预览，确认 `last_data_row` 后再加 `--apply`；只清理尾部全空行，不删除中间空行或含业务数据的行。
 
+### 退出码
+
+全部命令相同，只看退出码就能判断成败；失败时都会打印原因。
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 成功。包括幂等跳过（重复登记同样内容、重复禁用或启用、主键和内容都相同的行）、列表结果为空、`diff` 有差异 |
+| 1 | 失败。包括找不到表、Sheet 或文件，查询没找到（`get`、`query`、`resolve`、`ref`、`type info` / `search`、`variant list`），`validate` 有错误，`type validate` 无效，`batch` 或 `import` 有任一项失败（其余项已写入），JSON 内容写坏，删除时没有确认 |
+| 2 | 参数用法错误：缺少子命令或必填参数，选项互相冲突（如行索引与 `--key`、`--data` 与 `--file` 同给），取值不支持（如 `import --mode replace`、负的 `--limit`） |
+
 ### 数据位置与 `--sheet`
 
 带表名的命令（`field`、`row`、`export`、`import`、`batch`、`table get`、`tag`、`validate` 等）按同一规则找文件和 Sheet：
@@ -488,8 +498,6 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - 行索引与 `row list` 的 `_index` 同源：取第 index 条数据行，`##` 注释行和空行不计。
 - 越界（负数或不小于数据行数）时拒绝：退出 1，输出有效范围，不写文件。
 - 变基重放仍优先用 `--key`：别的线增删行后，同一行的索引会变。
-
-`row add` / `update` / `delete` 失败时退出码为 1。
 
 ---
 

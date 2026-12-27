@@ -24,7 +24,7 @@ import json
 import hashlib
 import copy
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple, Union
+from typing import Optional, List, Dict, Any, Tuple
 from dataclasses import dataclass, field
 
 try:
@@ -112,8 +112,12 @@ class TableLocations:
         return [self.selected] + [loc for loc in self.locations if not loc.same(self.selected)]
 
 
+class UsageError(ValueError):
+    """参数用法错误：选项互相冲突、取值不支持；命令打印后以退出码 2 结束。"""
+
+
 class LocationError(Exception):
-    """--sheet 在多个文件重名或 --target 无效；消息含候选清单，命令打印后以退出码 1 结束。"""
+    """找不到表或 Sheet、--sheet 在多个文件重名、--target 无效（消息含候选清单）；命令打印后以退出码 1 结束。"""
 
 
 class RowWriteError(Exception):
@@ -1309,18 +1313,17 @@ class LubanConfigHelper:
         if reuse_existing_sheet:
             fields = self._sheet_data(excel_path, sheet_name)["fields"]
         table_group = self._shared_group(fields)
-        if self.tables_file.exists():
-            if not self.register_table(full_name, {
-                "value_type": value_type,
-                "read_schema_from_file": bool(read_schema_from_file),
-                "input": self._format_input_path(data_file, None if own_vertical_file else sheet_name),
-                "index": index,
-                "mode": mode,
-                "group": table_group,
-                "comment": comment,
-                "output": output,
-            }):
-                return False
+        if not self.register_table(full_name, {
+            "value_type": value_type,
+            "read_schema_from_file": bool(read_schema_from_file),
+            "input": self._format_input_path(data_file, None if own_vertical_file else sheet_name),
+            "index": index,
+            "mode": mode,
+            "group": table_group,
+            "comment": comment,
+            "output": output,
+        }):
+            return False
 
         # 2. 创建数据表 Excel 文件（或添加 sheet）
         # --input 缺省时自动推导路径
@@ -1959,6 +1962,13 @@ class LubanConfigHelper:
             print(f"错误: 未找到表 {table_name} 的数据文件")
         return located
 
+    def _locate_or_raise(self, table_name: str, sheet_name: str = None) -> TableLocations:
+        """_locate；直接返回内容、不返回成败的读函数用它，表或数据文件找不到时抛 LocationError。"""
+        located = self._locate(table_name, sheet_name)
+        if not located:
+            raise LocationError(f"未找到表 {table_name} 的数据文件")
+        return located
+
     def _open_sheet(self, location: DataLocation):
         """可写打开位置所在的工作簿，返回 (工作簿, Sheet)；Sheet 不存在时打印、关闭工作簿并返回 None。"""
         wb = self._load_writable_workbook(location.path)
@@ -1969,13 +1979,8 @@ class LubanConfigHelper:
         return wb, wb[location.sheet]
 
     def list_fields(self, table_name: str, sheet_name: str = None) -> List[Dict[str, Any]]:
-        """列出表的所有字段
-
-        数据文件缺失或解析失败时返回空列表，而非 None。
-        """
-        located = self._locate(table_name, sheet_name)
-        if not located:
-            return []
+        """列出表的所有字段；找不到表、数据文件或 Sheet 时抛 LocationError。"""
+        located = self._locate_or_raise(table_name, sheet_name)
         return self._sheet_data(located.selected.path, located.selected.sheet)["fields"]
 
     def add_field(self, table_name: str, field_name: str, field_type: str = "",
@@ -2540,15 +2545,14 @@ class LubanConfigHelper:
             wb.close()
 
     def _sheet_data(self, path: Path, sheet_name: str, all_langs: bool = False) -> Dict[str, Any]:
-        """横表模型的投影 {"file", "fields", "rows"}；竖表原样返回竖表数据。
+        """横表模型的投影 {"file", "fields", "rows"}；竖表原样返回竖表数据；Sheet 不存在时抛 LocationError。
 
         有横向续列的数组字段在 fields 里带 columns / langs；行值默认只取首列（row list、export、query、
         table get），all_langs=True（row get）时取全部语言列的列表。
         """
         model = self._read_sheet(path, sheet_name)
         if model is None:
-            print(f"错误: Sheet '{sheet_name}' 不存在")
-            return {"file": str(path), "fields": [], "rows": []}
+            raise LocationError(f"Sheet '{sheet_name}' 不存在")
         if isinstance(model, dict):
             return model
         row_fields = model.fields if all_langs else [{**item, "langs": None} for item in model.fields]
@@ -2705,7 +2709,7 @@ class LubanConfigHelper:
                   start: int = 0, limit: int = 100) -> Optional[List[Dict[str, Any]]]:
         """列出表的数据行，按真实 Excel 列号映射字段和值。"""
         if limit < 0 or start < 0:
-            raise ValueError("分页参数不能为负数")
+            raise UsageError("分页参数不能为负数")
         if limit == 0:
             return []
         located = self._locate_or_report(table_name, sheet_name)
@@ -2800,9 +2804,9 @@ class LubanConfigHelper:
 
     def query_rows(self, table_name: str, conditions: Dict[str, Any],
                    sheet_name: str = None, limit: int = 100) -> Optional[List[Dict[str, Any]]]:
-        """按多条件查询数据行。"""
+        """按多条件查询数据行；出错或没有符合的行时打印原因并返回 None。"""
         if limit < 0:
-            raise ValueError("分页参数不能为负数")
+            raise UsageError("分页参数不能为负数")
         if limit == 0:
             return []
         located = self._locate_or_report(table_name, sheet_name)
@@ -2830,6 +2834,9 @@ class LubanConfigHelper:
                 if match:
                     rows.append(row_data)
 
+            if not rows:
+                print(f"未找到符合 {json.dumps(conditions, ensure_ascii=False)} 的记录")
+                return None
             if len(rows) > limit:
                 self._warn_truncated(len(rows), limit)
             return rows[:limit]
@@ -3010,8 +3017,7 @@ class LubanConfigHelper:
         竖表上 key 是字段名，只改值列。有横向续列的数组字段：JSON 数组整组写，lang 只写一列，单值只写首列。
         """
         if (row_index is None) == (key is None):
-            print("错误: 行索引与 --key 必须且只能给出一个")
-            return False
+            raise UsageError("行索引与 --key 必须且只能给出一个")
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
@@ -3105,8 +3111,7 @@ class LubanConfigHelper:
             key: 主键值，在全部文件和 Sheet 中定位
         """
         if (row_index is None) == (key is None):
-            print("错误: 行索引与 --key 必须且只能给出一个")
-            return False
+            raise UsageError("行索引与 --key 必须且只能给出一个")
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
@@ -3224,8 +3229,10 @@ class LubanConfigHelper:
         if not located:
             return False
 
-        if rows:
-            self._print_location_hint(located)
+        if not rows:
+            print("错误: 没有给出数据行")
+            return False
+        self._print_location_hint(located)
         if not self._report_row_keys(located, rows):
             return False
         success_count = 0
@@ -3233,8 +3240,9 @@ class LubanConfigHelper:
             if self._report_upsert(located, data):
                 success_count += 1
 
-        print(f"✓ 批量添加完成: {success_count}/{len(rows)} 行数据")
-        return success_count > 0
+        done = success_count == len(rows)
+        print(f"{'✓ ' if done else ''}批量添加完成: {success_count}/{len(rows)} 行数据")
+        return done
 
     # ==================== 导入导出 ====================
 
@@ -3274,6 +3282,8 @@ class LubanConfigHelper:
     def import_json(self, table_name: str, input_file: str,
                     sheet_name: str = None, mode: str = "append") -> bool:
         """从 JSON 导入数据。支持 export 产物对象或裸 rows 数组。"""
+        if mode == "replace":
+            raise UsageError("replace 模式未实现；拒绝悄悄追加。请先确认明确的逐行修改范围。")
         try:
             with open(input_file, 'r', encoding='utf-8') as f:
                 import_data = json.load(f)
@@ -3293,11 +3303,6 @@ class LubanConfigHelper:
             print("警告: 没有数据需要导入")
             return False
 
-        if mode == "replace":
-            raise ValueError(
-                "replace 模式未实现；拒绝悄悄追加。请先确认明确的逐行修改范围。"
-            )
-
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
@@ -3316,8 +3321,9 @@ class LubanConfigHelper:
             if self._report_upsert(located, data):
                 success_count += 1
 
-        print(f"✓ 导入完成: {success_count}/{len(rows)} 行")
-        return success_count > 0
+        done = success_count == len(rows)
+        print(f"{'✓ ' if done else ''}导入完成: {success_count}/{len(rows)} 行")
+        return done
 
     # ==================== 验证功能 ====================
 
@@ -3521,7 +3527,11 @@ class LubanConfigHelper:
                 # 表的记录类型已通过 Bean 索引，无需重复解析数据文件
                 continue
             # value_type 未在 Bean 中注册（如自动推导类型），尝试解析数据文件
-            fields = self.list_fields(table_name)
+            try:
+                fields = self.list_fields(table_name)
+            except LocationError as error:
+                print(f"警告: {error}，没有检查 {table_name} 的引用", file=sys.stderr)
+                continue
             for field in fields:
                 field_type = field.get("type", "")
                 refs = self._extract_type_refs(field_type)
@@ -3728,8 +3738,9 @@ class LubanConfigHelper:
         template = self.TEMPLATES[template_name]
         if template_name == "reward":
             bean_name = f"{module}.RewardItem"
-            if self.get_bean(bean_name) is None:
-                self.add_bean(bean_name, [{"name": "id", "type": "int", "group": "c,s"}, {"name": "num", "type": "int", "group": "c,s"}])
+            if self.get_bean(bean_name) is None and not self.add_bean(bean_name, [
+                    {"name": "id", "type": "int", "group": "c,s"}, {"name": "num", "type": "int", "group": "c,s"}]):
+                return False
             template = {**template, "fields": [{**field, "type": field["type"].replace("test.RewardItem", bean_name)} for field in template["fields"]]}
         full_name = f"{module}.{table_name}"
 
@@ -4203,13 +4214,12 @@ class LubanConfigHelper:
 
     # ==================== 数据标签过滤 ====================
 
-    def list_data_tags(self, table_name: str, sheet_name: str = None) -> Union[Dict[str, Any], List[Any]]:
-        """列出表中所有使用的数据标签：{"table", "tags", "tagged_rows"}；找不到表时为空列表。"""
-        located = self._locate(table_name, sheet_name)
-        if not located:
-            return []
-
+    def list_data_tags(self, table_name: str, sheet_name: str = None) -> Dict[str, Any]:
+        """列出表中所有使用的数据标签：{"table", "tags", "tagged_rows"}；找不到表或 Sheet 时抛 LocationError。"""
+        located = self._locate_or_raise(table_name, sheet_name)
         model = self._read_sheet(located.selected.path, located.selected.sheet)
+        if model is None:
+            raise LocationError(f"Sheet '{located.selected.sheet}' 不存在")
         tags = set()
         tagged_rows = []
 
@@ -4295,13 +4305,13 @@ class LubanConfigHelper:
     # ==================== 字段变体 ====================
 
     def list_field_variants(self, table_name: str, field_name: str,
-                            sheet_name: str = None) -> List[str]:
-        """列出字段的变体"""
-        located = self._locate(table_name, sheet_name)
-        if not located:
-            return []
-
+                            sheet_name: str = None) -> Optional[Dict[str, Any]]:
+        """列出字段的变体；表里没有这个字段时返回 None，找不到表或 Sheet 时抛 LocationError。"""
+        located = self._locate_or_raise(table_name, sheet_name)
         wb = openpyxl.load_workbook(located.selected.path, read_only=True, data_only=True)
+        if located.selected.sheet not in wb.sheetnames:
+            wb.close()
+            raise LocationError(f"Sheet '{located.selected.sheet}' 不存在")
         sheet = wb[located.selected.sheet]
 
         # 在标题行查找变体字段
@@ -4318,6 +4328,8 @@ class LubanConfigHelper:
                 variants.append(variant)
 
         wb.close()
+        if base_col is None and not variants:
+            return None
 
         return {
             "field": field_name,
@@ -4969,10 +4981,8 @@ class LubanConfigHelper:
         else:
             return {"error": f"未知主题: {topic}", "available_topics": list(guides.keys())}
 
-    def get_table_data(self, table_name: str) -> Optional[Dict[str, Any]]:
-        located = self._locate(table_name)
-        if not located:
-            return None
+    def get_table_data(self, table_name: str) -> Dict[str, Any]:
+        located = self._locate_or_raise(table_name)
         return self._sheet_data(located.selected.path, located.selected.sheet)
 
     @classmethod
@@ -5219,15 +5229,41 @@ def edit_xlsm_with_excel(source: str, output: str, changes: list) -> bool:
                 pass
 
 
-def main():
+def _print_json(value: Any) -> bool:
+    """打印 JSON，返回 True（命令成功）。"""
+    print(json.dumps(value, ensure_ascii=False, indent=2))
+    return True
+
+
+def _print_found(value: Any, missing: str) -> bool:
+    """查询结果：有就打印 JSON 返回 True，没有就打印 missing 返回 False。"""
+    if value:
+        return _print_json(value)
+    print(missing)
+    return False
+
+
+def _load_json(label: str, text: Optional[str], file: Optional[str] = None) -> Any:
+    """解析命令行里的 JSON，给了 file 时从文件读；写坏时抛 ValueError。"""
+    if file:
+        text = Path(file).read_text(encoding="utf-8-sig")
     try:
-        return _run()
-    except (LocationError, SheetStructureError, FieldArgumentError) as error:  # 位置无效、表头已损坏或字段参数写坏
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{label} JSON 格式无效 - {error}") from None
+
+
+def main() -> int:
+    """命令行入口，也是唯一映射退出码的地方：成功 0，失败 1，参数用法错误 2（argparse 发现的由它自己以 2 结束）。"""
+    try:
+        return 0 if _run() else 1
+    except (LocationError, ValueError, OSError) as error:
         print(f"错误: {error}")
-        return 1
+        return 2 if isinstance(error, UsageError) else 1
 
 
-def _run():
+def _run() -> bool:
+    """解析参数并执行一个子命令，返回成败；失败的原因已经打印，或以异常交给 main 打印。"""
     parser = argparse.ArgumentParser(description="DGame Luban 配置编辑器辅助脚本")
     parser.add_argument("--data-dir", default="GameConfig/Datas", help="DGame 数据目录路径")
 
@@ -5431,8 +5467,9 @@ def _run():
     # 添加数据行
     row_add = row_subparsers.add_parser("add", help="添加数据行")
     row_add.add_argument("table", metavar="TABLE", help="表名称")
-    row_add.add_argument("--data", help="数据JSON格式，如 '{\"id\":1,\"name\":\"test\"}'")
-    row_add.add_argument("--file", help="从JSON文件读取数据（推荐用于PowerShell）")
+    row_add_data = row_add.add_mutually_exclusive_group(required=True)
+    row_add_data.add_argument("--data", help="数据JSON格式，如 '{\"id\":1,\"name\":\"test\"}'")
+    row_add_data.add_argument("--file", help="从JSON文件读取数据（推荐用于PowerShell）")
     row_add.add_argument("--sheet", default="", help="Sheet名称")
     row_add.add_argument("--update", action="store_true", help="同主键不同内容时覆盖给出的字段")
     row_add.add_argument("--target", help="写入位置 <相对路径>[@Sheet]，也接受登记表 input 列的 Sheet@<相对路径>；"
@@ -5445,8 +5482,9 @@ def _run():
     row_update.add_argument("index", metavar="INDEX", type=int, nargs="?", help="行索引（从0开始）；与 --key 只给一个")
     row_update.add_argument("--key", help="按主键值定位（遍历表的全部文件和 Sheet）；竖表为字段名，只改值列")
     row_update.add_argument("--lang", help="数组横向续列只写一列：索引或语言名（见 field list 的 langs）")
-    row_update.add_argument("--data", help="更新数据JSON格式")
-    row_update.add_argument("--file", help="从JSON文件读取数据（推荐用于PowerShell）")
+    row_update_data = row_update.add_mutually_exclusive_group(required=True)
+    row_update_data.add_argument("--data", help="更新数据JSON格式")
+    row_update_data.add_argument("--file", help="从JSON文件读取数据（推荐用于PowerShell）")
     row_update.add_argument("--sheet", default="", help="Sheet名称")
 
     # 删除数据行
@@ -5514,8 +5552,9 @@ def _run():
     xlsm_edit = xlsm_subparsers.add_parser("edit", help="在副本中修改 XLSM 单元格")
     xlsm_edit.add_argument("source", metavar="SOURCE", help="源 .xlsm 文件")
     xlsm_edit.add_argument("--output", required=True, help="输出 .xlsm 副本，不能覆盖源文件")
-    xlsm_edit.add_argument("--changes", help="修改 JSON 数组，或使用 --file")
-    xlsm_edit.add_argument("--file", help="从 JSON 文件读取修改数组")
+    xlsm_changes = xlsm_edit.add_mutually_exclusive_group(required=True)
+    xlsm_changes.add_argument("--changes", help="修改 JSON 数组，或使用 --file")
+    xlsm_changes.add_argument("--file", help="从 JSON 文件读取修改数组")
 
     cleanup_parser = subparsers.add_parser("cleanup", help="清理配置表安全冗余数据")
     cleanup_subparsers = cleanup_parser.add_subparsers(dest="cleanup_command")
@@ -5662,23 +5701,17 @@ def _run():
 
     args = parser.parse_args()
 
-    if not args.command:
-        parser.print_help()
-        return
+    if not args.command or getattr(args, f"{args.command}_command", "") is None:
+        parser.error(f"没有给出子命令，见 {args.command or ''} --help")
 
     helper = LubanConfigHelper(args.data_dir)
 
     # 枚举操作
     if args.command == "enum":
         if args.enum_command == "list":
-            enums = helper.list_enums()
-            print(json.dumps(enums, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_enums())
         elif args.enum_command == "get":
-            enum = helper.get_enum(args.name)
-            if enum:
-                print(json.dumps(enum, ensure_ascii=False, indent=2))
-            else:
-                print(f"未找到枚举: {args.name}")
+            return _print_found(helper.get_enum(args.name), f"未找到枚举: {args.name}")
         elif args.enum_command == "add":
             # 解析枚举值
             items = []
@@ -5691,29 +5724,24 @@ def _run():
                 if value is None:
                     value = len(items) + 1
                 items.append({"name": name, "value": int(value), "alias": alias})
-            helper.add_enum(args.name, items, args.sheet, args.flags, True, args.comment)
+            return helper.add_enum(args.name, items, args.sheet, args.flags, True, args.comment)
         elif args.enum_command == "delete":
-            helper.delete_enum_safe(args.name, args.force)
+            return helper.delete_enum_safe(args.name, args.force)
         elif args.enum_command == "update":
-            helper.update_enum(
+            return helper.update_enum(
                 enum_name=args.name,
                 comment=args.comment,
                 flags=args.flags
             )
         elif args.enum_command == "add-item":
-            return 0 if helper.add_enum_item(args.name, args.item, args.value, args.alias, args.comment) else 1
+            return helper.add_enum_item(args.name, args.item, args.value, args.alias, args.comment)
 
     # Bean 操作
     elif args.command == "bean":
         if args.bean_command == "list":
-            beans = helper.list_beans()
-            print(json.dumps(beans, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_beans())
         elif args.bean_command == "get":
-            bean = helper.get_bean(args.name)
-            if bean:
-                print(json.dumps(bean, ensure_ascii=False, indent=2))
-            else:
-                print(f"未找到 Bean: {args.name}")
+            return _print_found(helper.get_bean(args.name), f"未找到 Bean: {args.name}")
         elif args.bean_command == "add":
             # 解析字段: 支持 --fields (CSV或JSON) 或 --file (JSON文件)
             fields_str = args.fields
@@ -5721,12 +5749,12 @@ def _run():
                 with open(args.file, "r", encoding="utf-8") as f:
                     fields_str = f.read().strip()
             fields = _parse_fields_arg(fields_str, allow_empty=True)
-            helper.add_bean(args.name, fields, args.parent, args.comment,
-                            value_type=args.value_type, sep=args.sep)
+            return helper.add_bean(args.name, fields, args.parent, args.comment,
+                                   value_type=args.value_type, sep=args.sep)
         elif args.bean_command == "delete":
-            helper.delete_bean_safe(args.name, args.force)
+            return helper.delete_bean_safe(args.name, args.force)
         elif args.bean_command == "update":
-            helper.update_bean(
+            return helper.update_bean(
                 bean_name=args.name,
                 sep=args.sep,
                 comment=args.comment,
@@ -5738,14 +5766,9 @@ def _run():
     # 表操作
     elif args.command == "table":
         if args.table_command == "list":
-            tables = helper.list_tables()
-            print(json.dumps(tables, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_tables())
         elif args.table_command == "get":
-            table_data = helper.get_table_data(args.name)
-            if table_data:
-                print(json.dumps(table_data, ensure_ascii=False, indent=2))
-            else:
-                print(f"未找到表：{args.name}")
+            return _print_json(helper.get_table_data(args.name))
         elif args.table_command == "add":
             # 解析字段: 支持 JSON 数组或 CSV 简写
             fields = [{key: item.get(key) or "" for key in ("name", "type", "comment", "group")}
@@ -5758,7 +5781,7 @@ def _run():
             auto_import = args.auto_import if hasattr(args, 'auto_import') else None
             vertical = args.vertical if hasattr(args, 'vertical') else False
 
-            helper.add_table(
+            return helper.add_table(
                 full_name=args.name,
                 fields=fields,
                 value_type=args.value_type,
@@ -5778,13 +5801,13 @@ def _run():
                        if getattr(args, name) is not None}
             if columns.get("read_schema_from_file"):
                 columns["read_schema_from_file"] = columns["read_schema_from_file"] == "true"
-            return 0 if helper.register_table(args.name, columns, args.update) else 1
+            return helper.register_table(args.name, columns, args.update)
         elif args.table_command == "unregister":
-            return 0 if helper.unregister_table(args.name) else 1
+            return helper.unregister_table(args.name)
         elif args.table_command == "delete":
-            helper.delete_table(args.name, args.delete_data)
+            return helper.delete_table(args.name, args.delete_data)
         elif args.table_command == "update":
-            helper.update_table(
+            return helper.update_table(
                 table_name=args.name,
                 comment=args.comment,
                 input_file=args.input,
@@ -5793,8 +5816,9 @@ def _run():
             )
         elif args.table_command == "check-legacy":
             helper.suggest_auto_import_migration()
+            return True
         elif args.table_command == "migrate-auto":
-            helper.migrate_to_auto_import(args.name if hasattr(args, 'name') else None)
+            return helper.migrate_to_auto_import(args.name if hasattr(args, 'name') else None)
 
     # 偏好设置操作
     elif args.command == "pref":
@@ -5806,25 +5830,25 @@ def _run():
             elif value.lower() == "false":
                 value = False
             helper.set_preference(args.key, value)
+            return True
         elif args.pref_command == "get":
-            value = helper.get_preference(args.key)
-            print(f"{args.key} = {value}")
+            if args.key not in helper.USER_PREFERENCES:
+                print(f"未找到偏好: {args.key}")
+                return False
+            print(f"{args.key} = {helper.get_preference(args.key)}")
+            return True
         elif args.pref_command == "list":
-            print(json.dumps(helper.USER_PREFERENCES, ensure_ascii=False, indent=2))
+            return _print_json(helper.USER_PREFERENCES)
 
     # 字段操作
     elif args.command == "field":
         sheet_name = args.sheet if args.sheet else None
 
         if args.field_command == "list":
-            fields = helper.list_fields(args.table, sheet_name)
-            if fields:
-                print(json.dumps(fields, ensure_ascii=False, indent=2))
-            else:
-                print(f"未找到表或表无字段: {args.table}")
+            return _print_json(helper.list_fields(args.table, sheet_name))
 
         elif args.field_command == "add":
-            return 0 if helper.add_field(
+            return helper.add_field(
                 table_name=args.table,
                 field_name=args.name,
                 field_type=args.type,
@@ -5832,10 +5856,10 @@ def _run():
                 field_group=args.group,
                 sheet_name=sheet_name,
                 position=args.position
-            ) else 1
+            )
 
         elif args.field_command == "update":
-            return 0 if helper.update_field(
+            return helper.update_field(
                 table_name=args.table,
                 field_name=args.name,
                 new_name=args.new_name,
@@ -5843,33 +5867,32 @@ def _run():
                 new_comment=args.comment,
                 new_group=args.group,
                 sheet_name=sheet_name
-            ) else 1
+            )
 
         elif args.field_command == "delete":
-            return 0 if helper.delete_field(
+            return helper.delete_field(
                 table_name=args.table,
                 field_name=args.name,
                 sheet_name=sheet_name,
                 force=args.force
-            ) else 1
+            )
 
         elif args.field_command == "disable":
-            return 0 if helper.disable_field(
+            return helper.disable_field(
                 table_name=args.table,
                 field_name=args.name,
                 sheet_name=sheet_name
-            ) else 1
+            )
 
         elif args.field_command == "enable":
-            return 0 if helper.enable_field(
+            return helper.enable_field(
                 table_name=args.table,
                 field_name=args.name,
                 sheet_name=sheet_name
-            ) else 1
+            )
 
     # 数据行操作
     elif args.command == "row":
-        import json as json_module
         sheet_name = args.sheet if args.sheet else None
 
         if args.row_command == "list":
@@ -5879,130 +5902,75 @@ def _run():
                 start=args.start,
                 limit=args.limit
             )
-            if rows is not None:
-                print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return rows is not None and _print_json(rows)
 
         elif args.row_command == "add":
-            # 支持从文件或命令行读取JSON
-            json_str = None
-            if args.file:
-                try:
-                    with open(args.file, 'r', encoding='utf-8') as f:
-                        json_str = f.read()
-                except FileNotFoundError:
-                    print(f"错误: 文件不存在 - {args.file}")
-                    return
-            elif args.data:
-                json_str = args.data
-            else:
-                print("错误: 需要指定 --data 或 --file")
-                return
-
-            try:
-                data = json_module.loads(json_str)
-            except json_module.JSONDecodeError as e:
-                print(f"错误: JSON 格式无效 - {e}")
-                return 1
-            return 0 if helper.add_row(
+            return helper.add_row(
                 table_name=args.table,
-                data=data,
+                data=_load_json("--data", args.data, args.file),
                 sheet_name=sheet_name,
                 update=args.update,
                 target=args.target,
                 lang=args.lang
-            ) else 1
+            )
 
         elif args.row_command == "update":
-            # 支持从文件或命令行读取JSON
-            json_str = None
-            if args.file:
-                try:
-                    with open(args.file, 'r', encoding='utf-8') as f:
-                        json_str = f.read()
-                except FileNotFoundError:
-                    print(f"错误: 文件不存在 - {args.file}")
-                    return
-            elif args.data:
-                json_str = args.data
-            else:
-                print("错误: 需要指定 --data 或 --file")
-                return
-
-            try:
-                data = json_module.loads(json_str)
-            except json_module.JSONDecodeError as e:
-                print(f"错误: JSON 格式无效 - {e}")
-                return 1
-            return 0 if helper.update_row(
+            return helper.update_row(
                 table_name=args.table,
                 row_index=args.index,
-                data=data,
+                data=_load_json("--data", args.data, args.file),
                 sheet_name=sheet_name,
                 key=args.key,
                 lang=args.lang
-            ) else 1
+            )
 
         elif args.row_command == "delete":
-            return 0 if helper.delete_row(
+            return helper.delete_row(
                 table_name=args.table,
                 row_index=args.index,
                 sheet_name=sheet_name,
                 force=args.force,
                 key=args.key
-            ) else 1
+            )
         elif args.row_command == "get":
-            result = helper.get_row(
+            row = helper.get_row(
                 table_name=args.table,
                 field=args.field,
                 value=args.value,
                 sheet_name=sheet_name
             )
-            if result:
-                print(json.dumps(result, ensure_ascii=False, indent=2))
+            return row is not None and _print_json(row)
         elif args.row_command == "query":
-            import json as json_module
-            try:
-                conditions = json_module.loads(args.conditions)
-            except json_module.JSONDecodeError:
-                print("错误: conditions 不是有效的 JSON 格式")
-                sys.exit(1)
-            result = helper.query_rows(
+            rows = helper.query_rows(
                 table_name=args.table,
-                conditions=conditions,
+                conditions=_load_json("--conditions", args.conditions),
                 sheet_name=sheet_name,
                 limit=args.limit
             )
-            if result:
-                print(json.dumps(result, ensure_ascii=False, indent=2))
+            return rows is not None and _print_json(rows)
 
     # 批量操作
     elif args.command == "batch":
-        import json as json_module
         sheet_name = args.sheet if args.sheet else None
 
         if args.batch_command == "fields":
-            return 0 if helper.batch_add_fields(
+            return helper.batch_add_fields(
                 table_name=args.table,
                 fields=_parse_fields_json(args.data),
                 sheet_name=sheet_name
-            ) else 1
+            )
 
         elif args.batch_command == "rows":
-            try:
-                rows = json_module.loads(args.data)
-            except json_module.JSONDecodeError as e:
-                print(f"错误: JSON 格式无效 - {e}")
-                return 1
-            return 0 if helper.batch_add_rows(
+            return helper.batch_add_rows(
                 table_name=args.table,
-                rows=rows,
+                rows=_load_json("--data", args.data),
                 sheet_name=sheet_name
-            ) else 1
+            )
 
     # 导入导出操作
     elif args.command == "export":
         sheet_name = args.sheet if args.sheet else None
-        helper.export_json(
+        return helper.export_json(
             table_name=args.table,
             output_file=args.output,
             sheet_name=sheet_name
@@ -6010,67 +5978,46 @@ def _run():
 
     elif args.command == "import":
         sheet_name = args.sheet if args.sheet else None
-        try:
-            imported = helper.import_json(
-                table_name=args.table,
-                input_file=args.file,
-                sheet_name=sheet_name,
-                mode=args.mode
-            )
-        except ValueError as exc:
-            print(f"错误: {exc}", file=sys.stderr)
-            return 2
-        if not imported:
-            return 1
+        return helper.import_json(
+            table_name=args.table,
+            input_file=args.file,
+            sheet_name=sheet_name,
+            mode=args.mode
+        )
 
     # 验证操作
     elif args.command == "validate":
         if args.all or not args.table:
             # 验证所有表
             results = helper.validate_all()
-            print(json.dumps(results, ensure_ascii=False, indent=2))
+            return _print_json(results) and not results["invalid"]
         else:
             # 验证单个表
             sheet_name = args.sheet if args.sheet else None
             result = helper.validate_table(args.table, sheet_name)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_json(result) and result["valid"]
 
     # XLSM 安全写入操作
     elif args.command == "xlsm":
         if args.xlsm_command == "edit":
-            changes_text = None
-            if args.file:
-                with open(args.file, "r", encoding="utf-8-sig") as f:
-                    changes_text = f.read()
-            elif args.changes:
-                changes_text = args.changes
-            else:
-                print("错误: 需要指定 --changes 或 --file")
-                return
-            try:
-                changes = json.loads(changes_text)
-            except json.JSONDecodeError as exc:
-                print(f"错误: changes JSON 格式无效 - {exc}")
-                return
-            edit_xlsm_with_excel(args.source, args.output, changes)
+            return edit_xlsm_with_excel(args.source, args.output, _load_json("--changes", args.changes, args.file))
 
     elif args.command == "cleanup":
         if args.cleanup_command == "blank-rows":
-            return 0 if helper.cleanup_trailing_blank_rows(
-                args.table, args.sheet if args.sheet else None, args.apply) else 1
+            return helper.cleanup_trailing_blank_rows(
+                args.table, args.sheet if args.sheet else None, args.apply)
 
     # 引用检查操作
     elif args.command == "ref":
         result = helper.check_references(args.type)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return _print_json(result) and result["found"]
 
     # 模板操作
     elif args.command == "template":
         if args.template_command == "list":
-            templates = helper.list_templates()
-            print(json.dumps(templates, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_templates())
         elif args.template_command == "create":
-            helper.create_from_template(
+            return helper.create_from_template(
                 template_name=args.template,
                 table_name=args.table,
                 input_file=args.input,
@@ -6079,116 +6026,101 @@ def _run():
 
     # 迁移操作
     elif args.command == "rename":
-        helper.rename_table(
+        return helper.rename_table(
             old_name=args.old_name,
             new_name=args.new_name,
             migrate_data=args.migrate_data
         )
 
     elif args.command == "copy":
-        helper.copy_table(
+        return helper.copy_table(
             source_name=args.source,
             target_name=args.target,
             copy_data=args.copy_data
         )
 
-    # 差异对比操作
+    # 差异对比操作：有差异也算成功，表或 JSON 文件读不到才算失败
     elif args.command == "diff":
         if args.json:
             result = helper.diff_with_json(args.table1, args.table2)
         else:
             result = helper.diff_tables(args.table1, args.table2)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return _print_json(result) and "error" not in result
 
     # 自动导入表操作
     elif args.command == "auto":
         if args.auto_command == "list":
-            tables = helper.list_auto_import_tables()
-            print(json.dumps(tables, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_auto_import_tables())
         elif args.auto_command == "create":
-            helper.create_auto_import_table(args.name, _parse_fields_arg(args.fields))
+            return helper.create_auto_import_table(args.name, _parse_fields_arg(args.fields))
 
     # 常量别名操作
     elif args.command == "alias":
         if args.alias_command == "list":
-            aliases = helper.list_constalias()
-            print(json.dumps(aliases, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_constalias())
         elif args.alias_command == "add":
-            helper.add_constalias(args.name, args.value, args.comment)
+            return helper.add_constalias(args.name, args.value, args.comment)
         elif args.alias_command == "delete":
-            helper.delete_constalias(args.name)
+            return helper.delete_constalias(args.name)
         elif args.alias_command == "resolve":
             value = helper.resolve_constalias(args.name)
-            if value:
-                print(f"{args.name} = {value}")
-            else:
-                print(f"未找到常量别名: {args.name}")
+            print(f"未找到常量别名: {args.name}" if value is None else f"{args.name} = {value}")
+            return value is not None
 
     # 数据标签操作
     elif args.command == "tag":
         sheet_name = args.sheet if hasattr(args, 'sheet') and args.sheet else None
 
         if args.tag_command == "list":
-            result = helper.list_data_tags(args.table, sheet_name)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_data_tags(args.table, sheet_name))
         elif args.tag_command == "add":
-            return 0 if helper.tag_row(args.table, args.index, args.tag, sheet_name) else 1
+            return helper.tag_row(args.table, args.index, args.tag, sheet_name)
         elif args.tag_command == "remove":
-            return 0 if helper.untag_row(args.table, args.index, sheet_name) else 1
+            return helper.untag_row(args.table, args.index, sheet_name)
 
     # 字段变体操作
     elif args.command == "variant":
         sheet_name = args.sheet if hasattr(args, 'sheet') and args.sheet else None
 
         if args.variant_command == "list":
-            result = helper.list_field_variants(args.table, args.field, sheet_name)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_found(helper.list_field_variants(args.table, args.field, sheet_name),
+                                f"未找到字段 '{args.field}'")
         elif args.variant_command == "add":
-            return 0 if helper.add_field_variant(args.table, args.field, args.variant, sheet_name) else 1
+            return helper.add_field_variant(args.table, args.field, args.variant, sheet_name)
 
     # 多行结构操作
     elif args.command == "multirow":
         sheet_name = args.sheet if args.sheet else None
         enable = not args.disable
-        return 0 if helper.set_multi_row_field(args.table, args.field, enable, sheet_name) else 1
+        return helper.set_multi_row_field(args.table, args.field, enable, sheet_name)
 
     # 类型信息操作
     elif args.command == "type":
-        if not args.type_command or args.type_command == "info":
-            # 默认查询类型详情
-            type_name = args.name if hasattr(args, 'name') else None
-            if type_name:
-                result = helper.get_type_info(type_name)
-                print(json.dumps(result, ensure_ascii=False, indent=2))
-            else:
-                print("错误: 请指定类型名或使用子命令")
+        if args.type_command == "info":
+            result = helper.validate_type(args.name)
+            return _print_found(result["is_valid"] and result["info"], f"未找到类型: {args.name}")
         elif args.type_command == "list":
-            result = helper.list_all_types(args.category)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_json(helper.list_all_types(args.category))
         elif args.type_command == "validate":
             result = helper.validate_type(args.name)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_json(result) and result["is_valid"]
         elif args.type_command == "suggest":
-            result = helper.suggest_type_for_field(args.field_name, args.context)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_json(helper.suggest_type_for_field(args.field_name, args.context))
         elif args.type_command == "search":
             result = helper.search_types(args.keyword, args.category)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_found(result["count"] and result, f"未找到匹配的类型: {args.keyword}")
         elif args.type_command == "guide":
-            result = helper.get_type_guide(args.topic)
-            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return _print_json(helper.get_type_guide(args.topic))
 
     # 缓存操作
     elif args.command == "cache":
         if args.cache_command == "build":
-            helper.build_cache()
+            return helper.build_cache()
         elif args.cache_command == "clear":
-            helper.clear_cache()
+            return helper.clear_cache()
+
+    raise AssertionError(f"子命令没有返回成败: {args}")
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main() or 0)
-    except ValueError as error:
-        print(f"错误: {error}", file=sys.stderr)
-        raise SystemExit(2)
+    raise SystemExit(main())
