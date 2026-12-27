@@ -11,7 +11,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **注意**：`--data-dir` 必须放在子命令之前。PowerShell 中使用分号 `;` 作为命令分隔符，不要使用 `&&`。
 
-helper 依赖 `openpyxl`，依赖定义见 [requirements.txt](../scripts/requirements.txt)。横表未指定字段 `--group` 时工具会按字段名做辅助推断，不能替代目标表的分组约定；纵表不推断，留空。编译后的结构和最终校验使用 [官方工具](official-ai.md)。
+helper 依赖 `openpyxl`，依赖定义见 [requirements.txt](../scripts/requirements.txt)。不写字段分组时的结果见 [分组不写时](#分组不写时)。编译后的结构和最终校验使用 [官方工具](official-ai.md)。
 
 PowerShell 中传递 JSON 前先查相应子命令的 `--help`；仅在该命令支持 `--file` 时从文件读取，例如 `bean add --file`。不要将它当作所有写入命令的通用参数。
 
@@ -129,12 +129,14 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：
 - `name`（位置参数）— Bean 全名（包含模块）
-- `--fields`: 字段定义，格式 `name:type:comment:group,name2:type2:comment2`（comment、group 可选）或 JSON 数组；只在方括号、圆括号外的逗号处切分，`int#range=[0,255]` 可直接写，`list,int` 这类括号外带逗号的类型用 JSON
+- `--fields`: 字段定义，格式 `name:type:comment:group,name2:type2:comment2`（comment、group 可选）或 JSON 数组；只在方括号、圆括号外的逗号处切分，`int#range=[0,255]` 可直接写，`list,int` 这类括号外带逗号的类型用 JSON。要建空 Bean 时写 `--fields "[]"`
 - `--file`: 从 JSON 文件读取字段定义
 - `--parent`: 父类名称（可选）
 - `--comment`: Bean 注释（可选）
 - `--value-type`: 是否为值类型（0=普通类，1=值类型/struct）
 - `--sep`: 分隔符（用于 list 类型元素分隔）
+
+**字段参数写坏时**（`bean add`、`table add`、`batch fields`、`auto create` 相同）：解析失败、没有字段、字段缺名字或类型，都不写任何文件，退出 1。
 
 ### bean delete - 删除 Bean
 ```bash
@@ -203,13 +205,13 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--comment`: 表注释
 - `--index`: 主键定义（如 `id` 或 `id1+id2`）
 - `--read-schema-from-file` / `--schema-in-defines`: 明确指定 schema 来自业务 Excel 标记行或 Defines；不建议省略，工具会根据实际输入表头记录布尔值。
-- `--groups`: 分组列表（如 `c,s`），启用 `##group` 行
+- `--groups`: 没写分组的字段统一用的分组（如 `c,s`）；不填就留空，两端都导
 - `--output`: 登记行 K 列输出文件名
 - `--auto-import`: 使用 `#` 前缀自动导入格式（DGame 支持但不默认推荐，默认在 `__tables__.xlsx` 显式注册）
 - `--vertical`: 生成工程现有版式的纵表（A1 `##column#var`，见下方「纵表（单例表）」）
 
 **显式注册方式**（默认，DGame 推荐）：
-- 创建对应的数据 xlsx 文件，并按 `table register` 的写入规则在 `__tables__.xlsx` 加登记行（H 列在全部字段分组一致时写入）
+- 创建对应的数据 xlsx 文件，并按 `table register` 的写入规则在 `__tables__.xlsx` 加登记行。H 列只在全部字段都写了分组且相同时写入，否则留空；`--input` 指向已有表头的 Sheet 时，以 Sheet 里的字段分组为准
 - 表名已登记时拒绝；只改登记用 `table register <全名> --update`
 
 ### table register / unregister - 只登记或注销表（不建、不改源表）
@@ -306,7 +308,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `name`（位置参数）— 字段名
 - `--type`: 字段类型
 - `--comment`: 字段注释，用 `|` 依次写进各行 `##` 注释；段数超过表头现有注释行数时拒绝，不加行
-- `--group`: 字段分组（可选，不指定时横表自动推断、纵表留空）
+- `--group`: 字段分组（可选），见 [分组不写时](#分组不写时)
 - `--sheet`: Sheet名称
 - `--position N`: 插到 `field list` 的第 N 个字段之前（从 0 开始，备注列和多列字段的续列不计数）；-1 或超出范围表示末尾
 
@@ -318,10 +320,13 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 纵表上加的是一个字段行（字段、类型、分组、注释），值列留空，再用 `row update --key <字段名>` 填；`field delete` 删该字段行。
 
-**分组自动推断规则**（只用于横表）：
-- `c` (客户端): name, desc, icon, image, model, effect, sound, ui 等显示相关
-- `s` (服务器): server, logic, damage, hp, mp, exp, level, rate 等逻辑相关
-- `cs` (两者): id, 其他无法明确判断的字段
+#### 分组不写时
+
+横表、纵表和 `batch fields` 相同，不看字段名：
+- 该 Sheet 现有字段的分组全部相同就沿用，否则留空；`--group ""`（JSON 里 `"group": ""`）是明确留空。`batch fields` 按加之前的表决定。新建的表没有现有字段，留空。
+- 留空表示客户端和服务端都导；表登记的 `group` 只有一端时，字段也只到那一端。
+- 写入后打印“导出到: …”，与预期不符就用 `field update --group` 改。
+- 表头没有 `##group` 行（纵表为列）时，给出分组会被拒绝，退出 1。
 
 ### field update - 修改字段
 ```bash
@@ -613,7 +618,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**（auto create）：
 - `name`（位置参数）— 表名（如 `#ItemConfig` 或 `#ItemConfig-道具表`）
-- `--fields`: 字段定义，格式 `name:type:comment`
+- `--fields`: 字段定义（必填），格式 `name:type:comment:group`（comment、group 可选）或 JSON 数组
 
 ### alias - 常量别名操作
 ```bash

@@ -787,7 +787,7 @@ class VerticalLayoutTests(RegistryTestCase):
         self.assertEqual([f["name"] for f in json.loads(output)], ["Level", "Arr", "Extra"])
 
     def test_vertical_group_is_blank_unless_given(self):
-        """字段名会被横表推断成 c / s 的，竖表也留空；--fields 或 --groups 给了才写。"""
+        """没写分组的字段留空；--fields 或 --groups 给了才写。"""
         self.write_registry()
         self.run_helper("table", "add", "TbSingle", "--fields", "Level:int:等级,Name:string:名称:c",
                         "--input", "single.xlsx", "--vertical")
@@ -1203,6 +1203,126 @@ class FieldStructureTests(RegistryTestCase):
             self.assertEqual(path.read_bytes(), before, args)
         self.run_ok("add", "TbText", "Zed", "--type", "int", "--comment", "新|说明")
         self.assertEqual([self.cells("TbText.xlsx").get((row, 13)) for row in (1, 4, 5)], ["Zed", "新", "说明"])
+
+
+class FieldArgumentTests(RegistryTestCase):
+    """分组不猜：沿用全表一致的分组或留空，并说明导到哪一端；字段参数写坏时不写任何文件。"""
+
+    COMMAND = None
+    BOTH = "客户端和服务端"
+
+    def groups(self, table):
+        _, output = self.run_helper("field", "list", table)
+        return {item["name"]: item["group"] for item in json.loads(output)}
+
+    def files(self):
+        return {path.relative_to(self.data).as_posix(): path.read_bytes()
+                for path in self.data.rglob("*") if path.is_file()}
+
+    def test_omitted_group_follows_the_table_or_stays_blank(self):
+        tables = {"TbClient": ("c", "c"), "TbMixed": ("c", None), "TbBlank": (None, None)}
+        self.write_registry(*[(None, name, name[2:], True, f"{name}.xlsx", *[None] * 6) for name in tables],
+                            (None, "TbLimited", "Limited", True, "TbLimited.xlsx", None, None, "c", None, None, None),
+                            (None, "TbUpright", "Upright", True, "TbUpright.xlsx", None, "one", *[None] * 4))
+        for name, groups in {**tables, "TbLimited": (None, None)}.items():
+            self.write_sheet(f"{name}.xlsx", "Sheet", [
+                ("##var", "Id", "Name"), ("##type", "int", "string"), ("##group", *groups), ("##", "编号", "名称")])
+        self.write_sheet("TbUpright.xlsx", "Sheet", [
+            ("##column#var", "##type", None, "##group", "##"), ("Rate", "int", 1, "s", None), ("Time", "int", 2, "s", None)])
+
+        # 名字里带 icon、level 也不影响分组；登记表只导客户端时，留空的字段也只到客户端
+        for table, group, side in (("TbClient", "c", "客户端"), ("TbMixed", None, self.BOTH), ("TbBlank", None, self.BOTH),
+                                   ("TbLimited", None, "客户端"), ("TbUpright", "s", "服务端")):
+            code, output = self.run_helper("field", "add", table, "IconLevel", "--type", "int")
+            self.assertEqual(code, 0, output)
+            self.assertEqual(self.groups(table)["IconLevel"], group, table)
+            self.assertRegex(output, rf"导出到: {side}(?!和)", table)
+
+        # 批量加时按加之前的表决定；写了空串是明确留空，不沿用
+        fields = [{"name": "A", "type": "int", "group": "s"}, {"name": "B", "type": "int"},
+                  {"name": "C", "type": "int", "group": ""}]
+        code, output = self.run_helper("batch", "fields", "TbClient", "--data", json.dumps(fields))
+        self.assertEqual(code, 0, output)
+        self.assertEqual([self.groups("TbClient")[name] for name in "ABC"], ["s", "c", None])
+        self.assertEqual(re.findall(r"导出到: (\S+)", output), ["服务端", "客户端", self.BOTH])
+
+        code, output = self.run_helper("table", "add", "TbNew", "--fields", "Id:int:编号,Icon:string:图标,Level:int:等级",
+                                       "--input", "new.xlsx")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.groups("TbNew"), {"Id": None, "Icon": None, "Level": None})
+        self.assertIn(f"导出到: {self.BOTH}", output)
+
+    def test_partial_client_group_keeps_the_table_on_both_sides(self):
+        self.write_registry()
+        for name, options in (("TbWide", ()), ("TbTall", ("--vertical",))):
+            code, output = self.run_helper("table", "add", name, "--fields", "Id:int:编号,Path:string:路径:c",
+                                           "--input", f"{name}.xlsx", *options)
+            self.assertEqual(code, 0, output)
+            self.assertIsNone(self.registry_rows()[-1][7], name)
+            self.assertEqual(self.groups(name), {"Id": None, "Path": "c"})
+            self.assertIn(f"{self.BOTH}（Id）", output)
+            self.assertIn("客户端（Path）", output)
+
+        # 登记到已有 Sheet 时，分组以 Sheet 里的字段为准
+        code, output = self.run_helper("table", "add", "TbReuse", "--fields", "Id:int:编号:c,Path:string:路径:c",
+                                       "--input", "TbWide.xlsx", "--sheet", "Sheet1")
+        self.assertEqual(code, 0, output)
+        self.assertIsNone(self.registry_rows()[-1][7])
+        self.assertIn(f"{self.BOTH}（Id）", output)
+
+    def test_broken_field_argument_writes_nothing(self):
+        self.write_registry((None, "TbOld", "Old", True, "old.xlsx", *[None] * 6))
+        self.write_sheet("old.xlsx", "Sheet", [("##var", "Id"), ("##type", "int"), ("##", "编号")])
+        beans = openpyxl.Workbook()
+        beans.active.append(("##var", "full_name", "parent", "valueType", "sep", "alias", "comment", "group", "tags",
+                             "*fields"))
+        beans.active.append(("##var", *[None] * 8, "name", "alias", "type", "group", "comment", "tags", "variants"))
+        beans.active.append(("##", "全名"))
+        beans.save(self.data / "Defines/__beans__.xlsx")
+        beans.close()
+        broken = {"JSON 写错": "[{bad", "不是数组": '{"name": "A", "type": "int"}', "零个字段": "",
+                  "元素不是对象": '["A"]', "缺名字": '[{"name": "A", "type": "int"}, {"type": "int"}]',
+                  "缺类型": '[{"name": "A", "type": "int"}, {"name": "B"}]', "名字为空": '[{"name": null, "type": "int"}]',
+                  "注释不是文字": '[{"name": "A", "type": "int", "comment": 1}]'}
+        shorthand = {"简写缺名字": "A:int,:int", "简写缺类型": "A:int,B"}
+        before = self.files()
+        for command, option, cases in (
+                (("table", "add", "TbNew", "--input", "new.xlsx"), "--fields", {**broken, "空数组": "[]", **shorthand}),
+                (("bean", "add", "Gift"), "--fields", {**broken, **shorthand}),
+                (("batch", "fields", "TbOld"), "--data", {**broken, "空数组": "[]"}),
+                (("auto", "create", "#New"), "--fields", {**broken, "空数组": "[]", **shorthand})):
+            for reason, value in cases.items():
+                code, output = self.run_helper(*command, option, value)
+                self.assertEqual(code, 1, (command, reason))
+                self.assertIn("错误", output, (command, reason))
+                self.assertEqual(self.files(), before, (command, reason))
+
+        code, _ = self.run_helper("bean", "add", "Empty", "--fields", "[]")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(self.run_helper("bean", "get", "Empty")[1])["fields"], [])
+
+    def test_group_without_a_group_marker_is_refused(self):
+        """表头没有 ##group 时写不进分组，不当成改好了；不写分组照常。"""
+        self.write_registry((None, "TbWide", "Wide", True, "wide.xlsx", *[None] * 6),
+                            (None, "TbTall", "Tall", True, "tall.xlsx", None, "one", *[None] * 4))
+        self.write_sheet("wide.xlsx", "Sheet", [("##var", "Id"), ("##type", "int"), ("##", "编号")])
+        self.write_sheet("tall.xlsx", "Sheet", [("##column", "##type", None, "##"), ("Id", "int", 5, "编号")])
+        before = self.files()
+        for table in ("TbWide", "TbTall"):
+            for args in (("add", table, "New", "--type", "int", "--group", "c"), ("update", table, "Id", "--group", "c")):
+                code, output = self.run_helper("field", *args)
+                self.assertEqual(code, 1, args)
+                self.assertIn("##group", output, args)
+                self.assertEqual(self.files(), before, args)
+            code, output = self.run_helper("field", "add", table, "New", "--type", "int")
+            self.assertEqual(code, 0, output)
+            before = self.files()
+
+    def test_auto_create_keeps_the_given_groups(self):
+        code, output = self.run_helper("auto", "create", "#New", "--fields", "Id:int:编号,Path:string:路径:c")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.groups("TbNew"), {"Id": None, "Path": "c"})
+        self.assertIn("客户端（Path）", output)
 
 
 class SheetModelTests(RegistryTestCase):

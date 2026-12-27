@@ -138,6 +138,10 @@ class SheetStructureError(ValueError):
     """横表表头不能按要求改：字段名已被合并区盖住、字段不存在、注释或类型段数超出、保存前回读不一致。"""
 
 
+class FieldArgumentError(ValueError):
+    """--fields / --data 里的字段定义写坏了；在写任何文件之前抛出，命令打印后以退出码 1 结束。"""
+
+
 @dataclass(frozen=True)
 class FieldSpan:
     """横表里的一个字段（含 ## 备注列）：名字、首列与列数。"""
@@ -195,6 +199,7 @@ class FieldColumns:
             raise SheetStructureError("字段缺少名字")
         if any(item.name == name for item in self.fields):
             raise SheetStructureError(f"字段 '{name}' 已存在")
+        self._check_group_row(group)
         comments = self._comment_values(comment)
         column = self._compact() + 1
         listed = [item for item in self.fields if not item.name.startswith("##")]
@@ -219,6 +224,7 @@ class FieldColumns:
         types = None if field_type is None else [part.strip() for part in str(field_type).split("|")]
         if types and len(types) > len(type_rows):
             raise SheetStructureError(f"类型序列需要 {len(types)} 行 ##type，但当前只有 {len(type_rows)} 行")
+        self._check_group_row(group)
         comments = None if comment is None else self._comment_values(comment)
         self._changed_before = self._changed_after = self.fields.index(item)
         if name:
@@ -302,6 +308,10 @@ class FieldColumns:
         name, width, details = value
         shown = [str(cell) for row in details for cell in row if cell is not None]
         return f"{name}（{width} 列；{'、'.join(shown) or '没有类型和分组'}）"
+
+    def _check_group_row(self, group: Optional[str]) -> None:
+        if group and not self._structure.group_row_num:
+            raise SheetStructureError(f"表头没有 ##group 行，写不了分组 '{group}'")
 
     def _comment_values(self, comment: str) -> List[str]:
         parts = [part.strip() for part in comment.split("|") if part.strip()]
@@ -524,6 +534,28 @@ class LubanConfigHelper:
             return ",".join(value)
         value = str(value or "").strip()
         return "c,s" if value == "cs" else value
+
+    @classmethod
+    def _shared_group(cls, fields: List[Dict[str, Any]]) -> str:
+        """全部字段的分组相同就返回它，不一致、没写或没有字段时返回空串。"""
+        groups = {cls._normalize_group(item.get("group")) for item in fields}
+        return groups.pop() if len(groups) == 1 else ""
+
+    @classmethod
+    def _print_export_sides(cls, fields: List[Dict[str, Any]], table_group: str = "") -> None:
+        """打印字段实际导到哪一端：分组留空两端都导，再受表登记的分组限制；各字段不同时逐端列出字段。"""
+        def limits(group):
+            return {part.strip() for part in cls._normalize_group(group).split(",")} - {""} or {"c", "s"}
+
+        sides = {}
+        for item in fields:
+            reached = limits(item.get("group")) & limits(table_group)
+            side = "和".join(name for part, name in (("c", "客户端"), ("s", "服务端")) if part in reached)
+            sides.setdefault(side or "两端都不导", []).append(item["name"])
+        if len(sides) == 1:
+            print(f"  导出到: {next(iter(sides))}")
+        elif sides:
+            print("  导出到: " + "；".join(f"{side}（{'、'.join(names)}）" for side, names in sides.items()))
 
     def _format_input_path(self, path, sheet_name=None):
         relative = Path(path).resolve().relative_to(self.data_dir.resolve())
@@ -1155,10 +1187,8 @@ class LubanConfigHelper:
             read_schema_from_file: 是否从业务 Excel 的标记行读取 schema；不传时根据现有文件或新建表结构明确推断
             output: 登记行 K 列输出文件名（可选）
         """
-        # 分组没给时横表按字段名推断；竖表留空
-        fields = [{**field, "group": self._normalize_group(
-            field.get("group") or groups
-            or ("" if vertical else self._infer_field_group(field.get("name", ""), field.get("type", ""))))} for field in fields]
+        # 分组没给时取 groups，groups 也没给就留空（两端都导）
+        fields = [{**field, "group": self._normalize_group(field.get("group") or groups)} for field in fields]
         # 决定是否使用自动导入格式（DGame 默认在 __tables__.xlsx 显式注册）
         use_auto_import = auto_import if auto_import is not None else self.get_preference("prefer_auto_import", False)
 
@@ -1192,12 +1222,13 @@ class LubanConfigHelper:
 
             # 创建自动导入格式的 Excel 文件
             self._create_table_excel(excel_path, fields,
-                                     self._vertical_sheet_name(excel_path) if vertical else "Sheet1", groups, vertical)
+                                     self._vertical_sheet_name(excel_path) if vertical else "Sheet1", vertical)
 
             print(f"✓ 已创建自动导入表: {auto_file_name}")
             print(f"  表名: {table_short_name}")
             print(f"  记录类型: {record_type}")
             print(f"  注释: {comment}")
+            self._print_export_sides(fields)
             if vertical:
                 print(f"  模式: 纵表")
             return True
@@ -1274,15 +1305,18 @@ class LubanConfigHelper:
                 self._load_writable_workbook(excel_path).close()  # 文件写不了时在登记之前就停下
 
         # 1. 在 __tables__.xlsx 中注册表定义（与 table register 同一写入）
+        # 全部字段的分组都写了且相同才登记成表的分组；登记到已有 Sheet 时以 Sheet 里的字段为准
+        if reuse_existing_sheet:
+            fields = self._sheet_data(excel_path, sheet_name)["fields"]
+        table_group = self._shared_group(fields)
         if self.tables_file.exists():
-            field_groups = {part for field in fields for part in self._normalize_group(field.get("group")).split(",") if part}
             if not self.register_table(full_name, {
                 "value_type": value_type,
                 "read_schema_from_file": bool(read_schema_from_file),
                 "input": self._format_input_path(data_file, None if own_vertical_file else sheet_name),
                 "index": index,
                 "mode": mode,
-                "group": next(iter(field_groups)) if len(field_groups) == 1 else "",
+                "group": table_group,
                 "comment": comment,
                 "output": output,
             }):
@@ -1300,7 +1334,7 @@ class LubanConfigHelper:
                 input_file = f"{record_type.lower()}.xlsx"
 
         if not reuse_existing_sheet:
-            self._create_table_excel(excel_path, fields, sheet_name, groups, vertical)
+            self._create_table_excel(excel_path, fields, sheet_name, vertical)
 
         # 3. 自动 validate 创建的 xlsx
         validate_result = self.validate_table(full_name)
@@ -1314,6 +1348,7 @@ class LubanConfigHelper:
         print(f"✓ 已添加表: {full_name}")
         print(f"  数据文件: {excel_path}")
         print(f"  Sheet: {sheet_name}")
+        self._print_export_sides(fields, table_group)
         if vertical:
             print(f"  模式: 纵表")
         return True
@@ -1436,8 +1471,7 @@ class LubanConfigHelper:
         return True
 
     def _create_table_excel(self, excel_path: Path, fields: List[Dict],
-                            sheet_name: str = "Sheet1", groups: List[str] = None,
-                            vertical: bool = False):
+                            sheet_name: str = "Sheet1", vertical: bool = False):
         """创建数据表 Excel 文件或添加 sheet
 
         Excel 结构:
@@ -1445,7 +1479,7 @@ class LubanConfigHelper:
         行1: ##var | field1 | field2 | ...
         行2: ##type | type1 | type2 | ...
         行3+: ## | comment1 | comment2 | ... (可多行，用 | 分隔)
-        行N: ##group | group1 | group2 | ... (可选)
+        行N: ##group | group1 | group2 | ... (没写分组的格留空)
         行N+1+: 数据行
 
         纵表（与工程现有竖表一致）:
@@ -1511,15 +1545,11 @@ class LubanConfigHelper:
                     comment = comments[row_idx] if row_idx < len(comments) else ""
                     sheet.cell(row=row_num, column=i, value=comment)
 
-            # ##group 行 (分组，如果字段有 group 属性则生成)
+            # ##group 行：分组全空也留着这一行，之后加字段才写得进分组
             group_row = 3 + max_comment_rows
-            # 检查是否有字段有 group 属性
-            has_group = any(field.get("group") for field in fields)
-            if groups or has_group:
-                sheet.cell(row=group_row, column=1, value="##group")
-                for i, field in enumerate(fields, start=2):
-                    field_group = field.get("group", "")
-                    sheet.cell(row=group_row, column=i, value=field_group)
+            sheet.cell(row=group_row, column=1, value="##group")
+            for i, field in enumerate(fields, start=2):
+                sheet.cell(row=group_row, column=i, value=field.get("group") or None)
 
         # 保存文件
         excel_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1660,7 +1690,7 @@ class LubanConfigHelper:
                         "comment": "注释", "tags": "标签", "output": "输出文件名"}
     REGISTRY_LAST_COL = 2 + len(REGISTRY_COLUMNS)  # K 列
     # list_tables 输出的登记列（顺序即输出顺序）
-    LISTED_REGISTRY_COLUMNS = ("value_type", "input", "index", "mode", "comment")
+    LISTED_REGISTRY_COLUMNS = ("value_type", "input", "index", "mode", "group", "comment")
 
     @classmethod
     def _registry_values(cls, row: tuple, default: Any = None) -> Dict[str, Any]:
@@ -1948,66 +1978,8 @@ class LubanConfigHelper:
             return []
         return self._sheet_data(located.selected.path, located.selected.sheet)["fields"]
 
-    def _infer_field_group(self, field_name: str, field_type: str) -> str:
-        """根据字段名和类型推断默认分组
-
-        Args:
-            field_name: 字段名
-            field_type: 字段类型
-
-        Returns:
-            推断的分组: 'c' (客户端), 's' (服务器), 'cs' (两者都有)
-        """
-        field_name_lower = field_name.lower()
-
-        # 客户端专用字段关键词
-        client_keywords = [
-            'name', 'desc', 'description', 'icon', 'image', 'sprite', 'model',
-            'effect', 'sound', 'animation', 'ui', 'display', 'show', 'hide',
-            'color', 'colour', 'visual', 'appearance', 'tip', 'tips', 'tooltip',
-            'title', 'text', 'label', 'prefab', 'asset', 'resource', 'path',
-            'audio', 'music', 'voice', 'particle', 'shader', 'material',
-            'texture', 'atlas', 'skin', 'avatar', 'portrait', 'emoji',
-            'client', 'local'
-        ]
-
-        # 服务器专用字段关键词
-        server_keywords = [
-            'server', 'backend', 'logic', 'calc', 'compute', 'process',
-            'internal', 'sys', 'system', 'admin', 'gm', 'debug', 'test',
-            'rate', 'ratio', 'factor', 'coefficient', 'multiplier',
-            'duration', 'interval', 'cooldown', 'cd', 'timeout',
-            'damage', 'hp', 'mp', 'exp', 'level', 'lv', 'attack', 'defense',
-            'server_id', 'channel', 'platform'
-        ]
-
-        # 检查是否客户端专用
-        for keyword in client_keywords:
-            if keyword in field_name_lower:
-                return 'c'
-
-        # 检查是否服务器专用
-        for keyword in server_keywords:
-            if keyword in field_name_lower:
-                return 's'
-
-        # 特殊字段名判断
-        # id 通常是两边都需要
-        if field_name_lower == 'id' or field_name_lower.endswith('_id'):
-            return 'c,s'
-
-        # 类型判断
-        if field_type:
-            type_lower = field_type.lower()
-            # 客户端相关类型
-            if any(kw in type_lower for kw in ['icon', 'image', 'sprite', 'audio', 'effect', 'prefab']):
-                return 'c'
-
-        # 无法明确判断，默认两边都有
-        return 'c,s'
-
     def add_field(self, table_name: str, field_name: str, field_type: str = "",
-                  field_comment: str = "", field_group: str = "",
+                  field_comment: str = "", field_group: Optional[str] = None,
                   sheet_name: str = None, position: int = -1) -> bool:
         """添加字段到表
 
@@ -2019,7 +1991,7 @@ class LubanConfigHelper:
             field_name: 字段名
             field_type: 字段类型
             field_comment: 字段注释（用 | 分到多行 ## 注释，段数超过现有注释行数时拒绝）
-            field_group: 字段分组（为空时横表自动推断，竖表留空）
+            field_group: 字段分组；None 时沿用该 Sheet 全部字段一致的分组，不一致就留空，空串表示明确留空
             sheet_name: Sheet名（多 sheet 文件需要指定）
             position: 插到第几个字段之前（从 0 开始，同 field list 的顺序；-1 或超出范围表示末尾）
         """
@@ -2027,12 +1999,16 @@ class LubanConfigHelper:
         if not located:
             return False
         excel_path = located.selected.path
+        table_group = (located.table or {}).get("group", "")
 
         try:
             opened = self._open_sheet(located.selected)
             if not opened:
                 return False
             wb, sheet = opened
+            if field_group is None:
+                field_group = self._shared_group(self._sheet_data(excel_path, located.selected.sheet)["fields"])
+            field_group = self._normalize_group(field_group)
 
             if self._is_vertical_sheet(sheet):
                 # 竖表一字段一行：追加或插到第 position 个字段前，值列留空，用 row update --key 填
@@ -2040,6 +2016,10 @@ class LubanConfigHelper:
                 fields = self._parse_vertical_data(sheet, excel_path)["fields"]
                 if any(field["name"] == field_name for field in fields):
                     print(f"错误: 字段 '{field_name}' 已存在")
+                    wb.close()
+                    return False
+                if field_group and "group" not in columns:
+                    print("错误: 竖表第 1 行没有 ##group 列")
                     wb.close()
                     return False
                 if 0 <= position < len(fields):
@@ -2057,10 +2037,8 @@ class LubanConfigHelper:
                 self._save_workbook(wb, excel_path)
                 wb.close()
                 print(f"✓ 已添加竖表字段: {field_name} ({field_type})，值用 row update --key {field_name} 填写")
+                self._print_export_sides([{"name": field_name, "group": field_group}], table_group)
                 return True
-
-            if not field_group:
-                field_group = self._infer_field_group(field_name, field_type)
 
             columns = FieldColumns(self, wb, sheet, excel_path)
             columns.add(field_name, field_type, field_comment, field_group, position)
@@ -2068,6 +2046,7 @@ class LubanConfigHelper:
             wb.close()
 
             print(f"✓ 已添加字段: {field_name} ({field_type})")
+            self._print_export_sides([{"name": field_name, "group": field_group}], table_group)
             return True
 
         except Exception as e:
@@ -3202,13 +3181,15 @@ class LubanConfigHelper:
         """
         if not self._locate_or_report(table_name, sheet_name):
             return False
+        # 没写分组的字段都按加之前的表决定，不受本批其他字段影响
+        shared_group = self._shared_group(self.list_fields(table_name, sheet_name))
 
         success_count = 0
         for field in fields:
             field_name = field.get("name", "")
             field_type = field.get("type", "")
             field_comment = field.get("comment", "")
-            field_group = field.get("group", "")
+            field_group = shared_group if field.get("group") is None else field["group"]
 
             if self.add_field(table_name, field_name, field_type, field_comment,
                              field_group, sheet_name):
@@ -4073,12 +4054,12 @@ class LubanConfigHelper:
 
         return auto_tables
 
-    def create_auto_import_table(self, file_name: str, fields: str = None) -> bool:
+    def create_auto_import_table(self, file_name: str, fields: List[Dict[str, Any]]) -> bool:
         """创建自动导入表（创建 # 前缀的 Excel 文件）
 
         Args:
             file_name: 文件名（如 #ItemConfig 或 #ItemConfig-道具表）
-            fields: 字段定义，格式 name:type:comment
+            fields: 字段列表，格式同 add_table
         """
         # 解析文件名
         if not file_name.startswith('#'):
@@ -4107,23 +4088,13 @@ class LubanConfigHelper:
         sheet.cell(row=1, column=1, value="##var")
         sheet.cell(row=2, column=1, value="##type")
         sheet.cell(row=3, column=1, value="##")
+        sheet.cell(row=4, column=1, value="##group")
 
-        # 解析字段并写入
-        if fields:
-            field_list = []
-            for f in fields.split(','):
-                parts = f.split(':')
-                field_list.append({
-                    "name": parts[0] if len(parts) > 0 else "",
-                    "type": parts[1] if len(parts) > 1 else "int",
-                    "comment": parts[2] if len(parts) > 2 else ""
-                })
-
-            for i, field in enumerate(field_list):
-                col = i + 2
-                sheet.cell(row=1, column=col, value=field["name"])
-                sheet.cell(row=2, column=col, value=field["type"])
-                sheet.cell(row=3, column=col, value=field["comment"])
+        for col, field in enumerate(fields, start=2):
+            sheet.cell(row=1, column=col, value=field["name"])
+            sheet.cell(row=2, column=col, value=field["type"])
+            sheet.cell(row=3, column=col, value=field.get("comment"))
+            sheet.cell(row=4, column=col, value=self._normalize_group(field.get("group")) or None)
 
         # 写入注释行
         if comment:
@@ -4135,6 +4106,7 @@ class LubanConfigHelper:
         print(f"✓ 已创建自动导入表: {excel_path}")
         print(f"  表名: Tb{value_type}")
         print(f"  记录类型: {value_type}")
+        self._print_export_sides(fields)
         return True
 
     # ==================== 常量别名 ====================
@@ -5089,29 +5061,47 @@ class LubanConfigHelper:
         return True
 
 
-def _parse_fields_arg(fields_str: str) -> list:
+def _parse_fields_json(fields_str: str, allow_empty: bool = False) -> List[Dict[str, Any]]:
+    """解析 JSON 数组形式的字段定义；写坏时抛 FieldArgumentError，空数组只在 allow_empty 时接受。"""
+    try:
+        fields = json.loads(fields_str)
+    except json.JSONDecodeError as e:
+        raise FieldArgumentError(f"字段定义 JSON 解析失败: {e}") from e
+    if not isinstance(fields, list):
+        raise FieldArgumentError("字段定义要写成 JSON 数组")
+    if not fields and allow_empty:
+        return []
+    return _checked_fields(fields)
+
+
+def _checked_fields(fields: List[Any]) -> List[Dict[str, Any]]:
+    """至少一个字段、每个都有名字和类型时原样返回，否则抛 FieldArgumentError。"""
+    if not fields:
+        raise FieldArgumentError("没有解析出任何字段")
+    for number, item in enumerate(fields, 1):
+        if not isinstance(item, dict):
+            raise FieldArgumentError(f"第 {number} 个字段不是 JSON 对象: {item}")
+        for key, label in (("name", "名字"), ("type", "类型")):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                raise FieldArgumentError(f"第 {number} 个字段缺少{label}: {item}")
+        for key in ("comment", "alias", "group"):
+            if not isinstance(item.get(key) or "", (str, list) if key == "group" else str):
+                raise FieldArgumentError(f"第 {number} 个字段的 {key} 不是文字: {item}")
+    return fields
+
+
+def _parse_fields_arg(fields_str: str, allow_empty: bool = False) -> List[Dict[str, Any]]:
     """解析字段定义字符串，支持两种格式:
     1. JSON 数组: [{"name":"Id","type":"int","comment":"ID"}, ...]
-    2. CSV 简写: name1:type1:comment1,name2:type2:comment2
+    2. CSV 简写: name1:type1:comment1:group1,name2:type2:comment2:group2（comment、group 可省）
 
-    自动检测: 以 '[' 开头按 JSON 解析，否则按 CSV 解析。
+    自动检测: 以 '[' 或 '{' 开头按 JSON 解析，否则按 CSV 解析。写坏时抛 FieldArgumentError。
     """
     fields_str = fields_str.strip()
+    if fields_str.startswith(("[", "{")):
+        return _parse_fields_json(fields_str, allow_empty)
     if not fields_str:
-        return []
-
-    # JSON 格式检测
-    if fields_str.startswith("["):
-        try:
-            fields = json.loads(fields_str)
-            # 验证每个字段至少有 name
-            for f in fields:
-                if not isinstance(f, dict) or "name" not in f:
-                    raise ValueError(f"字段缺少 name: {f}")
-            return fields
-        except json.JSONDecodeError as e:
-            print(f"错误: JSON 解析失败: {e}")
-            return []
+        raise FieldArgumentError("没有给出字段定义")
 
     # CSV 简写格式: name:type:comment,name:type:comment；只在方括号、圆括号外的逗号处切分，
     # 类型里的 #range=[0,255]、(list#sep=,) 保持完整
@@ -5128,15 +5118,13 @@ def _parse_fields_arg(fields_str: str) -> list:
     fields = []
     for field_str in items:
         parts = field_str.split(":")
-        if not parts[0].strip():
-            continue
         fields.append({
             "name": parts[0].strip(),
             "type": parts[1].strip() if len(parts) > 1 else "",
             "comment": parts[2].strip() if len(parts) > 2 else "",
             "group": parts[3].strip() if len(parts) > 3 else ""
         })
-    return fields
+    return _checked_fields(fields)
 
 
 def _excel_values_equal(actual, expected):
@@ -5234,7 +5222,7 @@ def edit_xlsm_with_excel(source: str, output: str, changes: list) -> bool:
 def main():
     try:
         return _run()
-    except (LocationError, SheetStructureError) as error:  # 位置无效或表头已损坏：任何命令都以退出码 1 结束
+    except (LocationError, SheetStructureError, FieldArgumentError) as error:  # 位置无效、表头已损坏或字段参数写坏
         print(f"错误: {error}")
         return 1
 
@@ -5285,7 +5273,8 @@ def _run():
     bean_get.add_argument("name", metavar="NAME", help="Bean 名称")
     bean_add = bean_subparsers.add_parser("add", help="新增 Bean")
     bean_add.add_argument("name", metavar="NAME", help="Bean 全名")
-    bean_add.add_argument("--fields", default="", help="字段定义，格式: name1:type1:comment1,name2:type2:comment2 或 JSON 数组")
+    bean_add.add_argument("--fields", default="", help="字段定义，格式: name1:type1:comment1:group1,name2:type2:comment2 或 JSON 数组；"
+                               "要建空 Bean 时写 \"[]\"")
     bean_add.add_argument("--file", default="", help="从 JSON 文件读取字段定义")
     bean_add.add_argument("--parent", default="", help="父类名称")
     bean_add.add_argument("--comment", default="", help="Bean 注释")
@@ -5322,7 +5311,7 @@ def _run():
     table_add.add_argument("--mode", default="", help="模式")
     table_add.add_argument("--comment", default="", help="表注释")
     table_add.add_argument("--index", default="", help="主键定义 (如 id 或 id1+id2)")
-    table_add.add_argument("--groups", default="", help="分组列表 (如 c,s)，启用 ##group 行")
+    table_add.add_argument("--groups", default="", help="没写分组的字段统一用的分组 (如 c,s)；不填就留空，两端都导")
     table_add.add_argument("--auto-import", action="store_true", help="使用 # 前缀自动导入格式（DGame 支持但不默认推荐）")
     table_add.add_argument("--vertical", action="store_true", help="使用纵表模式（适合单例表）")
     schema_group = table_add.add_mutually_exclusive_group()
@@ -5394,7 +5383,8 @@ def _run():
     field_add.add_argument("name", metavar="NAME", help="字段名")
     field_add.add_argument("--type", default="", help="字段类型")
     field_add.add_argument("--comment", default="", help="字段注释")
-    field_add.add_argument("--group", default="", help="字段分组")
+    field_add.add_argument("--group", default=None, help="字段分组；不填时沿用全表一致的分组，不一致就留空，"
+                                                         "\"\" 表示明确留空")
     field_add.add_argument("--sheet", default="", help="Sheet名称（多 sheet 文件需要指定）")
     field_add.add_argument("--position", type=int, default=-1, help="插入位置（从0开始，-1表示末尾）")
 
@@ -5573,7 +5563,7 @@ def _run():
     auto_list = auto_subparsers.add_parser("list", help="列出自动导入的表")
     auto_create = auto_subparsers.add_parser("create", help="创建自动导入表")
     auto_create.add_argument("name", metavar="NAME", help="表名（如 #ItemConfig 或 #ItemConfig-道具表）")
-    auto_create.add_argument("--fields", default="", help="字段定义，格式 name:type:comment")
+    auto_create.add_argument("--fields", default="", help="字段定义（必填），格式 name:type:comment:group 或 JSON 数组")
 
     # 常量别名命令
     alias_parser = subparsers.add_parser("alias", help="常量别名操作")
@@ -5730,10 +5720,7 @@ def _run():
             if args.file:
                 with open(args.file, "r", encoding="utf-8") as f:
                     fields_str = f.read().strip()
-            if not fields_str:
-                print("错误: 需要指定 --fields 或 --file")
-                return
-            fields = _parse_fields_arg(fields_str)
+            fields = _parse_fields_arg(fields_str, allow_empty=True)
             helper.add_bean(args.name, fields, args.parent, args.comment,
                             value_type=args.value_type, sep=args.sep)
         elif args.bean_command == "delete":
@@ -5761,25 +5748,8 @@ def _run():
                 print(f"未找到表：{args.name}")
         elif args.table_command == "add":
             # 解析字段: 支持 JSON 数组或 CSV 简写
-            raw_fields = _parse_fields_arg(args.fields)
-            fields = []
-            for f in raw_fields:
-                field_name = f.get("name", "")
-                field_type = f.get("type", "")
-                field_comment = f.get("comment", "")
-                field_group = f.get("group", "")
-
-                # 横表自动推断分组；竖表留给 add_table（留空或取 --groups）
-                if not field_group and not args.vertical:
-                    field_group = helper._infer_field_group(field_name, field_type)
-
-                field = {
-                    "name": field_name,
-                    "type": field_type,
-                    "comment": field_comment,
-                    "group": field_group
-                }
-                fields.append(field)
+            fields = [{key: item.get(key) or "" for key in ("name", "type", "comment", "group")}
+                      for item in _parse_fields_arg(args.fields)]
 
             # 解析分组
             groups = args.groups.split(",") if args.groups else None
@@ -6011,15 +5981,11 @@ def _run():
         sheet_name = args.sheet if args.sheet else None
 
         if args.batch_command == "fields":
-            try:
-                fields = json_module.loads(args.data)
-                return 0 if helper.batch_add_fields(
-                    table_name=args.table,
-                    fields=fields,
-                    sheet_name=sheet_name
-                ) else 1
-            except json_module.JSONDecodeError as e:
-                print(f"错误: JSON 格式无效 - {e}")
+            return 0 if helper.batch_add_fields(
+                table_name=args.table,
+                fields=_parse_fields_json(args.data),
+                sheet_name=sheet_name
+            ) else 1
 
         elif args.batch_command == "rows":
             try:
@@ -6140,7 +6106,7 @@ def _run():
             tables = helper.list_auto_import_tables()
             print(json.dumps(tables, ensure_ascii=False, indent=2))
         elif args.auto_command == "create":
-            helper.create_auto_import_table(args.name, args.fields)
+            helper.create_auto_import_table(args.name, _parse_fields_arg(args.fields))
 
     # 常量别名操作
     elif args.command == "alias":
