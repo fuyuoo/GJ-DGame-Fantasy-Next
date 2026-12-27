@@ -121,6 +121,8 @@ public sealed partial class OnlineMergeBoardTests
         online.FailSaves = 4;
         yield return PlayMove(online, at, empty);
         yield return WaitFor(() => online.SaveFailedAt.Count == 3 && Exists("m_btnRetry"), "第 3 次失败，等 4 秒再重发", 10);
+        // 按钮刚激活的那一帧画布还没重建，射线点不到，下一帧再点。
+        yield return null;
         double tapped = Time.realtimeSinceStartupAsDouble;
         yield return ClickDetailButton(Find("m_btnRetry"));
         yield return WaitFor(() => online.Batches.Count == batch + 5, "点重试的一次和间隔重置后的一次", 5);
