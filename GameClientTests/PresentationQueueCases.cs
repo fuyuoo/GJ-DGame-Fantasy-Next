@@ -98,17 +98,25 @@ internal static class PresentationQueueCases
         };
         Check.Sequence(Enum.GetValues<MergeEventKind>().Order(), table.Keys.Order(), "表里列出的事件类型");
 
+        // 资源变化取收益：花费不播放，不会是第一条要播放的事件。
+        var rows = table.Select(row => (row.Key, Source: 0, Target: 1, row.Value)).Concat(
+        [
+            // 同一种事件不涉及棋盘格的写法：从背包交付，进临时奖励仓。
+            (MergeEventKind.PieceDelivered, -1, 1, (true, false)),
+            (MergeEventKind.ToolProduced, 0, -1, (false, false)),
+            (MergeEventKind.ButterflyFilled, 0, -1, (false, false)),
+            (MergeEventKind.AssistGiftGiven, 0, -1, (false, false))
+        ]);
         var wrong = new List<string>();
-        foreach (var (kind, expected) in table)
+        foreach (var (kind, source, target, expected) in rows)
         {
-            // 资源变化取收益：花费不播放，不会是第一条要播放的事件。
             var probe = new QueueProbe();
             probe.View.Render(new MergeBoardViewData());
-            probe.Enqueue(new MergeEvent(kind, 0, 1, 1, 1));
+            probe.Enqueue(new MergeEvent(kind, source, target, 1, 1));
             probe.View.CompleteAll();
             var actual = (probe.RefreshLog.First().Plays > 0, probe.RefreshLog.First(refresh => refresh.Landed > 0).Idle);
             if (actual != expected)
-                wrong.Add($"{kind} 期望 {expected}，实际 {actual}");
+                wrong.Add($"{kind}（{source} → {target}）期望 {expected}，实际 {actual}");
         }
         Check.True(wrong.Count == 0, $"（并进开始播放，并进落地）不符：{string.Join("；", wrong)}");
     }
