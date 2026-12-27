@@ -3,9 +3,12 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using GameLogic;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UI;
 using static DGame.Tests.UIScriptGeneratorApi;
 using Object = UnityEngine.Object;
 
@@ -55,16 +58,16 @@ namespace DGame.Tests
         {
             var nestedSource = Node("NestedSource");
             AddBind(nestedSource, "TestBindNested", "UIWidget", m_genDir);
-            Node("m_textNested", nestedSource, TextType);
+            Node("m_textNested", nestedSource, typeof(Text));
             var nestedAsset = Save(nestedSource, "NestedSource");
 
             var root = Node("TestBindRoot");
             AddBind(root, "TestBindRoot", "UIWindow", m_genDir);
-            Node("m_textTitle", root, TextType);
-            Node("m_btnOk", Node("Plain", root), ImageType, ButtonType);
+            Node("m_textTitle", root, typeof(Text));
+            Node("m_btnOk", Node("Plain", root), typeof(Image), typeof(Button));
             var template = Node("m_itemCell", root);
             AddBind(template, "TestBindCell", "UIWidget", m_genDir);
-            Node("m_textInside", template, TextType);
+            Node("m_textInside", template, typeof(Text));
             var nested = (GameObject)PrefabUtility.InstantiatePrefab(nestedAsset);
             nested.name = "NestedPart";
             nested.transform.SetParent(root.transform, false);
@@ -79,16 +82,16 @@ namespace DGame.Tests
             var loaded = PrefabUtility.LoadPrefabContents(path);
             try
             {
-                var rootBind = loaded.GetComponent(BindType);
+                var rootBind = loaded.GetComponent<UIBindComponent>();
                 Assert.That(BoundNames(rootBind), Is.EqualTo(new[] { "m_textTitle", "m_btnOk", "m_itemCell", "m_textNested", "m_goTail" }),
                     "按层级顺序只收带前缀的节点：无前缀的 Plain 不进列表，m_item 模板只收自身、不收其子树");
                 AssertCodeMatchesList(rootFile, rootBind);
 
-                var cellBind = Named(loaded, "m_itemCell").GetComponent(BindType);
+                var cellBind = Named(loaded, "m_itemCell").GetComponent<UIBindComponent>();
                 Assert.That(BoundNames(cellBind), Is.EqualTo(new[] { "m_textInside" }));
                 AssertCodeMatchesList(cellFile, cellBind);
 
-                Assert.That(BoundNames(Named(loaded, "NestedPart").GetComponent(BindType)), Is.Empty,
+                Assert.That(BoundNames(Named(loaded, "NestedPart").GetComponent<UIBindComponent>()), Is.Empty,
                     "嵌套实例上的绑定组件未被处理");
             }
             finally
@@ -104,10 +107,10 @@ namespace DGame.Tests
         {
             var root = Node("TestBindTmp");
             AddBind(root, "TestBindTmp", "UIWindow", m_genDir);
-            Node("m_tmpPrice", root, TmpType);
+            Node("m_tmpPrice", root, typeof(TextMeshProUGUI));
             var template = Node("m_itemPlain", root);
             AddBind(template, "TestBindPlain", "UIWidget", m_genDir);
-            Node("m_textPlain", template, TextType);
+            Node("m_textPlain", template, typeof(Text));
             var path = AssetDatabase.GetAssetPath(Save(root, "TestBindTmp"));
 
             GenerateBindings(path);
@@ -115,9 +118,9 @@ namespace DGame.Tests
             var loaded = PrefabUtility.LoadPrefabContents(path);
             try
             {
-                var rootBind = loaded.GetComponent(BindType);
+                var rootBind = loaded.GetComponent<UIBindComponent>();
                 Assert.That(BoundNames(rootBind), Is.EqualTo(new[] { "m_tmpPrice", "m_itemPlain" }));
-                Assert.That(BoundComponent(rootBind, 0), Is.InstanceOf(TmpType), "m_tmp 前缀绑定 TextMeshProUGUI");
+                Assert.That(BoundComponent(rootBind, 0), Is.InstanceOf(typeof(TextMeshProUGUI)), "m_tmp 前缀绑定 TextMeshProUGUI");
                 AssertCodeMatchesList(rootFile, rootBind);
             }
             finally
@@ -134,7 +137,7 @@ namespace DGame.Tests
         {
             var root = Node("TestBindBad");
             AddBind(root, "TestBindBad", "UIWindow", m_genDir);
-            Node("m_textGood", root, TextType);
+            Node("m_textGood", root, typeof(Text));
             Node("m_textBad", Node("Plain", root));
             var path = AssetDatabase.GetAssetPath(Save(root, "TestBindBad"));
             var before = File.ReadAllText(path);
@@ -148,10 +151,10 @@ namespace DGame.Tests
             AddBind(twins, "TestBindTwins", "UIWindow", m_genDir);
             var first = Node("m_itemFirst", twins);
             AddBind(first, "TestBindTwinItem", "UIWidget", m_genDir);
-            Node("m_textLabel", first, TextType);
+            Node("m_textLabel", first, typeof(Text));
             var second = Node("m_itemSecond", twins);
             AddBind(second, "TestBindTwinItem", "UIWidget", m_genDir);
-            Node("m_imgLabel", second, ImageType);
+            Node("m_imgLabel", second, typeof(Image));
             var twinsPath = AssetDatabase.GetAssetPath(Save(twins, "TestBindTwins"));
 
             error = Assert.Throws<InvalidOperationException>(() => GenerateBindings(twinsPath));
@@ -171,8 +174,8 @@ namespace DGame.Tests
             AddBind(root, "TestBindList", "UIWindow", m_genDir);
             var row = Node("m_itemRow", root);
             AddBind(row, "TestBindRow", "UIWidget", m_genDir);
-            Node("m_textFirst", row, TextType);
-            Node("m_imgSecond", row, ImageType);
+            Node("m_textFirst", row, typeof(Text));
+            Node("m_imgSecond", row, typeof(Image));
             var path = AssetDatabase.GetAssetPath(Save(root, "TestBindList"));
             GenerateBindings(path);
             Assert.That(CheckBindings(path), Is.Empty, "生成后的正常列表通过");
@@ -201,7 +204,7 @@ namespace DGame.Tests
                 var loaded = PrefabUtility.LoadPrefabContents(path);
                 try
                 {
-                    var bind = Named(loaded, node.Split('/').Last()).GetComponent(BindType);
+                    var bind = Named(loaded, node.Split('/').Last()).GetComponent<UIBindComponent>();
                     var namesBefore = BoundNames(bind);
                     issues = CheckBindings(loaded);
                     Assert.That(issues, Has.Count.EqualTo(1), name);
@@ -219,7 +222,7 @@ namespace DGame.Tests
                 loaded = PrefabUtility.LoadPrefabContents(path);
                 try
                 {
-                    var bind = Named(loaded, node.Split('/').Last()).GetComponent(BindType);
+                    var bind = Named(loaded, node.Split('/').Last()).GetComponent<UIBindComponent>();
                     Assert.That(BoundNames(bind), Is.EqualTo(expected), $"{name}：重新加载后列表顺序正确且无空项");
                     Assert.That(Enumerable.Range(0, expected.Length).Select(i => BoundComponent(bind, i).GetType().Name),
                         Is.EqualTo(node == "TestBindList" ? new[] { "RectTransform" } : new[] { "Text", "Image" }), $"{name}：组件类型正确");
@@ -242,13 +245,13 @@ namespace DGame.Tests
         {
             var root = Node("TestBindSlider");
             AddBind(root, "TestBindSlider", "UIWindow", m_genDir);
-            SetInteractable(Node("m_sliderShow", root, SliderType), false);
+            SetInteractable(Node("m_sliderShow", root, typeof(Slider)), false);
             var hidden = Node("Hidden", root, typeof(CanvasGroup));
             hidden.GetComponent<CanvasGroup>().interactable = false;
             hidden.SetActive(false);
-            Node("m_sliderDrag", hidden, SliderType);
-            SetInteractable(Node("m_btnGo", root, ImageType, ButtonType), false);
-            SetInteractable(Node("m_toggleOn", root, ToggleType), false);
+            Node("m_sliderDrag", hidden, typeof(Slider));
+            SetInteractable(Node("m_btnGo", root, typeof(Image), typeof(Button)), false);
+            SetInteractable(Node("m_toggleOn", root, typeof(Toggle)), false);
             var path = AssetDatabase.GetAssetPath(Save(root, "TestBindSlider"));
             string genFile = $"{m_genDir}/TestBindSlider_Gen.g.cs";
 
@@ -256,7 +259,7 @@ namespace DGame.Tests
             var loaded = PrefabUtility.LoadPrefabContents(path);
             try
             {
-                var bind = loaded.GetComponent(BindType);
+                var bind = loaded.GetComponent<UIBindComponent>();
                 Assert.That(BoundNames(bind), Is.EqualTo(new[] { "m_sliderShow", "m_sliderDrag", "m_btnGo", "m_toggleOn" }),
                     "只读滑条照常进列表，序号不变");
                 AssertCodeMatchesList(genFile, bind);
@@ -302,10 +305,10 @@ namespace DGame.Tests
         {
             var root = Node("TestBindOverride");
             AddBind(root, "TestBindOverride", "UIWindow", m_genDir);
-            SetInteractable(Node("m_sliderShow", root, SliderType), false);
-            Node("m_sliderDrag", root, SliderType);
-            Node("m_btnGo", root, ImageType, ButtonType);
-            Node("m_toggleOn", root, ToggleType);
+            SetInteractable(Node("m_sliderShow", root, typeof(Slider)), false);
+            Node("m_sliderDrag", root, typeof(Slider));
+            Node("m_btnGo", root, typeof(Image), typeof(Button));
+            Node("m_toggleOn", root, typeof(Toggle));
             var path = AssetDatabase.GetAssetPath(Save(root, "TestBindOverride"));
             string genFile = $"{m_genDir}/TestBindOverride_Gen.g.cs";
             PointImpPathToTemp(path);
@@ -331,7 +334,7 @@ namespace DGame.Tests
                     string label = show ? "源开启、实例关闭" : "源关闭、实例开启";
                     var sliders = show ? Sliders.Show : Sliders.Drag;
 
-                    var instanceBind = instance.GetComponent(BindType);
+                    var instanceBind = instance.GetComponent<UIBindComponent>();
                     Assert.That(GenerateBindings(instanceBind), Is.Empty, $"{label}：Inspector 生成按源 Prefab，不改写");
                     AssertCallbacks(File.ReadAllText(genFile), $"{label}：生成文件", Output.Declared, sliders);
                     if (show)
@@ -371,8 +374,8 @@ namespace DGame.Tests
                 ("缺组件", root => Node("m_textBad", Node("Plain", root)), "Plain/m_textBad"),
                 ("字段重名", root =>
                 {
-                    Node("m_textSame", root, TextType);
-                    Node("m_textSame", Node("Plain", root), TextType);
+                    Node("m_textSame", root, typeof(Text));
+                    Node("m_textSame", Node("Plain", root), typeof(Text));
                 }, "Plain/m_textSame"),
             };
             for (int i = 0; i < cases.Length; i++)
@@ -381,7 +384,7 @@ namespace DGame.Tests
                 var className = $"TestBindStub{i}";
                 var root = Node(className);
                 AddBind(root, className, "UIWindow", m_genDir);
-                Node("m_btnGo", root, ImageType, ButtonType);
+                Node("m_btnGo", root, typeof(Image), typeof(Button));
                 build(root);
                 var path = AssetDatabase.GetAssetPath(Save(root, className));
                 PointImpPathToTemp(path);
@@ -403,7 +406,7 @@ namespace DGame.Tests
         {
             var root = Node("TestBindInspector");
             AddBind(root, "TestBindInspector", "UIWindow", m_genDir);
-            Node("m_btnGo", root, ImageType, ButtonType);
+            Node("m_btnGo", root, typeof(Image), typeof(Button));
             var path = AssetDatabase.GetAssetPath(Save(root, "TestBindInspector"));
             PointImpPathToTemp(path);
             SetSourceGenImpClass(path, true);
@@ -412,7 +415,7 @@ namespace DGame.Tests
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
             try
             {
-                var instanceBind = instance.GetComponent(BindType);
+                var instanceBind = instance.GetComponent<UIBindComponent>();
                 OverrideInstance(instanceBind, false);
 
                 var written = GenerateFromInspector(instanceBind);
@@ -523,14 +526,14 @@ namespace DGame.Tests
         {
             EditPrefab(path, prefab =>
             {
-                var so = new SerializedObject(prefab.GetComponent(BindType));
+                var so = new SerializedObject(prefab.GetComponent<UIBindComponent>());
                 so.FindProperty("isGenImpClass").boolValue = isGenImpClass;
                 so.ApplyModifiedPropertiesWithoutUndo();
             });
         }
 
         /// <summary>场景实例上覆盖 isGenImpClass，类名与实现路径改成与源不同的值。</summary>
-        private void OverrideInstance(Component instanceBind, bool isGenImpClass)
+        private void OverrideInstance(UIBindComponent instanceBind, bool isGenImpClass)
         {
             var so = new SerializedObject(instanceBind);
             so.FindProperty("isGenImpClass").boolValue = isGenImpClass;
@@ -546,19 +549,18 @@ namespace DGame.Tests
         {
             EditPrefab(path, prefab =>
             {
-                var so = new SerializedObject(prefab.GetComponent(BindType));
+                var so = new SerializedObject(prefab.GetComponent<UIBindComponent>());
                 so.FindProperty("impCodePath").stringValue = $"{m_genDir}/imp";
                 so.ApplyModifiedPropertiesWithoutUndo();
             });
         }
 
         /// <summary>Prefab 资源上的根绑定组件。</summary>
-        private static Component RootBind(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent(BindType);
+        private static UIBindComponent RootBind(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent<UIBindComponent>();
 
         private static void SetInteractable(GameObject node, bool interactable)
         {
-            var so = new SerializedObject(node.GetComponents<Component>().Single(c => c.GetType() == SliderType ||
-                c.GetType() == ButtonType || c.GetType() == ToggleType));
+            var so = new SerializedObject(node.GetComponent<Selectable>());
             so.FindProperty("m_Interactable").boolValue = interactable;
             so.ApplyModifiedPropertiesWithoutUndo();
         }
@@ -583,7 +585,7 @@ namespace DGame.Tests
             var root = PrefabUtility.LoadPrefabContents(path);
             try
             {
-                var bind = Named(root, node.Split('/').Last()).GetComponent(BindType);
+                var bind = Named(root, node.Split('/').Last()).GetComponent<UIBindComponent>();
                 var correct = Enumerable.Range(0, BoundNames(bind).Length).Select(i => BoundComponent(bind, i)).ToArray();
                 var so = new SerializedObject(bind);
                 var list = so.FindProperty("m_components");
@@ -603,7 +605,7 @@ namespace DGame.Tests
         }
 
         /// <summary>生成文件里每个字段取的序号，正好指向列表里同名节点上的同类组件，且字段数等于列表长度。</summary>
-        private static void AssertCodeMatchesList(string file, Component bind)
+        private static void AssertCodeMatchesList(string file, UIBindComponent bind)
         {
             var bindings = s_bindLine.Matches(File.ReadAllText(file)).Cast<Match>().ToArray();
             var names = BoundNames(bind);
