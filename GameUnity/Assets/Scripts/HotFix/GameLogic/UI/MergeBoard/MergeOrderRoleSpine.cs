@@ -31,7 +31,7 @@ namespace GameLogic
         private readonly Material m_material;
         private SkeletonDataAsset m_asset;
         private int m_request;
-        // 最新一次加载还没结束；这期间收到过反馈，加载完成时补播一次。
+        // 最新一次加载还没完成；这期间收到过反馈，加载完成时补播一次。取消或失败后留下的由下一次加载开头的 Clear 清掉。
         private bool m_loading, m_feedbackPending;
 
         /// <param name="mount">角色节点的父节点，随卡片缩放、遮罩和移动。</param>
@@ -65,9 +65,6 @@ namespace GameLogic
             {
                 if (asset != null)
                     GameModule.ResourceModule.UnloadAsset(asset);
-                // 被新请求取代的不动它的状态。
-                if (request == m_request)
-                    m_loading = m_feedbackPending = false;
                 return false;
             }
 
@@ -82,7 +79,6 @@ namespace GameLogic
             {
                 if (asset != null)
                     GameModule.ResourceModule.UnloadAsset(asset);
-                m_feedbackPending = false;
                 DLogger.Error(error);
                 return false;
             }
