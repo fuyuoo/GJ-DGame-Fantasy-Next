@@ -942,7 +942,16 @@ class VerticalLayoutTests(RegistryTestCase):
         changed = (self.data / "single.xlsx").read_bytes()
         _, output = self.run_helper("field", "update", "TbSingle", "Missing", "--group", "c")
         self.assertIn("未找到字段 'Missing'", output)
+        for args, notice in ((("update", "TbSingle", "Lv", "--new-name", "Arr"), "'Arr' 已存在"),
+                             (("update", "TbSingle", "Lv"), "没有指定"),
+                             (("update", "TbSingle", "Lv", "--new-name", ""), "新字段名"),
+                             (("add", "TbSingle", "Extra"), "缺少类型")):
+            code, output = self.run_helper("field", *args)
+            self.assertEqual(code, 1, args)
+            self.assertIn(notice, output)
         self.assertEqual((self.data / "single.xlsx").read_bytes(), changed)
+        _, output = self.run_helper("field", "update", "TbSingle", "Lv", "--group", "c")
+        self.assertIn("导出到: 客户端", output)
 
         # 没有 ##group 列时说明原因，不当成改好了
         self.write_sheet("single.xlsx", "single", [("##column", "##type", None, "##"), ("Level", "int", 5, "等级")])
@@ -1344,6 +1353,60 @@ class FieldStructureTests(RegistryTestCase):
             self.assertEqual(path.read_bytes(), before, args)
         self.run_ok("add", "TbText", "Zed", "--type", "int", "--comment", "新|说明")
         self.assertEqual([self.cells("TbText.xlsx").get((row, 13)) for row in (1, 4, 5)], ["Zed", "新", "说明"])
+        self.run_ok("update", "TbText", "Zed", "--comment", "|只写第二行")  # 空段占一行，不往前挪
+        self.assertEqual([self.cells("TbText.xlsx").get((row, 13)) for row in (4, 5)], [None, "只写第二行"])
+
+    def assert_refused(self, table, commands):
+        """每条命令（命令名, 参数, 提示）都退出 1、说明原因、不改文件。"""
+        path = self.data / f"{table}.xlsx"
+        before = path.read_bytes()
+        for command, args, notice in commands:
+            with self.subTest(args=args, command=command):
+                code, output = self.run_helper(*args, command=command)
+                self.assertEqual(code, 1, output)
+                self.assertIn(notice, output)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_rename_never_makes_two_fields_with_one_name(self):
+        self.assert_refused("TbPlain", [("field", ("update", "TbPlain", "Level", "--new-name", "Name"), "'Name' 已存在"),
+                                        ("batch", ("fields", "TbPlain", "--data",
+                                                   '[{"name": "A", "type": "int"}, {"name": "A", "type": "int"}]'), "重复")])
+        self.run_ok("update", "TbPlain", "Level", "--new-name", "Level", "--comment", "级")  # 改成原名不算重名
+
+        self.run_ok("disable", "TbPlain", "Name")
+        self.run_ok("add", "TbPlain", "Name", "--type", "string")
+        self.assert_refused("TbPlain", [("field", ("enable", "TbPlain", "Name"), "'Name' 已存在"),
+                                        ("field", ("enable", "TbPlain", "##Name"), "'Name' 已存在"),
+                                        ("field", ("disable", "TbPlain", "Name"), "'##Name' 已存在")])
+        self.assertEqual(self.names("TbPlain"), ["Id", "Level", "Name"])
+
+    def test_field_commands_need_something_to_write(self):
+        self.assert_refused("TbPlain", [("field", ("update", "TbPlain", "Name"), "没有指定"),
+                                        ("field", ("update", "TbPlain", "Name", "--new-name", " "), "新字段名"),
+                                        ("field", ("add", "TbPlain", "Zed"), "缺少类型"),
+                                        ("field", ("add", "TbPlain", "Zed", "--type", " "), "缺少类型"),
+                                        ("field", ("add", "TbPlain", " ", "--type", "int"), "缺少名字")])
+
+    def test_variant_takes_the_group_of_its_field(self):
+        """变体列跟着原字段的分组，之后加字段仍沿用全表一致的分组。"""
+        self.assertIn("导出到: 客户端", self.run_ok("add", "TbPlain", "Name", "zh", command="variant"))
+        self.assertIn("导出到: 客户端", self.run_ok("add", "TbPlain", "Zed", "--type", "int"))
+        self.assertEqual({field["name"]: field["group"] for field in json.loads(self.run_ok("list", "TbPlain"))},
+                         dict.fromkeys(("Id", "Name", "Name@zh", "Level", "Zed"), "c"))
+
+    def test_update_group_says_where_the_field_goes(self):
+        self.assertIn("导出到: 服务端", self.run_ok("update", "TbPlain", "Name", "--group", "s"))
+        self.assertIn("导出到: 客户端和服务端", self.run_ok("update", "TbPlain", "Name", "--group", ""))
+        self.assertNotIn("导出到", self.run_ok("update", "TbPlain", "Name", "--comment", "名"))
+
+    def test_cell_inside_a_foreign_merge_is_refused_in_plain_words(self):
+        """注释跨字段合并、数据格被合并区盖住时写不进去，说明是哪个格、哪个合并区。"""
+        self.write_merged("TbPlain", [*self.PLAIN, (None, 2, "二", 6)], ["C4:D4", "C5:D5"])
+        self.assert_refused("TbPlain", [
+            ("field", ("add", "TbPlain", "Zed", "--type", "int", "--position", "2"), "D4 在从 C4 起的合并区里"),
+            ("field", ("update", "TbPlain", "Level", "--comment", "级"), "D4 在从 C4 起的合并区里"),
+            ("row", ("update", "TbPlain", "0", "--data", '{"Level": 6}'), "D5 在从 C5 起的合并区里"),
+            ("row", ("update", "TbPlain", "--key", "1", "--data", '{"Level": 6}'), "D5 在从 C5 起的合并区里")])
 
 
 class FieldArgumentTests(RegistryTestCase):
@@ -1429,8 +1492,10 @@ class FieldArgumentTests(RegistryTestCase):
         broken = {"JSON 写错": "[{bad", "不是数组": '{"name": "A", "type": "int"}', "零个字段": "",
                   "元素不是对象": '["A"]', "缺名字": '[{"name": "A", "type": "int"}, {"type": "int"}]',
                   "缺类型": '[{"name": "A", "type": "int"}, {"name": "B"}]', "名字为空": '[{"name": null, "type": "int"}]',
-                  "注释不是文字": '[{"name": "A", "type": "int", "comment": 1}]'}
-        shorthand = {"简写缺名字": "A:int,:int", "简写缺类型": "A:int,B"}
+                  "注释不是文字": '[{"name": "A", "type": "int", "comment": 1}]',
+                  "分组不是文字": '[{"name": "A", "type": "int", "group": ["c", 1]}]',
+                  "字段重名": '[{"name": "A", "type": "int"}, {"name": "A ", "type": "int"}]'}
+        shorthand = {"简写重名": "A:int,A:string", "简写缺名字": "A:int,:int", "简写缺类型": "A:int,B"}
         before = self.files()
         for command, option, cases in (
                 (("table", "add", "TbNew", "--input", "new.xlsx"), "--fields", {**broken, "空数组": "[]", **shorthand}),
@@ -1469,6 +1534,16 @@ class FieldArgumentTests(RegistryTestCase):
         self.assertEqual(code, 0, output)
         self.assertEqual(self.groups("TbNew"), {"Id": None, "Path": "c"})
         self.assertIn("客户端（Path）", output)
+
+    def test_auto_create_and_table_add_write_the_same_header(self):
+        self.write_registry()
+        fields = "Id:int:编号|从 1 开始:c,Name:string"
+        for args in (("auto", "create", "#New-道具表"), ("table", "add", "TbSame", "--input", "same.xlsx")):
+            code, output = self.run_helper(*args, "--fields", fields)
+            self.assertEqual(code, 0, output)
+        self.assertEqual(self.cells("#New-道具表.xlsx"), self.cells("same.xlsx"))
+        self.assertEqual([self.cells("same.xlsx").get((row, 2)) for row in range(1, 6)],
+                         ["Id", "int", "编号", "从 1 开始", "c"])
 
 
 class ExitCodeTests(RegistryTestCase):
@@ -1519,10 +1594,11 @@ class ExitCodeTests(RegistryTestCase):
                       ("register", "TbItem", "--value-type", "Other", "--input", "x.xlsx"), ("unregister", "TbNone"),
                       ("delete", "TbNone"), ("update", "TbNone", "--comment", "x"), ("update", "TbItem"),
                       ("migrate-auto",)],
-            "field": [("list", "TbNone"), ("list", "TbItem", "--sheet", "无此页"), ("add", "TbNone", "A"),
-                      ("add", "TbItem", "Name"), ("update", "TbItem", "None", "--comment", "x"),
-                      ("delete", "TbItem", "None", "--force"), ("disable", "TbItem", "None"),
-                      ("enable", "TbItem", "None")],
+            "field": [("list", "TbNone"), ("list", "TbItem", "--sheet", "无此页"),
+                      ("add", "TbNone", "A", "--type", "int"), ("add", "TbItem", "Name", "--type", "int"),
+                      ("add", "TbItem", "NoType"),
+                      ("update", "TbItem", "None", "--comment", "x"), ("delete", "TbItem", "None", "--force"),
+                      ("disable", "TbItem", "None"), ("enable", "TbItem", "None")],
             "row": [("list", "TbNone"), ("list", "TbItem", "--sheet", "无此页"),
                     ("get", "TbNone", "--field", "Id", "--value", "1"), ("get", "TbItem", "--field", "Id", "--value", "9"),
                     ("query", "TbItem", "--conditions", '{"Id": 9}'), ("query", "TbItem", "--conditions", "{bad"),
@@ -1642,6 +1718,7 @@ class ExitCodeTests(RegistryTestCase):
         self.assertEqual(self.run_helper("field", "disable", "TbOther", "Name")[0], 0)
         before = self.files()
         for args, notice in ((register, "已登记，跳过"),
+                             (("field", "disable", "TbOther", "Name"), "已被禁用"),
                              (("field", "disable", "TbOther", "##Name"), "已被禁用"),
                              (("field", "enable", "TbItem", "Name"), "未被禁用"),
                              (("row", "add", "TbItem", "--data", row), "跳过"),

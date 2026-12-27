@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 
 try:
     import openpyxl
+    from openpyxl.cell.cell import MergedCell
     from openpyxl.utils import get_column_letter
     from openpyxl.utils.exceptions import InvalidFileException
     from openpyxl.worksheet.cell_range import CellRange
@@ -157,6 +158,24 @@ class FieldArgumentError(ValueError):
     """--fields / --data 里的字段定义写坏了；在写任何文件之前抛出，命令打印后以退出码 1 结束。"""
 
 
+def _set_cell(sheet, row: int, column: int, value: Any) -> None:
+    """写一格，None 清空；这一格被别处的合并区盖住时抛 SheetStructureError。"""
+    cell = sheet.cell(row=row, column=column)
+    if isinstance(cell, MergedCell):
+        area = next(area for area in sheet.merged_cells.ranges if cell.coordinate in area)
+        start = f"{get_column_letter(area.min_col)}{area.min_row}"
+        raise SheetStructureError(f"{cell.coordinate} 在从 {start} 起的合并区里，写不进去；先拆开这个合并区再改")
+    cell.value = value
+
+
+def _comment_lines(comment: str) -> List[str]:
+    """字段注释按 | 拆成依次写进各行 ## 注释的内容；中间的空段占一行，末尾的空段去掉。"""
+    lines = [part.strip() for part in comment.split("|")]
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
 @dataclass(frozen=True)
 class FieldSpan:
     """横表里的一个字段（含 ## 备注列）：名字、首列与列数。"""
@@ -195,10 +214,11 @@ class FieldColumns:
                             self._sheet.max_column)
 
     def find(self, *names: str) -> FieldSpan:
-        """按名字找字段，给多个名字时任一匹配；找不到抛 SheetStructureError。"""
-        found = next((item for item in self.fields if item.name in names), None)
+        """按名字找字段，给多个名字时靠前的优先；找不到抛 SheetStructureError。"""
+        fields = {item.name: item for item in reversed(self.fields)}
+        found = next((fields[name] for name in names if name in fields), None)
         if not found:
-            raise SheetStructureError(f"未找到字段 '{names[0]}'")
+            raise SheetStructureError(f"未找到字段 '{min(names, key=len)}'")
         return found
 
     def has_data(self, item: FieldSpan) -> bool:
@@ -210,10 +230,7 @@ class FieldColumns:
 
     def add(self, name: str, field_type: str = "", comment: str = "", group: str = "", position: int = -1) -> None:
         """插到 field list 的第 position 个字段之前；-1 或超出范围时追加到末尾。先压缩空列。"""
-        if not name:
-            raise SheetStructureError("字段缺少名字")
-        if any(item.name == name for item in self.fields):
-            raise SheetStructureError(f"字段 '{name}' 已存在")
+        self._check_new_name(name)
         self._check_group_row(group)
         comments = self._comment_values(comment)
         column = self._compact() + 1
@@ -226,11 +243,16 @@ class FieldColumns:
         if self._structure.group_row_num:
             self._write_rows([self._structure.group_row_num], column, [group])
 
-    def add_after(self, item: FieldSpan, name: str) -> None:
-        """在字段的全部列之后插一列，类型沿用该字段首行 ##type。"""
-        field_type = self._sheet.cell(row=self._structure.type_row_nums[0], column=item.column).value
+    def add_after(self, item: FieldSpan, name: str) -> Optional[str]:
+        """在字段的全部列之后插一列，类型和分组沿用该字段首行 ##type 与 ##group；返回分组。"""
+        type_row, group_row = self._structure.type_row_nums[0], self._structure.group_row_num
+        field_type = self._sheet.cell(row=type_row, column=item.column).value
+        group = self._sheet.cell(row=group_row, column=item.column).value if group_row else None
         self._shift(item.end + 1, 1)
         self._insert(item.end + 1, name, field_type)
+        if group_row:
+            self._write_rows([group_row], item.end + 1, [group])
+        return group
 
     def update(self, item: FieldSpan, name: str = None, field_type: str = None,
                comment: str = None, group: str = None) -> None:
@@ -239,6 +261,8 @@ class FieldColumns:
         types = None if field_type is None else [part.strip() for part in str(field_type).split("|")]
         if types and len(types) > len(type_rows):
             raise SheetStructureError(f"类型序列需要 {len(types)} 行 ##type，但当前只有 {len(type_rows)} 行")
+        if name and name != item.name:
+            self._check_new_name(name)
         self._check_group_row(group)
         comments = None if comment is None else self._comment_values(comment)
         self._changed_before = self._changed_after = self.fields.index(item)
@@ -324,12 +348,16 @@ class FieldColumns:
         shown = [str(cell) for row in details for cell in row if cell is not None]
         return f"{name}（{width} 列；{'、'.join(shown) or '没有类型和分组'}）"
 
+    def _check_new_name(self, name: str) -> None:
+        if any(item.name == name for item in self.fields):
+            raise SheetStructureError(f"字段 '{name}' 已存在")
+
     def _check_group_row(self, group: Optional[str]) -> None:
         if group and not self._structure.group_row_num:
             raise SheetStructureError(f"表头没有 ##group 行，写不了分组 '{group}'")
 
     def _comment_values(self, comment: str) -> List[str]:
-        parts = [part.strip() for part in comment.split("|") if part.strip()]
+        parts = _comment_lines(comment)
         count = len(self._structure.comment_row_nums)
         if len(parts) > count:
             raise SheetStructureError(f"注释有 {len(parts)} 段，表头只有 {count} 行 ## 注释")
@@ -337,12 +365,12 @@ class FieldColumns:
 
     def _write_rows(self, rows: List[int], column: int, values: List[Any]) -> None:
         for index, row in enumerate(rows):
-            self._sheet.cell(row=row, column=column).value = (values[index] if index < len(values) else None) or None
+            _set_cell(self._sheet, row, column, (values[index] if index < len(values) else None) or None)
 
     def _insert(self, column: int, name: str, field_type: Any) -> None:
         """把新字段的名字和类型写进已空出的列（第一组 ##var / ##type 行）。"""
-        self._sheet.cell(row=self._structure.var_row_nums[0], column=column).value = name
-        self._sheet.cell(row=self._structure.type_row_nums[0], column=column).value = field_type or None
+        _set_cell(self._sheet, self._structure.var_row_nums[0], column, name)
+        _set_cell(self._sheet, self._structure.type_row_nums[0], column, field_type or None)
         self._changed_after = next(index for index, item in enumerate(self.fields) if item.column == column)
 
     def _compact(self) -> int:
@@ -1578,11 +1606,7 @@ class LubanConfigHelper:
             max_comment_rows = 1
             comment_rows = []  # 存储每个字段的多行注释列表
             for field in fields:
-                comment = field.get("comment", "")
-                # 用 | 分隔多行注释
-                comments = [c.strip() for c in comment.split("|") if c.strip()]
-                if not comments:
-                    comments = [""]  # 至少有一行（空）
+                comments = _comment_lines(field.get("comment", ""))
                 comment_rows.append(comments)
                 max_comment_rows = max(max_comment_rows, len(comments))
 
@@ -2016,12 +2040,14 @@ class LubanConfigHelper:
         Args:
             table_name: 表名称
             field_name: 字段名
-            field_type: 字段类型
+            field_type: 字段类型，必须给出
             field_comment: 字段注释（用 | 分到多行 ## 注释，段数超过现有注释行数时拒绝）
             field_group: 字段分组；None 时沿用该 Sheet 全部字段一致的分组，不一致就留空，空串表示明确留空
             sheet_name: Sheet名（多 sheet 文件需要指定）
             position: 插到第几个字段之前（从 0 开始，同 field list 的顺序；-1 或超出范围表示末尾）
         """
+        field_name, field_type = field_name.strip(), field_type.strip()
+        _checked_fields([{"name": field_name, "type": field_type}])
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
@@ -2079,7 +2105,7 @@ class LubanConfigHelper:
                      new_name: str = None, new_type: str = None,
                      new_comment: str = None, new_group: str = None,
                      sheet_name: str = None) -> bool:
-        """修改字段。
+        """修改字段，只改给出的几项；一项都没给、新名字为空或已被别的字段占用时拒绝。
 
         `new_type` 使用 `|` 为多行 `##type` 提供逐行类型。提供单个类型时，
         第一条 `##type` 写入该类型，剩余续行明确清空；提供的类型数量超过
@@ -2090,14 +2116,23 @@ class LubanConfigHelper:
             field_name: 原字段名
             new_name: 新字段名（可选）
             new_type: 新类型（可选）
-            new_comment: 新注释（可选，支持多行，用 | 分隔）
+            new_comment: 新注释（可选，规则同 add_field；没给到的注释行清空）
             new_group: 新分组（可选）
             sheet_name: Sheet名（多 sheet 文件需要指定）
         """
+        if new_name is not None:
+            new_name = new_name.strip()
+            if not new_name:
+                raise FieldArgumentError("新字段名不能为空")
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
+        if all(value is None for value in (new_name, new_type, new_comment, new_group)):
+            print("警告: 没有指定要更新的属性")
+            return False
         excel_path = located.selected.path
+        changed = [{"name": new_name or field_name, "group": new_group}]
+        table_group = (located.table or {}).get("group", "")
 
         opened = self._open_sheet(located.selected)
         if not opened:
@@ -2107,9 +2142,9 @@ class LubanConfigHelper:
         if self._is_vertical_sheet(sheet):
             # 竖表一字段一行：改该行的字段名、类型、注释、分组；空字符串清空单元格
             columns = {"name": 0, **self._vertical_columns(next(sheet.iter_rows(max_row=1, values_only=True), ()))}
-            field = next((item for item in self._parse_vertical_data(sheet, excel_path)["fields"]
-                          if item["name"] == field_name), None)
-            changes = {key: value for key, value in (("name", new_name or None), ("type", new_type),
+            fields = {item["name"]: item for item in self._parse_vertical_data(sheet, excel_path)["fields"]}
+            field = fields.get(field_name)
+            changes = {key: value for key, value in (("name", new_name), ("type", new_type),
                                                      ("comment", new_comment), ("group", new_group))
                        if value is not None}
             absent = [marker for key, marker in (("comment", "##"), ("group", "##group"))
@@ -2118,11 +2153,17 @@ class LubanConfigHelper:
                 print(f"错误: 竖表第 1 行没有 {'、'.join(absent)} 列" if field else f"错误: 未找到字段 '{field_name}'")
                 wb.close()
                 return False
+            if new_name in fields and new_name != field_name:
+                print(f"错误: 字段 '{new_name}' 已存在")
+                wb.close()
+                return False
             for key, value in changes.items():
                 sheet.cell(row=field["row"], column=columns[key] + 1).value = value or None
             self._save_workbook(wb, excel_path)
             wb.close()
             print(f"✓ 已修改竖表字段: {field_name}")
+            if new_group is not None:
+                self._print_export_sides(changed, table_group)
             return True
 
         columns = FieldColumns(self, wb, sheet, excel_path)
@@ -2131,6 +2172,8 @@ class LubanConfigHelper:
         wb.close()
 
         print(f"✓ 已修改字段: {field_name}")
+        if new_group is not None:
+            self._print_export_sides(changed, table_group)
         return True
 
     def delete_field(self, table_name: str, field_name: str,
@@ -2206,7 +2249,7 @@ class LubanConfigHelper:
         wb, sheet = opened
 
         columns = FieldColumns(self, wb, sheet, excel_path)
-        item = columns.find(field_name)
+        item = columns.find(field_name, f"##{field_name}")
         if item.name.startswith("##"):
             print(f"字段 '{field_name}' 已被禁用")
             wb.close()
@@ -2240,18 +2283,18 @@ class LubanConfigHelper:
         wb, sheet = opened
 
         columns = FieldColumns(self, wb, sheet, excel_path)
-        item = columns.find(field_name, f"##{field_name}")
+        bare_name = field_name.removeprefix("##")
+        item = columns.find(f"##{bare_name}", bare_name)  # 两个都在时找被禁用的那个，再由查重拒绝
         if not item.name.startswith("##"):
             print(f"字段 '{field_name}' 未被禁用")
             wb.close()
             return True
 
-        new_name = item.name[2:]
-        columns.update(item, name=new_name)
+        columns.update(item, name=bare_name)
         columns.save()
         wb.close()
 
-        print(f"✓ 已启用字段: {new_name}")
+        print(f"✓ 已启用字段: {bare_name}")
         return True
 
     # ==================== 数据行操作 ====================
@@ -2683,7 +2726,7 @@ class LubanConfigHelper:
             fields = self._parse_luban_sheet(sheet).writable_fields
             written = [field["name"] for field in fields if field["name"] in data]
             for column, value in self._row_cells(fields, data, lang, clear_null=True):
-                sheet.cell(row=row_num, column=column).value = value
+                _set_cell(sheet, row_num, column, value)
             if written:
                 self._save_workbook(wb, path)
             return written
@@ -2951,7 +2994,7 @@ class LubanConfigHelper:
                         target_cell.number_format = source_cell.number_format
 
             for column, value in cells:
-                sheet.cell(row=insert_row, column=column).value = value
+                _set_cell(sheet, insert_row, column, value)
             self._save_workbook(wb, excel_path)
         except RowWriteError:
             raise
@@ -3037,7 +3080,7 @@ class LubanConfigHelper:
             return False
 
         for column, value in self._row_cells(structure.writable_fields, data, lang):
-            sheet.cell(row=target_row, column=column).value = value
+            _set_cell(sheet, target_row, column, value)
 
         self._save_workbook(wb, excel_path)
         wb.close()
@@ -3980,13 +4023,7 @@ class LubanConfigHelper:
         if not file_name.startswith('#'):
             file_name = '#' + file_name
 
-        if '-' in file_name:
-            parts = file_name.split('-', 1)
-            value_type = parts[0][1:]  # 去掉 #
-            comment = parts[1]
-        else:
-            value_type = file_name[1:]
-            comment = ""
+        value_type = file_name[1:].split('-', 1)[0]
 
         # 创建 Excel 文件
         excel_path = self.data_dir / f"{file_name}.xlsx"
@@ -3995,28 +4032,7 @@ class LubanConfigHelper:
             print(f"错误: 文件已存在 {excel_path}")
             return False
 
-        wb = openpyxl.Workbook()
-        sheet = wb.active
-        sheet.title = "Sheet1"
-
-        # 写入头部
-        sheet.cell(row=1, column=1, value="##var")
-        sheet.cell(row=2, column=1, value="##type")
-        sheet.cell(row=3, column=1, value="##")
-        sheet.cell(row=4, column=1, value="##group")
-
-        for col, field in enumerate(fields, start=2):
-            sheet.cell(row=1, column=col, value=field["name"])
-            sheet.cell(row=2, column=col, value=field["type"])
-            sheet.cell(row=3, column=col, value=field.get("comment"))
-            sheet.cell(row=4, column=col, value=self._normalize_group(field.get("group")) or None)
-
-        # 写入注释行
-        if comment:
-            sheet.cell(row=3, column=1, value=f"## {comment}")
-
-        self._save_workbook(wb, excel_path)
-        wb.close()
+        self._create_table_excel(excel_path, [{**field, "group": self._normalize_group(field["group"])} for field in fields])
 
         print(f"✓ 已创建自动导入表: {excel_path}")
         print(f"  表名: Tb{value_type}")
@@ -4266,11 +4282,12 @@ class LubanConfigHelper:
             wb.close()
             return False
 
-        columns.add_after(item, variant_name)
+        group = columns.add_after(item, variant_name)
         columns.save()
         wb.close()
 
         print(f"✓ 已添加字段变体: {variant_name}")
+        self._print_export_sides([{"name": variant_name, "group": group}], (located.table or {}).get("group", ""))
         return True
 
     # ==================== 多行结构列表 ====================
@@ -4978,6 +4995,8 @@ def _checked_fields(fields: Any, allow_empty: bool = False) -> List[Dict[str, An
         texts = [item.get("comment") or "", item.get("alias") or "", *(group if isinstance(group, list) else [group or ""])]
         if not all(isinstance(text, str) for text in texts):
             raise FieldArgumentError(f"第 {number} 个字段的 comment、alias 或 group 不是文字: {item}")
+        if any(known["name"] == item["name"].strip() for known in checked):
+            raise FieldArgumentError(f"第 {number} 个字段的名字 '{item['name'].strip()}' 重复")
         checked.append({"name": item["name"].strip(), "type": item["type"].strip(),
                         "comment": texts[0], "alias": texts[1], "group": group})
     return checked
@@ -5341,12 +5360,12 @@ def _run() -> bool:
     field_add = field_subparsers.add_parser("add", help="添加字段")
     field_add.add_argument("table", metavar="TABLE", help="表名称")
     field_add.add_argument("name", metavar="NAME", help="字段名")
-    field_add.add_argument("--type", default="", help="字段类型")
+    field_add.add_argument("--type", default="", help="字段类型，必须给出")
     field_add.add_argument("--comment", default="", help="字段注释")
     field_add.add_argument("--group", default=None, help="字段分组；不填时沿用全表一致的分组，不一致就留空，"
                                                          "\"\" 表示明确留空")
     field_add.add_argument("--sheet", default="", help="Sheet名称（多 sheet 文件需要指定）")
-    field_add.add_argument("--position", type=int, default=-1, help="插入位置（从0开始，-1表示末尾）")
+    field_add.add_argument("--position", type=int, default=-1, help="插到 field list 的第几个字段之前（从 0 开始）；-1 或超出范围表示末尾")
 
     # 修改字段
     field_update = field_subparsers.add_parser("update", help="修改字段")
