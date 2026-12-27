@@ -3,11 +3,15 @@
 import contextlib
 import datetime
 import io
+from pathlib import Path
+import subprocess
+import threading
 import unittest
 from unittest import mock
 
 from workflow_testing import TempProjectTestCase
 from workflow_lib import improvement_queue
+from workflow_lib.core import WorkflowError
 
 HEAD = """说明，规则见链接。
 
@@ -47,6 +51,48 @@ class FakeGh:
 
 
 class QueueAddTests(TempProjectTestCase):
+    def setUp(self):
+        super().setUp()
+        self.lock = Path(self.tmp.name) / "queue.lock"  # 不碰仓库真实的锁
+        patched = mock.patch.object(improvement_queue, "lock_path", lambda: self.lock)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_writer_that_read_first_does_not_drop_the_other_ones_row(self):
+        """另一个会话在我们读完、写回之前也来写：没有锁时它写完并回读通过，随后被我们的旧正文盖掉。"""
+        gh, codes = FakeGh(BODY), []
+        other = threading.Thread(target=lambda: codes.append(improvement_queue.add("#2", "另一个会话的新条目", new=True)))
+
+        def interleaved(args, stdin=None):
+            if args[:2] == ["issue", "edit"] and not other.ident:
+                other.start()
+                other.join(1)
+            return gh(args, stdin)
+
+        with mock.patch.object(improvement_queue, "run_gh", interleaved), contextlib.redirect_stdout(io.StringIO()):
+            codes.append(improvement_queue.add("#1", "先读到正文的条目", new=True))
+            other.join(30)
+        self.assertEqual(codes, [0, 0])
+        for source in ("#1", "#2"):
+            self.assertEqual(gh.bodies[0].count(f"- [ ] {source} · "), 1, gh.bodies[0])
+
+    def test_lock_kept_by_another_writer_ends_without_writing(self):
+        with improvement_queue.writer_lock(), mock.patch.object(improvement_queue, "LOCK_WAIT_SECONDS", 0):
+            code, out = self.add("--source", "#1", "--text", "x")
+            self.assertEqual((code, self.gh.calls), (2, []))
+            self.assertIn("另一个会话正在写", out)
+            self.assertEqual(self.add("--source", "#1", "--text", "x", "--dry-run")[0], 0)  # 预览不等锁
+        self.assertEqual(self.add("--source", "#1", "--text", "x")[0], 0)
+
+    def test_unusable_lock_or_stuck_gh_is_an_error_without_a_traceback(self):
+        self.lock = Path(self.tmp.name)  # 目录打不开
+        code, out = self.add("--source", "#1", "--text", "x")
+        self.assertEqual((code, self.gh.calls), (1, []))
+        self.assertIn("打不开锁文件", out)
+        with mock.patch.object(improvement_queue.subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 30)), \
+                self.assertRaisesRegex(WorkflowError, "没有返回"):
+            improvement_queue.run_gh(["issue", "view", "466"])
+
     def add(self, *args, gh=None):
         return self.queue("add", *args, gh=gh)
 

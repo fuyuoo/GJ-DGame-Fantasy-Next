@@ -551,9 +551,9 @@ sealed class SettleCheck(string phase, string version, MergeRules rules, Func<st
         Require(settled["switch"]!["roles"]!.Where(seat => !(bool)seat["absent"]!).All(seat => (bool)seat["closed"]!) && Identity(settled["current"]!).Release == Source,
             $"最后一个角色结清后停在全部结清：{settled["switch"]!["batch"]!["reason"]}，路由没有变");
 
-        // 原先标记不必等的角色这时上线：它也要先结清。
-        var (absentGate, absentRole) = await login("_x", false);
-        var absent = new Player("切换甲", "_x", await Collection("MergeSaveData", absentRole)) { Gate = absentGate, Role = absentRole };
+        // 原先标记不必等的角色这时上线：它也要先结清。用主流程的账号，-From settle 跳过切换阶段时也有。
+        var (absentGate, absentRole) = await login("", false);
+        var absent = new Player("主流程账号", "", await Collection("MergeSaveData", absentRole)) { Gate = absentGate, Role = absentRole };
         using (var opened = await Open(absent, ""))
         {
             Require(opened.Status == MergePlayStatus.Success && Settling(opened.Target), "标记不必等的角色上线后按原规则开局，并得知要结清");

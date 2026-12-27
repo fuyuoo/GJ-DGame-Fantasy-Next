@@ -21,7 +21,7 @@ from .wait import AGAIN, INTERVAL, LIMIT, UNFINISHED
 
 GB = 1024 ** 3
 CPU_SAMPLE_SECONDS = 3  # Windows 没有现成的历史均值，当场取样
-FIXTURE = Path("GameUnity") / "Library" / "DGame.MergeBoard.OnlineFixture"  # 联机脚本运行中才有
+FIXTURE = Path("GameUnity") / "Library" / "DGame.MergeBoard.OnlineFixture"  # 联机脚本运行中有；中断残留的由下一次运行清掉
 UNITY_QUERY = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json -Compress -InputObject "
                "@(Get-CimInstance Win32_Process -Filter \"Name='Unity.exe'\" -ErrorAction Stop | "
                "Select-Object ProcessId, CommandLine)")
@@ -150,7 +150,7 @@ def describe(data):
         for item in worktrees:
             state = {True: "运行中", False: "已退出，残留锁", None: "状态未知"}[item["running"]]
             uses = ([f"Workflow 锁 pid={item['pid']}（{state}）"] if item["lock"] else []) + \
-                   (["联机夹具"] if item["onlineFixture"] else [])
+                   (["联机夹具（运行中，或中断残留）"] if item["onlineFixture"] else [])
             lines.append(f"  {item['worktree']}：" + "，".join(uses))
     return "\n".join(lines)
 

@@ -10,6 +10,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -362,18 +364,53 @@ class UnknownStateTests(OnlineScriptTestCase):
             "测试忙": ({"test status": [rule({"status": "running"})]}, "已有 Unity 测试在运行"),
             "缺状态": ({"test status": [rule({"summary": {}})]}, "无法确定 Unity 测试状态"),
             "未知状态": ({"test status": [rule({"status": "paused"})]}, "测试状态未知"),
-            "已有夹具": ({}, "已存在联机夹具"),
         }
         for label, (overrides, reason) in cases.items():
             with self.subTest(label):
-                if label == "已有夹具":
-                    self.fixture.write_text("1\n2\n", encoding="utf-8")
                 result = self.online(overrides)
                 self.assertIn(reason, self.assertBlocked(result, "预检"))
                 self.assertNotIsolated(result)
-                if label == "已有夹具":
-                    self.assertEqual(self.fixture.read_text(encoding="utf-8"), "1\n2\n")
-                    self.fixture.unlink()
+
+    def test_fixture_is_cleared_only_when_nobody_holds_it_and_no_test_runs(self):
+        leave = lambda: self.fixture.write_text("1\n2\n", encoding="utf-8")
+        leave()
+        with open(self.fixture, encoding="utf-8") as holder:  # Python 打开的文件在 Windows 上同样删不掉
+            result = self.online()
+            self.assertIn("联机夹具正被占用", self.assertBlocked(result, "预检"))
+            self.assertNotIsolated(result)
+            self.assertEqual(holder.read(), "1\n2\n")
+
+        result = self.online({"test status": [rule({"status": "running"})]})  # 脚本没了，Editor 里的测试还在跑
+        self.assertIn("已有 Unity 测试在运行", self.assertBlocked(result, "预检"))
+        self.assertEqual(self.fixture.read_text(encoding="utf-8"), "1\n2\n")
+
+        result = self.online()
+        self.assertPassed(result, 1, 1)
+        self.assertIn("已清掉上次中断留下的联机夹具", result.output)
+
+    def test_fixture_is_held_and_readable_while_the_script_runs(self):
+        seen = []
+
+        def probe():
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline and not seen:
+                try:
+                    lines = self.fixture.read_text(encoding="utf-8").splitlines()
+                except OSError:
+                    lines = []
+                if len(lines) == 3:
+                    try:
+                        self.fixture.unlink()
+                        seen.append("删掉了")
+                    except PermissionError:
+                        seen.append("删不掉")
+                time.sleep(0.02)
+
+        watcher = threading.Thread(target=probe)
+        watcher.start()
+        self.assertPassed(self.online(), 1, 1)
+        watcher.join()
+        self.assertEqual(seen, ["删不掉"])
 
     def test_other_active_platform_blocks_the_gate_modes_and_only_warns_in_full(self):
         cases = {"活动平台为 Android": rule({"active-build-target": "Android"}), "无法确定活动平台": rule(LOST, exit=1)}

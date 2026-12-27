@@ -65,7 +65,8 @@ class InviteBackupTests(unittest.TestCase):
         command = 'PATH="$(cd "$BIN" && pwd):$PATH" exec bash "$0" "$@"'
         return subprocess.run([bash(), "-c", command, self.script.as_posix(), (self.dir / "root").as_posix(), "dgame-invite-b2",
                                "dgame-invite-b2-mongod", "27127", *args],
-                              capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", env=env,
+                              timeout=180)  # 单跑几秒；check 并行负载下超过过 60 秒
 
     def check(self):
         backup = self.remote("backup")

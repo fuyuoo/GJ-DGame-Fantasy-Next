@@ -198,7 +198,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 `-TimeoutSeconds` 是整次运行的总期限，省略时取规则文件的 `onlineDeadlineSeconds`。每次等待（含测试状态文件的等待）只用剩余时间，用尽时 blocked，`blocked:` 行报出所在阶段与等待名。
 
-脚本在编译前、编译重载后、服务启动后和 PlayMode 启动前各核对一次：`-ProjectPath` 和 Editor 的 `projectPath` 都是本检出的 `GameUnity`，Editor 为 `ready`，`test status` 空闲，`scene list_open` 的每条记录都有布尔 `isDirty` 且都为 false（含未命名场景），没有别人的联机夹具。上一轮已结束的结果（含失败）只表示空闲，不当作本轮结果。任一项不符、响应为空或无法解析、查询断连或超时，都以退出码 2 结束，不保存或丢弃场景，不重发编译或测试，不取消测试，不重启 Editor。编译前失败时不启动隔离库和服务；之后失败时只按原流程收尾本次自建的夹具和进程，失败轮数据库照常保留。编译重载期间只读查询允许连续失败若干次，`compilationFailed` 短暂残留时只有限重查只读状态。`script recompile` 非零退出且回 `failed`、编译确认有错时退出码 1，其余无法识别的非零响应退出码 2。
+脚本在编译前、编译重载后、服务启动后和 PlayMode 启动前各核对一次：`-ProjectPath` 和 Editor 的 `projectPath` 都是本检出的 `GameUnity`，Editor 为 `ready`，`test status` 空闲，`scene list_open` 的每条记录都有布尔 `isDirty` 且都为 false（含未命名场景），没有另一次运行占用的联机夹具（前面几项都符合后，没人占用的夹具按中断残留自动清掉）。上一轮已结束的结果（含失败）只表示空闲，不当作本轮结果。任一项不符、响应为空或无法解析、查询断连或超时，都以退出码 2 结束，不保存或丢弃场景，不重发编译或测试，不取消测试，不重启 Editor。编译前失败时不启动隔离库和服务；之后失败时只按原流程收尾本次自建的夹具和进程，失败轮数据库照常保留。编译重载期间只读查询允许连续失败若干次，`compilationFailed` 短暂残留时只有限重查只读状态。`script recompile` 非零退出且回 `failed`、编译确认有错时退出码 1，其余无法识别的非零响应退出码 2。
 
 忙 / 空闲测试状态清单（`busyTestStatuses`、`idleTestStatuses`，不在清单里的为未知）、连续查询失败上限（`maxQueryFailures`）、轮询间隔（`pollSeconds`）、`compilationFailed` 重查次数与间隔（`compileFailedRechecks`、`compileFailedRecheckSeconds`）和联机总期限（`onlineDeadlineSeconds`）读自同目录的 `EditorRules.json`，门槛与 `editor-wait` 共读同一份；文件缺失、无法解析或缺项时在预检阶段 blocked（退出码 2）并报出文件路径。
 

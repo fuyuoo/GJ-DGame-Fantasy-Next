@@ -11,6 +11,8 @@ import re
 from .approval import consume_approval, fingerprint, fingerprint_changes, make_plan, validate_plan
 from .core import WorkflowError, blocked, file_hash, require_success
 
+LUBAN_ERROR = re.compile(r"\|(ERROR|FATAL)\|")  # Luban 日志格式：<时间>|<级别>|<内容>
+ERROR_LINES = 20
 
 @dataclass(frozen=True)
 class Side:
@@ -87,7 +89,16 @@ def run_script(run, command, description, mutating=False):
     path, *arguments = command
     args = (["cmd.exe", "/d", "/c", path] if os.name == "nt" else ["bash", path]) + arguments
     env = {**os.environ, "AI_MODE": "1", "AUTO_CONTINUE": "1"}
-    require_success(run.execute(args, cwd=path.parent, timeout=600, env=env, mutating=mutating), description)
+    completed = run.execute(args, cwd=path.parent, timeout=600, env=env, mutating=mutating)
+    try:
+        require_success(completed, description)
+    except WorkflowError as error:
+        # 出错字段在 ERROR 行里，后面跟着大量生成文件的 INFO 行，只看末尾看不到。
+        errors = [line for line in f"{completed.stdout}\n{completed.stderr}".splitlines() if LUBAN_ERROR.search(line)]
+        if not errors:
+            raise
+        more = [f"[还有 {len(errors) - ERROR_LINES} 条 ERROR，见 report.json]"] if len(errors) > ERROR_LINES else []
+        raise WorkflowError("\n".join([*errors[:ERROR_LINES], *more, str(error)])) from error
 
 
 def manifest(root, side, config=None):
