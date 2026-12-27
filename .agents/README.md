@@ -51,6 +51,7 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 |---|---|
 | 工程状态和查询 | `editor_status` 核对工程路径与状态，使用对应场景/对象/资源查询工具 |
 | Editor 编译 | CLI：`test status` → `script recompile` → `script recompile_status`；MCP：`test_status` → `script_recompile` → `script_recompile_status` |
+| 不开 Unity 先查编译错误 | `python -X utf8 .agents/scripts/workflow.py csc <程序集名>…`：用上次 Editor 编译留下的参数和 Unity 自带的 csc 编译，源文件按当前目录增减，只打印错误和计数；从没编译过为 blocked。引用的是上次编译的产物，依赖也改了就写在前面（如 `csc GameProto GameLogic DGame.MergeBoard.PlayModeTests`）。开 Editor 前先跑它，不代替 Unity 编译 |
 | 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：会触发域重载的操作之后先跑它，返回 0 再发下一条 Editor 调用。触发场景、稳定条件与返回码见 [域重载](skills/unity-cli/references/operations.md#域重载) |
 | 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`，Editor 模式同步返回结果。先选真实用例，再核对本次终态和数量 |
 | 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情；有段零匹配时不跑。`--shots` 自动建取图目录。返回 124 时再发同一命令接着等，不会重跑；预计超过 170 秒的一串加 `--timeout 秒`（上限 3600）[放后台跑](#后台命令的等待)，再用 `workflow.py wait` 等。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |

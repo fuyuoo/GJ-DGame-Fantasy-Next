@@ -7,8 +7,8 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import (checks, editor_open, editor_wait, fixture_db, gate, host, improvement_queue, luban, playmode,
-                          wait, worktree_env)
+from workflow_lib import (checks, csc, editor_open, editor_wait, fixture_db, gate, host, improvement_queue, luban,
+                          playmode, wait, worktree_env)
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -104,6 +104,10 @@ def parser():
     playing.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                          help=f"Seconds, default {wait.LIMIT}, at most {playmode.MAX_TIMEOUT}; above {wait.LIMIT} only in "
                               f"the background; exit {wait.UNFINISHED}: send the same command again.")
+    compiling = commands.add_parser("csc", help="Compile an assembly without Unity, using its last Editor compile's "
+                                    "arguments and references; blocked when Library/Bee has none.")
+    compiling.add_argument("assembly", nargs="+", help="Name in the .asmdef, e.g. GameLogic; put changed dependencies "
+                           "first (GameProto GameLogic) so the later ones reference them.")
     machine = commands.add_parser("host", help="Free memory, CPU, Unity Editors (PID, project, batchmode) and the "
                                   "worktrees holding a Workflow lock or online fixture (no report directory, no lock).")
     machine.add_argument("--wait", action="store_true", help="First wait until --free and --commit are both met.")
@@ -156,6 +160,8 @@ def dispatch(run, args):
                                 f' --approval "{Path(entry["result"]["approval"]).as_posix()}"')
     elif args.command == "playmode":
         playmode.playmode(run, args.filter, not args.no_compile, args.shots, args.timeout)
+    elif args.command == "csc":
+        csc.compile_assemblies(run, args.assembly)
     elif args.command == "clean-fixture-db":
         run.step("fixture-db-clean" if args.apply else "fixture-db-preview",
                  lambda: fixture_db.clean(run, args.apply, args.run, args.keep_latest))
