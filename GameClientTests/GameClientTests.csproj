@@ -83,6 +83,8 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/PerfRecordSeries.cs" Link="Client/PerfRecordSeries.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/PerfRecordFlow.cs" Link="Client/PerfRecordFlow.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/PerfRecordBoard.cs" Link="Client/PerfRecordBoard.cs" />
+    <!-- 离开棋盘后记内存的计时：只依赖基础类库。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/PerfRecord/MemoryLogTimer.cs" Link="Client/MemoryLogTimer.cs" />
     <Compile Include="../GameServer/Tools/InviteDeploy/LubanRowWriter.cs" Link="Luban/LubanRowWriter.cs" />
     <!-- 道具表现的排期与样片局面：只依赖基础类库。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeToolWindPlan.cs" Link="Client/MergeToolWindPlan.cs" />

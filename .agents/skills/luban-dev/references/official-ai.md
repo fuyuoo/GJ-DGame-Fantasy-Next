@@ -38,9 +38,10 @@ python .agents/skills/luban-dev/scripts/luban_ai.py list-tables
 python .agents/skills/luban-dev/scripts/luban_ai.py describe --name TbItemConfig
 python .agents/skills/luban-dev/scripts/luban_ai.py schema --name TbItemConfig
 python .agents/skills/luban-dev/scripts/luban_ai.py validate --target client
+python .agents/skills/luban-dev/scripts/luban_ai.py validate --conf .agents/runs/<目录>/luban.conf
 ```
 
-`--target` 支持 `client/server/all`，默认 `client`。`describe` 面向表、Bean、Enum；`schema --name` 过滤结构。也可直接调用官方 `Luban.Agent.dll` 并显式传 `--conf` / `-t`。
+`--target` 支持 `client/server/all`，默认 `client`。`describe` 面向表、Bean、Enum；`schema --name` 过滤结构。`--conf` 换成另一份 `luban.conf`，只用于以上四个查询和校验命令：要验证非法配置时，把 `GameConfig` 的 `luban.conf`、`Defines`、`Datas` 复制到 `.agents/runs/` 下改副本，不动生产表。也可直接调用官方 `Luban.Agent.dll` 并显式传 `--conf` / `-t`。
 
 stdout 是一份 `AgentResult` JSON；日志走 stderr。读取 `ok`、`exitCode`、`errors` 与 `result`，同时检查进程退出码。官方退出码为 0 成功、1 数据/校验、2 Schema/配置、3 用法、4 内部错误；5.1.0 的缺失配置场景按官方实现返回 4。
 

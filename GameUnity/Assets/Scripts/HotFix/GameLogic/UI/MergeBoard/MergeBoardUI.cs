@@ -67,6 +67,8 @@ namespace GameLogic
         public override bool CanEscClose => false;
         /// <summary>离线棋盘显示保存、清空和 GM 入口；性能记录的临时棋盘不要。</summary>
         protected virtual bool OfflineTools => true;
+        /// <summary>打开和关闭时写内存日志；性能记录的临时棋盘不写，读内存的耗时会混进它的取样。</summary>
+        protected virtual bool LogsMemory => true;
 
         /// <summary>棋盘页空闲：表现播完、格子和订单卡都可操作（见 <see cref="MergeBoardViewLogic.Idle"/>），开局入场没有在藏起来或播放。供测试等待后再输入。</summary>
         public bool Idle => m_viewLogic != null && m_viewLogic.Idle && m_diaryEntryTween == null && m_intro.Idle;
@@ -154,6 +156,8 @@ namespace GameLogic
             }
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
             Application.focusChanged += OnFocusChanged;
+            if (LogsMemory)
+                MemoryLog.BoardOpened();
         }
 
         // 失去焦点（下拉通知栏、系统弹窗）收不到松手，不能接着连发。
@@ -501,6 +505,8 @@ namespace GameLogic
             m_grid?.Dispose();
             m_feedback.Dispose();
             m_icons.Dispose();
+            if (LogsMemory)
+                MemoryLog.BoardClosed();
         }
 
         // 切到后台时未播完的表现直接跳到终态。
