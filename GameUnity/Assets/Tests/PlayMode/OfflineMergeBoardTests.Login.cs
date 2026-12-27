@@ -185,7 +185,7 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.UIModule.ShowTipsUI(1007);
                 string expected = locale == LocalAreaType.CN ? "未知登录错误" : "An unknown login error occurred.";
                 yield return WaitFor(() => TipText() == expected, "登录异常提示 " + locale, 3);
-                yield return WaitFor(() => TipText() == null, "提示消失", 4);
+                yield return WaitForTipGone();
             }
         }
         finally

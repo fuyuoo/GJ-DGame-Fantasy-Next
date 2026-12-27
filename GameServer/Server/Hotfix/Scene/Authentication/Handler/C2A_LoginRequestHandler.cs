@@ -22,6 +22,11 @@ public sealed class C2A_LoginRequestHandler : MessageRPC<C2A_LoginRequest, A2C_L
             response.RecentServerList = new List<int>();
             response.RecentServerList.AddRange(result.RecentServerList);
             response.RecentServerRoleInfoList = await scene.GetComponent<AccountManagerComponent>().GetRecentServerRoleInfos(result.AccountId, result.RecentServerList);
+            if (session.IsDisposed)
+            {
+                // 查询期间连接已断开，没有会话可以记账号。
+                return;
+            }
             (session.GetComponent<AuthenticatedAccountComponent>() ?? session.AddComponent<AuthenticatedAccountComponent>())
                 .AccountId = result.AccountId;
         }

@@ -17,13 +17,13 @@ SECRET = "hub-access-token-value"
 PROCESSES = [
     {"ProcessId": 10, "CommandLine": f'"C:\\Program Files\\Unity\\Unity.exe" -projectpath "D:\\a b\\GameUnity" -accessToken {SECRET}'},
     {"ProcessId": 11, "CommandLine": '"Unity.exe" "-adb2" "-batchMode" "-name" "AssetImportWorker0" "-projectPath" "D:/a b/GameUnity"'},
-    {"ProcessId": 12, "CommandLine": "Unity.exe -batchmode -projectPath D:/other -runTests"},
+    {"ProcessId": 12, "CommandLine": "Unity.exe -batchmode -projectPath D:/other -logFile D:/other.log -runTests"},
     {"ProcessId": 13, "CommandLine": '"D:\\x\\Tools\\unity.exe" command --project-path D:\\x editor status'},
     {"ProcessId": 14, "CommandLine": None},
 ]
-EXPECTED = [{"pid": 10, "project": os.path.normpath("D:/a b/GameUnity"), "batchmode": False},
-            {"pid": 12, "project": os.path.normpath("D:/other"), "batchmode": True},
-            {"pid": 14, "project": None, "batchmode": None}]
+EXPECTED = [{"pid": 10, "project": os.path.normpath("D:/a b/GameUnity"), "batchmode": False, "log": None},
+            {"pid": 12, "project": os.path.normpath("D:/other"), "batchmode": True, "log": "D:/other.log"},
+            {"pid": 14, "project": None, "batchmode": None, "log": None}]
 
 
 def finished_pid():
@@ -91,7 +91,7 @@ class HostTests(TempProjectTestCase):
     def test_wait_expires_with_124_and_caps_at_the_limit(self):
         code, out = self.host("--wait", "--free", "9", "--timeout", "600")
         self.assertEqual((code, sum(self.sleeps)), (wait.UNFINISHED, wait.LIMIT))
-        self.assertIn("再发一次同一命令", out)
+        self.assertIn(wait.AGAIN, out)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows API")
     def test_real_memory_and_cpu_are_in_range(self):

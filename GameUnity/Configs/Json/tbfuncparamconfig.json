@@ -22,6 +22,9 @@
     "DefaultGunFashionID": 72000,
     "OpeningVideoAddress": "NewPlayerIntro",
     "OpeningVideoSkipDelay": 3000,
-    "SyncHintDelay": 2000
+    "SyncHintDelay": 2000,
+    "TipsMinDuration": 1650,
+    "TipsCharDuration": 160,
+    "TipsMaxDuration": 5000
   }
 ]

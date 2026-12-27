@@ -342,7 +342,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 获取并关闭顶部窗口（排除指定层级）
+        /// 获取并关闭顶部窗口（排除指定层级）。返回键走这里；提示窗口自己到时消失，不算顶部窗口。
         /// </summary>
         /// <param name="excludeLayer">排除的层级</param>
         /// <returns>是否成功关闭</returns>
@@ -351,73 +351,9 @@ namespace GameLogic
             UIWindow lastOne = null;
             for (int i = 0; i < m_uiStack.Count; i++)
             {
-                if (m_uiStack[i].WindowLayer != excludeLayer)
+                if (m_uiStack[i].WindowLayer != excludeLayer && m_uiStack[i] is not TipsUI)
                 {
                     lastOne = m_uiStack[i];
-                }
-            }
-
-            if (lastOne == null)
-            {
-                return false;
-            }
-
-            if (lastOne.CanEscClose)
-            {
-                CloseWindow(lastOne);
-                return true;
-            }
-
-            lastOne.OnEscCloseLastOneWindowCallback?.Invoke();
-            return false;
-        }
-
-        /// <summary>
-        /// 获取并关闭顶部窗口（排除多个层级）
-        /// </summary>
-        /// <param name="excludeLayers">排除的层级列表</param>
-        /// <returns>是否成功关闭</returns>
-        public bool GetAndCloseTopWindow(List<int> excludeLayers)
-        {
-            UIWindow lastOne = null;
-            for (int i = 0; i < m_uiStack.Count; i++)
-            {
-                if (!excludeLayers.Contains(m_uiStack[i].WindowLayer))
-                {
-                    lastOne = m_uiStack[i];
-                }
-            }
-
-            if (lastOne == null)
-            {
-                return false;
-            }
-
-            if (lastOne.CanEscClose)
-            {
-                CloseWindow(lastOne);
-                return true;
-            }
-
-            lastOne.OnEscCloseLastOneWindowCallback?.Invoke();
-            return false;
-        }
-
-        /// <summary>
-        /// 获取并关闭顶部窗口（排除指定层级和窗口）
-        /// </summary>
-        /// <param name="excludeLayers">排除的层级列表</param>
-        /// <param name="excludeWindows">排除的窗口列表</param>
-        /// <returns>是否成功关闭</returns>
-        public bool GetAndCloseTopWindow(List<int> excludeLayers, List<UIWindow> excludeWindows)
-        {
-            UIWindow lastOne = null;
-            for (int i = 0; i < m_uiStack.Count; i++)
-            {
-                var window = m_uiStack[i];
-                if (!excludeLayers.Contains(window.WindowLayer) && !excludeWindows.Contains(window))
-                {
-                    lastOne = window;
                 }
             }
 

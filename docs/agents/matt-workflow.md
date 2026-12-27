@@ -32,7 +32,6 @@
 | 格式 | 写在哪 |
 |---|---|
 | `交接：<入口> #<spec号> [分支]` | 每个入口收尾时在 spec issue 发的评论首行 |
-| `换会话：<入口> #<spec号> <分支>` | 上下文超过约 300k、换新会话接续前的 spec 评论首行 |
 | `基线：<SHA> passed\|failed\|blocked [引用 <PR 或 run-id>]` | feature-build 起点门槛结果的 spec 评论首行 |
 | 「另行处理」小节、`工具摩擦：` 行（没有写「工具摩擦：无」） | 每张票的证据评论 |
 | `上级：<会话名> <会话 id>` | 开会话或转达的消息里，标出上级 |
@@ -85,7 +84,7 @@
 1. **位置**：委派给出的 checkout 绝对路径和集成分支，不建分支或 worktree，不 `cd` 到别的 checkout。
 2. **领域**：按 AGENTS.md「技能路由」读领域技能。Unity 操作按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md)，只连本线 Editor（`projectPath` 核对），新 worktree 先跑 `workflow.py worktree-env --apply`；导表按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply；协议按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 一次导出两端；取图与截图对比按 dgame-dev [asset-import](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤)。生成产物不手改。
 3. **测试**：写测试前读[编码与评审约定](coding-standards.md#测试约束)。只跑本票受影响的用例，命令见 [验证选择](../../.agents/README.md#验证选择) 和[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；不跑不带过滤的全量。票内 `verify` 只用 `--profile commit`，导表后“下一步”提示的 `--profile code` 也不在票内跑，编译以本线 Editor 为准。
-4. **改文件与提交**：仓库文件只用 Edit / Write 改，Bash 只往 `.agents/runs/` 写；等后台命令用 `workflow.py wait`，不写 `sleep` 循环；其余见 [代理的 Shell 与文件约定](../../.agents/README.md#代理的-shell-与文件约定)。只暂存本票文件，中文提交信息带会话要求的署名，不用 `--no-verify`，做完一个能单独通过提交检查的部分就提交。
+4. **改文件与提交**：仓库文件只用 Edit / Write 改，Bash 只往 `.agents/runs/` 写。唯一例外（用户 2026-12-27 确认）：同一改法涉及 5 个以上文件或 20 处以上时，可用放在 `.agents/runs/` 的脚本替换，每处核对匹配次数，跑完看全部差异，把脚本、次数和差异结论写进证据；读取拦截和其他授权照旧。等后台命令用 `workflow.py wait`，不写 `sleep` 循环；其余见 [代理的 Shell 与文件约定](../../.agents/README.md#代理的-shell-与文件约定)。只暂存本票文件，中文提交信息带会话要求的署名，不用 `--no-verify`，做完一个能单独通过提交检查的部分就提交。
 5. **收尾**：在票下贴证据评论（命令、结果、耗时、偏差、blocked 原因），勾选有证据的验收项。spec 前提被最小实测推翻时停下回报，不照旧实现；本票造成的退化修好再交，修不了就停下回报。本分支改到的模块里的小问题直接修；其余值得处理的问题写进「另行处理」，脚本、CLI、文档的不便写成 `工具摩擦：` 行（附复发次数与代价）。issue 由编排者关闭。
 
 ## 清理者
@@ -135,7 +134,7 @@ python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<�
 
 ## 进度与交接
 
-- **一个入口一个会话**：做完不在同一会话接着跑下一个入口。上下文超过约 300k 时先写换会话评论，再开新会话用同一入口命令接续。`/compact` 只能由用户在那个会话里输入。
+- **一个入口一个会话**：做完不在同一会话接着跑下一个入口。上下文过长时由自动压缩接续，压缩后按下一条现查状态。
 - **接续**：任何阶段都小步提交；接手或中断后现查分支、工作区和票状态，从最近一次提交接着做，不回滚。子代理因网络、API 或额度中断时，编排者在主会话用 SendMessage 续跑原子代理（编排者自己是子代理时新派一个，正文列出半成品）；中断前启动的后台命令先读日志末尾的 `exit=` 行，已结束就用结果。续跑只用于中断接续，新一轮工作派新子代理。
 - **computer-use 只在主会话用**，用法见 unity-cli [computer-use](../../.agents/skills/unity-cli/references/operations.md#computer-use)。
 - 用户给出 SSH 或服务别名时当场只读核对，不通就当场说，不带着未核对的入口派票。

@@ -83,7 +83,7 @@ public sealed partial class OnlineMergeBoardTests
             Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null, $"{what}：不装载角色");
             Assert.That(online.FuncQueries, Is.Zero, $"{what}：不查询功能开放");
             Assert.That(Exists("m_btnStartGame"), Is.True, $"{what}：留在登录页可重试");
-            yield return WaitFor(() => TipText() == null, "提示消失", 4);
+            yield return WaitForTipGone();
             online.TamperOpening = null;
             online.OverrideProtocol = null;
             online.WrongVersion = false;

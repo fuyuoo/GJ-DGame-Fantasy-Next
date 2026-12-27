@@ -640,6 +640,52 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 相册开着时交完当天的订单，进度加一和可领取都不出声，关窗后不补（spec #654 V2）；不开相册再交一遍，两种提示音都照响。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleSilencesTheProgress() => Run(SilentProgressSteps());
+
+    private static IEnumerator SilentProgressSteps()
+    {
+        yield return LoadLogin();
+        using var log = new FeedbackLog();
+        // 有日程的日子交完单直接进日程，不会变为可领取；只留第 1 天的日程，它的照片用来开相册。
+        var production = SessionScope.ProductionRules;
+        var tables = ControlledTables(production, "star-silent-progress");
+        tables.Schedules = new[] { production.Schedules[1] };
+        foreach (bool album in new[] { true, false })
+        {
+            yield return OnStarBoard(MergeRules.FromTables(tables), session => FastForwardTo(session, 2, ForwardStop.LastOrder),
+                session => DeliverLast(session, log, album));
+        }
+    }
+
+    private static IEnumerator DeliverLast(IMergeBoardSession session, FeedbackLog log, bool album)
+    {
+        // 订单栏的进度加一与变为可领取。
+        const int progress = 1100057, claimable = 1100058;
+        yield return WaitForIdle();
+        if (album)
+            yield return OpenAlbum();
+        int from = log.AllSounds.Count, last = MergeOrders.Active(session.Rules, session.State).Single();
+        Submit(session, MergeCommand.DeliverOrder(session.Rules.Days[session.State.Day - 1].OrderIds[last]), "交付最后一单");
+        yield return WaitFor(ProgressClaimable, "进度卡变为可领取", 30);
+        yield return WaitForIdle();
+        if (!album)
+        {
+            Assert.That(Heard(), Is.EqualTo(new[] { progress, claimable }), "没开相册时两种提示音各响一次");
+            yield break;
+        }
+        Assert.That(Heard(), Is.Empty, "相册开着时交完最后一单");
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭相册");
+        yield return NextLogicalSecond(session, "关窗后再走一秒");
+        Assert.That(Heard(), Is.Empty, "关窗后不补");
+
+        int[] Heard() => log.AllSounds.Skip(from).Select(sound => sound.SoundId).Where(id => id is progress or claimable).ToArray();
+    }
+
     /// <summary>第 1～4 天的棋盘都放当天的大厅曲（#626）。</summary>
     [UnityTest]
     public IEnumerator StarScheduleBoardPlaysTheLobbyMusic() => Run(LobbyMusicSteps());
@@ -712,7 +758,7 @@ public sealed partial class OfflineMergeBoardTests
         for (int day = 5; day <= 6; day++)
         {
             int today = day;
-            yield return OnEveryScreen($"star-saved{today}", target => target.width != 1080 || target.height != 2400 ? null : OnStarRun(null, session =>
+            yield return OnScreen(new Vector2Int(1080, 2400), $"star-saved{today}-1080x2400", target => OnStarRun(null, session =>
             {
                 FastForwardTo(session, today, ForwardStop.AllOrders);
                 TakePhoto(session);

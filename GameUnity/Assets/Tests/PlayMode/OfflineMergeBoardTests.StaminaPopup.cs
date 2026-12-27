@@ -390,7 +390,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(Find("m_btnCloseStaminaPopup"));
         yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "拒绝后可手动关闭弹窗");
         yield return ActivateStaminaEmitter(emitter);
-        yield return WaitFor(() => TipText() == null, "重开后缺钻提示正常消失", 4);
+        yield return WaitForTipGone("重开后缺钻提示正常消失");
         Assert.That(Exists("m_textStaminaFree"), Is.False);
         Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("10"));
         Assert.That(session.State, Is.SameAs(before), "拒绝、暂停与重开不改余额和报价");
