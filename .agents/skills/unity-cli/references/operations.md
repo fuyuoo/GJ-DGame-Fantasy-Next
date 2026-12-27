@@ -55,7 +55,7 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 读配置表单例（`SoundConfigMgr` 等 `*ConfigMgr`）或进 Play 走启动流程时，先 `scene_open` `Assets/Scenes/GameStart/GameStart.unity` 再进 Play：Edit 模式下 `script_eval` 取单例会因 `DontDestroyOnLoad` 抛异常，未命名场景里 `editor_playmode_start` 不走启动流程。
 
-`script_eval` 的编译上下文不引用 `HybridCLR.Editor`、`UnityEditor.Android` 等编辑器扩展程序集，直接写类型名报 CS0234 / CS0103：按程序集限定名反射取类型，如 `Type.GetType("HybridCLR.Installer.InstallerController, HybridCLR.Editor")`（#283、#288 共 5 次）。局部函数之后写 `using var` 编译失败，改普通 `var`。CLI `--result-only script eval --dry-run true` 编译通过返回 `null`，失败为退出码 6 加 JSON 错误。
+`script_eval` 的编译上下文不引用 `HybridCLR.Editor`、`UnityEditor.Android` 等编辑器扩展程序集，直接写类型名报 CS0234 / CS0103：按程序集限定名反射取类型，如 `Type.GetType("HybridCLR.Installer.InstallerController, HybridCLR.Editor")`（#283、#288 共 5 次）。局部函数之后写 `using var` 编译失败，改普通 `var`。CLI `script eval --file` 的相对路径从 `GameUnity` 起算，仓库根下的脚本传绝对路径。`--result-only script eval --dry-run true` 编译通过返回 `null`，失败为退出码 6 加 JSON 错误。
 
 异步测试使用调用方的总体期限；CLI 请求超时不能当作后台测试已结束。总体期限到期后报告 blocked/结果未知，记录最后状态与耗时，保留现场；不自动取消测试、删除状态文件或换入口重放。无需为此新增执行脚本。
 
