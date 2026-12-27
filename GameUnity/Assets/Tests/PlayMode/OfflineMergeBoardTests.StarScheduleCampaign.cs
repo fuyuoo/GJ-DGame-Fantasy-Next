@@ -228,8 +228,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator LipsWipeSteps()
     {
         yield return LoadLogin();
-        yield return OnEveryScreen("star-lips", target => target.width == 1080 && target.height == 2400
-            ? OnStarBoard(null, session => FastForwardTo(session, 4, ForwardStop.AllOrders), session => LipsWipe(session, target)) : null,
+        yield return OnScreen(new Vector2Int(1080, 2400), "star-lips-1080x2400",
+            target => OnStarBoard(null, session => FastForwardTo(session, 4, ForwardStop.AllOrders), session => LipsWipe(session, target)),
             () => GameModule.UIModule.CloseWindow<StarScheduleUI>());
     }
 

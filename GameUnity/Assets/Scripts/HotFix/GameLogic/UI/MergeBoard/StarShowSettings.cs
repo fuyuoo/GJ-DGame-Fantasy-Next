@@ -288,15 +288,12 @@ namespace GameLogic
         [SerializeField] private float m_bubbleDrop, m_bubbleShrink;
         [SerializeField] private Bubble[] m_bubbles;
         [Header("各镜头")]
-        [SerializeField] private Shot m_album;
         [SerializeField] private Shot[] m_shots;
         [Header("第 4 天")]
         [SerializeField] private Launch m_launch;
 
         public float OpenSeconds => m_openSeconds;
         public float ButtonAspect => m_buttonAspect;
-        /// <summary>相册页面共用的漂浮物。</summary>
-        public Shot Album => m_album;
 
         public Shot Of(MergeScheduleTemplate template, MergeShotStage stage) =>
             Array.Find(m_shots, shot => shot.Template == template && shot.Stage == stage);

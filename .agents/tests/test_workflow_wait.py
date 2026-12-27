@@ -51,7 +51,7 @@ class WaitTests(TempProjectTestCase):
         self.write("still running\n")
         code, out = self.wait("--timeout", "600")
         self.assertEqual(code, 124)
-        self.assertIn("未结束，再发一次同一命令", out)
+        self.assertIn("未结束；下一条消息只再发一次同一命令（连发会串行）", out)
         self.assertEqual(sum(self.sleeps), 170)
         self.assertTrue(all(seconds <= 5 for seconds in self.sleeps))
 

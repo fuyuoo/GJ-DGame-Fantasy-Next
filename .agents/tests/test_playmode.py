@@ -7,7 +7,7 @@ import types
 from unittest import mock
 
 from test_gate import FakeTools, GateTestCase, ONLINE, listed
-from workflow_lib import core, editor_wait, gate, playmode, wait
+from workflow_lib import core, editor_wait, gate, host, playmode, wait
 
 LIST, RUN, STATUS = "test list --mode playmode", "test run", "test status"
 CASES = listed(gate.PLAYMODE_ASSEMBLY, "Offline.Alpha", "Offline.Bravo")
@@ -104,13 +104,42 @@ class PlayModeTests(GateTestCase):
         self.answers = [(0, {"status": "running"})]
         first = self.play("--filter", "Alpha|Bravo", "--timeout", "5")
         self.assertEqual(first.code, wait.UNFINISHED, first.output)
-        self.assertIn("再发一次同一命令", first.output)
+        self.assertIn(wait.AGAIN, first.output)
         self.answers = done
         again = self.play("--filter", "Alpha|Bravo")
         self.assertEqual(again.code, 0, again.output)
         self.assertEqual(again.calls, [STATUS])
         self.assertIn("PlayMode 通过：2/2", again.output)
         self.assertIn(RUN, self.play("--filter", "Alpha|Bravo").calls)  # 取到结果后，再发就是新的一轮
+
+    def test_a_long_run_killed_after_the_resume_window_is_still_resumed(self):
+        done, killed_at = self.answers, self.now + playmode.RESUME_SECONDS + 100
+
+        def status(run):
+            if self.now >= killed_at:
+                raise KeyboardInterrupt
+            return 0, {"status": "running"}
+        self.assertEqual(self.play("--filter", "Alpha", "--timeout", "3600", **{STATUS: status}).code, 2)
+        self.answers = done
+        self.assertEqual(self.play("--filter", "Alpha").calls, [STATUS])
+
+    def test_timeout_defaults_to_170_seconds_and_an_explicit_one_reaches_an_hour(self):
+        self.answers = [(0, {"status": "running"})]
+        for extra, seconds in (((), 170), (("--timeout", "600"), 600), (("--timeout", "9999"), 3600)):
+            with self.subTest(extra):
+                started = self.now
+                self.assertEqual(self.play("--filter", "Alpha", *extra).code, wait.UNFINISHED)
+                self.assertEqual(self.now - started, seconds)
+
+    def test_a_long_timeout_also_covers_an_editor_that_settles_late(self):
+        ready_at = self.now + 300
+        self.query = lambda cli, project, timeout: (0, json.dumps(
+            {"status": "ready" if self.now >= ready_at else "compiling", "projectPath": str(project)}))
+        with mock.patch.object(editor_wait, "time", types.SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)), \
+                mock.patch.object(host, "unity_processes", lambda: []):
+            result = self.play("--filter", "Alpha", "--timeout", "600")
+        self.assertEqual(result.code, 0, result.output)
+        self.assertIn("PlayMode 通过：2/2", result.output)
 
     def test_an_old_or_different_unfinished_run_is_not_resumed(self):
         done = self.answers

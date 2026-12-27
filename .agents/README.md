@@ -51,9 +51,10 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 |---|---|
 | 工程状态和查询 | `editor_status` 核对工程路径与状态，使用对应场景/对象/资源查询工具 |
 | Editor 编译 | CLI：`test status` → `script recompile` → `script recompile_status`；MCP：`test_status` → `script_recompile` → `script_recompile_status` |
+| 不开 Unity 先查编译错误 | `python -X utf8 .agents/scripts/workflow.py csc <程序集名>…`：用上次 Editor 编译留下的参数和 Unity 自带的 csc 编译，源文件按当前目录增减，只打印错误和计数；从没编译过为 blocked。引用的是上次编译的产物，依赖也改了就写在前面（如 `csc GameProto GameLogic DGame.MergeBoard.PlayModeTests`）。开 Editor 前先跑它，不代替 Unity 编译 |
 | 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：会触发域重载的操作之后先跑它，返回 0 再发下一条 Editor 调用。触发场景、稳定条件与返回码见 [域重载](skills/unity-cli/references/operations.md#域重载) |
 | 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`，Editor 模式同步返回结果。先选真实用例，再核对本次终态和数量 |
-| 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情；有段零匹配时不跑。`--shots` 自动建取图目录。返回 124 时再发同一命令接着等，不会重跑。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |
+| 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情；有段零匹配时不跑。`--shots` 自动建取图目录。返回 124 时再发同一命令接着等，不会重跑；预计超过 170 秒的一串加 `--timeout 秒`（上限 3600）[放后台跑](#后台命令的等待)，再用 `workflow.py wait` 等。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |
 | 玩家文案 | 不开 Unity：`dotnet run --project GameClientTests -- --filter PlayerText`，检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）。改 `GameLogic` 界面文案后运行 |
 | 文案扫描规则、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查扫描规则和详情、气泡文案；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改扫描规则或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |
@@ -123,7 +124,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 python -X utf8 .agents/scripts/workflow.py wait .agents/runs/<run-id>/<名>.log
 ```
 
-每 5 秒查一次日志里以 `exit=` 开头的行（`exit=0 sec=289`、`EXIT 0` 也认）：出现即打印日志末 20 行和 `已结束 exit=<码>`，以该码返回；到期打印 `未结束，再发一次同一命令` 并返回 124，照做即可；`exit=` 后不是整数返回 2。`--timeout` 默认 170 秒，更大的值按 170 算，保证等待本身不被转到后台。日志还不存在时在同一期限内等它出现。不建报告目录、不持锁。
+每 5 秒查一次日志里以 `exit=` 开头的行（`exit=0 sec=289`、`EXIT 0` 也认）：出现即打印日志末 20 行和 `已结束 exit=<码>`，以该码返回；到期打印 `未结束；下一条消息只再发一次同一命令（连发会串行）` 并返回 124；`exit=` 后不是整数返回 2。`--timeout` 默认 170 秒，更大的值按 170 算，保证等待本身不被转到后台。日志还不存在时在同一期限内等它出现。不建报告目录、不持锁。
 
 机器忙不忙、谁在跑 Unity 或门槛：`workflow.py host`；等内存用 `workflow.py host --wait [--free 5] [--commit 10]`（单位 GB，到期同样返回 124）。门槛开始与结束的快照在 `report.json` 的 `host`。
 
@@ -163,7 +164,7 @@ python -X utf8 .agents/scripts/workflow.py worktree-env --apply
 python -X utf8 .agents/scripts/workflow.py editor-open
 ```
 
-环境补齐后由编排者在主会话里用 `editor-open` 打开本线 Editor：按工程版本启动（已在运行就直接用），打印 PID 和日志路径，再像 `editor-wait` 那样等它稳定；首次导入较久，返回 124 时再发一次。
+环境补齐后由编排者在主会话里用 `editor-open` 打开本线 Editor：先打印全机 Editor 数和空闲内存（只提示），按工程版本启动（已在运行就直接用），打印 PID 和日志路径，再像 `editor-wait` 那样等它稳定；首次导入较久，返回 124 时再发一次。两条命令发现 Editor 停在编译错误上时打印错误并返回 2，改好再重新编译或重开。
 
 逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。
 
@@ -173,7 +174,7 @@ python -X utf8 .agents/scripts/workflow.py editor-open
 
 ### 代理的 Shell 与文件约定
 
-- **改仓库文件**：先 Read，再用 Write / Edit；相同旧文本用 `replace_all`，各处改法不同就在一条消息里并行发多个 Edit。不用 Bash 里的 Python、`sed -i` 或重定向写仓库文件：[Bash 写入守卫](#客户端读取入口)会拦下。Bash 只往 `.agents/runs/` 写临时文件（例外：取图桥与 `compare_shots.py` 输出到 `docs/design/**/基准/`）。被拦就按拒绝原因改用 Edit / Write；误拦合规写法记为守卫缺陷，不换写法绕过。仓库文本统一 LF。
+- **改仓库文件**：先 Read，再用 Write / Edit；相同旧文本用 `replace_all`，各处改法不同就在一条消息里并行发多个 Edit；大批机械替换用脚本的条件见 matt-workflow [「实现子代理须知」](../docs/agents/matt-workflow.md#实现子代理须知)第 4 条。不用 Bash 里的 Python、`sed -i` 或重定向写仓库文件：[Bash 写入守卫](#客户端读取入口)会拦下。Bash 只往 `.agents/runs/` 写临时文件（例外：取图桥与 `compare_shots.py` 输出到 `docs/design/**/基准/`）。被拦就按拒绝原因改用 Edit / Write；误拦合规写法记为守卫缺陷，不换写法绕过。仓库文本统一 LF。
 - **改 issue 正文**：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。
 - **临时文件**写 `.agents/runs/<run-id>/`，用仓库相对路径：Windows Python 打不开 Git Bash 的 `/tmp`。
 - **全库搜索**：`rg --hidden --glob '!.git/**' --glob '!.agents/runs/**' -e <模式> <路径>`。不带 `--hidden` 会漏掉 `.agents/`，写在 `--` 之后的 `--glob` 会被当成路径。

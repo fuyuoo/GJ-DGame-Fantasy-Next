@@ -8,7 +8,7 @@ namespace GameLogic
     public partial class StarScheduleUI
     {
         StarShowSettings m_show;
-        // 当前镜头的参数，第 5、6 天和没有配的镜头为空。
+        // 当前镜头的参数，第 5、6 天、相册和没有配的镜头为空。
         StarShowSettings.Shot m_style;
         // 顺着演出往下走才淡入；重进、回选和重签直接看到画面。
         bool m_fadesIn;
@@ -69,7 +69,7 @@ namespace GameLogic
         // 换镜头或签名状态变化后，按当前镜头取参数。
         void StyleShot()
         {
-            m_style = OwnsFrame ? null : m_view != StarView.Show ? m_show.Album
+            m_style = OwnsFrame || m_view != StarView.Show ? null
                 : m_show.Of(m_row.Template, m_stage == Stage.Sign && m_page != Page.Blank ? Stage.Pen : m_stage.Value);
             // 花瓣落在杯子后面，第 4 天取景的闪星在照片后面，其余镜头在人物和照片前面。第 3 天合影的闪星在照片后面、花瓣在前面，两层都给。
             bool behind = m_stage is Stage.Toast or Stage.Clink or Stage.Cheers or Stage.Campaign;
