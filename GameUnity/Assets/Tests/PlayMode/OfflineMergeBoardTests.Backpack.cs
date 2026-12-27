@@ -302,6 +302,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BackKeyIgnoresTheTipSteps(IMergeBoardSession session)
     {
         const string tip = "提示显示时按返回键，关掉的是下面的窗口";
+        // 显示得够久，断言时提示不会自己到点消失。
+        using var duration = new TipsUITests.TipDurationScope(10000, 0, 10000);
         var ui = GameModule.UIModule;
         yield return ClickDetailButton(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包");
