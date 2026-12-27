@@ -54,12 +54,13 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 | 不开 Unity 先查编译错误 | `python -X utf8 .agents/scripts/workflow.py csc <程序集名>…`：用上次 Editor 编译留下的参数和 Unity 自带的 csc 编译，源文件按当前目录增减，只打印错误和计数；从没编译过为 blocked。引用的是上次编译的产物，依赖也改了就写在前面（如 `csc GameProto GameLogic DGame.MergeBoard.PlayModeTests`）。开 Editor 前先跑它，不代替 Unity 编译 |
 | 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：会触发域重载的操作之后先跑它，返回 0 再发下一条 Editor 调用。触发场景、稳定条件与返回码见 [域重载](skills/unity-cli/references/operations.md#域重载) |
 | 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`，Editor 模式同步返回结果。先选真实用例，再核对本次终态和数量 |
-| 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情；有段零匹配时不跑。`--shots` 自动建取图目录。返回 124 时再发同一命令接着等，不会重跑；预计超过 170 秒的一串加 `--timeout 秒`（上限 3600）[放后台跑](#后台命令的等待)，再用 `workflow.py wait` 等。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |
+| 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情。过滤带进的联机用例没有服务端会跳过：其余用例全部通过、且至少一条时算通过，并列出没跑的联机用例和补跑命令；命中的全是联机用例、或有别的原因的跳过，算未通过。有段零匹配或只匹配到 `[Explicit]` 用例时不跑，后者会打印手动跑的命令。`--shots` 自动建取图目录。返回 124 时再发同一命令接着等，不会重跑；预计超过 170 秒的一串加 `--timeout 秒`（上限 3600）[放后台跑](#后台命令的等待)，再用 `workflow.py wait` 等。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |
 | 玩家文案 | 不开 Unity：`dotnet run --project GameClientTests -- --filter PlayerText`，检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）。改 `GameLogic` 界面文案后运行 |
-| 文案扫描规则、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查扫描规则和详情、气泡文案；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改扫描规则或增改 `BundleAssets` 资源后运行 |
+| 文案扫描规则、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查扫描规则和详情、气泡文案；`BundleAssetTests` 检查收集范围内文件名唯一、资源按类型导入和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改扫描规则或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |
 | 客户端纯逻辑（棋盘页界面逻辑、表现队列、确认账本，及新拆出的规则判断、排期和数值计算） | 不开 Unity：`dotnet run --project GameClientTests [-- --filter <用例名片段>]`，`pre-merge` 也会运行。改这些逻辑后先跑它，再跑受影响的 PlayMode；PlayMode 只验界面、Prefab、动效和端到端联机 |
 | 联机脚本（`Run-Isolated.ps1`、`Run-UnityOnline.ps1`、`MergeAuthority.Common.ps1`） | 改后先单跑 `python -X utf8 -m unittest discover -s .agents/tests -p test_unity_online.py`（约 4 分钟，按[后台命令](#后台命令的等待)跑），确认单测替身已跟上，再跑联机 |
+| 玩法候选、玩法模块、候选打包脚本 | 整局验收时跑 `GameplayCandidateCheck`，pre-merge 和门槛都不跑它；路径与用法见 [GameHeadless/README.md](../GameHeadless/README.md) |
 
 直接 CLI 的路径、参数和授权示例见 [操作规程](skills/unity-cli/references/operations.md)。直接编译/测试和等待已有测试默认每阶段设 300 秒总体期限，成功查询不重置计时；到期记录结果未知并保留现场，不自动取消或重放。
 
@@ -79,7 +80,7 @@ python .agents/scripts/workflow.py luban test
 | commit | 只跑结构检查（`workflow-structure`）、红线扫描（`shared-gameplay-redlines`）与 Python 未用名字检查（`python-unused`），约 2 秒，供提交前钩子使用；不跑 Python 回归。`python-unused` 扫 `.agents/**/*.py`（不含 `runs/`）：未用的导入、全部文件里都没被引用的模块级常量、函数、类逐行报出，口径见 [python_unused.py](scripts/workflow_lib/python_unused.py)；确需保留的在定义行末加 `# unused-ok: <原因>` |
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归（`workflow-unit-tests`，见[Python 回归](#python-回归)） |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
-| pre-merge | docs 阶段加红线扫描、Python 未用名字检查、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
+| pre-merge | docs 阶段加红线扫描、Python 未用名字检查、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件）并用编译好的产物跑[部署配置自检](../GameServer/Tests/MergeAuthority/README.md#部署配置预检)（`deployment-config-check`：有场景失败、零条或没有汇总行为 failed，编译未通过为 blocked），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
 | gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`；步骤与判定见[合并门槛的步骤](#合并门槛的步骤) |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
@@ -100,7 +101,7 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 
 ### 合并前检查与联机验收
 
-`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与只改文档时的复用见下一节。
+`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与何时引用已通过的结果见下一节。
 
 ### 合并门槛的步骤
 
@@ -114,7 +115,9 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；测试没跑完（如 Play 被停掉）为 blocked，原因里写明最后开始的用例。取图目录 `GameUnity/Library/DGame.MergeBoard.Screenshots` 存在时先改名挪开，结束时（含失败和 blocked）挪回，期间又出现同名目录就两份都留；进程被强行终止时来不及挪回，按打印的路径自己改回。
 7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下已跟踪文件被删为 failed（常见原因见 dgame-dev [asset-import](skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步的同名图）。
 
-第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明引用的 run-id；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用。
+第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。
+
+工作区干净、且与某次通过的门槛（当时工作区也干净，可以在本仓库任一 worktree）相比只改了放行路径时，第 3–7 步记 passed，写明引用的 worktree、run-id 和提交；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用，只查本 worktree。放行路径与例外只写在 [gate.py](scripts/workflow_lib/gate.py) 的 `REUSE_PATHS`、`REUSE_EXCEPTIONS`，没列出的一律真跑；Unity 用例新读放行目录里的文件时，要把它加进例外。
 
 ### 后台命令的等待
 

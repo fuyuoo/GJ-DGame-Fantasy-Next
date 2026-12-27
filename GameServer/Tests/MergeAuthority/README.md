@@ -10,7 +10,14 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 `mongod.exe` 按“`-MongoExe` 参数 → 环境变量 `DGAME_MONGOD` → `PATH` 里的 `mongod` → `C:\Program Files\MongoDB\Server\<最高版本>\bin\mongod.exe`”查找，参数或环境变量指向不存在的文件时直接 blocked。查找与失败格式化在同目录 `MergeAuthority.Common.ps1`，两个入口点源引用。退出码：0 通过；1 构建、编译或测试失败；2 环境类问题（找不到 `mongod`、项目 CLI 缺失、Editor 未连接或不是本工程、已有测试在运行、等待超过期限），输出以 `blocked: <原因>` 开头的一行。
 
-脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启、结清、结清后重启、放行七个阶段（全程约 5 分钟，其中放行约 3 分钟）。改后面阶段的用例时可加 `-From switch|settle|release`，演练之后直接跳到那一阶段；跳过的阶段没有验收，不能当作完整结果：
+脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启、结清、结清后重启、放行七个阶段（全程约 5 分钟，其中放行约 3 分钟）。下面两个参数只跑一部分，不能当作完整结果，不能同时给：
+
+- `-From switch|settle|release`：改后面阶段的用例时用。演练阶段只跑主流程，之后直接跳到那一阶段。
+- `-Only "<组名>|<组名>"`：改演练阶段的用例时用。只起演练阶段、只跑这几组，跳过 Headless 基线、版本协商契约、玩法模块检查和切换用的测试变体。组名写错时不起服务，列出全部组名并以退出码 2 结束。例如 `-Only "坏档|玩家下线"`。
+
+演练阶段的组在 `Program.cs` 的 `ExerciseGroup` 里定义，按声明顺序跑，每组结束打印 `演练组 <组名> 用时 N 秒`。各组只用自己注册的账号，新增的组也要这样；预设场景那条连续的流程是第一组“主流程”，后面各阶段接着用它的账号。
+
+各阶段验收的内容：
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
 - **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
@@ -67,7 +74,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 dotnet run --project GameServer/Tests/MergeAuthority -- --check-deployment-config
 ```
 
-不启动 Fantasy、不连 Unity，也不经 PlayMode 夹具的地址覆盖。服务端就绪检查（`Hotfix/Scene/Shared/Helper/DeploymentCheck.cs`）、客户端认证入口解析（`GameLogic/NetworkMgr/AuthEntry.cs`）和认证响应的区服列表都编译同一份源码。不带参数时在 `.agents/runs/deployment-config-<guid>/` 复制本批导出，生成两组受控入口（回环、合成的内测组）和各类错误配置，逐场景打印 `PASS` / `FAIL`，通过后删除隔离目录：
+`workflow.py verify --profile pre-merge` 的 `deployment-config-check` 步骤自动运行它，改部署配置检查时可用上面的命令单跑。不启动 Fantasy、不连 Unity，也不经 PlayMode 夹具的地址覆盖。服务端就绪检查（`Hotfix/Scene/Shared/Helper/DeploymentCheck.cs`）、客户端认证入口解析（`GameLogic/NetworkMgr/AuthEntry.cs`）和认证响应的区服列表都编译同一份源码。不带参数时在 `.agents/runs/deployment-config-<guid>/` 复制本批导出，生成两组受控入口（回环、合成的内测组）和各类错误配置，逐场景打印 `PASS` / `FAIL`，通过后删除隔离目录：
 
 - 两组入口各在自己的版本目录：服务端就绪，客户端解析出各自的认证入口，认证响应下发各自的区服与 Gate，PlayVersion 不变；未绑定目录时仍按开发约定读取。
 - 非法端口、区服重复、空入口、配置目录缺失、缺表、错版本（含非同批导出的 Binary）、错环境和空环境标识都报出表、行、字段或缺失文件，不回落到其他目录。
@@ -189,15 +196,15 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 `mongod.exe` 的查找顺序与退出码同上；只有 `Full` 与 `SkipCompile` 查找，且在触碰 Editor 之前完成，`CompileOnly`、`PrecheckOnly` 不查找也不启动隔离库和服务。
 
-`-TimeoutSeconds` 是整次运行的总期限，省略时取规则文件的 `onlineDeadlineSeconds`。每次等待（含每段的状态文件等待）只用剩余时间，用尽时 blocked，`blocked:` 行报出所在阶段与等待名。
+`-TimeoutSeconds` 是整次运行的总期限，省略时取规则文件的 `onlineDeadlineSeconds`。每次等待（含测试状态文件的等待）只用剩余时间，用尽时 blocked，`blocked:` 行报出所在阶段与等待名。
 
-脚本在编译前、编译重载后、服务启动后和每段 PlayMode 启动前各核对一次：`-ProjectPath` 和 Editor 的 `projectPath` 都是本检出的 `GameUnity`，Editor 为 `ready`，`test status` 空闲，`scene list_open` 的每条记录都有布尔 `isDirty` 且都为 false（含未命名场景），没有别人的联机夹具。上一轮已结束的结果（含失败）只表示空闲，不当作本轮结果。任一项不符、响应为空或无法解析、查询断连或超时，都以退出码 2 结束，不保存或丢弃场景，不重发编译或测试，不取消测试，不重启 Editor。编译前失败时不启动隔离库和服务；之后失败时只按原流程收尾本次自建的夹具和进程，失败轮数据库照常保留。编译重载期间只读查询允许连续失败若干次，`compilationFailed` 短暂残留时只有限重查只读状态。`script recompile` 非零退出且回 `failed`、编译确认有错时退出码 1，其余无法识别的非零响应退出码 2。
+脚本在编译前、编译重载后、服务启动后和 PlayMode 启动前各核对一次：`-ProjectPath` 和 Editor 的 `projectPath` 都是本检出的 `GameUnity`，Editor 为 `ready`，`test status` 空闲，`scene list_open` 的每条记录都有布尔 `isDirty` 且都为 false（含未命名场景），没有别人的联机夹具。上一轮已结束的结果（含失败）只表示空闲，不当作本轮结果。任一项不符、响应为空或无法解析、查询断连或超时，都以退出码 2 结束，不保存或丢弃场景，不重发编译或测试，不取消测试，不重启 Editor。编译前失败时不启动隔离库和服务；之后失败时只按原流程收尾本次自建的夹具和进程，失败轮数据库照常保留。编译重载期间只读查询允许连续失败若干次，`compilationFailed` 短暂残留时只有限重查只读状态。`script recompile` 非零退出且回 `failed`、编译确认有错时退出码 1，其余无法识别的非零响应退出码 2。
 
 忙 / 空闲测试状态清单（`busyTestStatuses`、`idleTestStatuses`，不在清单里的为未知）、连续查询失败上限（`maxQueryFailures`）、轮询间隔（`pollSeconds`）、`compilationFailed` 重查次数与间隔（`compileFailedRechecks`、`compileFailedRecheckSeconds`）和联机总期限（`onlineDeadlineSeconds`）读自同目录的 `EditorRules.json`，门槛与 `editor-wait` 共读同一份；文件缺失、无法解析或缺项时在预检阶段 blocked（退出码 2）并报出文件路径。
 
-输出首行是 `运行目录：<路径>`：给了 `-RunDirectory` 就用它，否则新建 `.agents/runs/merge-authority-<32 位十六进制>/`；服务日志、`database/`、`diagnostics.json` 和每段的 `results-<段号>.json`（该段 `test status` 的逐例结果与耗时，未通过时另有 `--detail failures`）都在这里。首个 `blocked:` 行是 `blocked: [阶段] 原因。已知状态：…。下一步：…`，阶段为预检、编译、编译后核对、服务启动、服务启动后核对或 PlayMode，下一步列出要核对的 Editor 路径、测试状态、场景、夹具和保留目录。之后一行 `阶段诊断：` 每个阶段四项，依次是耗时、轮询数、查询失败数（只读查询非零退出或输出无法解析，含场景响应）、到期数（某次等待超过期限，含状态文件等待），零值照列；通过和失败时也打印。同样的数连同结局（`passed`、`failed`、`blocked`）、运行模式（`mode`）、`script recompile` 调用次数（`scriptRecompileCalls`，`SkipCompile` 与 `PrecheckOnly` 为 0）、编译完成后的 `codeLoadCount`（`PrecheckOnly` 为 null）和最后一次失败查询（查询名、退出码、CLI 错误首行）写进运行目录的 `diagnostics.json`，三种结局都写。输出与诊断文件都不含 CLI 命令行和原始输出。
+输出首行是 `运行目录：<路径>`：给了 `-RunDirectory` 就用它，否则新建 `.agents/runs/merge-authority-<32 位十六进制>/`；服务日志、`database/`、`diagnostics.json` 和 `results-1.json`（本次 `test status` 的逐例结果与耗时，未通过时另有 `--detail failures`）都在这里。首个 `blocked:` 行是 `blocked: [阶段] 原因。已知状态：…。下一步：…`，阶段为预检、编译、编译后核对、服务启动、服务启动后核对或 PlayMode，下一步列出要核对的 Editor 路径、测试状态、场景、夹具和保留目录。之后一行 `阶段诊断：` 每个阶段四项，依次是耗时、轮询数、查询失败数（只读查询非零退出或输出无法解析，含场景响应）、到期数（某次等待超过期限，含状态文件等待），零值照列；通过和失败时也打印。同样的数连同结局（`passed`、`failed`、`blocked`）、运行模式（`mode`）、`script recompile` 调用次数（`scriptRecompileCalls`，`SkipCompile` 与 `PrecheckOnly` 为 0）、编译完成后的 `codeLoadCount`（`PrecheckOnly` 为 null）和最后一次失败查询（查询名、退出码、CLI 错误首行）写进运行目录的 `diagnostics.json`，三种结局都写。输出与诊断文件都不含 CLI 命令行和原始输出。
 
-票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；多个用例用 `|` 分隔并加引号（`-TestFilter "A|B"`），逐段运行后合计。编译后、起服务前先核对每一段，有零匹配的段就以退出码 1 失败并列出全部写错的段（`[Explicit]` 用例不算匹配）；合并门槛不加此参数。不带过滤时，取图目录 `GameUnity/Library/DGame.MergeBoard.Screenshots` 存在就先改名挪开、结束时挪回；进程被强行终止时来不及挪回，按打印的路径自己改回。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
+票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；多个用例用 `|` 分隔并加引号（`-TestFilter "A|B"`），合成一次运行：按全量的顺序跑，片段重叠时每条也只跑一次；要让每组都从新的 Play 开始，就分开跑多次。编译后、起服务前先核对每一段，有零匹配的段就以退出码 1 失败并列出全部写错的段（`[Explicit]` 用例不算匹配）；合并门槛不加此参数。不带过滤时，取图目录 `GameUnity/Library/DGame.MergeBoard.Screenshots` 存在就先改名挪开、结束时挪回；进程被强行终止时来不及挪回，按打印的路径自己改回。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
 
 ### 弱网、切网与断网
 
@@ -223,7 +230,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 ### 覆盖范围
 
-该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（领取表现播完前棋盘不可操作，播完后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认，没有分歧的重连不显示恢复提示；以及棋盘页表现：满级标、发射器角标粒子（手动与自动）、发射器产物落地光环、新棋子图标落地同帧、价格钻石图标（TMP 内嵌精灵）、GM 快捷区文字完整，来源特效：订单可交付特效与按钮跳动（`OrderCardGlowsWhenItBecomesDeliverable`）、礼包发光（`CompleteDayAndClaim`，随换天用例运行）、资源满级光效（`CellMarksAndEmitterEffectsFollowTheBoard`）、奖励弹窗 Timeline 入场、`touch-close` 关闭与播放中被打断（`RewardPopupEntersWithTheSourceTimeline`、`RewardPopupClosesWithTouchClose`、`InterruptingTheRewardTimelineLeavesNothingBehind`）、领取后收起、奖励飞行与遮罩翻开同时播放及飞行中被打断（`ClaimFlightsOverlapTheTouchClose`、`InterruptingClaimFlightsLeavesNothing`）、奖励弹窗按来源 1080 宽适配与日历天数来源 TMP（`RewardPopupMatchesTheSourceLayout`、`RewardPopupCalendarDayIsSourceTmp`）、奖励飞行弹出停顿再沿弧线飞、奖励棋子飞向临时奖励仓（`RewardFlightPopsHoldsThenArcs`、`PieceRewardFliesToTheDepot`）、遮罩翻开帧动画与换天多格同时翻开（`MaskUnlockPlaysTheTableclothFrames`、`DayAdvanceFlipsTheMasksTogether`），以及截图辅助 `CaptureSettled` 等补间与帧动画播完再取帧、超时报出仍在播的目标。联机场景各是一个协程，共用登录、对时与清理的联机夹具。表现兑现、锁格、计时、自动补位时机，订单卡与进度卡的落地时机、处置的兑现，各指令入口的拒绝提示与快照恢复提示的清除，恢复后重建的界面逻辑，以及确认账本由 `GameClientTests` 脱离 Unity 覆盖。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程；MongoDB 数据目录同上（「日志」一条）。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端：通过时打印“通过 N/N”，带 `-TestFilter` 时再列出全部用例耗时，不带时列最慢 5 条；未通过时先逐行打印 `FAIL <全名>: <首行消息>`（取自 `test status --detail failures`），下面缩进两格跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）”并写出完整结果 `results-<段号>.json` 的路径）和堆栈里前两条 `Assets/` 或 `Assets\` 栈帧，再以一句话的异常结束，可直接用 `-TestFilter` 重跑这些用例。分段运行中途 blocked 或异常时，前几段已取到的失败照样先打印。
+该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（领取表现播完前棋盘不可操作，播完后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认，没有分歧的重连不显示恢复提示；以及棋盘页表现：满级标、发射器角标粒子（手动与自动）、发射器产物落地光环、新棋子图标落地同帧、价格钻石图标（TMP 内嵌精灵）、GM 快捷区文字完整，来源特效：订单可交付特效与按钮跳动（`OrderCardGlowsWhenItBecomesDeliverable`）、礼包发光（`CompleteDayAndClaim`，随换天用例运行）、资源满级光效（`CellMarksAndEmitterEffectsFollowTheBoard`）、奖励弹窗 Timeline 入场、`touch-close` 关闭与播放中被打断（`RewardPopupEntersWithTheSourceTimeline`、`RewardPopupClosesWithTouchClose`、`InterruptingTheRewardTimelineLeavesNothingBehind`）、领取后收起、奖励飞行与遮罩翻开同时播放及飞行中被打断（`ClaimFlightsOverlapTheTouchClose`、`InterruptingClaimFlightsLeavesNothing`）、奖励弹窗按来源 1080 宽适配与日历天数来源 TMP（`RewardPopupMatchesTheSourceLayout`、`RewardPopupCalendarDayIsSourceTmp`）、奖励飞行弹出停顿再沿弧线飞、奖励棋子飞向临时奖励仓（`RewardFlightPopsHoldsThenArcs`、`PieceRewardFliesToTheDepot`）、遮罩翻开帧动画与换天多格同时翻开（`MaskUnlockPlaysTheTableclothFrames`、`DayAdvanceFlipsTheMasksTogether`），以及截图辅助 `CaptureSettled` 等补间与帧动画播完再取帧、超时报出仍在播的目标。联机场景各是一个协程，共用登录、对时与清理的联机夹具。表现兑现、锁格、计时、自动补位时机，订单卡与进度卡的落地时机、处置的兑现，各指令入口的拒绝提示与快照恢复提示的清除，恢复后重建的界面逻辑，以及确认账本由 `GameClientTests` 脱离 Unity 覆盖。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程；MongoDB 数据目录同上（「日志」一条）。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端：通过时打印“通过 N/N”，带 `-TestFilter` 时再列出全部用例耗时，不带时列最慢 5 条；未通过时先逐行打印 `FAIL <全名>: <首行消息>`（取自 `test status --detail failures`），下面缩进两格跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）”并写出完整结果 `results-1.json` 的路径）和堆栈里前两条 `Assets/` 或 `Assets\` 栈帧，再以一句话的异常结束，可直接用 `-TestFilter` 重跑这些用例。中途 blocked 时不打印 `FAIL` 行：Play 被停掉时已跑完的失败详情在 `results-1.json`；超时、断连或测试状态未知时没有这个文件，Editor 还连得上就用 Unity CLI `test status --detail failures` 看。
 
 ## 客户端协议
 

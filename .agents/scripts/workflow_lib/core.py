@@ -245,9 +245,11 @@ def workspace_state(run):
     return {"commit": head.stdout.strip(), "clean": not status.stdout.strip()}
 
 
-def previous_reports(run):
-    """Readable report.json contents of the other runs in this checkout, newest first."""
-    for path in sorted(run.context.runs.glob("*/report.json"), reverse=True):
+def previous_reports(run, worktrees=()):
+    """Readable report.json contents of the other runs in this checkout (or in all the given worktrees), newest first."""
+    folders = [Path(worktree) / ".agents" / "runs" for worktree in worktrees] or [run.context.runs]
+    paths = [path for folder in folders for path in folder.glob("*/report.json")]
+    for path in sorted(paths, key=lambda path: path.parent.name, reverse=True):
         if path.parent == run.path:
             continue
         try:

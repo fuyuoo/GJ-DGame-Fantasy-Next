@@ -29,11 +29,31 @@ QUALITY = 90
 
 
 def crop_box(text):
-    values = [int(value) for value in text.split(",")]
-    if len(values) != 4 or values[2] <= 0 or values[3] <= 0:
+    try:
+        x, y, w, h = (int(value) for value in text.split(","))
+    except ValueError:
+        w = h = 0
+    if w <= 0 or h <= 0:
         raise argparse.ArgumentTypeError(f"裁剪框写 x,y,w,h 且宽高为正：{text}")
-    x, y, w, h = values
     return x, y, x + w, y + h
+
+
+def image_with_crop(text):
+    """路径 或 路径@x,y,w,h，返回 (路径, 裁剪框或 None)。"""
+    path, mark, crop = text.rpartition("@")
+    # 文件名本身可以带 @（如 icon@2x.png）：整串是已有文件时不拆。
+    if not mark or Path(text).is_file():
+        return Path(text), None
+    try:
+        return Path(path), crop_box(crop)
+    except argparse.ArgumentTypeError as error:
+        raise argparse.ArgumentTypeError(f"没有图片 {text}；@ 后若是裁剪框，图片 {path} 的{error}") from None
+
+
+def pixels(text):
+    if not re.fullmatch(r"0*[1-9]\d*", text):
+        raise argparse.ArgumentTypeError(f"写正整数像素：{text}")
+    return int(text)
 
 
 def load(path, box=None):
@@ -114,8 +134,12 @@ def zoom(args):
 
 def sheet(args):
     """按网格拼图；side 是只有一行的 sheet（columns 为 0）。"""
-    tiles = [labelled(scaled(load(image, args.crop), args.scale), name)
-             for image, name in zip(args.images, labels_for(args.images, args.labels))]
+    names = labels_for([path for path, _ in args.images], args.labels)
+    tiles = []
+    for (path, box), name in zip(args.images, names):
+        image = load(path, box or args.crop)
+        scale = args.height / image.height if args.height else args.scale
+        tiles.append(labelled(scaled(image, scale), name))
     save(grid(tiles, args.columns or len(tiles)), args.output)
 
 
@@ -179,15 +203,21 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
 
     def common(command, handler, many=False, crop=False, scale=1.0, output=True):
+        sizing = command
+        crop_help = "x,y,w,h，所有图用同一个裁剪框"
         if many:
-            command.add_argument("images", nargs="+", type=Path)
+            command.add_argument("images", nargs="+", type=image_with_crop, metavar="图片[@x,y,w,h]",
+                                 help="@ 后是这张图自己的裁剪框，优先于 --crop")
             command.add_argument("--labels", help="逗号分隔的标签，默认用文件名")
-        command.add_argument("--crop", type=crop_box, required=crop, help="x,y,w,h，所有图用同一个裁剪框")
-        command.add_argument("--scale", type=float, default=scale, help=f"缩放倍数（默认 {scale:g}），放大用最近邻")
+            sizing = command.add_mutually_exclusive_group()
+            sizing.add_argument("--height", type=pixels, help="每张裁剪后等比缩放到这个高度（像素），不能与 --scale 同时给")
+            crop_help = "x,y,w,h，没有单独写裁剪框的图都用它；不给就用整图"
+        command.add_argument("--crop", type=crop_box, required=crop, help=crop_help)
+        sizing.add_argument("--scale", type=float, default=scale, help=f"缩放倍数（默认 {scale:g}），放大用最近邻")
         command.add_argument("-o", "--output", type=Path, required=output, help="输出 .jpg")
         command.set_defaults(handler=handler)
 
-    command = commands.add_parser("side", help="多张图同一裁剪框横向并排")
+    command = commands.add_parser("side", help="多张图横向并排，裁剪框可共用或逐图写")
     command.set_defaults(columns=0)
     common(command, sheet, many=True)
 

@@ -38,12 +38,13 @@ ITEMS = (
 )
 
 
-def main_checkout(run):
+def list_worktrees(run):
+    """Every worktree of this repository, the main checkout first."""
     completed = run.execute(["git", "worktree", "list", "--porcelain"], cwd=run.context.repo)
     worktrees = [line[len("worktree "):] for line in completed.stdout.splitlines() if line.startswith("worktree ")]
     if completed.returncode or not worktrees:
         blocked(f"git worktree list 失败（退出码 {completed.returncode}），无法确定主 checkout：{completed.stderr.strip()[:300]}")
-    return Path(worktrees[0])
+    return [Path(worktree) for worktree in worktrees]
 
 
 def same_path(a, b):
@@ -102,7 +103,7 @@ def skill_items(repo):
 def inspect(run):
     """Main checkout and each item's state; items is None in the main checkout."""
     repo = run.context.repo
-    main = main_checkout(run)
+    main = list_worktrees(run)[0]
     if same_path(main, repo):
         return main, None
     items = []

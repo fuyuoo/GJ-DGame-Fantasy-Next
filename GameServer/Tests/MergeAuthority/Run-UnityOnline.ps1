@@ -9,8 +9,8 @@ param(
     [int] $ExpectCodeLoadCount,
     # 整次运行的总期限，每次等待只用剩余时间；省略时取规则文件的 onlineDeadlineSeconds。
     [int] $TimeoutSeconds,
-    # 用例名片段（不区分大小写的部分匹配），只跑匹配的用例；多个片段用 | 分隔（加引号），逐段运行后合计，
-    # 有零匹配的段时编译后就失败并列出全部写错的段，不起服务；留空跑整个 PlayMode 程序集。
+    # 用例名片段（不区分大小写的部分匹配），只跑匹配的用例；多个片段用 | 分隔（加引号），合成一次运行、重叠的用例不重复跑，
+    # 有零匹配的片段时编译后就失败并列出全部写错的段，不起服务；留空跑整个 PlayMode 程序集。
     [string] $TestFilter = '',
     # 本次运行目录（诊断文件、服务日志、MongoDB 数据目录）；省略时新建 .agents/runs/merge-authority-<guid>/。
     [string] $RunDirectory = ''
@@ -128,7 +128,7 @@ if (-not $given -or $given.ProviderPath.TrimEnd('\', '/') -ne $project) {
 if ($Mode -in 'Full', 'SkipCompile') { $mongoPath = Resolve-MongoExe $MongoExe }
 if (-not (Test-Path -LiteralPath $cli)) { throw "blocked: 缺少项目 Unity CLI：$cli，按 unity-cli 技能的安装与验收准备" }
 
-# 用闭包而非函数：Run-Isolated.ps1 会遮蔽 $project 等同名变量，函数体按调用方作用域取值。
+# 用闭包而非函数：Run-Isolated.ps1 会遮蔽 $root 等同名变量，函数体按调用方作用域取值。
 # CLI 的 stderr（日志、上一轮失败摘要）丢弃，原始输出不进结果。
 $query = {
     param([string[]] $Arguments)
@@ -255,7 +255,7 @@ $checkScenes = {
     }
 }.GetNewClosure()
 
-# 编译前、编译重载后、服务启动后和每段 PlayMode 启动前都核对：工程、Editor 就绪、测试空闲、场景已保存、夹具。
+# 编译前、编译重载后、服务启动后和 PlayMode 启动前都核对：工程、Editor 就绪、测试空闲、场景已保存、夹具。
 # 返回这次读到的 editor status（编译后核对从中取 codeLoadCount）。
 $check = {
     param([switch] $OwnFixture)
@@ -367,7 +367,7 @@ if ($Mode -eq 'SkipCompile') {
     if ($Mode -eq 'CompileOnly') { "Unity 编译通过：codeLoadCount=$($diag.CodeLoadCount)"; & $report 'passed'; exit 0 }
 }
 
-# 起服务前用编译后的用例清单核对每一段过滤，免得跑到写错的那段才作废整轮；[Explicit] 用例按名过滤选不中，不算匹配。
+# 起服务前用编译后的用例清单核对每一段过滤：合成一次运行时，写错的那段会被别的段盖住；[Explicit] 用例按名过滤选不中，不算匹配。
 if ($filterNames.Count) {
     $listed = & $read @('test', 'list', '--mode', 'playmode') {
         param($Result)
@@ -413,63 +413,48 @@ $exercise = {
         }
 
         & $enter 'PlayMode'
-        # 多个片段逐段运行，夹具与服务进程只起一次；每段一份 results-<段号>.json，段间重新核对 Editor。
-        $names = if ($filterNames.Count) { $filterNames } else { @('') }
-        $done = 0
-        $runs = [Collections.Generic.List[object]]::new()
-        $printFailures = { $runs | ForEach-Object { $_.Failures } | Write-Output }
-        try {
-            foreach ($name in $names) {
-                $diag.Last['PlayMode'] = "已结束 $done/$($names.Count) 段"
-                $null = & $check -OwnFixture
-                $before = if (Test-Path -LiteralPath $statusFile) { (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc } else { [datetime]::MinValue }
-                $filter = if ($name) { @('--filter', $name, '--filter-type', 'testname') }
-                          else { @('--filter', 'DGame.MergeBoard.PlayModeTests', '--filter-type', 'assembly') }
-                $started = & $query (@('test', 'run', '--mode', 'playmode') + $filter + @('--async-tests', 'true'))
-                if ($started.Code) { throw "blocked: 第 $($done + 1) 段 test run 未确认启动（$(& $why $started)），测试是否已开始未知" }
-                # Pipeline 状态不带运行 ID：先等状态文件在本次启动后更新，再等运行结束，免得读到上一轮的结果。
-                & $wait $null {
-                    (Test-Path -LiteralPath $statusFile) -and (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -gt $before
-                } '等待本次测试状态' '未观察到本次测试写入的新状态，不能采信旧结果'
-                $result = & $wait @('test', 'status') {
-                    param($State)
-                    $diag.Last['test'] = $State.status
-                    if ($State.Activity -eq 'busy') { return $false }
-                    if ($State.Activity -eq 'idle') { return $true }
-                    throw "blocked: Unity 测试状态未知：$($State.status)"
-                } '等待 PlayMode 测试'
-                $done++
-                $diag.Last['PlayMode'] = "已结束 $done/$($names.Count) 段"
-                # 测试结束后 Editor 还要退出 Play 模式；等它回到 ready，紧接着的下一条命令才不会撞上 playing。
-                & $wait @('editor', 'status') { param($State) & $assertProject $State; $State.status -eq 'ready' } '等待退出 Play 模式' | Out-Null
-                $summary = & $prop $result 'summary'
-                # 零用例、跳过、失败或未完成都不算通过。
-                $ok = $result.status -eq 'completed' -and $summary -and $summary.total -gt 0 -and $summary.passed -eq $summary.total -and
-                      -not ($summary.failed -or $summary.skipped -or $summary.inconclusive)
-                # 失败详情只保留到下一次 test run：逐段当场取下写进 results-<段号>.json，结束时再逐行列出，便于直接用 -TestFilter 重跑。
-                $detail = if (-not $ok) { & $read @('test', 'status', '--detail', 'failures') }
-                $resultsPath = Join-Path $RunDirectory "results-$done.json"
-                [ordered]@{ segment = $done; filter = $name; status = $result | Select-Object * -ExcludeProperty Activity; failures = $detail } |
-                    ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resultsPath -Encoding utf8
-                # 没跑完（如 Play 被停掉）：message 写着最后开始的用例。
-                if ($result.status -ne 'completed') { throw "blocked: 测试没有跑完（$($result.status)）：$(& $prop $result 'message')" }
-                $runs.Add([pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = @(& $prop $result 'results')
-                                             Failures = @(& $formatFailures $detail $resultsPath) })
-            }
-        } catch {
-            # 中途退出（blocked 或异常）：先列出前几段已取到的失败，再按原异常结束。
-            $stopped = $_
-            & $printFailures
-            throw $stopped
+        $diag.Last['PlayMode'] = '未结束'
+        $null = & $check -OwnFixture
+        $before = if (Test-Path -LiteralPath $statusFile) { (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc } else { [datetime]::MinValue }
+        # 多个片段合成一次运行：任一片段命中即选中，按全量的顺序跑，每条只跑一次。
+        $filterText = $filterNames -join '|'
+        $filter = if ($filterText) { @('--filter', $filterText, '--filter-type', 'testname') }
+                  else { @('--filter', 'DGame.MergeBoard.PlayModeTests', '--filter-type', 'assembly') }
+        $started = & $query (@('test', 'run', '--mode', 'playmode') + $filter + @('--async-tests', 'true'))
+        if ($started.Code) { throw "blocked: test run 未确认启动（$(& $why $started)），测试是否已开始未知" }
+        # Pipeline 状态不带运行 ID：先等状态文件在本次启动后更新，再等运行结束，免得读到上一轮的结果。
+        & $wait $null {
+            (Test-Path -LiteralPath $statusFile) -and (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -gt $before
+        } '等待本次测试状态' '未观察到本次测试写入的新状态，不能采信旧结果'
+        $result = & $wait @('test', 'status') {
+            param($State)
+            $diag.Last['test'] = $State.status
+            if ($State.Activity -eq 'busy') { return $false }
+            if ($State.Activity -eq 'idle') { return $true }
+            throw "blocked: Unity 测试状态未知：$($State.status)"
+        } '等待 PlayMode 测试'
+        $diag.Last['PlayMode'] = '已结束'
+        # 测试结束后 Editor 还要退出 Play 模式；等它回到 ready，紧接着的下一条命令才不会撞上 playing。
+        & $wait @('editor', 'status') { param($State) & $assertProject $State; $State.status -eq 'ready' } '等待退出 Play 模式' | Out-Null
+        $summary = & $prop $result 'summary'
+        # 零用例、跳过、失败或未完成都不算通过。
+        $ok = $result.status -eq 'completed' -and $summary -and $summary.total -gt 0 -and $summary.passed -eq $summary.total -and
+              -not ($summary.failed -or $summary.skipped -or $summary.inconclusive)
+        # 失败详情只保留到下一次 test run，当场取下写进结果文件，再逐行列出，便于直接用 -TestFilter 重跑。
+        $detail = if (-not $ok) { & $read @('test', 'status', '--detail', 'failures') }
+        $resultsPath = Join-Path $RunDirectory 'results-1.json'
+        [ordered]@{ filter = $filterText; status = $result | Select-Object * -ExcludeProperty Activity; failures = $detail } |
+            ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $resultsPath -Encoding utf8
+        # 没跑完（如 Play 被停掉）：message 写着最后开始的用例。
+        if ($result.status -ne 'completed') { throw "blocked: 测试没有跑完（$($result.status)）：$(& $prop $result 'message')" }
+        $count = { param($Name) & $prop $summary $Name }
+        if (-not $ok) {
+            & $formatFailures $detail $resultsPath
+            throw "Unity 联机验收未通过：通过 $(& $count passed)/$(& $count total)，失败 $(& $count failed)，跳过 $(& $count skipped)，不确定 $(& $count inconclusive)（状态 $($result.status)）"
         }
-        $sum = { param($key) (@($runs | Where-Object Summary | ForEach-Object { $_.Summary.$key }) | Measure-Object -Sum).Sum }
-        if ($runs.Ok -contains $false) {
-            & $printFailures
-            throw "Unity 联机验收未通过：通过 $(& $sum passed)/$(& $sum total)，失败 $(& $sum failed)，跳过 $(& $sum skipped)，不确定 $(& $sum inconclusive)（状态 $(($runs.Status | Select-Object -Unique) -join '、')）"
-        }
-        Write-Output "Unity 联机验收通过：$(& $sum passed)/$(& $sum total)"
+        Write-Output "Unity 联机验收通过：$(& $count passed)/$(& $count total)"
         # 带过滤时列出全部用例耗时，便于对比；全量只列最慢 5 条，便于发现变慢的用例。
-        $slowest = $runs.Results | Sort-Object duration -Descending
+        $slowest = & $prop $result 'results' | Sort-Object duration -Descending
         if (-not $TestFilter) { $slowest = $slowest | Select-Object -First 5 }
         $slowest | ForEach-Object { Write-Output ("  {0,6:N1} s  {1}" -f $_.duration, $_.fullName) }
     } finally {

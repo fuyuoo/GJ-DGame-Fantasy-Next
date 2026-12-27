@@ -27,10 +27,10 @@ disable-model-invocation: true
 ## 3. 合入
 
 1. `git fetch origin` 后把 `origin/main` 合进集成分支，冲突按双方意图解决，目录表两边都保留。
-2. 在同步后的 HEAD 上后台跑合并门槛；failed 先归因、只重跑失败部分，blocked 或修不了就停下报告，不推送。
+2. 在同步后的 HEAD 上后台跑合并门槛；failed 先归因，没改代码就只重跑失败部分，改了代码按[「失败后的补跑」](../../../docs/agents/matt-workflow.md#失败后的补跑)，blocked 或修不了就停下报告，不推送。
 3. 推送集成分支，按 Matt `pr` 写 PR 正文（首行 `Closes #<spec号>`，附 tickets、设计对齐提交和门槛结果），开 PR 到 `main`。
 4. 有上级时停在这里，把“可合入”（PR 链接、门槛结论）发给上级，收到合入通知再继续；那时 `origin/main` 已变就回到第 1 条。
-5. PR 推送后又有新提交就重跑门槛。门槛满足后 `gh pr merge <号> -R fuyuoo/GJ-DGame-Fantasy-Next --merge --delete-branch`，确认已 MERGED、spec issue 已关闭。同一失败修两轮仍不过就停下报告。
+5. PR 推送后又有新提交就重跑门槛，符合[「复用」](../../../docs/agents/matt-workflow.md#验证与合并门槛)条件的只重跑用例。门槛满足后 `gh pr merge <号> -R fuyuoo/GJ-DGame-Fantasy-Next --merge --delete-branch`，确认已 MERGED、spec issue 已关闭。同一失败修两轮仍不过就停下报告。
 6. 在 spec issue 发评论，首行 `交接：feature-build #<spec号> <集成分支>`，其后写 PR 号、合并提交、未验证项和报告指针。
 7. 向用户汇报 PR、合并结果和设计对齐摘要；没有上级时给出一行可粘贴到新对话的 `/repo-maintain #<spec号>`。
 

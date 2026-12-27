@@ -42,6 +42,19 @@ namespace DGame.Tests
             }
         }
 
+        /// <summary>文件损坏或没有对应的导入器时，Unity 把它当成 DefaultAsset，运行时按原类型加载不到。</summary>
+        [Test]
+        public void CollectedAssetsAreImportedAsTheirType()
+        {
+            foreach (var package in AssetBundleCollectorSettingData.Setting.Packages.Where(p => p.EnableAddressable))
+            {
+                var paths = CollectedPaths(package);
+                Assert.That(paths, Is.Not.Empty, package.PackageName + " 没有收集到资源");
+                var untyped = paths.Where(path => AssetDatabase.GetMainAssetTypeAtPath(path) == typeof(DefaultAsset)).ToList();
+                Assert.That(untyped, Is.Empty, "没有按类型导入，检查文件是否损坏、扩展名是否正确：\n" + string.Join("\n", untyped));
+            }
+        }
+
         [Test]
         public void SameFileNameInTwoFoldersIsReportedWithBothPaths()
         {

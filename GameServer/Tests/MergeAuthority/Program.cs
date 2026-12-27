@@ -37,9 +37,17 @@ if (args is ["--contract-decode", var decodeDir])
     MergeContractClient.Decode(decodeDir);
     return;
 }
-if (args.Length != 5 || args[4] is not ("exercise" or "reload" or "switch" or "switched" or "settle" or "settled" or "release"))
-    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload|switch|switched|settle|settled|release>");
-bool exercise = args[4] == "exercise";
+// 演练阶段的组名，一行一个；Run-Isolated.ps1 从这里取，不另抄一份。
+if (args is ["--groups"])
+{
+    foreach (string name in Enum.GetNames<ExerciseGroup>())
+        Console.WriteLine(name);
+    return;
+}
+if (args is not ([_, _, _, _, "exercise" or "reload" or "switch" or "switched" or "settle" or "settled" or "release"] or [_, _, _, _, "exercise", _]))
+    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise [组名|组名]|reload|switch|switched|settle|settled|release>");
+// 演练阶段要跑的组，缺省全跑；总按表里的顺序跑，与给的先后无关。
+var groups = args.Length == 6 ? args[5].Split('|').Select(Enum.Parse<ExerciseGroup>).Distinct().Order().ToArray() : Enum.GetValues<ExerciseGroup>();
 // 版本协商（spec #291）：同一 PlayVersion 的两个兼容发布号，A 是平常开局报告的，B 验证发布号不同照常续玩。
 const string ReleaseA = "kcp-release-a";
 const string ReleaseB = "kcp-release-b";
@@ -59,35 +67,71 @@ var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
 // 版本取自 Headless 基线：它和服务端读同一份 bin 产物。
 var version = Headless([]).Version.PlayVersion;
-var rules = MergeRuleTables.Load(ConfigSystem.ResolveConfigRoot());
+var configRoot = ConfigSystem.ResolveConfigRoot();
+var rules = MergeRuleTables.Load(configRoot);
 
 Client.Run(async () =>
 {
     await new MergeAuthority_AssemblyInitializer().Initialize();
-    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
-    if (exercise)
+    if (args[4] != "exercise")
     {
-        using var anonymous = await Open(gate, version);
-        Require(anonymous.Status == MergePlayStatus.NotAuthenticated, "未登录的会话无法开局");
+        await LaterPhase();
+        return;
     }
+    foreach (var group in groups)
+    {
+        var watch = Stopwatch.StartNew();
+        await (group switch
+        {
+            ExerciseGroup.主流程 => MainFlow(),
+            ExerciseGroup.纯生产三天 => ProductionOnlyThreeDays(),
+            ExerciseGroup.手写签名 => HandwrittenSignature(),
+            ExerciseGroup.蝴蝶发夹 => ButterflyTool(),
+            ExerciseGroup.窗口重发 => Saving("_r", SaveCheck.Resend),
+            ExerciseGroup.批次中断 => Saving("_i", SaveCheck.Interrupted),
+            ExerciseGroup.写档失败 => Saving("_f", SaveCheck.WriteRejected),
+            ExerciseGroup.已写入但报错 => Saving("_u", SaveCheck.WriteUnsure),
+            ExerciseGroup.坏档 => Saving("_d", SaveCheck.Damaged),
+            ExerciseGroup.玩家下线 => Offline(),
+            _ => throw new InvalidOperationException($"演练组 {group} 没有对应的用例")
+        });
+        Console.WriteLine($"演练组 {group} 用时 {watch.Elapsed.TotalSeconds:F1} 秒");
 
+        async FTask Saving(string suffix, Func<Session, long, string, MergeRules, FTask> check)
+        {
+            var (gate, role) = await NewAccount(suffix, group.ToString());
+            await check(gate, role, version, rules);
+        }
+    }
+});
+
+// 主流程的账号登录认证服并进入 Gate，返回认证响应；重启及之后的阶段用同一个账号。
+async FTask<A2C_LoginResponse> EnterMain(Session gate, bool register)
+{
     var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
-    if (exercise)
+    if (register)
     {
         using var response = await authentication.Call(Register(userName, password));
         Require(response is A2C_RegisterResponse { ErrorCode: 0 }, "KCP 注册");
     }
 
-    using var loginResponse = await authentication.Call(Login(userName, password));
+    var loginResponse = await authentication.Call(Login(userName, password));
     Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, "KCP 认证");
     var account = (A2C_LoginResponse)loginResponse!;
     // 不改写响应里的地址：认证下发的区服与 Gate 必须是服务端所读配置目录（部署绑定或开发约定）里的区服表。
-    var configRoot = ConfigSystem.ResolveConfigRoot();
     var zones = new TbServerConfig(ConfigSystem.CreateLoader(configRoot)("tbserverconfig")).dataList
         .Select(server => (server.ID, server.Address, server.Port)).ToList();
     var delivered = account.ServerInfoList.Select(server => (server.ServerID, server.Address, server.Port)).ToList();
     Require(delivered.SequenceEqual(zones), $"认证响应下发 {configRoot} 的区服与 Gate 入口（{string.Join(",", delivered)}）");
     await LoginGate(gate, account);
+    return account;
+}
+
+// 演练之后的各阶段。
+async FTask LaterPhase()
+{
+    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
+    using var account = await EnterMain(gate, register: false);
 
     // 同进程切换（#305）：两个角色同时在线；重启之后用同两个账号核对。
     if (args[4] is "switch" or "switched")
@@ -114,37 +158,43 @@ Client.Run(async () =>
         return;
     }
 
-    if (!exercise)
+    // 重启。
+    var saved = ReadReport();
+    // 重启阶段绑定了最低宿主：低于它或不报宿主都要求换安装包，不建分支、不下发快照，随后的恢复仍读到原存档。
+    string minHost = Environment.GetEnvironmentVariable(MinHostVariable)!;
+    foreach (var (host, what) in new[] { ("1.1.9", "宿主低于最低宿主"), ("", "未报宿主") })
     {
-        var saved = ReadReport();
-        // 重启阶段绑定了最低宿主：低于它或不报宿主都要求换安装包，不建分支、不下发快照，随后的恢复仍读到原存档。
-        string minHost = Environment.GetEnvironmentVariable(MinHostVariable)!;
-        foreach (var (host, what) in new[] { ("1.1.9", "宿主低于最低宿主"), ("", "未报宿主") })
-        {
-            using var tooOld = await MergeRpc.Open(gate, version, "", ReleaseA, host);
-            Require(tooOld.Status == MergePlayStatus.VersionMismatch && tooOld.Snapshot == null &&
-                string.IsNullOrEmpty(tooOld.Branch) && TargetIs(tooOld.Target, MergeVersionAction.UpgradeHost, version) &&
-                tooOld.Target.MinHostVersion == minHost &&
-                MergeVersionCheck.Read(version, tooOld.Target, requireRelease: true) == EMergeVersionVerdict.UpgradeHost,
-                $"协商-{what}：处置换安装包、带最低宿主 {minHost}，无分支无快照");
-        }
-
-        using var reloaded = await Open(gate, version);
-        long last = saved.Input.Operations[^1].Sequence;
-        Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
-            $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
-        Require(TargetIs(reloaded.Target, MergeVersionAction.Continue, version) &&
-            reloaded.Target.ReleaseId == Environment.GetEnvironmentVariable("DGAME_TARGET_RELEASE") &&
-            reloaded.Target.Generation.ToString() == Environment.GetEnvironmentVariable("DGAME_RELEASE_GENERATION") &&
-            reloaded.Target.MinHostVersion == minHost &&
-            MergeVersionCheck.Read(version, reloaded.Target, requireRelease: true) == EMergeVersionVerdict.Continue,
-            "协商-部署绑定的目标发布号、代次和最低宿主随开局下发，与客户端发布号不同仍继续，整版补丁包也放行");
-        Require(saved.Steps[^1].State.RewardDepot.Length > 0,
-            "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
-        last = await GmRejected(gate, reloaded, saved, last);
-        await ReceiptWindow(gate, reloaded, saved, last);
-        return;
+        using var tooOld = await MergeRpc.Open(gate, version, "", ReleaseA, host);
+        Require(tooOld.Status == MergePlayStatus.VersionMismatch && tooOld.Snapshot == null &&
+            string.IsNullOrEmpty(tooOld.Branch) && TargetIs(tooOld.Target, MergeVersionAction.UpgradeHost, version) &&
+            tooOld.Target.MinHostVersion == minHost &&
+            MergeVersionCheck.Read(version, tooOld.Target, requireRelease: true) == EMergeVersionVerdict.UpgradeHost,
+            $"协商-{what}：处置换安装包、带最低宿主 {minHost}，无分支无快照");
     }
+
+    using var reloaded = await Open(gate, version);
+    long last = saved.Input.Operations[^1].Sequence;
+    Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
+        $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
+    Require(TargetIs(reloaded.Target, MergeVersionAction.Continue, version) &&
+        reloaded.Target.ReleaseId == Environment.GetEnvironmentVariable("DGAME_TARGET_RELEASE") &&
+        reloaded.Target.Generation.ToString() == Environment.GetEnvironmentVariable("DGAME_RELEASE_GENERATION") &&
+        reloaded.Target.MinHostVersion == minHost &&
+        MergeVersionCheck.Read(version, reloaded.Target, requireRelease: true) == EMergeVersionVerdict.Continue,
+        "协商-部署绑定的目标发布号、代次和最低宿主随开局下发，与客户端发布号不同仍继续，整版补丁包也放行");
+    Require(saved.Steps[^1].State.RewardDepot.Length > 0,
+        "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
+    last = await GmRejected(gate, reloaded, saved, last);
+    await ReceiptWindow(gate, reloaded, saved, last);
+}
+
+// 主流程：从未登录、注册到协商、合成、拒绝、恢复、生产指令和断网积压，一条连续的流程。
+async FTask MainFlow()
+{
+    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
+    using (var anonymous = await Open(gate, version))
+        Require(anonymous.Status == MergePlayStatus.NotAuthenticated, "未登录的会话无法开局");
+    using var account = await EnterMain(gate, register: true);
 
     using (var wrong = await Open(gate, "merge-old"))
         Require(wrong.Status == MergePlayStatus.VersionMismatch && wrong.PlayVersion == version &&
@@ -399,31 +449,18 @@ Client.Run(async () =>
         Require(Confirms(repeated, predicted.Select(step => (int)step.Rejection), predicted.SelectMany(step => step.Events).Select(FromReplay),
                 replay.Steps[^1].State.Digest, backlog[^1].Sequence),
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态摘要与首次确认相同");
+}
 
-    await ProductionOnlyThreeDays();
-    await HandwrittenSignature();
-    await ButterflyTool();
-    foreach (var (suffix, scene, check) in new (string, string, Func<Session, long, string, MergeRules, FTask>)[]
-    {
-        ("_r", "窗口重发", SaveCheck.Resend),
-        ("_i", "批次中断", SaveCheck.Interrupted),
-        ("_f", "写档失败", SaveCheck.WriteRejected),
-        ("_u", "已写入但报错", SaveCheck.WriteUnsure),
-        ("_d", "坏档", SaveCheck.Damaged)
-    })
-    {
-        var (saveGate, saveRole) = await NewAccount(suffix, scene);
-        await check(saveGate, saveRole, version, rules);
-    }
-
-    // 玩家下线（#635）。
+// 玩家下线（#635）。
+async FTask Offline()
+{
     var funcParam = new TbFuncParamConfig(ConfigSystem.CreateLoader(configRoot)("tbfuncparamconfig")).Data;
     await new OfflineCheck(args[1], version, funcParam, async (suffix, register, zone) =>
     {
         using var player = await Authenticate(suffix, "下线", register);
         return GateLogin(player.Token, player.ServerInfoList[zone].ServerID);
     }).Run();
-});
+}
 
 // 另用一个账号进入 Gate（默认先注册），返回 Gate 会话和角色 ID。
 async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene, bool register = true)
@@ -967,6 +1004,24 @@ static void Require(bool condition, string check)
 }
 
 // Replay 与 Operation 记录定义在链接的 GameServer/Tools/InviteDeploy/MergeRpc.cs。
+
+/// <summary>
+/// 演练阶段的分组，按声明顺序跑，可用 Run-Isolated.ps1 的 -Only 单独跑。各组只用自己注册的账号，不读别组留下的数据。
+/// 第一组留下后面各阶段要用的账号、存档和 Headless 报告：-From 时只跑它，不要挪开。
+/// </summary>
+public enum ExerciseGroup
+{
+    主流程,
+    纯生产三天,
+    手写签名,
+    蝴蝶发夹,
+    窗口重发,
+    批次中断,
+    写档失败,
+    已写入但报错,
+    坏档,
+    玩家下线
+}
 
 /// <summary>收到的一条切换通知：消息在处理器返回后回收，先拷出要核对的字段。</summary>
 public sealed record SwitchNotice(Session Session, long Generation, MergeSettleDisposition Disposition, string Branch, long Confirmed,
