@@ -247,6 +247,21 @@ class ExportScriptArgumentTests(TempProjectTestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("client|server|all", output_text(result))
 
+    def test_failed_export_lists_luban_errors_before_the_output_tail(self):
+        info = [f"12/27/2026 10:00:00|INFO|generate file:{index}" for index in range(40)]
+        cases = ((["12/27/2026 10:00:00|ERROR|字段 TipMin 越界"], 0), ([f"t|ERROR|第 {index} 条" for index in range(25)], 5), ([], 0))
+        for errors, omitted in cases:
+            with self.subTest(errors=len(errors)):
+                run = mock.Mock()
+                run.execute.return_value = subprocess.CompletedProcess([], 1, "\n".join([*errors, *info]), "")
+                with self.assertRaises(WorkflowError) as raised:
+                    luban.run_script(run, (Path(self.tmp.name) / "gen.bat",), "export")
+                lines = str(raised.exception).splitlines()
+                self.assertEqual(lines[:len(errors) - omitted], errors[:len(errors) - omitted])
+                self.assertEqual(sum("条 ERROR" in line for line in lines), bool(omitted))
+                self.assertIn("export exited with 1", str(raised.exception))
+                self.assertEqual(lines[-1], info[-1])
+
 
 class LubanIsolationStubScriptTests(TempProjectTestCase):
     """桩导表脚本替代真实脚本运行：检查隔离副本的脚本原文、没有预放桥接文件，以及桥接文件路径漂移时隔离导出失败。"""
