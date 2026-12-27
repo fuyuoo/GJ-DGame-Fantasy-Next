@@ -35,7 +35,7 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 热更与出包 · Android 同包整版热更与回退 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#291](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/291) | 已验收 |
 | 热更与出包 · COS 补丁源与新底包 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#301](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/301) 第一段 | 已验收 |
 | 热更与出包 · Game 玩法同进程热更与规则切换 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#301](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/301) 第二段 | 规划 |
-| 热更与出包 · 图集整矩形、删旧图与内存定位 | [设计](系统/热更与出包/设计.md#规划不重装的部分715) | [#715](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/715) | 规划 |
+| 热更与出包 · 图集整矩形、删旧图与内存定位 | [设计](系统/热更与出包/设计.md#图集整矩形与内存日志715) | [#715](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/715) | 已验收 |
 | 热更与出包 · 新安装包（更新下载、启动提示、桌面名） | [设计](系统/热更与出包/设计.md#规划新安装包721) | [#721](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/721) | 规划（不开工，等调度通知） |
 | 订单与经营日 · 订单角色 Spine | [设计](系统/订单与经营日/设计.md#表现) | [#312](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/312) | 已验收 |
 | 界面绑定 · 绑定检查与工具修复 | [设计](系统/界面绑定/设计.md#状态) | [#318](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/318) | 已验收 |
