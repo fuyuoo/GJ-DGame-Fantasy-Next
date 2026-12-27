@@ -27,7 +27,7 @@ namespace Launcher
 
         // CreateDownloaderProcedure
         public LauncherText Create_Downloader_Begin_Tips = new LauncherText { CN = "正在检查新版本…", EN = "Checking for updates…" };
-        public LauncherText Create_Downloader_Total_Download_files_Tips = new LauncherText
+        public LauncherText Update_Available_Tips = new LauncherText
         {
             CN = "发现新版本，需要下载 {0:F1} MB\n下载好后，下次启动生效",
             EN = "New version available ({0:F1} MB)\nIt takes effect next launch",

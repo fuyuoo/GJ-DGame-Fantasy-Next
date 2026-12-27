@@ -102,7 +102,7 @@ namespace Procedure
                         break;
                     }
                     // 发现新版本，需要下载 {0} MB
-                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips.Text, check.DownloadBytes / 1048576f),
+                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Update_Available_Tips.Text, check.DownloadBytes / 1048576f),
                         UpdateUIDefine.Instance.Dialog_Download_Text.Text, SwitchState<DownloadFileProcedure>,
                         UpdateUIDefine.Instance.Dialog_Play_Now_Text.Text, ContinueWithLocalVersion);
                     break;

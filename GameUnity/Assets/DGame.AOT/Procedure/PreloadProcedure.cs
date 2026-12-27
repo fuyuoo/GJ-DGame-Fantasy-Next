@@ -34,7 +34,8 @@ namespace Procedure
             m_failed = false;
             m_progress = 0;
             m_loadFlag.Clear();
-            ShowProgress();
+            LauncherMgr.ShowUI<LoadUpdateUI>(ProgressTips());
+            LauncherMgr.RefreshProgress(m_progress);
             // GameEvent.Send("UILoadUpdate.RefreshVersion");
             PreloadResources();
         }
@@ -103,7 +104,8 @@ namespace Procedure
                 m_progress = (float)loadCnt / totalCnt;
             }
 
-            ShowProgress();
+            LauncherMgr.RefreshUpdateText(ProgressTips());
+            LauncherMgr.RefreshProgress(m_progress);
 
             if (loadCnt < totalCnt)
             {
@@ -113,12 +115,8 @@ namespace Procedure
             SwitchState<LoadAssemblyProcedure>();
         }
 
-        private void ShowProgress()
-        {
-            // 正在载入 {0}%
-            LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Preload_Loading_Tips.Text, Mathf.FloorToInt(m_progress * 100)));
-            LauncherMgr.RefreshProgress(m_progress);
-        }
+        /// <summary>正在载入 {0}%</summary>
+        private string ProgressTips() => Utility.StringUtil.Format(UpdateUIDefine.Instance.Preload_Loading_Tips.Text, Mathf.FloorToInt(m_progress * 100));
 
         private async UniTaskVoid SmoothValue(float value, float duration, Action callback = null)
         {

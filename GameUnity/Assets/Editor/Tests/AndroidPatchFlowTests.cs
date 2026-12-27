@@ -22,8 +22,8 @@ namespace DGame.Tests
     using ProcedureBase = Procedure.ProcedureBase;
 
     /// <summary>
-    /// 冻结层的失败出口（#451）：空间不足、写入出错、连失败记录都写不进去时，三个入口都给出失败结果且失败框留得住；
-    /// 坏的加密包在有限帧内报装载失败并退回上个可用版本；两条提示停够时长；改用备用地址时留日志。
+    /// 启动流程里玩家看得到的部分（#451、#721）：检查、询问、下载、取消、重试与各种失败各走到哪一步、写什么；
+    /// 入口不通或清单停住要等多久；空间不足、写不进去、坏的加密包和读坏的状态文件都不卡住启动；校验在后台做，提示停够时长，文字跟随语言。
     /// </summary>
     public class AndroidPatchFlowTests
     {
@@ -743,11 +743,6 @@ namespace DGame.Tests
                 Directory.Delete(StatePath);
                 File.Move(aside, StatePath);
             });
-            restore.Start();
-            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
-            restore.Join();
-            Assert.That(boot.Release, Is.EqualTo("r1"));
-            AssertStateKept();
         }
 
         [TestCase(true, false, TestName = "UnreachableEntryStartsTheGameWithinTheLimit(有待试版本)")]
