@@ -13,7 +13,7 @@ using UnityEngine.UI;
 public sealed partial class OfflineMergeBoardTests
 {
     // 底图整图高 132，上下各 24 是投影和透明边，看得见的在 24～108。
-    private const float TIP_BAR_HEIGHT = 132, TIP_BAR_SHADOW = 24;
+    private const float TIP_BAR_SHADOW = 24;
 
     /// <summary>
     /// 中英文各四句，覆盖一、二、三行：文字全部显示，文字框在底条看得见的部分里；提示显示时点得到它下面的棋盘格。每句各取一张图。
@@ -60,10 +60,8 @@ public sealed partial class OfflineMergeBoardTests
         var text = Find("m_textTipsContent").GetComponent<Text>();
         var bar = text.GetComponentInParent<Image>();
         var box = bar.rectTransform.rect;
-        // 九宫画法的投影边不随高度变，整图拉伸时按比例变。
-        float shadow = bar.type == Image.Type.Sliced
-            ? TIP_BAR_SHADOW / (bar.pixelsPerUnit * bar.pixelsPerUnitMultiplier)
-            : TIP_BAR_SHADOW * box.height / TIP_BAR_HEIGHT;
+        // 九宫画法的投影边不随高度变。
+        float shadow = TIP_BAR_SHADOW / (bar.pixelsPerUnit * bar.pixelsPerUnitMultiplier);
         var content = RectTransformUtility.CalculateRelativeRectTransformBounds(bar.transform, text.transform);
         int lines = text.cachedTextGenerator.lineCount;
         string measured = $"{what} 行数={lines} 底条高={box.height:0.0} 投影边={shadow:0.0} 文字高={text.preferredHeight:0.0} " +
