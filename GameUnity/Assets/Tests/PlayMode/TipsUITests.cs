@@ -18,9 +18,14 @@ public sealed class TipsUITests
     [SetUp]
     public void StartSilentTest() => OfflineMergeBoardTests.StartSilent();
 
+    [TearDown]
+    public void DisposeAbandonedTest() => OfflineMergeBoardTests.DisposeAbandoned();
+
     /// <summary>提示-新提示替换：A 显示 0.4 秒时来了 B，文字立即为 B；A 的原计时到点时 B 仍在；B 显示满时长（1 秒）后关闭。</summary>
     [UnityTest]
-    public IEnumerator NewTipReplacesTheShowingTipAndRestartsTheTimer()
+    public IEnumerator NewTipReplacesTheShowingTipAndRestartsTheTimer() => OfflineMergeBoardTests.Run(NewTipSteps());
+
+    private static IEnumerator NewTipSteps()
     {
         yield return OfflineMergeBoardTests.LoadLogin();
         const int perChar = 400;
@@ -51,7 +56,9 @@ public sealed class TipsUITests
 
     /// <summary>提示-同文案不续时：A 显示 0.4 秒时再显示 A，窗口在第一次显示满时长（0.75 秒）时关闭，不顺延。</summary>
     [UnityTest]
-    public IEnumerator SameTipWhileShowingDoesNotRestartTheTimer()
+    public IEnumerator SameTipWhileShowingDoesNotRestartTheTimer() => OfflineMergeBoardTests.Run(SameTipSteps());
+
+    private static IEnumerator SameTipSteps()
     {
         yield return OfflineMergeBoardTests.LoadLogin();
         const int perChar = 300;
