@@ -56,7 +56,7 @@ namespace GameLogic
         private MergeShopData m_shopData;
         // 打开背包时给的参数；背包开着时背包按钮开门。
         private MergeBackpackData m_backpackData;
-        // 打开着的商城；顶栏每帧排到它之上一层（商城的排序在创建之后才定，之后也可能随窗口栈重排）。
+        // 打开着的商城；它的层级在创建之后才定，之后也可能随窗口栈重排，每次变化都通知顶栏排到它之上一层。
         private MergeShopUI m_shop;
         private MergePieceDetailPage m_detailPage;
         private MergeProgressPopupData m_progressPopup;
@@ -102,6 +102,7 @@ namespace GameLogic
             {
                 Buy = BuyStaminaFrom, BuyShelf = BuyShelfPieceFrom,
                 RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown,
+                Resorted = SortTopBar,
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig(),
@@ -426,7 +427,6 @@ namespace GameLogic
         // 体力倒计时和充能遮罩随逻辑时间变化。
         protected override void OnUpdate()
         {
-            SortTopBar();
             m_intro.Keep();
             if (m_guideWatch != null)
             {
@@ -490,8 +490,9 @@ namespace GameLogic
             m_intro?.Dispose();
             Application.focusChanged -= OnFocusChanged;
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
-            // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭。
+            // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭和层级变化。
             m_shopData.Shown = null;
+            m_shopData.Resorted = null;
             m_backpackData.Opened = null;
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
@@ -522,30 +523,21 @@ namespace GameLogic
             m_viewLogic.Refresh();
         }
 
-        /// <summary>
-        /// 被上层全屏窗口盖住时框架把本页设为不可见（之后不再调 OnUpdate），重新露出时设回可见。
-        /// 框架在窗口创建后不再回调 OnVisible / OnHidden，这里跟着设置本身转给界面逻辑。
-        /// </summary>
-        protected override bool Visible
-        {
-            get => base.Visible;
-            set
-            {
-                base.Visible = value;
-                ShowForeground();
-            }
-        }
+        // 被上层全屏窗口盖住（之后不再有 OnUpdate）、重新露出。
+        protected override void OnHidden() => ShowForeground();
+
+        protected override void OnVisible() => ShowForeground();
 
         // 前台可见：没被全屏窗口盖住、应用没切到后台；自然恢复只在这期间判断。
         private void ShowForeground()
         {
-            bool foreground = base.Visible && !m_paused;
+            bool foreground = Visible && !m_paused;
             if (!foreground)
             {
                 ReleasePointer();
-                m_grid?.CancelHold();
+                m_grid.CancelHold();
             }
-            m_viewLogic?.SetForeground(foreground);
+            m_viewLogic.SetForeground(foreground);
         }
 
         // 棋盘格和订单栏自己按差异更新；顶栏和信息栏直接设值，UGUI 的 Text.text 与 SetActive 在值不变时不改节点。

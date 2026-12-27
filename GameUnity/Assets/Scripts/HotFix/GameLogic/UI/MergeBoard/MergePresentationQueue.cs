@@ -131,11 +131,24 @@ namespace GameLogic
             }
         }
 
+        /// <summary>重算合并：队列把哪次重新显示并掉，不表示画面何时落地。整段表现不合并。</summary>
+        private enum RefreshMerge
+        {
+            /// <summary>不合并。</summary>
+            None,
+            /// <summary>排在最前时，入队的重新显示并进开始播放时的落地。没有当场落地也只是晚到播放开始之后。</summary>
+            IntoStart,
+            /// <summary>排在最后时，任务结束的重新显示并进落地：落地的那次已经按任务结束算。</summary>
+            IntoLanding
+        }
+
         /// <summary>一条事件对表现意味着什么，由 <see cref="Classify"/> 给出。</summary>
         private readonly struct EventPresentation
         {
             /// <summary>落地时显示会变的格子，也是播放期间锁定的格子。</summary>
             public readonly int[] Cells;
+            /// <summary>这条事件把哪次重新显示并掉。</summary>
+            public readonly RefreshMerge Refresh;
             /// <summary>不延迟：不用排队，提交时直接显示。</summary>
             public readonly bool Immediate;
             /// <summary>花费：提交时已经显示，不播放也不落地。</summary>
@@ -150,11 +163,12 @@ namespace GameLogic
             /// <summary>落地才显示的应援星。</summary>
             public readonly int Star;
 
-            public EventPresentation(int[] cells, bool immediate, bool cost = false, RewardType gainType = default,
-                int gain = 0, int depot = 0, int orderIndex = -1, int star = 0)
+            public EventPresentation(int[] cells, RefreshMerge refresh, bool immediate, bool cost = false,
+                RewardType gainType = default, int gain = 0, int depot = 0, int orderIndex = -1, int star = 0)
             {
                 Star = star;
                 Cells = cells;
+                Refresh = refresh;
                 Immediate = immediate;
                 Cost = cost;
                 GainType = gainType;
@@ -277,7 +291,7 @@ namespace GameLogic
 
         /// <summary>
         /// 把一条已提交的指令排成任务：锁格、锁订单卡、记下未落地收益，重新显示后开始播放；
-        /// 第一条表现当场落地的（<see cref="LandsOnStart"/>）只在落地时重新显示一次。返回前一定已经重新显示过。
+        /// 第一条表现的重算并进开始播放的（<see cref="RefreshMerge.IntoStart"/>）只在落地时重新显示一次。返回前一定已经重新显示过。
         /// <paramref name="feedback"/> 是各条事件的反馈（顺序同事件，可为 null），在那条事件开始播放时交给界面。
         /// <paramref name="stage"/> 不为 null 时全部事件交给这段整段表现。
         /// </summary>
@@ -302,7 +316,8 @@ namespace GameLogic
 
             m_tasks.Add(task);
             int first = NextPlayed(task, 0);
-            m_refreshDue = stage == null && first < task.Events.Length && LandsOnStart(task.Events[first].Kind);
+            m_refreshDue = stage == null && first < task.Events.Length &&
+                task.Presentations[first].Refresh == RefreshMerge.IntoStart;
             if (!m_refreshDue)
                 m_refresh();
             try
@@ -327,14 +342,6 @@ namespace GameLogic
                 index++;
             return index;
         }
-
-        /// <summary>界面一开始播放就落地的事件（合成、交付扣棋子）：入队的重新显示并入这次落地。没有当场落地也只是晚到播放开始之后。</summary>
-        private static bool LandsOnStart(MergeEventKind kind) =>
-            kind is MergeEventKind.PiecesMerged or MergeEventKind.PieceDelivered;
-
-        /// <summary>落地就是播完的事件（产物出现、发射器耗尽换棋）：排在最后时，落地的那次重新显示已经按任务结束算。</summary>
-        private static bool EndsOnLanding(MergeEventKind kind) =>
-            kind is MergeEventKind.PieceSpawned or MergeEventKind.EmitterDepleted;
 
         /// <summary>
         /// 开始所有还没开始、且前面没有涉及同一格子的任务。播放的回调可能同步结束任务并重入这里，
@@ -645,7 +652,7 @@ namespace GameLogic
             PendingDepot -= presentation.Depot;
             PendingStars -= presentation.Star;
             var unsettled = UnsettledCells(task, index);
-            bool last = task.Stage == null && EndsOnLanding(task.Events[index].Kind) &&
+            bool last = task.Stage == null && presentation.Refresh == RefreshMerge.IntoLanding &&
                 NextPlayed(task, index + 1) == task.Events.Length;
             // 先解锁再落地，只重新显示一次；等它的任务仍到播完时（Finish）才开始。
             if (last)
@@ -685,51 +692,58 @@ namespace GameLogic
         public static int[] ChangedCells(MergeEvent item) => Classify(item).Cells;
 
         /// <summary>
-        /// 每种事件对表现意味着什么，新增事件类型改这里，再看它是否属于 <see cref="LandsOnStart"/>、<see cref="EndsOnLanding"/>；没有列出的类型直接报错。
+        /// 每种事件对表现意味着什么，新增事件类型改这里；重算合并（<see cref="RefreshMerge"/>）每种都要填，没有列出的类型直接报错。
         /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新和打开礼盒不延迟，其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
         /// </summary>
         private static EventPresentation Classify(MergeEvent item) => item.Kind switch
         {
-            MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped => Now(item.Source, item.Target),
-            MergeEventKind.PiecesMerged => Later(item.Source, item.Target),
-            MergeEventKind.CellStateChanged or MergeEventKind.PieceSpawned or MergeEventKind.BubbleReleased
-                or MergeEventKind.BubblePopped or MergeEventKind.RewardClaimed or MergeEventKind.EmitterDepleted => Later(item.Target),
-            MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed => Later(item.Source),
-            MergeEventKind.PieceRestored or MergeEventKind.PieceTaken => Now(item.Target),
-            MergeEventKind.PieceStored => Now(item.Source),
-            MergeEventKind.ChargeSkipped or MergeEventKind.BagExpanded or MergeEventKind.ShelfRefreshed => Now(),
+            MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped => Now(RefreshMerge.None, item.Source, item.Target),
+            MergeEventKind.PiecesMerged => Later(RefreshMerge.IntoStart, item.Source, item.Target),
+            MergeEventKind.PieceSpawned or MergeEventKind.EmitterDepleted => Later(RefreshMerge.IntoLanding, item.Target),
+            MergeEventKind.CellStateChanged or MergeEventKind.BubbleReleased or MergeEventKind.BubblePopped
+                or MergeEventKind.RewardClaimed => Later(RefreshMerge.None, item.Target),
+            MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed => Later(RefreshMerge.None, item.Source),
+            MergeEventKind.PieceRestored or MergeEventKind.PieceTaken => Now(RefreshMerge.None, item.Target),
+            MergeEventKind.PieceStored => Now(RefreshMerge.None, item.Source),
+            MergeEventKind.ChargeSkipped or MergeEventKind.BagExpanded or MergeEventKind.ShelfRefreshed => Now(RefreshMerge.None),
             // 交付从背包扣的棋子不涉及棋盘格。
-            MergeEventKind.PieceDelivered => item.Source < 0 ? Later() : Later(item.Source),
-            MergeEventKind.SchedulePhotoRecorded => Now(),
-            MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted => Later(),
+            MergeEventKind.PieceDelivered => item.Source < 0
+                ? Later(RefreshMerge.IntoStart)
+                : Later(RefreshMerge.IntoStart, item.Source),
+            MergeEventKind.SchedulePhotoRecorded => Now(RefreshMerge.None),
+            MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted =>
+                Later(RefreshMerge.None),
             MergeEventKind.ResourceChanged => item.Amount < 0
-                ? new EventPresentation(Array.Empty<int>(), immediate: true, cost: true)
-                : new EventPresentation(Array.Empty<int>(), immediate: false, gainType: item.ResourceType,
+                ? new EventPresentation(Array.Empty<int>(), RefreshMerge.None, immediate: true, cost: true)
+                : new EventPresentation(Array.Empty<int>(), RefreshMerge.None, immediate: false, gainType: item.ResourceType,
                     gain: item.Amount),
-            MergeEventKind.RewardStored => new EventPresentation(Array.Empty<int>(), immediate: false, depot: item.Amount),
+            MergeEventKind.RewardStored =>
+                new EventPresentation(Array.Empty<int>(), RefreshMerge.None, immediate: false, depot: item.Amount),
             // 每次交付只加一颗；GM 一次加几颗时没有飞行，当场落地，记几颗看不出来。
-            MergeEventKind.AssistStarAdded => new EventPresentation(Array.Empty<int>(), immediate: false, star: 1),
-            MergeEventKind.AssistBoxOpened => Now(),
+            MergeEventKind.AssistStarAdded =>
+                new EventPresentation(Array.Empty<int>(), RefreshMerge.None, immediate: false, star: 1),
+            MergeEventKind.AssistBoxOpened => Now(RefreshMerge.None),
             // 礼盒发到棋盘的一件改它的落点格，放不下的计入待入仓件数。
             MergeEventKind.AssistGiftGiven => item.Target >= 0
-                ? Later(item.Target)
-                : new EventPresentation(Array.Empty<int>(), immediate: false, depot: 1),
+                ? Later(RefreshMerge.None, item.Target)
+                : new EventPresentation(Array.Empty<int>(), RefreshMerge.None, immediate: false, depot: 1),
             MergeEventKind.OrderDelivered =>
-                new EventPresentation(Array.Empty<int>(), immediate: false, orderIndex: item.OrderIndex),
+                new EventPresentation(Array.Empty<int>(), RefreshMerge.None, immediate: false, orderIndex: item.OrderIndex),
             // 道具：用掉的道具和卷入的棋子变它们所在的格，落点格由合成、卷入、产物、蝴蝶补件各自给出；进临时奖励仓的产物按入仓一件算。
-            MergeEventKind.ToolUsed or MergeEventKind.SecondToolUsed or MergeEventKind.PieceSwept => Later(item.Source),
-            MergeEventKind.ToolMerged => Later(item.Source, item.Target),
+            MergeEventKind.ToolUsed or MergeEventKind.SecondToolUsed or MergeEventKind.PieceSwept =>
+                Later(RefreshMerge.None, item.Source),
+            MergeEventKind.ToolMerged => Later(RefreshMerge.None, item.Source, item.Target),
             MergeEventKind.ToolProduced or MergeEventKind.ButterflyFilled => item.Target < 0
-                ? new EventPresentation(Array.Empty<int>(), immediate: false, depot: 1)
-                : Later(item.Target),
-            MergeEventKind.PartyStarted => Later(),
-            MergeEventKind.PartyPieceUpgraded => Later(item.Target),
+                ? new EventPresentation(Array.Empty<int>(), RefreshMerge.None, immediate: false, depot: 1)
+                : Later(RefreshMerge.None, item.Target),
+            MergeEventKind.PartyStarted => Later(RefreshMerge.None),
+            MergeEventKind.PartyPieceUpgraded => Later(RefreshMerge.None, item.Target),
             _ => throw new ArgumentOutOfRangeException(nameof(item), item.Kind, "事件类型没有表现分类")
         };
 
-        private static EventPresentation Now(params int[] cells) => new(cells, immediate: true);
+        private static EventPresentation Now(RefreshMerge refresh, params int[] cells) => new(cells, refresh, immediate: true);
 
-        private static EventPresentation Later(params int[] cells) => new(cells, immediate: false);
+        private static EventPresentation Later(RefreshMerge refresh, params int[] cells) => new(cells, refresh, immediate: false);
 
         /// <summary>丢掉全部任务和未落地的收益，正在播放的补间直接完成；之后由调用方按最新状态重建显示。</summary>
         public void Skip()

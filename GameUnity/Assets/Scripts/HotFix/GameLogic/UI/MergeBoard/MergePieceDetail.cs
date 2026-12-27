@@ -324,6 +324,10 @@ namespace GameLogic
             return data;
         }
 
+        /// <summary>这种棋子有详情页；道具棋子没有合成链，所以没有。</summary>
+        public static bool Exists(MergeRules rules, int pieceId) =>
+            rules.Pieces.TryGetValue(pieceId, out var piece) && piece.Kind != PieceKind.Tool;
+
         /// <summary>棋盘上允许交付的格子里这种棋子的格子下标，按下标升序。</summary>
         public static IEnumerable<int> UsableCells(MergeRules rules, IMergeQuery state, int pieceId)
         {

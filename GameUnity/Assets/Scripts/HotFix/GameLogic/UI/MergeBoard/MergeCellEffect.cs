@@ -5,7 +5,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页里一个粒子特效的起停。格子特效第一次显示时从模板同步克隆到挂点下，之后复用，随格子销毁，没显示过时收起、停止都不创建；
-    /// 背包按钮的光效直接用 Prefab 里的节点。
+    /// 背包按钮和订单卡的光效直接用 Prefab 里的节点。
     /// </summary>
     internal sealed class MergeCellEffect
     {

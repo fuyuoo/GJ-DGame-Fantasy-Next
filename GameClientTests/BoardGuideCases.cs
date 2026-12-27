@@ -59,6 +59,7 @@ internal static partial class BoardGuideCases
         (nameof(BoardGuideHandCountStaysWithTheDayAndAccount), BoardGuideHandCountStaysWithTheDayAndAccount),
         (nameof(BoardGuideHandsTakeTurnsWithAttracts), BoardGuideHandsTakeTurnsWithAttracts),
         (nameof(BoardGuideInfoBarFollowsTheLine), BoardGuideInfoBarFollowsTheLine),
+        (nameof(InfoBarPriorityTable), InfoBarPriorityTable),
         (nameof(ToolGuideIntroducesEachToolOnce), ToolGuideIntroducesEachToolOnce),
         (nameof(ToolGuideWaitsForARealTarget), ToolGuideWaitsForARealTarget),
         (nameof(ToolGuideEndsWhenUsedSkippedOrSeen), ToolGuideEndsWhenUsedSkippedOrSeen),
