@@ -363,7 +363,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitDetailClosed("商城：底层按一次关详情");
         yield return Shot("商城", "3-详情关闭");
         Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城还在");
-        Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(offset).Within(1), "商城列表位置不变");
+        Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(offset).Within(1e-3f), "商城列表位置不变");
         yield return PressBoardEscape();
         yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "再按一次关商城", 3);
         yield return AssertBackOnBoard("商城");
