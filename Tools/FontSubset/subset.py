@@ -179,6 +179,10 @@ def read_charset() -> tuple[str, set[str]]:
 
 # ---- 命令 ----
 
+def places(char: str, paths: list[str]) -> str:
+    return f"“{char}”（U+{ord(char):04X}）：{paths[0]}" + (f" 等 {len(paths)} 个文件" if len(paths) > 1 else "")
+
+
 def build() -> int:
     try:
         import fontTools
@@ -193,8 +197,10 @@ def build() -> int:
 
     font = TTFont(SOURCE, recalcBBoxes=False, recalcTimestamp=False)
     available = {chr(code) for code in font.getBestCmap()}
-    wanted = base_chars() | used_chars().keys()
-    kept = wanted & available
+    used = used_chars()
+    wanted = base_chars() | used.keys()
+    missing = wanted - available
+    known = read_charset()[1] if CHARSET.exists() else set()
 
     options = subset.Options()
     options.hinting = True
@@ -205,22 +211,26 @@ def build() -> int:
     options.layout_closure = False
     options.drop_tables += ["GSUB", "GPOS", "GDEF"]
     subsetter = subset.Subsetter(options)
-    subsetter.populate(unicodes=map(ord, kept))
+    subsetter.populate(unicodes=map(ord, wanted & available))
     subsetter.subset(font)
     for record in font["name"].names:
         if record.nameID in NAMES:
             record.string = NAMES[record.nameID]
     font.save(FONT)
-    write_charset(hashlib.sha256(FONT.read_bytes()).hexdigest(), kept, wanted - available)
-    print(f"保留 {len(kept)} 个字，{SOURCE.stat().st_size} → {FONT.stat().st_size} 字节；"
-          f"源字体也没有、用系统字体显示的 {len(wanted - available)} 个")
+    # 和要保留的字共用字形的码位会一起留下，字表按裁好的字体写。
+    kept = {chr(code) for code in TTFont(FONT).getBestCmap()}
+    write_charset(hashlib.sha256(FONT.read_bytes()).hexdigest(), kept, missing)
+    print(f"保留 {len(kept)} 个字，{SOURCE.stat().st_size} → {FONT.stat().st_size} 字节")
+    shown = sorted(missing & used.keys(), key=lambda char: (char in known, char))
+    if shown:
+        print(f"工程里用到、源字体也没有的 {len(shown)} 个字，手机上用系统字体显示，之后 check 不再报：")
+        print("\n".join(("" if char in known else "新出现 ") + places(char, used[char]) for char in shown))
     return 0
 
 
 def check() -> int:
     digest, known = read_charset()
-    errors = [f"字体里没有“{char}”（U+{ord(char):04X}）：{paths[0]}" + (f" 等 {len(paths)} 个文件" if len(paths) > 1 else "")
-              for char, paths in sorted(used_chars().items()) if char not in known]
+    errors = [f"字体里没有{places(char, paths)}" for char, paths in sorted(used_chars().items()) if char not in known]
     if hashlib.sha256(FONT.read_bytes()).hexdigest() != digest:
         errors.append(f"工程里的字体不是裁字工具生成的那份：{FONT.relative_to(REPO).as_posix()}")
     if errors:
