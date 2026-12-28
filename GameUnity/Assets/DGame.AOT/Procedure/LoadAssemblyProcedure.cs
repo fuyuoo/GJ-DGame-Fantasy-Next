@@ -130,7 +130,7 @@ namespace Procedure
             }
             catch (Exception e)
             {
-                DLogger.Fatal(e);
+                DLogger.Error(e);
                 Fail(PatchStage.Assembly, $"{dllName} 装载失败：{e.Message}");
             }
             finally
@@ -143,6 +143,7 @@ namespace Procedure
             }
         }
 
+        /// <summary>报告启动失败，只报第一次。之前记异常用 <c>DLogger.Error</c>：<c>DLogger.Fatal</c> 打完日志会再抛异常，走不到这里。</summary>
         private void Fail(PatchStage stage, string detail)
         {
             if (m_failed)
@@ -251,7 +252,7 @@ namespace Procedure
             }
             catch (Exception e)
             {
-                DLogger.Fatal(e.Message);
+                DLogger.Error(e);
                 Fail(PatchStage.Metadata, $"{dllName} 补充元数据失败：{e.Message}");
             }
             finally
@@ -303,13 +304,18 @@ namespace Procedure
             }
 
             SwitchState<StartGameProcedure>();
+            EnterGame(entryMethod);
+        }
+
+        internal void EnterGame(MethodInfo entryMethod)
+        {
             try
             {
                 entryMethod.Invoke(null, new object[] { new object[] { m_hotfixAssemblyList } });
             }
             catch (TargetInvocationException e)
             {
-                DLogger.Fatal(e.InnerException ?? e);
+                DLogger.Error(e.InnerException ?? e);
                 Fail(PatchStage.Startup, (e.InnerException ?? e).Message);
             }
         }

@@ -10,6 +10,7 @@ using NUnit.Framework;
 using Procedure;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
@@ -67,6 +68,43 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Exists("LoadUpdateUI"), Is.True, "登录页还在弹出");
             yield return WaitFor(() => !Exists("LoadUpdateUI"), "启动画面关掉");
             Assert.That(GameModule.UIModule.GetWindow<MainLoginUI>().transform.localScale, Is.EqualTo(Vector3.one), "关掉时登录页已铺满");
+        }
+        finally
+        {
+            LauncherMgr.HideAllUI();
+            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+        }
+        yield return WaitFor(() => Exists("m_btnGm") && Exists("m_btnOpenLogin"), "登录页可用");
+    }
+
+    /// <summary>
+    /// 启动层的按钮都要真的点得到（#729）：点击走屏幕射线，不直接触发 onClick。下载画面的“先进游戏”曾因缺少 GraphicRaycaster 点了没反应。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator LauncherButtonsReceiveRealClicks() => Run(LauncherButtonSteps());
+
+    private static IEnumerator LauncherButtonSteps()
+    {
+        yield return LoadLogin();
+        yield return WaitFor(() => !Exists("LoadUpdateUI"), "启动后启动画面已关掉");
+        GameModule.UIModule.CloseWindow<MainLoginUI>();
+        yield return WaitFor(() => GameModule.UIModule.GetWindow<MainLoginUI>() == null, "先关掉登录页");
+        try
+        {
+            var clicked = new List<string>();
+            LauncherMgr.ShowUI<LoadUpdateUI>("正在下载");
+            LauncherMgr.SetPlayNow(() => clicked.Add("先进游戏"));
+            foreach (string button in new[] { "m_btnConfirm", "m_btnCancel" })
+            {
+                LauncherMgr.ShowMessageBox("正文", "确定", () => clicked.Add("m_btnConfirm"), "取消", () => clicked.Add("m_btnCancel"));
+                yield return new WaitForSecondsRealtime(0.4f); // 弹出动画
+                ScreenPointer.Press(ScreenCenter(Find(button)), Find(button)).Release();
+                Assert.That(Exists("LoadTipsUI"), Is.False, "点了按钮对话框关掉");
+            }
+            Assert.That(Find("LoadUpdateUI").GetComponentInParent<GraphicRaycaster>(), Is.Not.Null, "下载画面能接收点击");
+            var playNow = Find("m_btnPlayNow");
+            ScreenPointer.Press(ScreenCenter(playNow), playNow).Release();
+            Assert.That(clicked, Is.EqualTo(new[] { "m_btnConfirm", "m_btnCancel", "先进游戏" }));
         }
         finally
         {

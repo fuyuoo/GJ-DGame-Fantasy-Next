@@ -1097,6 +1097,18 @@ namespace DGame.Tests
             Assert.That(DialogText(), Is.EqualTo("游戏没能启动\n重新打开会自动换回可用的版本\n\nP-06"));
         }
 
+        /// <summary>热更入口抛异常：记下异常后仍要弹出启动失败，不停在载入画面。</summary>
+        [Test]
+        public void AnExceptionWhileEnteringTheGameShowsTheBootFailure()
+        {
+            LogAssert.Expect(LogType.Error, new Regex("InvalidOperationException.*受控入口异常"));
+            LogAssert.Expect(LogType.Error, new Regex("启动失败 G-06 Startup.*受控入口异常"));
+            new LoadAssemblyProcedure().EnterGame(((Action<object[]>)ThrowingEntrance).Method);
+            Assert.That(DialogText(), Is.EqualTo("游戏没能启动，请重新打开再试\n\nG-06"));
+        }
+
+        private static void ThrowingEntrance(object[] objects) => throw new InvalidOperationException("受控入口异常");
+
         [TestCase(true, "游戏没能启动，请重新打开再试")]
         [TestCase(false, "The game couldn't start.\nPlease reopen it and try again.")]
         public void BuiltinBootFailureDoesNotPromiseAnotherVersion(bool chinese, string tips)
