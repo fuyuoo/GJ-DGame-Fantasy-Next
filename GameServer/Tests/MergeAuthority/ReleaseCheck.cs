@@ -71,6 +71,7 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
             await Upgraded();
             await Replayed();
             await AskedWithALaterGeneration();
+            await BegunThenReplaced();
             await WithdrawnTwice();
             await Withdrawn();
             await Irreversible();

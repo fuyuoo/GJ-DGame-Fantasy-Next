@@ -37,6 +37,29 @@ sealed partial class ReleaseCheck
             Require(answer.Disposition == MergeSettleDisposition.NotYet && answer.State == null, "已经在执行当前规则的客户端来问：没有要结清的批次");
     }
 
+    // 发起已写入但报错，紧接着激活或撤回实现。这时执行的是修复版、上一版本还在，两条命令都有东西可换。
+    private async FTask BegunThenReplaced()
+    {
+        m_operator.Admit("fix-59", 59, "fix", m_changeRules);
+        foreach (var (generation, command, check) in new[]
+        {
+            (57L, Command("activate", "fix-59"), "激活"), (58L, Command("withdraw", generation: 59), "撤回实现")
+        })
+        {
+            (m_target, m_generation) = (Other, generation);
+            var others = await Others(Active);
+            var pointer = File.ReadAllBytes(m_operator.Pointer);
+            await FailNextWriteAfterApply(m_batches);
+            string first = m_operator.Issue(SwitchCommand("", generation, others)), second = m_operator.Issue(command);
+            var (written, refused) = (await m_operator.Result(first), await m_operator.Result(second));
+            Require((int)written["code"]! == Interrupted, $"发起代次 {generation} 已写入但报错：{written["message"]}", quiet: true);
+            Require((int)refused["code"]! == Rejected && ((string)refused["message"]!).Contains($"代次 {generation} ") && Current(refused) == (m_now.Release, m_current) &&
+                File.ReadAllBytes(m_operator.Pointer).AsSpan().SequenceEqual(pointer),
+                $"发起已写入但报错，紧接着{check}：接上库里那一批并拒绝，路由和指针不变；{Outcome(refused)}（{refused["code"]}），执行 {Current(refused)}，指针代次 {PointerGeneration()}：{refused["message"]}");
+            await Cancel(generation);
+        }
+    }
+
     // 撤回已写指针、换了路由，结果文件却没写成：同一条命令再执行一次。
     private async FTask WithdrawnTwice()
     {
