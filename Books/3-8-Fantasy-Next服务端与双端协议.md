@@ -64,7 +64,7 @@ sequenceDiagram
     G->>R: G2Game_MergeRequest（开局）
     alt MergeVersionPolicy 协商通过
         R-->>G: 权威快照
-    else 错版、协议不合、宿主过旧或目标未知
+    else 错版、协议不合、宿主过旧，或换规则途中暂不能开局
         R-->>G: 只回 Target 与处置，不回快照
     end
     G-->>U: G2C_OpenMergeResponse
