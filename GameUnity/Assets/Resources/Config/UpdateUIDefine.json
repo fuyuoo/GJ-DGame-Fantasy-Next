@@ -37,7 +37,7 @@
     },
     "Update_Incomplete_Tips": {
         "CN": "下载的文件不完整，请重试",
-        "EN": "Some files didn't download correctly. Please try again."
+        "EN": "Some files didn't download correctly.\nPlease try again."
     },
     "Update_No_Space_Tips": {
         "CN": "手机空间不足，还需要 {0} MB\n清理后再试",

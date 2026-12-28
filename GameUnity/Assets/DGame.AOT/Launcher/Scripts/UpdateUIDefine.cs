@@ -64,7 +64,7 @@ namespace Launcher
         public LauncherText Update_Incomplete_Tips = new LauncherText
         {
             CN = "下载的文件不完整，请重试",
-            EN = "Some files didn't download correctly. Please try again.",
+            EN = "Some files didn't download correctly.\nPlease try again.",
         };
         public LauncherText Update_No_Space_Tips = new LauncherText
         {

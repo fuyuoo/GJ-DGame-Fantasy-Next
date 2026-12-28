@@ -1127,7 +1127,7 @@ namespace DGame.Tests
             const string OFFLINE_CN = "网络断开，下载没有完成\n已下载的部分会保留";
             const string OFFLINE_EN = "Connection lost before the download finished\nDownloaded files are kept";
             const string BROKEN_CN = "下载的文件不完整，请重试";
-            const string BROKEN_EN = "Some files didn't download correctly. Please try again.";
+            const string BROKEN_EN = "Some files didn't download correctly.\nPlease try again.";
             yield return new TestCaseData(UpdateFault.Offline, OFFLINE_CN, OFFLINE_EN, "D-01");
             yield return new TestCaseData(UpdateFault.NotFound, BROKEN_CN, BROKEN_EN, "D-02");
             yield return new TestCaseData(UpdateFault.BrokenFile, BROKEN_CN, BROKEN_EN, "V-03");
