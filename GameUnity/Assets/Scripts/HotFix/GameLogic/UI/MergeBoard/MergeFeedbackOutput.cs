@@ -74,8 +74,8 @@ namespace GameLogic
     /// <summary>
     /// 棋盘页声音与触感的统一出口：按客户端配置（<see cref="BoardFeedbackConfigMgr"/>）把反馈意图换成界面音效（遵循界面音效开关）
     /// 与触感请求（<see cref="DeviceHaptics"/>），音效与触感各有独立使能；正式配置有误时（装配时已报过错）不出声震。
-    /// 棋盘反馈每条声音请求的去向（发起、实际起播、通道拒播、静音、取消、失败）和每次触感请求的结果都写一条 Info 日志，
-    /// 并发给 <see cref="SoundRecorded"/> / <see cref="HapticRecorded"/>。
+    /// 棋盘反馈每条声音请求的去向（发起、实际起播、通道拒播、静音、取消、失败）只发给 <see cref="SoundRecorded"/>，加载失败才另写一条日志；
+    /// 每次触感请求的结果发给 <see cref="HapticRecorded"/>，日志由 <see cref="DeviceHaptics"/> 写。
     /// 音频首次用到时异步加载，加载绑定本页：<see cref="Cancel"/>（跳到终态、打开日程窗口）或关页后加载完也不播；加载过的留到关页再卸载，
     /// 之后同帧起播。界面音效声道占满时按音效表的优先级处理：成功类音效与普通界面音同级，拒播；四种被拒提示音（充能中、棋盘满、背包满、
     /// 不能购买）更优先，每次淡出一条普通界面音后起播，声道全被提示音占着时也拒播。拒播的不排队补播。
@@ -141,15 +141,13 @@ namespace GameLogic
 
         /// <summary>
         /// 发射产物落地（<see cref="MergeFeedbackKind.Land"/>）：按起飞时的发射器与产物查特殊落地组合，命中时播特殊落地音效一次（不震），
-        /// 返回档位交给界面显示高档粒子与飘字；未命中返回 null。每次落地写一条 Info 日志并发给 <see cref="LandingRecorded"/>（档位 0 为未命中）。
+        /// 返回档位交给界面显示高档粒子与飘字；未命中返回 null。每次落地只发给 <see cref="LandingRecorded"/>（档位 0 为未命中）。
         /// </summary>
         public BoardLandingTierConfig Land(MergeFeedback feedback)
         {
             if (Settings is not { } settings)
                 return null;
             bool hit = settings.TryGetLanding(feedback.EmitterId, feedback.Piece, out var tier);
-            DLogger.Info($"[BoardLanding] op={feedback.Operation} emitter={feedback.EmitterId} piece={feedback.Piece} " +
-                         $"cell={feedback.Cell} tier={(hit ? tier.Tier : 0)} frame={Time.frameCount}");
             LandingRecorded?.Invoke(feedback, hit ? tier.Tier : 0);
             if (!hit)
                 return null;
@@ -319,8 +317,8 @@ namespace GameLogic
         {
             var record = new MergeSoundRecord(request.Cause, request.Operation, request.SoundId, outcome, ++s_sequence, Time.frameCount,
                 Time.unscaledTimeAsDouble);
-            // 其他界面音效只给记录端，不逐次写日志。
-            if (request.Cause != MergeSoundCause.Window)
+            // 逐次操作只给记录端，不拼字符串；加载失败才写日志。
+            if (outcome == MergeSoundOutcome.Failed)
                 DLogger.Info(record.ToString());
             SoundRecorded?.Invoke(record);
         }

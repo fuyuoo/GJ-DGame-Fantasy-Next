@@ -32,6 +32,10 @@ public partial class GameStart
     public static void Entrance(object[] objects)
     {
         m_hotfixAssembly = (List<Assembly>)objects[0];
+#if !UNITY_EDITOR
+        // 安装包里普通日志不带堆栈（spec #765），警告、错误、异常不变；编辑器保留，双击日志能跳到代码。
+        UnityEngine.Application.SetStackTraceLogType(UnityEngine.LogType.Log, UnityEngine.StackTraceLogType.None);
+#endif
         UnityEngine.Application.targetFrameRate = FRAME_RATE_CAP;
         GameEventLauncher.Init();
         // HybridCLR 不支持的特性

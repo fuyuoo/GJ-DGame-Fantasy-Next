@@ -120,6 +120,43 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 发射、落地命中、合成各一次（特殊落地的受控棋盘）：记录端收到三条声音的发起与起播、一次落地和两次触感，
+    /// 日志里没有 [BoardSound]、[BoardLanding]（spec #765）。声震开关、音效和触感档位用受控配置固定，调正式表不影响这里。
+    /// 加载失败仍写日志由 BoardSuccessFeedbackFollowsSwitchesAndControlledConfig 核对。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BoardFeedbackRecordsWithoutLogs() => Run(OnLandingBoard(BoardFeedbackRecordsWithoutLogsSteps, false, () =>
+    {
+        var config = BoardFeedbackConfigMgr.Instance.Settings.Config.DeepCopy();
+        config.SoundEnabled = config.HapticsEnabled = true;
+        config.EmitSound = SOUND_EMIT;
+        config.SpecialLandingSound = 1100029;
+        config.MergeSounds = new List<int> { SOUND_MERGE_1 };
+        config.TapEmitHaptic = BoardHapticLevel.Light;
+        config.MergeHaptic = BoardHapticLevel.Medium;
+        return Feedback(config);
+    }));
+
+    private static IEnumerator BoardFeedbackRecordsWithoutLogsSteps(IMergeBoardSession session, FeedbackLog log, LandingLog landings)
+    {
+        using var written = new BoardFeedbackConsole();
+        yield return SelectEmitter(LD_404);
+        PressCell(LD_404, false).Release();
+        yield return WaitFor(() => landings.Records.Count == 1, "产物落地");
+        Assert.That(landings.Records[0].Tier, Is.GreaterThan(0), "记录端收到命中的落地");
+        yield return WaitForIdle();
+        int source = Enumerable.Range(0, session.State.Cells.Count).First(cell => session.State.Cells[cell] == 313);
+        MergeRelease(source, source + 1);
+        yield return WaitFor(() => log.Sounds.Count(item => item.Outcome != MergeSoundOutcome.Requested) == 3, "三条音效都有去向", 3);
+        yield return WaitForIdle();
+        foreach (var outcome in new[] { MergeSoundOutcome.Requested, MergeSoundOutcome.Started })
+            Assert.That(log.Sounds.Where(item => item.Outcome == outcome).Select(item => item.Cause),
+                Is.EquivalentTo(new[] { MergeSoundCause.Emit, MergeSoundCause.SpecialLanding, MergeSoundCause.Merge }), $"记录端收到 {outcome}");
+        Assert.That(log.Haptics, Has.Count.EqualTo(2), "记录端收到发射与合成的触感");
+        Assert.That(written.Lines, Is.Empty, "操作时不写音效、落地日志");
+    }
+
+    /// <summary>
     /// 受控配置 A（发射音效换成 1100029、点击中震、自动补位轻震、合成轻震、轻 5/255、中 300/1，合成音效 15 项第 15 项为 1100022）：
     /// 开页自动补位只震一次，点击按新档位与幅度，15 级与 16 级源合成都取 1100022（音效表没有这条，按加载失败记）且照常落地、解锁、
     /// 能接着操作，1 级源仍是 1100008。再分别关音效、关震动、两者都关：关掉的一项没有输出（关震动时请求为 Disabled、设备没被调用），
@@ -153,8 +190,12 @@ public sealed partial class OfflineMergeBoardTests
         foreach (var (source, level) in new[] { (FB_L15, 15), (FB_L16, 16) })
         {
             mark = log.Mark();
+            using var written = new BoardFeedbackConsole();
             MergeRelease(source, source + 1);
             yield return WaitForIdle();
+            Assert.That(written.Lines, Has.Count.EqualTo(1), $"A：{level} 级合成只有加载失败写日志");
+            Assert.That(written.Lines[0], Does.Contain("[BoardSound]").And.Contain($"id={SOUND_MERGE_15} outcome=Failed"),
+                $"A：{level} 级合成的加载失败日志");
             var sounds = log.SoundsSince(mark);
             Assert.That(sounds.Select(item => (item.SoundId, item.Outcome)), Is.EqualTo(new[]
             {
@@ -492,6 +533,22 @@ public sealed partial class OfflineMergeBoardTests
         mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
         bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
         shopDiamondPrice: piece.ShopDiamondPrice, afterMergeDrops: piece.AfterMergeDrops, emitter: piece.Emitter);
+
+    /// <summary>收集写进日志的 [BoardSound]、[BoardLanding]，Dispose 时退订。</summary>
+    private sealed class BoardFeedbackConsole : IDisposable
+    {
+        public List<string> Lines { get; } = new();
+
+        public BoardFeedbackConsole() => Application.logMessageReceived += OnLog;
+
+        private void OnLog(string message, string trace, LogType type)
+        {
+            if (message.Contains("[BoardSound]") || message.Contains("[BoardLanding]"))
+                Lines.Add(message);
+        }
+
+        public void Dispose() => Application.logMessageReceived -= OnLog;
+    }
 
     /// <summary>
     /// 反馈记录端：订阅 <see cref="MergeFeedbackOutput"/> 的声音去向与触感结果，并把震动设备换成支持幅度的记录端

@@ -363,12 +363,15 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 在特殊落地的受控棋盘上执行 <paramref name="steps"/>：开页前接上声震记录端与落地记录端，结束后都恢复。
     /// <paramref name="withMiss"/> 为真时 404 的袋是 [301, 302]（一枚未命中），否则只有 [302]。
+    /// <paramref name="settings"/> 给出时换成受控反馈配置。
     /// </summary>
-    private static IEnumerator OnLandingBoard(Func<IMergeBoardSession, FeedbackLog, LandingLog, IEnumerator> steps, bool withMiss)
+    private static IEnumerator OnLandingBoard(Func<IMergeBoardSession, FeedbackLog, LandingLog, IEnumerator> steps, bool withMiss,
+        Func<BoardFeedbackSettings> settings = null)
     {
         yield return LoadLogin();
         using var log = new FeedbackLog();
         using var landings = new LandingLog();
+        using var scope = BoardFeedbackConfigMgr.OverrideForTests(settings?.Invoke());
         yield return OnPointerBoard(session => steps(session, log, landings),
             (production, tables) => ArrangeLandingBoard(production, tables, withMiss));
     }
