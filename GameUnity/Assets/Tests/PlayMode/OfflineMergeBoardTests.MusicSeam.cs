@@ -36,11 +36,10 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             GameModule.AudioModule.MusicEnable = true;
-            // 只放一遍的是点亮和副歌的配乐，见 StarScheduleUI.Music。
-            var once = TbMergeShotConfig.DataList
-                .Where(shot => shot.Stage is MergeShotStage.Ignite or MergeShotStage.LightUp or MergeShotStage.Chorus).Select(shot => shot.Music);
-            var loops = TbMergeScheduleConfig.DataList.Select(row => row.LobbyMusic).Concat(TbMergeShotConfig.DataList.Select(shot => shot.Music))
-                .Where(id => id != 0).Except(once).ToArray();
+            // 点亮和副歌的配乐只放一遍，见 StarScheduleUI.Music；同一首在别的镜头或大厅也用到时，那里是循环的，照样要测。
+            var looping = TbMergeShotConfig.DataList
+                .Where(shot => shot.Stage is not (MergeShotStage.Ignite or MergeShotStage.LightUp or MergeShotStage.Chorus)).Select(shot => shot.Music);
+            var loops = TbMergeScheduleConfig.DataList.Select(row => row.LobbyMusic).Concat(looping).Where(id => id != 0).Distinct().ToArray();
             Assert.That(loops, Is.Not.Empty, "没有循环播放的音乐");
             foreach (int id in loops)
                 yield return MusicSeam(id, problems);
@@ -55,17 +54,21 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator MusicSeam(int id, List<string> problems)
     {
         var agent = SoundConfigMgr.Instance.Play(id, DGame.AudioType.Music, false, false);
-        agent.IsLoop = true;
-        var music = agent.AudioSource;
-        string name = music.clip.name;
-        Assert.That(music.clip.loadType, Is.EqualTo(AudioClipLoadType.Streaming), $"{name} 是流式");
-        var recorded = new List<float>();
-        int channels = 0, seam = -1;
-        Time.captureFramerate = SEAM_FPS;
-        AudioRenderer.Start();
+        int captureFramerate = Time.captureFramerate;
+        bool rendering = false;
         try
         {
-            channels = AudioSettings.speakerMode == AudioSpeakerMode.Mono ? 1 : 2;
+            Assert.That(agent, Is.Not.Null, $"音效 {id} 起播");
+            agent.IsLoop = true;
+            var music = agent.AudioSource;
+            string name = music.clip.name;
+            Assert.That(music.clip.loadType, Is.EqualTo(AudioClipLoadType.Streaming), $"{name} 是流式");
+            var recorded = new List<float>();
+            int seam = -1;
+            Time.captureFramerate = SEAM_FPS;
+            rendering = true;
+            AudioRenderer.Start();
+            int channels = AudioSettings.speakerMode == AudioSpeakerMode.Mono ? 1 : 2;
             int rate = AudioSettings.outputSampleRate, kept = (int)(SEAM_SECONDS * rate) * channels;
             // 跳到结尾前 2 秒：跳转后的第一秒留给流式重新填满缓冲，不算在内。
             music.time = music.clip.length - 2 * SEAM_SECONDS;
@@ -101,9 +104,9 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            AudioRenderer.Stop();
-            Time.captureFramerate = 0;
-            agent.Stop();
+            if (rendering) AudioRenderer.Stop();
+            Time.captureFramerate = captureFramerate;
+            agent?.Stop();
         }
     }
 
