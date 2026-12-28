@@ -133,6 +133,8 @@ internal sealed class WeakNetRelay : IDisposable
         public void Clear() => m_inFlight.Clear();
     }
 
+    /// <summary>请求建立连接的首字节（KcpHeader.RequestConnection）。</summary>
+    private const byte KCP_REQUEST = 0x01;
     /// <summary>KCP 数据包的首字节（框架的 KcpHeader.ReceiveData）；握手和断开通知用别的首字节。</summary>
     private const byte KCP_DATA = 0x06;
     /// <summary>断开通知的首字节（KcpHeader.Disconnect），后面只有 4 字节连接编号。</summary>
@@ -277,6 +279,9 @@ internal sealed class WeakNetRelay : IDisposable
         {
             if (!m_flows.TryGetValue(client, out var flow))
                 m_flows.Add(client, flow = new Flow { Client = client, Upstream = OpenSocket() });
+            // 系统会把放掉的端口再分给新连接：旧连接的标记不能带过来（#466）。
+            if (data[0] == KCP_REQUEST)
+                flow.LosesReplies = flow.BeforeRebind = false;
             if (!m_offline)
                 m_up.Accept(flow, data, now);
         }
