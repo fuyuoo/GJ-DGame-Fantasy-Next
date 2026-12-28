@@ -297,7 +297,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 骨骼数据还在读时切后台、恢复快照、关页、换天：晚到的结果只给还在的卡用，其余归还；从订单卡出现到角色出现，
+    /// 订单卡刚建好、角色还在加载时切后台、恢复快照、关页，以及换天：晚到的结果只给还在的卡用，其余归还；从订单卡出现到角色出现，
     /// 每一帧要么没有角色，要么是自己的角色，出现后不再变空。
     /// </summary>
     [UnityTest]
@@ -307,16 +307,14 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForVisibleOrderRoles("开局");
         yield return CloseBoard();
-        using var fallbacks = new RoleFallbacks();
         var baseline = OrderRoleRefs();
         foreach (var (what, interrupt) in Interruptions(session).Append(("关页", null)))
         {
             ForgetOrderRoles();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => Exists("MergeOrder0"), $"{what}：订单卡建好");
-            // 资源两三帧就到，之后在读骨骼数据。
-            yield return WatchOrderRoles(session, what, 4);
-            Assert.That(OrderCards().Any(card => OrderCardVisible(card.gameObject) && CardRole(card.gameObject) == null), Is.True, $"{what}：还有角色没读完");
+            // 重开时资源还在池里，隔一帧就到：这一帧就打断。
+            Assert.That(OrderCards().Where(card => CardRole(card.gameObject) != null).Select(card => card.name), Is.Empty, $"{what}：角色还在加载");
             if (interrupt != null)
             {
                 interrupt();
@@ -336,7 +334,6 @@ public sealed partial class OfflineMergeBoardTests
         yield return WatchOrderRoles(session, "换天");
         yield return WaitForIdle();
         yield return AssertNewDayRoles(session, "换天后");
-        Assert.That(fallbacks.Count, Is.Zero, "都在工作线程解析，没有退回主线程");
 
         static IEnumerator CloseBoard()
         {
@@ -345,12 +342,13 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    // 逐帧看到视口内的订单卡都有角色为止，最多看 frames 帧。
-    private static IEnumerator WatchOrderRoles(IMergeBoardSession session, string what, int frames = int.MaxValue)
+    // 逐帧看到视口内的订单卡都有角色为止。
+    private static IEnumerator WatchOrderRoles(IMergeBoardSession session, string what)
     {
         var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
         var seen = new HashSet<string>();
-        for (float deadline = Time.realtimeSinceStartup + 10; frames > 0; frames--)
+        float deadline = Time.realtimeSinceStartup + 10;
+        while (true)
         {
             Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), $"{what}：角色出现");
             var cards = OrderCards();

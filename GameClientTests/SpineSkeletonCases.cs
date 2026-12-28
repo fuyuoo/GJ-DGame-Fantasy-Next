@@ -1,14 +1,15 @@
 using DGame.SpineSkeleton;
 using Spine;
 
-/// <summary>骨骼转换工具 Tools/SpineSkeleton：转换后逐值一致、核对能发现对不上、不支持的内容报出名字。用小的手写骨骼，不读工程资源。</summary>
+/// <summary>骨骼转换工具 Tools/SpineSkeleton：转换后逐值一致、核对能发现对不上、不支持的内容报出名字，用小的手写骨骼；另核对仓库里真实的源 JSON 和资源目录。</summary>
 internal static class SpineSkeletonCases
 {
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(SpineSkeletonConvertsAndMatches), SpineSkeletonConvertsAndMatches),
         (nameof(SpineSkeletonCheckReportsDrift), SpineSkeletonCheckReportsDrift),
-        (nameof(SpineSkeletonRejectsUnsupportedFields), SpineSkeletonRejectsUnsupportedFields)
+        (nameof(SpineSkeletonRejectsUnsupportedFields), SpineSkeletonRejectsUnsupportedFields),
+        (nameof(SpineSkeletonSourcesMatchTheBundle), SpineSkeletonSourcesMatchTheBundle)
     ];
 
     // 覆盖工具支持的每一类内容；下面的用例按原文替换出各种变体。
@@ -142,6 +143,13 @@ internal static class SpineSkeletonCases
             string name = expected[index * 2], command = expected[index * 2 + 1];
             Check.True(problems[index].Contains(name) && problems[index].EndsWith(command), $"应写明 {name} 和 {command}：{problems[index]}");
         }
+    }
+
+    private static void SpineSkeletonSourcesMatchTheBundle()
+    {
+        string repo = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../"));
+        var problems = new SkeletonFolder(Path.Combine(repo, "Tools/SpineSkeleton/Source"), Path.Combine(repo, "GameUnity/Assets/BundleAssets/Actor/Spine")).Check();
+        Check.True(problems.Count == 0, "角色骨骼的源 JSON 与资源目录对不上：\n" + string.Join("\n", problems));
     }
 
     private static void SpineSkeletonRejectsUnsupportedFields()

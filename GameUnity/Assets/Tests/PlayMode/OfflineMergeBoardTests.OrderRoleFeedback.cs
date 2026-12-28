@@ -221,7 +221,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 角色加载中收到的反馈只记一次：订单卡连收两次，加载完成那一帧笑一次，笑完不再笑；收到后又停下，加载完成后只待机。
-    /// 角色部件：收到后清空或加载失败，下次加载完成后只待机；换了新请求，旧请求先结束，之后收到的反馈仍记得住。
+    /// 角色部件：收到后清空或加载失败，下次加载完成后只待机；换了新请求，之后收到的反馈记给新请求，旧请求不影响它。
     /// </summary>
     [UnityTest]
     public IEnumerator OrderRoleRemembersOneFeedbackWhileLoading() =>
@@ -277,21 +277,22 @@ public sealed partial class OfflineMergeBoardTests
             yield return spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
             Assert.That(Playing(), Is.EqualTo(role.IdleAnimation), "加载失败后不补播");
 
-            // 清掉另一个角色读好的骨骼数据，它要重新解析，一定比旧请求晚结束。
-            var shown = SceneOrderRoles().Select(graphic => graphic.skeletonDataAsset.name).ToArray();
-            var other = TbMergeOrderRoleConfig.DataList.First(item => !shown.Contains(item.SkeletonData));
-            yield return spine.LoadAsync(other, ORDER_ROLE_CONTEXT, default).ToCoroutine();
-            var asset = spine.Graphic.skeletonDataAsset;
-            spine.Clear();
-            yield return null;
-            asset.Clear();
+            // 同一帧先后要两个角色，立刻记反馈：旧请求不生效，新请求完成时补播一次。
+            var other = TbMergeOrderRoleConfig.DataList.First(item => item.SkeletonData != role.SkeletonData);
+            bool staleLoaded = true, latestLoaded = false;
             var stale = spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default);
-            var latest = spine.LoadAsync(other, ORDER_ROLE_CONTEXT, default).Preserve();
-            yield return stale.ToCoroutine();
-            Assert.That(latest.Status, Is.EqualTo(UniTaskStatus.Pending), "旧请求先结束，新请求还在加载");
+            var latest = spine.LoadAsync(other, ORDER_ROLE_CONTEXT, default);
             spine.PlayFeedback();
-            yield return latest.ToCoroutine();
-            Assert.That(Playing(), Is.EqualTo(other.FeedbackAnimation), "旧请求结束不影响新请求，加载完成时补播");
+            yield return stale.ToCoroutine(result => staleLoaded = result);
+            Assert.That(staleLoaded, Is.False, "旧请求不生效");
+            yield return latest.ToCoroutine(result => latestLoaded = result);
+            Assert.That(latestLoaded, Is.True, "新请求加载完成");
+            Assert.That(Playing(), Is.EqualTo(other.FeedbackAnimation), "旧请求不影响新请求，加载完成时补播");
+            int again = 0;
+            OrderRoleState(spine.Graphic).Start += entry => again += entry.Animation.Name == other.FeedbackAnimation ? 1 : 0;
+            yield return WaitFor(() => Playing() == other.IdleAnimation, "补播完回待机", 5);
+            yield return WaitRealSeconds(0.5f);
+            Assert.That((again, Playing()), Is.EqualTo((0, other.IdleAnimation)), "只补一次");
         }
         finally
         {
@@ -450,7 +451,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return null;
             yield return WaitForIdle();
             var cards = OrderCards();
-            // 第一次显示的角色在工作线程解析骨骼，途中已借出、还没有节点。
+            // 角色异步加载：借出骨骼数据和建节点不一定在同一帧。
             yield return WaitFor(() => baseline.Keys.Sum(SkeletonDataRefs) == baseline.Values.Sum() + SceneOrderRoles().Length,
                 $"{what}：横滑到 {position} 后引用 = 角色节点数", 5);
             Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(cards.Length), $"{what}：角色节点不多于订单卡");
