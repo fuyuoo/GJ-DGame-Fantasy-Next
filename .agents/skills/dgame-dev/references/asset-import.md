@@ -38,11 +38,13 @@ dotnet run --project GameClientTests -- --filter FontCoversEveryShownCharacter
 python -X utf8 Tools/FontSubset/subset.py build
 ```
 
+`build` 会列出工程里用到、源字体也没有的字和所在文件，标“新出现”的是这次才有的：它们在手机上用系统字体显示，之后检查不再报，不想这样就换字。
+
 然后在本线 Editor 刷新资源，再跑一次检查，把字体和 `charset.txt` 与文案一起提交。`.meta` 不动，Prefab 引用不变。换整份字体时替换 `Source/` 里的文件再 `build`；裁后的内部名是 `DGame UI Sans`，因为协议不许改过的字体沿用原名。
 
 ### 音频导入
 
-- 全部音频统一 Vorbis、质量 70%。新文件第一次导入时由 `AudioImportDefaults`（`Assets/DGame/Editor/Utility/`）自动设好，已有 `.meta` 的不动；要改质量只改那里的常量，再用导入接口批量改现有音频。
+- 全部音频统一 Vorbis、质量 70%，不加安卓单独设置（图片可以加，音频加了检查会报）。新文件第一次导入时由 `AudioImportDefaults`（`Assets/DGame/Editor/Utility/`）自动设好，已有 `.meta` 的不动；要改质量只改那里的常量，再用导入接口批量改现有音频。
 - 7 秒及以上用流式加载（Load Type 为 Streaming），只走音乐声道，不当音效叠播；不到 7 秒的不用流式。这一项不会自动设：导入后用 `asset set_import_settings` 改，漏了由下面的[检查](#检查)报出。
 - 新增循环播放的流式音乐后，跑 PlayMode 用例 `StreamingMusicLoopsWithoutGap` 核对接缝；它只读 16 位 PCM 的 wav。
 
@@ -142,9 +144,9 @@ Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/T
 | `BundleAssetTests.UiRawTexturesFollowImportConvention` | `UIRaw/Atlas`、`UIRaw/Raw` 下图片符合上表，失败时列出路径、字段、应有值和实际值 |
 | `BundleAssetTests.AtlasSpritesUseFullRectMeshes` | `UIRaw/Atlas` 下图片都是整矩形网格，失败时列出路径 |
 | `BundleAssetTests.RawTexturesAreCompressedOnAndroid` | `UIRaw/Raw` 下图片在 Android 上是压缩格式，例外见 `BundleAssetRules.cs` |
-| `BundleAssetTests.AudioClipsFollowImportConvention` | `Audios` 下音频的格式、质量和流式符合[音频导入](#音频导入)，失败时列出路径、字段、应有值和实际值 |
+| `BundleAssetTests.AudioClipsFollowImportConvention` | `Audios` 下音频的格式、质量和流式符合[音频导入](#音频导入)，没有安卓单独设置，失败时列出路径、字段、应有值和实际值 |
 | `BundleAssetTests.NewAudioClipGetsTheSharedQuality` | 新放进 `Audios` 的文件自动是统一格式和质量，已有 `.meta` 的不动 |
 
-运行方式：MCP `test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`），或 CLI `test run --mode editor --filter DGame.Tooling.Editor.Tests --filter-type assembly`。约定值定义在 `BundleAssetRules.cs`，改约定时文档与代码一起改。
+运行方式：MCP `test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`），或 CLI `test run --mode editor --filter DGame.Tooling.Editor.Tests --filter-type assembly`。约定值定义在 `BundleAssetRules.cs`，其中音频的格式和质量在 `AudioImportDefaults.cs`；改约定时文档与代码一起改。
 
 静态检查不替代运行时加载和截图证据。

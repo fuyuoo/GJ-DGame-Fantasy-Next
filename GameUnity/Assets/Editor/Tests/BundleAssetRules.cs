@@ -48,7 +48,7 @@ namespace DGame.Tests
         // 音乐最短约 7.5 秒，音效最长 6.5 秒。
         public const float STREAMING_SECONDS = 7;
 
-        /// <summary>Audios 的音频：统一格式和质量，各平台不单独设置；7 秒及以上用流式，不到的不用。</summary>
+        /// <summary>Audios 的音频：统一格式和质量，不加安卓单独设置（只查安卓）；7 秒及以上用流式，不到的不用。</summary>
         public static List<string> AudioViolations(AudioImporter importer, float seconds)
         {
             var violations = new List<string>();
