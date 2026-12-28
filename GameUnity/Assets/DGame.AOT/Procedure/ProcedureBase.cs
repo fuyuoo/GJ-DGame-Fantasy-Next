@@ -26,8 +26,8 @@ namespace Procedure
         /// <summary>给玩家反馈用的失败编号：阶段字母加原因，如 D-01。</summary>
         internal static string FailureCode(PatchStage stage, PatchReason reason) => $"{STAGE_CODES[(int)stage]}-{(int)reason:00}";
 
-        /// <summary>失败框正文：该怎么做，最后一行是编号；详情只写日志。</summary>
-        internal static string FailureTips(string text, PatchStage stage, PatchReason reason) => $"{text}\n\n{FailureCode(stage, reason)}";
+        /// <summary>失败框正文：该怎么做，最后一行是小号浅色的编号；详情只写日志。</summary>
+        internal static string FailureTips(string text, PatchStage stage, PatchReason reason) => $"{text}\n<size=20><color=#A39FC9>{FailureCode(stage, reason)}</color></size>";
 
         /// <summary>新版本没准备好：按原因说明该怎么做。重试会先重读入口，还是同一个版本就直接接着下；也可以先用本机版本进游戏。</summary>
         /// <param name="shortBytes">空间不足时还差多少字节。</param>

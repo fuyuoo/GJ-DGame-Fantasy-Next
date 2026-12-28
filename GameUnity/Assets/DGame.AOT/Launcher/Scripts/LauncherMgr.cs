@@ -88,6 +88,10 @@ namespace Launcher
             uiWindow?.Hide();
             UnityEngine.Object.DestroyImmediate(uiWindow?.gameObject);
             m_uiMapDict.Remove(uiName);
+            if (uiWindow is LoadTipsUI)
+            {
+                GetActiveUI<LoadUpdateUI>()?.SetProgressVisible(true);
+            }
         }
 
         public static T GetActiveUI<T>() where T : UIBase
@@ -112,9 +116,15 @@ namespace Launcher
 
         #region UI调用
 
+        /// <summary>弹对话框。背后是启动画面，进度条在对话框关掉后才恢复。</summary>
         /// <param name="cancelText">第二个按钮的文字，不传就只有一个按钮。</param>
         public static void ShowMessageBox(string desc, string confirmText, Action onConfirm, string cancelText = null, Action onCancel = null)
         {
+            if (GetActiveUI<LoadUpdateUI>() == null)
+            {
+                ShowUI<LoadUpdateUI>();
+            }
+            GetActiveUI<LoadUpdateUI>()?.SetProgressVisible(false);
             ShowUI<LoadTipsUI>(desc);
             GetActiveUI<LoadTipsUI>()?.SetButtons(confirmText, onConfirm, cancelText, onCancel);
         }

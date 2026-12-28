@@ -91,7 +91,7 @@ namespace Launcher
         public LauncherText Builtin_Boot_Failed_Tips = new LauncherText
         {
             CN = "游戏没能启动，请重新打开再试",
-            EN = "The game couldn't start. Please reopen it and try again.",
+            EN = "The game couldn't start.\nPlease reopen it and try again.",
         };
         public LauncherText Boot_Low_Storage_Tips = new LauncherText
         {

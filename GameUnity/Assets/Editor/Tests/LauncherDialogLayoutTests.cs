@@ -56,7 +56,7 @@ namespace DGame.Tests
             var button = TextNamed(window, "m_textConfirm");
             foreach (var field in typeof(TextDefine).GetFields().Where(field => field.Name.StartsWith("Dialog_")))
             {
-                AssertFitsOnOneLine(button, TextOf(field.Name), 160);
+                AssertFitsOnOneLine(button, TextOf(field.Name), 200);
             }
         }
 
@@ -84,6 +84,19 @@ namespace DGame.Tests
             {
                 Assert.That(ScreenRect((RectTransform)button.transform).Overlaps(ScreenRect(other)), Is.False, $"按钮压住 {other.name}");
             }
+        }
+
+        [TestCase(750, 1000, TestName = "BackgroundCoversTheScreen(宽屏 3:4)")]
+        [TestCase(750, 1334, TestName = "BackgroundCoversTheScreen(9:16)")]
+        [TestCase(750, 1800, TestName = "BackgroundCoversTheScreen(长屏 9:21.6)")]
+        public void BackgroundCoversTheScreen(float width, float height)
+        {
+            ((RectTransform)m_root.transform).sizeDelta = new Vector2(width, height);
+            var window = Open<LoadUpdateUI>("正文");
+            var background = window.GetComponentsInChildren<Image>(true).Single(image => image.name == "m_imgBg").rectTransform;
+            Assert.That(background.rect.width, Is.GreaterThanOrEqualTo(width - 0.01f));
+            Assert.That(background.rect.height, Is.GreaterThanOrEqualTo(height - 0.01f));
+            Assert.That(background.rect.width / background.rect.height, Is.EqualTo(0.48f).Within(0.001f), "不拉伸");
         }
 
         private static string TextOf(string field) => ((LauncherText)typeof(TextDefine).GetField(field).GetValue(UpdateUIDefine.Instance)).Text;

@@ -74,6 +74,28 @@ namespace DGame.Tests
             Assert.That(DialogText(), Does.Contain("手机空间不足").And.EndWith("S-04"), "失败框还在，写明原因");
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProgressIsHiddenWhileADialogIsOpen(bool launcherShown)
+        {
+            // 进业务后启动画面已经关掉，这时启动失败，对话框背后也要有启动画面
+            if (launcherShown)
+            {
+                LauncherMgr.ShowUI<LoadUpdateUI>("正在准备…");
+            }
+            bool ProgressVisible() => LauncherMgr.GetActiveUI<LoadUpdateUI>().gameObject.GetComponentInChildren<Scrollbar>(true).gameObject.activeInHierarchy;
+
+            LauncherMgr.ShowMessageBox("第一个", "确定", () => LauncherMgr.ShowMessageBox("第二个", "确定", null));
+            Assert.That(ProgressVisible(), Is.False);
+            LauncherMgr.RefreshProgress(0.5f);
+            Assert.That(ProgressVisible(), Is.False, "刷新进度不会让它露出来");
+            ClickConfirm();
+            Assert.That(DialogText(), Is.EqualTo("第二个"));
+            Assert.That(ProgressVisible(), Is.False);
+            ClickConfirm();
+            Assert.That(ProgressVisible(), Is.True, "对话框关掉后恢复");
+        }
+
         [Test]
         public void DialogOpenedInsideTheConfirmCallbackStaysOpen()
         {
@@ -1076,7 +1098,7 @@ namespace DGame.Tests
         }
 
         [TestCase(true, "游戏没能启动，请重新打开再试")]
-        [TestCase(false, "The game couldn't start. Please reopen it and try again.")]
+        [TestCase(false, "The game couldn't start.\nPlease reopen it and try again.")]
         public void BuiltinBootFailureDoesNotPromiseAnotherVersion(bool chinese, string tips)
         {
             UpdateUIDefine.Instance.UseChinese = chinese;
@@ -1380,7 +1402,9 @@ namespace DGame.Tests
         /// <summary>界面上看得见的按钮。</summary>
         private static Button[] ButtonsOf(UIBase ui) => ui.gameObject.GetComponentsInChildren<Button>();
 
-        private static string DialogText() => TextOf(LauncherMgr.GetActiveUI<LoadTipsUI>(), "m_textDesc");
+        /// <summary>对话框正文；最后一行编号的字号和颜色标签换成空行，用例只比文字。</summary>
+        private static string DialogText() =>
+            Regex.Replace(TextOf(LauncherMgr.GetActiveUI<LoadTipsUI>(), "m_textDesc"), "\n<size=20><color=#A39FC9>(.*)</color></size>$", "\n\n$1");
 
         private static string NoticeText() => TextOf(LauncherMgr.GetActiveUI<LoadUpdateUI>(), "m_textUpdateDesc");
 

@@ -123,7 +123,7 @@ LaunchProcedure → SplashProcedure → InitPackageProcedure → InitResourcePro
 
 启动文本每条有 `CN`、`EN` 两列，取用写 `UpdateUIDefine.Instance.<字段>.Text`。语言在 `InitPackageProcedure` 里选一次：先看游戏保存的 `Settings.Language`（`GameStart.InitLanguageSettings` 写入的 `LocalAreaType` 数值，CN、GAT 用中文），没有就看系统语言，中文以外都用英文。
 
-失败框只写该怎么做，最后一行是编号；编号和详情在同一行日志里。编号是阶段字母加原因，如 `D-01`（`ProcedureBase.FailureCode`）：
+对话框都经 `LauncherMgr.ShowMessageBox` 弹出：背后没有启动画面就先补上，并藏起进度条，关掉后恢复。失败框只写该怎么做，最后一行是小号浅色的编号（`ProcedureBase.FailureTips` 用富文本写）；编号和详情在同一行日志里。编号是阶段字母加原因，如 `D-01`（`ProcedureBase.FailureCode`）：
 
 | 字母 | 阶段（`PatchStage`） | 字母 | 阶段 |
 |---|---|---|---|
