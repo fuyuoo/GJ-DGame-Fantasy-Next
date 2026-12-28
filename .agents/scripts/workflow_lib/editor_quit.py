@@ -1,7 +1,8 @@
 """workflow.py editor-quit: ask this checkout's Unity Editor to quit and wait until its process is gone.
 
 `editor quit` replies before the Editor exits, so a command chained after it would still meet the old process. The CLI
-refuses while a scene or prefab has unsaved changes; that refusal is printed and nothing is saved or dropped here.
+refuses while an open scene or prefab has unsaved changes; that refusal is printed and nothing is saved here. It does
+not check other assets (ScriptableObject, material): save those before quitting.
 No report directory, no lock.
 """
 
@@ -52,11 +53,11 @@ def editor_quit(context, timeout=LIMIT):
         except (OSError, ValueError, subprocess.SubprocessError):
             left = current  # 这次没查到，不当作已退出
         now = time.monotonic()
-        if left is None:
+        if left is None and not host.project_open(project):  # 正在退出的进程可能已读不到命令行，但还占着工程
             print(f"Editor 已退出：pid={current['pid']}，用时 {round(now - started)} 秒")
             return 0
         if now >= deadline:
-            print(f"Editor 还没退出：pid={left['pid']}，已等 {round(now - started)} 秒。退出可能因为期间又有未保存的改动而取消，"
+            print(f"Editor 还没退出：pid={current['pid']}，已等 {round(now - started)} 秒。退出可能因为期间又有未保存的改动而取消，"
                   "看 Editor 日志；要接着等就再发一次同一命令")
             return UNFINISHED
         time.sleep(min(POLL_SECONDS, deadline - now))

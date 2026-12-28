@@ -55,6 +55,11 @@ class EditorQuitTests(TempProjectTestCase):
         self.assertIn("pid=7", out)
         self.assertFalse((self.unity.parent / ".agents" / "runs").exists())
 
+    def test_a_project_still_held_open_is_not_reported_as_quit(self):
+        with mock.patch.object(host, "project_open", lambda project: self.now < 10):
+            code, out = self.quit()
+        self.assertEqual((code, self.now), (0, 10), out)
+
     def test_a_refused_quit_stops_at_once_with_the_reason(self):
         self.answer = 6, json.dumps({"errors": [{"code": "Failed", "message": "Cannot quit: unsaved changes in A.unity"}]})
         code, out = self.quit()

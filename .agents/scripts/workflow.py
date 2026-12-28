@@ -96,7 +96,7 @@ def parser():
     opening.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                          help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED}: send the same command again.")
     closing = commands.add_parser("editor-quit", help="Quit this checkout's Unity Editor and wait until its process is "
-                                  "gone; refused (exit 2) while anything is unsaved (no report directory, no lock).")
+                                  "gone; refused (exit 2) while an open scene or prefab is unsaved (no report directory, no lock).")
     closing.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                          help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when the process is still there.")
     playing = commands.add_parser("playmode", help="Compile, run the matching PlayMode tests in this checkout's Editor and "
