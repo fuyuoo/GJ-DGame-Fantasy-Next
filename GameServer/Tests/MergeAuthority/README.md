@@ -62,8 +62,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 - **放行阶段（`release`，`规则切换放行-` 前缀，#308）**：`ReleaseCheck.cs` 先确认随程序的玩法不能发起切换，把原规则打成候选激活后，再切到隔离规则、撤回、反复切换，甲乙丙三个角色全程核对“状态逐字节不变、确认点不变、摘要按当前规则重算、从下一号接着确认”。提交点和恢复规则见 `MergeSwitchReleaseSystem`。
   - 不能放行：没结清完、客户端清单缺失或与目标不符；复检途中撤销邀请、预检之后又提交了目标读不出的状态（扩背包超出新规则上限），都取消整批。
   - 生效：在途写入先落盘再判断，冻结期间谁都进不来；旧客户端的迟到请求、重复回执；没登录的角色之后开局才切换，坏档和没有来历的存档明确失败；撤回后新规则下的进度还在；过期清单和旧代次无效；换下的规则都回收。
-  - 时好时坏（`ReleaseCheck.Unsteady.cs`）：放行提交失败后连读也失败、冻结中重发放行；批次已写入但推进、报错或通知失败；命令重做；生效后又激活修复，旧客户端用新代次来问；批次途中用更高代次重新部署原规则。
-  - 中断：写库、写激活指针失败时进程自己退回或补完；在提交前、刚提交、切了一个角色、指针没写、没记成已生效五处杀掉权威 Game（`AuthorityProcess.cs`，日志 `gameplay.authority-*.log`）再启动。补完之前目标内容或指针坏了都不就绪。
+  - 时好时坏（`ReleaseCheck.Unsteady.cs`）：放行提交失败后连读也失败、冻结中重发放行；批次已写入但推进、报错或通知失败；发起已写入但报错，紧接着再发起、激活或撤回实现都接上库里那一批并拒绝；读不到批次时激活、撤回实现都失败，什么都不改；命令重做；生效后又激活修复，旧客户端用新代次来问；批次途中用更高代次重新部署原规则。
+  - 中断：写库、写激活指针失败时进程自己退回或补完，紧接着的撤回实现先补完再判断；在提交前、刚提交、切了一个角色、指针没写、没记成已生效五处杀掉权威 Game（`AuthorityProcess.cs`，日志 `gameplay.authority-*.log`）再启动。补完之前目标内容或指针坏了都不就绪。
   - 启动检查：指针丢了从批次补回；重新部署原规则、或部署没切换过的规则都不就绪；提高代次、换发布号部署已生效的规则可以启动，切换期间没登录的角色这时才登录也进得来；再补成候选激活后能撤回规则。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
 - **日志**：日志与报告位于 `.agents/runs/merge-authority-<guid>/`（传 `-RunDirectory` 时为该目录），始终保留。MongoDB 数据目录 `database/`（约 200 MB）在 MongoDB 退出后按结果处理：通过即删；失败、blocked 或中断时保留，并打印“保留 MongoDB 数据目录：<路径>”和历史清理命令。删除失败只打印警告，不改退出码。历史目录用 `python -X utf8 .agents/scripts/workflow.py clean-fixture-db` 预览，删除见 [.agents/README.md](../../../.agents/README.md#联机夹具数据目录)。
@@ -134,38 +134,39 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1 -Mapping <部署�
 pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映射> -Action <动作>
 ```
 
-部署映射放仓库外，字段见 `Tools/BuildTools/Invite/invite.sample.json`：`alias` 是 ssh 别名（密钥免交互、远端 `sudo -n` 可用），`bindAddress` 选对外接入方式：`tailscale` 时 KCP 绑远端隧道地址、客户端经隧道接入；`public` 时 KCP 绑远端出网网卡的内网地址、客户端连映射里的 `publicAddress`（云主机公网地址经 NAT 映射），只在云厂商防火墙放行两个 KCP UDP 端口，口令与登录令牌明文传输，只用于本轮内部测试（#282 偏差），有外部玩家前改回 `tailscale` 重新部署。计划列出目标别名、源提交、拓扑与配置目录摘要、待用端口、服务、目录、备份位置和撤回顺序；有任一 `BLOCK` 时退出码 1，`Deploy` 也不写远端。
+部署映射放仓库外，字段见 `Tools/BuildTools/Invite/invite.sample.json`：`alias` 是 ssh 别名（密钥免交互、远端 `sudo -n` 可用），`bindAddress` 选对外接入方式：`tailscale` 时 KCP 绑远端隧道地址、客户端经隧道接入；`public` 时 KCP 绑远端出网网卡的内网地址、客户端连映射里的 `publicAddress`（云主机公网地址经 NAT 映射），只在云厂商防火墙放行两个 KCP UDP 端口，口令与登录令牌明文传输，只用于本轮内部测试（#282 偏差），有外部玩家前改回 `tailscale` 重新部署。计划列出目标别名、源提交、拓扑与配置目录摘要、待用端口、服务、目录、备份位置和撤回顺序；有任一 `BLOCK` 时退出码 1，`Upload` 也不写远端。更新内测服时补丁入口和服务端的先后、装不上时怎么退，见[出包检查清单](../../../docs/design/系统/热更与出包/出包检查清单.md#6-android-补丁发布)第 6 节“和服务端一起更新”。
 
 拓扑默认是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`（B1），映射的 `fantasy` 可换成别的拓扑（B2 演练服用 `Invite/Fantasy.invite-b2.jsonc`，KCP 21101/21151），部署时复制成版本目录里的 `Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。
 
-同一台主机可并行多个实例：远端运行环境与签发材料在 `/etc/<游戏单元名>/`，系统用户为 `<游戏单元名>` 与 `<游戏单元名>-db`，演练规则表、根目录标记（记所属单元）也按单元名区分，只共用 `/opt/dgame-invite` 下的 MongoDB 程序；B1（`dgame-invite`）推出的名字与原先相同。第二个实例的映射换掉 `root`、`service`、`mongoService`、`mongoPort`、`fantasy`，口令文件用 `accounts` 另起一份（同名账号在各自库里口令不同）。版本协商的部署绑定（#296）来自映射的必填字段：`minHostVersion` → `DGAME_MIN_HOST_VERSION`、`targetRelease` → `DGAME_TARGET_RELEASE`、`generation` → `DGAME_RELEASE_GENERATION`，缺任一项计划报 `BLOCK`、不部署（整版补丁包把空发布号或代次 0 当作目标未知，暂停新开局；编辑器资源模式不要求）；补丁 Switch 或 Withdraw 后要改目标时改映射再 `Deploy`（只重启该实例）。
+同一台主机可并行多个实例：远端运行环境与签发材料在 `/etc/<游戏单元名>/`，系统用户为 `<游戏单元名>` 与 `<游戏单元名>-db`，演练规则表、根目录标记（记所属单元）也按单元名区分，只共用 `/opt/dgame-invite` 下的 MongoDB 程序；B1（`dgame-invite`）推出的名字与原先相同。第二个实例的映射换掉 `root`、`service`、`mongoService`、`mongoPort`、`fantasy`，口令文件用 `accounts` 另起一份（同名账号在各自库里口令不同）。版本协商的部署绑定（#296）来自映射的必填字段：`minHostVersion` → `DGAME_MIN_HOST_VERSION`、`targetRelease` → `DGAME_TARGET_RELEASE`、`generation` → `DGAME_RELEASE_GENERATION`，缺任一项计划报 `BLOCK`、不部署（整版补丁包把空发布号或代次 0 当作目标未知，暂停新开局；编辑器资源模式不要求）；要换目标时先改映射再 `Upload`，目标随版本打包，`Install` 只重启该实例。
 
 部署配置不改业务值：`InviteOnly` 与环境标识写在功能参数配置表的内测变体（`EnvironmentId@invite`、`InviteOnly@invite`），部署时用 Luban `--variant default=invite` 把服务端 Binary 导到本机暂存目录（只导数据，代码沿用本提交的生成代码）；`InviteDeploy server-config` 只注入白名单字段（`DeploymentCheck.InjectableFields`：认证地址与端口、区服地址与端口），端口与区服取自拓扑，区服只保留拓扑里的 Gate，再用 `check --exported` 与同批导出逐表比对。映射的 `environment` 须等于 `EnvironmentId@invite`。客户端入口：映射给了 `entryHost` 时认证地址与认证下发的 Gate 地址都写主机名（客户端 DNS 解析，Fantasy KCP 客户端按主机名连接），远端 `net.env` 的连接地址仍是 IPv4；探测直连 IPv4 并核对下发的 Gate 地址就是该主机名（本机 DNS 可能被代理改写）。部署配置含入口地址，只放在本机 `~/.dgame-invite/stage/` 和远端。
 
 | 动作 | 做什么 |
 |---|---|
-| `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建该实例的两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成该实例的签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
+| `Upload` | `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 检查 → 带摘要清单上传 → 在主机上解到该版本自己的目录并核对摘要。不改当前版本、环境文件和单元文件，不启停服务；摘要不符不留半份，同名版本不覆盖。最后一行是 `已上传 <版本名>，未安装` |
+| `Install -Release <版本名>` | 装主机上已有的版本（刚 `Upload` 的或以前的），不构建、不上传版本。先核对文件摘要，以及版本里的目标发布号和代次与映射相同，不过就失败、线上不变；再建该实例的两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成该实例的签发材料，切 `current` 后启动数据库、重启游戏单元，等到 `Startup Complete` |
 | `Status` | 单元状态、`MainPID`、`MemoryCurrent`、重启次数、本服务端口的绑定范围、主机内存与磁盘 |
 | `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；`Invite` 的口令由远端工具随机生成，取回后只存本机映射的口令文件，不显示 |
 | `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked\|stale-host] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局（报告映射的 `hostVersion`，打印服务端目标的发布号、代次、最低宿主与处置），`stale-host` 再以空宿主开局，须得 `UpgradeHost`、不建分支、不下发快照，随后原宿主再开局的分支与确认点不变；`merge` 再合成一次并与 Headless（或共享核心）预期比对状态摘要，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点、状态摘要和完整状态字节；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，新旧游戏库（`SAVE_DATABASES`）逐个与备份时的存档确认点比对，有一个对不上就失败，备份里没有的库写明跳过，然后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
-| `GameplayAdmit -Candidate <候选目录>` / `GameplayActivate -Candidate <候选名>` / `GameplayWithdraw -Generation <新代次>` / `GameplayStatus` | 不重启地切换同规则的玩法实现（映射须有 `patchChannel` 和 `patchEnvironment`，照客户端补丁的渠道与环境填）：上传候选到准入目录 / 激活 / 以更高代次撤回到上一版本 / 当前路由。打印服务端写的结果，被拒绝时非零退出、路由不变；60 秒没有结果时先查状态，不直接重放。激活后由指针决定重启装哪一版，重新 `Deploy` 时 `generation` 高于激活过的代次才换成新部署的玩法 |
+| `GameplayAdmit -Candidate <候选目录>` / `GameplayActivate -Candidate <候选名>` / `GameplayWithdraw -Generation <新代次>` / `GameplayStatus` | 不重启地切换同规则的玩法实现（映射须有 `patchChannel` 和 `patchEnvironment`，照客户端补丁的渠道与环境填）：上传候选到准入目录 / 激活 / 以更高代次撤回到上一版本 / 当前路由。打印服务端写的结果，没有执行时非零退出，实际版本以结果里的 `current` 为准（已放行没补完的批次会先补完）；60 秒没有结果时先查状态，不直接重放。激活后由指针决定重启装哪一版，`Install` 的版本代次高于激活过的代次才换成它自带的玩法 |
 | `GameplaySwitch -Generation <新代次> [-Candidate <候选名>] -SettleRelease <发布号,...> [-Absent <角色,...>]` / `GameplayRelease -Generation <代次> -ClientRelease <release.json>` / `GameplayCancel -Generation <代次>` | 换规则：发起一批并先结清旧分支（不给候选名就是撤回到上一次切换之前的规则）/ 两端就绪后放行 / 放行前取消。步骤见下方「换规则的步骤」 |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
 
 #### 换规则的步骤
 
-1. **备齐两端**：先看 `GameplayStatus`，`current.candidate` 为空说明执行的是随程序的玩法，不能发起切换：把当前规则用 `Build-GameplayCandidate.ps1` 打成代次高于 `current.generation` 的候选，`GameplayAdmit`、`GameplayActivate`。再 `GameplayAdmit` 目标候选；客户端补丁 Upload、Verify，先不切入口。两套规则的候选都留在准入目录，直到没有存档停在它上面（`GameplayStatus` 的 `oldRules`）；从发起到生效不重新 `Deploy`。
+1. **备齐两端**：先看 `GameplayStatus`，`current.candidate` 为空说明执行的是随程序的玩法，不能发起切换：把当前规则用 `Build-GameplayCandidate.ps1` 打成代次高于 `current.generation` 的候选，`GameplayAdmit`、`GameplayActivate`。再 `GameplayAdmit` 目标候选；客户端补丁 Upload、Verify，先不切入口。两套规则的候选都留在准入目录，直到没有存档停在它上面（`GameplayStatus` 的 `oldRules`）；从发起到生效不 `Install`。
 2. **发起**：`GameplaySwitch`。暂停时 `reason` 写明是哪些角色；确认没登录、不必等的，取消后放进 `-Absent` 以更高代次重发。被标记的角色之后上线时才切换，本机没补交的旧操作作废。
 3. **等结清**：`GameplayStatus` 的 `switch.batch.state` 到 `AllSettled`。
 4. **放行**：客户端入口切到目标发布，再 `GameplayRelease`。客户端没发成就 `GameplayCancel`，两端都留在原规则。
 5. **看结论**：成功为 `effective`；`cancelled`（3）是有角色的存档换不过去或途中被撤销，整批已取消，消息写明是谁，这时把客户端入口也撤回；`interrupted`（4，发起和取消也可能返回）是写到一半出错，服务自动按数据库接着做，先看 `GameplayStatus` 再决定：`switch.batch.state` 是 `Committed` 就等它补完，看到 `current` 变成目标代次才算完成；是 `AllSettled` 说明没有放行，重新执行第 4 步；没有这一批说明已经生效、取消或没有写成，以 `current` 为准。
 6. **撤回规则**：同样的步骤，`GameplaySwitch` 不给候选名、代次更高，客户端用旧规则的发布。`GameplayWithdraw` 只撤回同规则的实现。报“要先做专门迁移”时不能撤回，留在当前规则。
 
-切换过规则之后，重新 `Deploy` 的规则必须和当前生效的相同：先切换、后部署，否则服务不就绪。部署的代次高于激活过的代次时，执行的又是随程序的玩法；这时要撤回，先按第 1 步把当前规则补成候选并激活（切换时用过的那份代次已过期，要重新打包），再做第 6 步。撤回目标取自切换前激活的候选，不受部署影响；撤回生效后按指针执行旧规则，用同一份部署重启也不变。
+切换过规则之后，代次更高的版本执行它自带的规则，必须和当前生效的相同：先切换、后安装，否则服务不就绪。代次低于换规则那一批的版本，启动时执行当前规则的候选，自带的是换之前的规则也能就绪；换规则后要退回旧程序就靠它，步骤见[出包检查清单](../../../docs/design/系统/热更与出包/出包检查清单.md#6-android-补丁发布)第 6 节“安装失败怎么退”。部署的代次高于激活过的代次时，执行的又是随程序的玩法；这时要撤回，先按第 1 步把当前规则补成候选并激活（切换时用过的那份代次已过期，要重新打包），再做第 6 步。撤回目标取自切换前激活的候选，不受部署影响；撤回生效后按指针执行旧规则，用同一份部署重启也不变。
 
-存档格式变了、旧档读不进新规则时不能切换，改用新的游戏库：在拓扑里换 `GameWorld` 的库名，再以高于激活过的代次 `Deploy`。账号库沿用，玩家从头开始，旧库原样保留；库名打在安装包里，装回旧包就连回旧库，同样要用高于激活过的代次。
+存档格式变了、旧档读不进新规则时不能切换，改用新的游戏库：在拓扑里换 `GameWorld` 的库名，再以高于激活过的代次 `Upload`、`Install`。账号库沿用，玩家从头开始，旧库原样保留；库名打在安装包里，装回旧包就连回旧库，同样要用高于激活过的代次。
 
 ### 内测 Android 包
 
