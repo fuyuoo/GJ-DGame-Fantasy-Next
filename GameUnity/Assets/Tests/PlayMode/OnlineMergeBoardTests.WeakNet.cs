@@ -25,6 +25,8 @@ public sealed partial class OnlineMergeBoardTests
     private const string WEAK_NET_DIRECTORY = "Library/DGame.MergeBoard.WeakNet";
     private const int STEPS = 100;
     private const int ROUNDS = 5;
+    /// <summary>切网 Mid、授权有效这一项：同一版代码每 5 轮的中位数在 1.53～2.45 秒间跳，只量 5 轮会误报变慢（#755）。</summary>
+    private const int MID_SWITCH_ROUNDS = 60;
     /// <summary>一次确认或恢复的等待上限：改前切网、授权过期、再叠加丢包的最坏情况约 40 秒。</summary>
     private const float SYNC_SECONDS = 90;
 
@@ -200,7 +202,8 @@ public sealed partial class OnlineMergeBoardTests
         yield return MakeEmptyCells(online, 1);
         var report = new WeakNetReport(expired ? "switch-expired" : "switch", grade);
         var (at, empty) = FirstMove(online.BoardSession);
-        for (int i = 0; i < (FullCount ? ROUNDS : 1); i++)
+        int rounds = grade == WeakNetGrade.Mid && !expired ? MID_SWITCH_ROUNDS : ROUNDS;
+        for (int i = 0; i < (FullCount ? rounds : 1); i++)
         {
             yield return WaitForIdle();
             // Gate 对过期和无效的授权走同一条路：验证不过就直接断开。

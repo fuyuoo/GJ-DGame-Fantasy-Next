@@ -12,6 +12,7 @@ internal static class SessionFailureCases
     [
         (nameof(SessionFailureNamesEveryReason), SessionFailureNamesEveryReason),
         (nameof(SessionFailureReadsTheOpeningResult), SessionFailureReadsTheOpeningResult),
+        (nameof(SessionFailureReadsTheOpeningDrop), SessionFailureReadsTheOpeningDrop),
         (nameof(SessionFailureTellsAnOutageFromARefusal), SessionFailureTellsAnOutageFromARefusal),
         (nameof(SessionFailureTextsAreExported), SessionFailureTextsAreExported)
     ];
@@ -26,6 +27,7 @@ internal static class SessionFailureCases
         new(EMergeSessionStatus.OpenFailed, "#51000402", ESessionFailure.TimedOut),
         new(EMergeSessionStatus.OpenFailed, "#51000470", ESessionFailure.EnterFailed),
         new(EMergeSessionStatus.OpenFailed, "#51000235", ESessionFailure.LoginExpired),
+        new(EMergeSessionStatus.OpenFailed, "#51000228", ESessionFailure.NoServer),
         new(EMergeSessionStatus.OpenFailed, "#51000236", ESessionFailure.ProgressUnavailable),
         new(EMergeSessionStatus.OpenFailed, "#51000472", ESessionFailure.ProgressMismatch),
         new(EMergeSessionStatus.OpenFailed, "#51000470"),
@@ -78,18 +80,37 @@ internal static class SessionFailureCases
 
     private static void SessionFailureReadsTheOpeningResult()
     {
-        foreach (var (replied, errorCode, status, expected) in new[]
+        foreach (var (errorCode, status, expected) in new[]
                  {
-                     (false, 0u, MergePlayStatus.Success, ESessionFailure.TimedOut),
-                     (false, 0u, MergePlayStatus.SaveUnavailable, ESessionFailure.TimedOut),
-                     (true, 0u, MergePlayStatus.NotAuthenticated, ESessionFailure.LoginExpired),
-                     (true, 0u, MergePlayStatus.SaveUnavailable, ESessionFailure.ProgressUnavailable),
-                     (true, 1u, MergePlayStatus.SaveUnavailable, ESessionFailure.ProgressUnavailable),
-                     (true, 1u, MergePlayStatus.Success, ESessionFailure.ProgressUnavailable),
-                     (true, 0u, MergePlayStatus.BranchClosed, ESessionFailure.ProgressUnavailable),
-                     (true, 0u, MergePlayStatus.Success, ESessionFailure.ProgressMismatch)
+                     (0u, MergePlayStatus.NotAuthenticated, ESessionFailure.LoginExpired),
+                     (0u, MergePlayStatus.SaveUnavailable, ESessionFailure.ProgressUnavailable),
+                     (1u, MergePlayStatus.SaveUnavailable, ESessionFailure.ProgressUnavailable),
+                     (1u, MergePlayStatus.Success, ESessionFailure.ProgressUnavailable),
+                     (0u, MergePlayStatus.BranchClosed, ESessionFailure.ProgressUnavailable),
+                     (0u, MergePlayStatus.Success, ESessionFailure.ProgressMismatch)
                  })
-            Check.Equal(expected, SessionFailure.OfOpen(replied, errorCode, status), $"有回包 {replied}，错误码 {errorCode}，{status}");
+            Check.Equal(expected, SessionFailure.OfOpen(errorCode, status), $"错误码 {errorCode}，{status}");
+    }
+
+    /// <summary>首次开局没有回包：服务器主动断开时不说登录超时，免得玩家去查自己的网络；等满期限的不看断开原因。</summary>
+    private static void SessionFailureReadsTheOpeningDrop()
+    {
+        (SessionDisconnectReason? Reason, ESessionFailure Expected)[] rows =
+        [
+            (null, ESessionFailure.TimedOut),
+            (SessionDisconnectReason.Local, ESessionFailure.TimedOut),
+            (SessionDisconnectReason.RemoteClosed, ESessionFailure.EnterFailed),
+            (SessionDisconnectReason.NetworkError, ESessionFailure.TimedOut),
+            (SessionDisconnectReason.ProtocolError, ESessionFailure.EnterFailed),
+            (SessionDisconnectReason.HeartbeatTimeout, ESessionFailure.TimedOut)
+        ];
+        Check.Sequence(Enum.GetValues<SessionDisconnectReason>().Order(), rows.Where(row => row.Reason != null).Select(row => row.Reason!.Value).Order(),
+            "列出每种断开原因");
+        foreach (var (reason, expected) in rows)
+        {
+            Check.Equal(expected, SessionFailure.OfOpenDrop(timedOut: false, reason), $"断开原因 {reason}");
+            Check.Equal(ESessionFailure.TimedOut, SessionFailure.OfOpenDrop(timedOut: true, reason), $"等满期限，断开原因 {reason}");
+        }
     }
 
     /// <summary>进入 Gate 等回包途中断开：只有断网直接说超时，服务器主动断开等仍要重新认证一次。</summary>

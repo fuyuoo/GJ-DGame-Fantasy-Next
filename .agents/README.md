@@ -93,7 +93,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### Python 回归
 
-`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。它的输入没有未提交的改动、相对最近一次真跑也没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录和 `GLOSSARY.md` 外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
+`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，实测约 5～6 分半。输入没有未提交的改动、且本仓库任一 worktree 里最近一次输入内容相同的真跑是 passed 时，不再跑，记 passed 并写明引用的 worktree、run-id 与提交；内容按两个提交的文件差异比，被忽略的导表工具和 Python 版本按摘要比。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除 `*.md` 和列出的无关目录外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
 
 ```powershell
 python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
@@ -117,7 +117,7 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 
 第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。
 
-工作区干净、且与某次通过的门槛（当时工作区也干净，可以在本仓库任一 worktree）相比只改了放行路径时，第 3–7 步记 passed，写明引用的 worktree、run-id 和提交；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用，只查本 worktree。放行路径与例外只写在 [gate.py](scripts/workflow_lib/gate.py) 的 `REUSE_PATHS`、`REUSE_EXCEPTIONS`，没列出的一律真跑；Unity 用例新读放行目录里的文件时，要把它加进例外。
+工作区干净、且与某次通过的门槛（当时工作区也干净，可以在本仓库任一 worktree）相比只改了放行路径时，第 3–7 步记 passed，写明引用的 worktree、run-id 和提交；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用。放行路径与例外只写在 [gate.py](scripts/workflow_lib/gate.py) 的 `REUSE_PATHS`、`REUSE_EXCEPTIONS`，没列出的一律真跑；Unity 用例新读放行目录里的文件时，要把它加进例外。
 
 ### 后台命令的等待
 
@@ -167,7 +167,7 @@ python -X utf8 .agents/scripts/workflow.py worktree-env --apply
 python -X utf8 .agents/scripts/workflow.py editor-open
 ```
 
-环境补齐后由编排者在主会话里用 `editor-open` 打开本线 Editor：先打印全机 Editor 数和空闲内存（只提示），按工程版本启动（已在运行就直接用），打印 PID 和日志路径，再像 `editor-wait` 那样等它稳定；首次导入较久，返回 124 时再发一次。两条命令发现 Editor 停在编译错误上时打印错误并返回 2，改好再重新编译或重开。
+环境补齐后由编排者在主会话里用 `editor-open` 打开本线 Editor：先打印全机 Editor 数和空闲内存（只提示），按工程版本启动（已在运行就直接用），打印 PID 和日志路径，再像 `editor-wait` 那样等它稳定；首次导入较久，返回 124 时再发一次。两条命令发现 Editor 停在编译错误上时打印错误并返回 2，改好再重新编译或重开。关 Editor 用 `editor-quit`：等进程真正退出才返回 0；打开的场景或 Prefab 没保存时不退出，打印原因并返回 2；其他资源（ScriptableObject、材质）它不查，先自己存盘。
 
 逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。
 

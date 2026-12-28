@@ -279,6 +279,9 @@ public static class GameplayRouteComponentSystem
 
     private static async FTask<GameplayReply> Activate(this GameplayRouteComponent self, string name)
     {
+        using var batchLock = await self.LockBatch();
+        // 上一次发起可能已写入但报错：先以库里的为准。
+        await self.Advance();
         self.RefuseDuringBatch();
         var home = self.Home!;
         var current = self.Route.Current;
@@ -299,6 +302,9 @@ public static class GameplayRouteComponentSystem
     // 撤回到同规则的上一版本：内容不变、代次更高。撤回后没有再上一版，不能连着撤回。
     private static async FTask<GameplayReply> Withdraw(this GameplayRouteComponent self, long generation)
     {
+        using var batchLock = await self.LockBatch();
+        // 同 Activate：先以库里的批次为准。
+        await self.Advance();
         self.RefuseDuringBatch();
         var home = self.Home!;
         var current = self.Route.Current;

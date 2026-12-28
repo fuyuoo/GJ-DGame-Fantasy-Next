@@ -12,7 +12,9 @@ import sys
 import unittest
 
 from workflow_testing import REPO, TempProjectTestCase
+from workflow_lib.checks import ONLINE_SKIP
 
+ONLINE_TESTS = "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs"
 SCRIPTS = REPO / ".agents" / "scripts"
 SKILL = "---\nname: demo\ndescription: 演示技能\n---\n\n# 演示\n"
 FIXTURE = {
@@ -26,6 +28,7 @@ FIXTURE = {
     "GameUnity/CLAUDE.md": "@AGENTS.md\n",
     "GameServer/AGENTS.md": "# 服务端\n",
     "GameServer/CLAUDE.md": "@AGENTS.md\n",
+    ONLINE_TESTS: f'Assert.Ignore("{ONLINE_SKIP}");\n',
     "GameUnity/Packages/com.unity.pipeline/package.json": "{}\n",
     "GameUnity/Packages/com.dgame.shared-gameplay/Runtime/Rules.cs": "public static class Rules { }\n",
     ".agents/skills/demo/SKILL.md": SKILL,
@@ -108,6 +111,14 @@ class GitHooksTests(TempProjectTestCase):
 
         (skill.parent / "references").mkdir()
         (skill.parent / "references/missing.md").write_text("# 参考\n", encoding="utf-8", newline="\n")
+        online = self.repo / ONLINE_TESTS
+        online.write_text('Assert.Ignore("改过的原因");\n', encoding="utf-8", newline="\n")
+        self.git("add", "-A")
+        rejected = self.git("commit", "-qm", "changed skip reason")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("checks.ONLINE_SKIP", rejected.stdout + rejected.stderr)
+
+        online.write_text(FIXTURE[ONLINE_TESTS], encoding="utf-8", newline="\n")
         self.git("add", "-A")
         accepted = self.git("commit", "-qm", "fixed reference")
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)

@@ -15,7 +15,7 @@ public static class MergeVersionPolicy
     /// <summary>二合外网协议版本，与玩法模块编译同一个常量。</summary>
     public const int ProtocolVersion = GameplayHost.ProtocolVersion;
     /// <summary>
-    /// 目标发布号（补丁入口当前指向的发布）。未绑定时为空：整版补丁包按目标未知暂停新开局，编辑器开发客户端照常继续。
+    /// 目标发布号（安装时补丁入口指向的发布）。未绑定时为空：整版补丁包按目标未知暂停新开局，编辑器开发客户端照常继续。
     /// 邀请部署由 Preview-Invite 强制绑定它和代次、最低宿主。
     /// </summary>
     public const string TargetReleaseVariable = "DGAME_TARGET_RELEASE";
