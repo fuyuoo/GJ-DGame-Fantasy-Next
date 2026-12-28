@@ -61,6 +61,7 @@ var cases = PresentationQueueCases.All()
     .Concat(ToolDragCases.All())
     .Concat(PlayerTextCases.All())
     .Concat(TipDurationCases.All())
+    .Concat(SpineSkeletonCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();
 if (cases.Length == 0)

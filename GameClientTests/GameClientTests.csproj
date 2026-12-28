@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../GameShared/GameShared.csproj" />
+    <!-- 骨骼转换工具：转换、比对和核对直接调用它的方法。 -->
+    <ProjectReference Include="../Tools/SpineSkeleton/SpineSkeleton.csproj" />
     <!-- 棋盘页界面逻辑与表现任务队列：脱离 Unity 编译，源文件里不能再引用 Unity、UniTask、Luban 生成类型和文本模块。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs" Link="Client/MergeBoardViewLogic.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/IMergeBoardView.cs" Link="Client/IMergeBoardView.cs" />
