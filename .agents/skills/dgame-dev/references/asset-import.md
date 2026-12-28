@@ -76,6 +76,21 @@ python -X utf8 Tools/FontSubset/subset.py build
 - 界面层的缩放只缩 X、Y，Z 一直是 1。挂在 UIParticle 下的粒子若节点绕 X 轴转了 ±90°、缩放模式又是 `Hierarchy`，画面的高会取没缩过的 Z，图案被压窄；`Hierarchy` 还会把父级缩放乘两次。这类粒子把缩放模式设成 `Local`，并放大渲染器的 `Max Particle Size`（默认值会截断尺寸），再在屏幕上量宽高比，不靠调节点缩放去凑。
 - UIParticle 下用代码手动 `Emit` 时，粒子系统会多走一帧，核对时刻要算上；大粒子画出来偏小，先查渲染器的 `Max Particle Size`。
 
+### 角色骨骼
+
+订单角色和引导的阿律用 Spine 二进制：源 JSON 在 `Tools/SpineSkeleton/Source/<Guide|OrderRole>/`，二进制 `<名字>.skel.bytes` 和 `_SkeletonData` 在 `BundleAssets/Actor/Spine/` 的同名子目录，图集和贴图在 `AssetArt/Spine/`。JSON 不能放进 `Assets`：Spine 编辑器插件会再导入一份，还会打进包里。
+
+- 改动作：
+  1. 用新 JSON 覆盖 `Source` 里的同名文件，跑 `dotnet run --project Tools/SpineSkeleton -- convert <名字>`。它写之前逐值比对，遇到不支持的字段报出名字、不写文件。
+  2. Editor 里对这份 `.skel.bytes` 单独 `AssetDatabase.ImportAsset`。
+  3. JSON 和 `.skel.bytes` 一起提交。
+- 加新角色：
+  1. JSON 放进 `Source/OrderRole/`，先 `convert <名字> --out <临时目录>`，确认能转。
+  2. 关掉本线 Editor，把贴图、图集（`.atlas.txt`）和 `.skel.bytes` 都放到位，再打开。**图集和骨骼必须在同一批导入**，Spine 插件才会自动建好 `_SkeletonData`。
+  3. 分两批导入时插件找不到图集，会弹模态对话框卡住 Editor：取消，选中图集和 `.skel.bytes` 一起 Reimport。
+- 不改名、不换 `.skel.bytes` 的 GUID，`_SkeletonData` 靠它引用骨骼。文件名里的 `.skel` 也不能少，Spine 靠它选二进制读取。
+- 核对：`dotnet run --project GameClientTests -- --filter SpineSkeleton`，源 JSON 和二进制对不上、多出或缺少文件、资源目录里有骨骼 JSON 时失败，并写明角色和该跑的命令。
+
 ### TMP 迁入
 
 - 精灵资产：png 按来源 rect 用 `set_import_settings` 的 `spritesheet` 切成 Multiple；来源切片的 `internalID` 可能为 0，导入后是新 ID，`m_SpriteGlyphTable[i].sprite` 按 rect 对到新 `.meta` 的 internalID，`spriteSheet` 与材质 `_MainTex` 改指新 png。

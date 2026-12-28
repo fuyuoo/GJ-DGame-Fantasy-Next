@@ -145,6 +145,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(OrderCards().Length), $"{what}没有前一天的角色留下");
         AssertOrderRoleIdentity(session, what);
         AssertNoRoleFeedbackLeft(what);
+        yield return AssertDrawing(what);
     }
 
     private static IEnumerator PausingDuringTheNewDayPopupSteps(IMergeBoardSession session)

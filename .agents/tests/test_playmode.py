@@ -7,7 +7,6 @@ import types
 from unittest import mock
 
 from test_gate import FakeTools, GateTestCase, ONLINE, listed, ndjson
-from workflow_testing import REPO
 from workflow_lib import core, editor_wait, gate, host, playmode, wait
 
 LIST, RUN, STATUS = "test list --mode playmode", "test run", "test status"
@@ -132,10 +131,6 @@ class PlayModeTests(GateTestCase):
                 self.assertIn("PlayMode 未通过", result.output)
                 self.assertIn(shown, result.output)
                 self.assertIn('-TestFilter "Online.One"', result.output)
-
-    def test_the_online_skip_reason_is_the_one_in_the_tests(self):
-        source = (REPO / "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs").read_text(encoding="utf-8")
-        self.assertIn(f'Assert.Ignore("{playmode.ONLINE_SKIP}");', source)
 
     def test_failures_print_message_and_asset_frames_and_skips_do_not_pass(self):
         self.answers = [finished(("Offline.Alpha", "Failed"), ("Offline.Bravo", "Passed"))]

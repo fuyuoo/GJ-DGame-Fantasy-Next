@@ -112,7 +112,7 @@ python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<�
 
 ### 合并门槛
 
-仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因、或按下一节补跑后判为通过，才合并；blocked 时停下报告。只改文档和工具脚本等 `gate.py` 清单里的路径时，它引用任一 worktree 里通过的服务端与 Unity 步骤；Python 回归的输入没改时引用本 worktree 上次通过的那一次。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
+仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因、或按下一节补跑后判为通过，才合并；blocked 时停下报告。只改文档和工具脚本等 `gate.py` 清单里的路径时，它引用任一 worktree 里通过的服务端与 Unity 步骤；Python 回归引用任一 worktree 里输入内容相同的那一次。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
 
 ### 失败后的补跑
 
