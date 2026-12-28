@@ -11,13 +11,14 @@ namespace Procedure
     /// </summary>
     public static class BootGuard
     {
-        /// <summary>登录页可用且本地规则能装配：试用版本转为当前可用。</summary>
+        /// <summary>登录页可用且本地规则能装配：试用版本转为当前可用，关掉启动画面。</summary>
         public static void Commit()
         {
             if (PatchRuntime.CommitBoot())
             {
                 DLogger.Info($"======== 新版本 {PatchRuntime.Boot.Release} 已启动，记为当前可用 ========");
             }
+            LauncherMgr.HideUnderLogin();
         }
 
         /// <summary>

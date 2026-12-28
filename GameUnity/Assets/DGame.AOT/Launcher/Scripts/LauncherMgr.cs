@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using DGame;
+using DG.Tweening;
 using UnityEngine;
 
 namespace Launcher
 {
     public static class LauncherMgr
     {
+        /// <summary>登录页的弹出动画约 0.3 秒，没铺满前四周会露出底下。</summary>
+        private const float LOGIN_COVER_SECONDS = 0.5f;
         private static string UI_ROOT_PATH = "UIRoot/UICanvas";
         private static string UI_WINDOW_PATH = "UIWindow/";
         private static Transform m_uiRoot;
@@ -113,6 +116,9 @@ namespace Launcher
             }
             m_uiMapDict.Clear();
         }
+
+        /// <summary>登录页已打开、盖在启动画面上面：等它铺满再关启动画面。</summary>
+        internal static void HideUnderLogin() => DOVirtual.DelayedCall(LOGIN_COVER_SECONDS, HideAllUI);
 
         #region UI调用
 

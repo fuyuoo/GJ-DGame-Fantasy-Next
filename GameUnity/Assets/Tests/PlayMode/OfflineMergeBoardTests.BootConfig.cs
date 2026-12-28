@@ -5,7 +5,9 @@ using System.IO;
 using Cysharp.Threading.Tasks;
 using DGame.Patch;
 using GameLogic;
+using Launcher;
 using NUnit.Framework;
+using Procedure;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -38,6 +40,40 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Application.targetFrameRate, Is.EqualTo(60), "棋盘页打开时");
             yield break;
         }
+    }
+
+    /// <summary>
+    /// 启动画面留到登录页铺满（#721）：进热更入口时不关，登录页打开并提交后才关，关的时候登录页已弹到原大小，中间不露黑底。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator LauncherStaysUntilTheLoginPageCoversTheScreen() => Run(LauncherCoverSteps());
+
+    private static IEnumerator LauncherCoverSteps()
+    {
+        yield return LoadLogin();
+        yield return WaitFor(() => !Exists("LoadUpdateUI"), "启动后启动画面已关掉");
+        GameModule.UIModule.CloseWindow<MainLoginUI>();
+        yield return WaitFor(() => GameModule.UIModule.GetWindow<MainLoginUI>() == null, "先关掉登录页");
+        try
+        {
+            LauncherMgr.ShowUI<LoadUpdateUI>("正在载入 100%");
+            new StartGameProcedure().OnEnter();
+            yield return null;
+            Assert.That(Exists("LoadUpdateUI"), Is.True, "登录页还没打开");
+
+            var opening = GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>();
+            yield return WaitFor(() => opening.Status != UniTaskStatus.Pending, "登录页打开");
+            BootGuard.Commit();
+            Assert.That(Exists("LoadUpdateUI"), Is.True, "登录页还在弹出");
+            yield return WaitFor(() => !Exists("LoadUpdateUI"), "启动画面关掉");
+            Assert.That(GameModule.UIModule.GetWindow<MainLoginUI>().transform.localScale, Is.EqualTo(Vector3.one), "关掉时登录页已铺满");
+        }
+        finally
+        {
+            LauncherMgr.HideAllUI();
+            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+        }
+        yield return WaitFor(() => Exists("m_btnGm") && Exists("m_btnOpenLogin"), "登录页可用");
     }
 
     /// <summary>
