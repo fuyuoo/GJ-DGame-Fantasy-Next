@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
@@ -189,6 +190,57 @@ public sealed partial class OfflineMergeBoardTests
         }
         GameModule.UIModule.CloseWindow<StarScheduleUI>();
         yield return WaitFor(() => Lobby(session) is { isPlaying: true }, "关掉日程后棋盘音乐重新响起");
+    }
+
+    /// <summary>第 6 天的大厅曲是流式的，相册放的也是这一首：开相册时大厅曲停下、相册从头放；关相册后大厅曲又从头响起（#768）。</summary>
+    [UnityTest]
+    public IEnumerator BoardMusicRestartsAroundTheEncoreAlbum() => Run(OnMusicBoard(EncoreAlbumSteps, session =>
+    {
+        FastForwardTo(session, 6, ForwardStop.AllOrders);
+        Submit(session, MergeCommand.RecordSchedulePhoto(6, session.Rules.Schedules[6].Choices[0], PhotoInk(session.Rules.Schedules[6])), "第 6 天拍照");
+        Submit(session, MergeCommand.ClaimDayReward(), "领取第 6 天日奖励");
+    }));
+
+    private static IEnumerator EncoreAlbumSteps(IMergeBoardSession session)
+    {
+        // 混音线程比播出最多提前这么多，读到的位置会快这些。
+        AudioSettings.GetDSPBufferSize(out int bufferLength, out int buffers);
+        float mixedAhead = (float)bufferLength * buffers / AudioSettings.outputSampleRate;
+        float length = Lobby(session).clip.length, last = Lobby(session).time;
+        double listened = Time.realtimeSinceStartupAsDouble;
+        // 每次重新起播后第一次看到的位置，和从头放起这时最多能放到哪里。
+        var starts = new List<(float Time, float Limit)>();
+        void Listen()
+        {
+            // 从上次采样到现在最多放了这么久；同一帧里可能采样两次，所以不短于这一帧的间隔。
+            double now = Time.realtimeSinceStartupAsDouble;
+            float limit = Mathf.Max((float)(now - listened), Time.unscaledDeltaTime) + mixedAhead;
+            listened = now;
+            var music = Lobby(session);
+            if (music == null || !music.isPlaying) return;
+            float time = music.time;
+            // 接着上次的位置放（包括放到结尾循环回开头）也到得了这里，就不是重新起播。
+            if (Mathf.Repeat(time - last, length) > limit) starts.Add((time, limit));
+            last = time;
+        }
+
+        // 停在前半首再往下走：离结尾还远，重新起播不会和循环回开头混在一起。
+        IEnumerator PlaysASecond(string what) =>
+            ObserveFrames(() => last > 1 && last < length / 2, Listen, $"{what}放了 1 秒");
+
+        yield return ObserveFrames(PressStar("m_btnDay"), Listen);
+        yield return PlaysASecond("大厅曲");
+        Assert.That(starts, Is.Empty, "开相册前大厅曲一直接着放");
+        yield return ObserveFrames(PressStar("m_btnStarAlbum"), Listen);
+        yield return ObserveFrames(() => AlbumShows(), Listen, "相册网格");
+        yield return PlaysASecond("相册的曲子");
+        Assert.That(starts, Has.Count.EqualTo(1), "开相册时大厅曲停下，相册从头放同一首");
+        yield return ObserveFrames(PressStar("m_btnStarAction"), Listen);
+        yield return ObserveFrames(() => !Exists(nameof(StarScheduleUI)) && starts.Count > 1, Listen, "关相册后大厅曲重新响起");
+        yield return PlaysASecond("关相册后的大厅曲");
+        Assert.That(starts, Has.Count.EqualTo(2), "关相册后只重新起播一次");
+        foreach (var (time, limit) in starts)
+            Assert.That(time, Is.LessThanOrEqualTo(limit), "从头响起");
     }
 
     /// <summary>入口依赖的声道行为：音乐还在异步加载时暂停，加载完也不响，恢复后才响。</summary>
