@@ -19,7 +19,7 @@ namespace GameLogic
         /// <remarks>
         /// 三角形被 m 条边的凸多边形裁，每条边最多多出一个顶点，所以最多 3 + m 个；裁剪形状没标成凸的，会拆成最多 m - 2 块，
         /// 每块不超过一个三角形时合计最多，各 6 个顶点。n 个顶点的一块输出 n - 2 个三角形。
-        /// 按原始绘制顺序找被裁的网格；转换工具不收改绘制顺序的动画和反向裁剪，收了要一起改这里。
+        /// 按原始绘制顺序找被裁的网格；转换工具不收改绘制顺序的动画、反向裁剪和网格以外画得出来的附件，收了要一起改这里。
         /// </remarks>
         public static (int Vertices, int Indices) ClipReserve(SkeletonData data)
         {
@@ -31,7 +31,7 @@ namespace GameLogic
                 {
                     if (attachment is not ClippingAttachment clip)
                         continue;
-                    int end = clip.EndSlot != null && clip.EndSlot.Index > slot ? clip.EndSlot.Index : shown.Length - 1;
+                    int end = clip.EndSlot.Index > slot ? clip.EndSlot.Index : shown.Length - 1;
                     int triangles = MostTriangles(shown, slot + 1, end);
                     int edges = clip.WorldVerticesLength / 2;
                     int parts = clip.Convex ? 1 : edges - 2;
@@ -56,7 +56,7 @@ namespace GameLogic
             for (int slot = first; slot <= last; slot++)
             {
                 foreach (var attachment in shown[slot])
-                    most = Math.Max(most, attachment is MeshAttachment mesh ? mesh.Triangles.Length / 3 : attachment is RegionAttachment ? 2 : 0);
+                    most = Math.Max(most, attachment is MeshAttachment mesh ? mesh.Triangles.Length / 3 : 0);
             }
             return most;
         }
@@ -86,7 +86,7 @@ namespace GameLogic
 
             void Add(int slot, string name)
             {
-                var attachment = name != null ? data.DefaultSkin?.GetAttachment(slot, name) : null;
+                var attachment = name != null ? data.DefaultSkin.GetAttachment(slot, name) : null;
                 if (attachment != null && !shown[slot].Contains(attachment))
                     shown[slot].Add(attachment);
             }

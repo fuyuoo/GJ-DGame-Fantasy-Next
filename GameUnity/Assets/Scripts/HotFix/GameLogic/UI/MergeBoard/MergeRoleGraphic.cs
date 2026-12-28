@@ -12,7 +12,7 @@ namespace GameLogic
     {
         private (int Vertices, int Indices)? m_reserve;
 
-        /// <summary>各网格生成器的裁剪输出数组现在能装多少项，合计。公开只为测试观察有没有再增长。</summary>
+        /// <summary>各网格生成器的裁剪输出数组现在能装多少项，合计。只供测试观察有没有再增长。</summary>
         internal int ClipCapacity
         {
             get
@@ -43,7 +43,8 @@ namespace GameLogic
         {
             base.LateUpdateImplementation(calledFromMainThread);
             // 看不见时子节点仍按动作增减：露出来的通知是 RectMask2D 遍历子节点时发的，那时补画再增减子节点会让遍历报错。
-            if (valid && updateMode != UpdateMode.FullUpdate)
+            // 开了 Spine 多线程时会从工作线程进来，节点只能在主线程增减。
+            if (calledFromMainThread && valid && updateMode != UpdateMode.FullUpdate)
                 PrepareInstructionsAndRenderers();
         }
 
