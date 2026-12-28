@@ -73,3 +73,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 开发工具链 · 配表工具防写错与新部件绑定顺序 | [开发工具链](系统/开发工具链/设计.md#状态)、[界面绑定](系统/界面绑定/设计.md#状态) | [#697](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/697) | 已验收 |
 | 棋盘代码整理 · 订单栏与信息栏拆出、窗口显隐回调、订单角色加载 | [棋盘与生产](系统/棋盘与生产/设计.md)、[新手引导](系统/新手引导/设计.md) | [#708](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/708) | 已验收 |
 | 开发工具链 · 门槛少跑整轮，测试脚本少误判 | [开发工具链](系统/开发工具链/设计.md#状态) | [#734](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/734) | 已验收 |
+| 二合玩法 · 登录失败提示收成一处，断线重连的安排可单独测 | [设计](系统/二合玩法/设计.md#正常游玩) | [#751](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/751) | 规划 |
