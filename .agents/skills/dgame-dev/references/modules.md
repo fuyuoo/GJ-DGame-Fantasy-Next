@@ -278,6 +278,8 @@ DLogger.Fatal(exception);
 DLogger.Assert(condition, "unexpected state");
 ```
 
+`DLogger.Fatal` 打完日志会再抛一个异常，后面的语句不执行；`catch` 里还要做失败处理时用 `DLogger.Error`（#729）。
+
 `DLogger` 的 debug 级方法带 `[Conditional]` 编译宏，发布包会自动剥离（具体宏以 `DLogger.cs` 标注为准）。新增业务日志优先用 `DLogger`，不要直接散落 `UnityEngine.Debug.Log`。
 
 ---
