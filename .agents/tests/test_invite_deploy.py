@@ -18,22 +18,23 @@ OLD, NEW = "aaaaaaaaaa-20260101000000", "bbbbbbbbbb-20260102000000"
 
 # 改系统的命令只记到 $STUB/calls，归属和权限另记到 $STUB/modes（Windows 上设不出来，只能看参数）；$STUB/broken 写着的那条 systemctl 命令会失败。
 # ln、readlink 把指向存成普通文件（Git Bash 的 ln -s 会复制目录）；ln 没带 -n 就失败：真实主机上会把链接建进旧版本目录里。
-LOG = 'echo "${0##*/} $*" >>"$STUB/calls"\n'
+# 替身是 bash 函数，不是 PATH 里的脚本：机器忙时启动一个进程偶尔要停几秒到几十秒，一次安装几十个进程叠加起来会超过期限。
+LOG = 'echo "$FUNCNAME $*" >>"$STUB/calls"\n'
 STUBS = {
-    "systemctl": 'command="$*"; if [ "$1" = restart ]; then set -- "$@" "$(cat "$STUB/srv/current")"; fi\n' + LOG +
-                 '[ "$command" != "$(cat "$STUB/broken" 2>/dev/null)" ]',
+    "systemctl": 'local command="$*"; if [ "$1" = restart ]; then set -- "$@" "$(<"$STUB/srv/current")"; fi\n' + LOG +
+                 '[ ! -f "$STUB/broken" ] || [ "$command" != "$(<"$STUB/broken")" ]',
     "useradd": LOG,
     "chown": 'echo "chown $*" >>"$STUB/modes"',
     "chmod": 'echo "chmod $*" >>"$STUB/modes"',
-    "id": "exit 1",
-    "sleep": "exit 0",
-    "curl": LOG + "exit 1",
+    "id": "return 1",
+    "sleep": ":",
+    "curl": LOG + "return 1",
     "openssl": "echo key",
-    "journalctl": 'cat "$STUB/journal"',
-    "ln": '[[ $1 == -*n* ]] || { echo "ln 缺 -n"; exit 1; }\nprintf %s "${@: -2:1}" >"${!#}"',
-    "readlink": 'cat "$1" 2>/dev/null',
-    "install": 'paths=()\nwhile [ $# -gt 0 ]; do case $1 in -d) dir=1 ;; -m|-o|-g) shift ;; *) paths+=("$1") ;; esac; shift; done\n'
-               'if [ -n "${dir:-}" ]; then mkdir -p "${paths[@]}"; else cp "${paths[@]}"; fi',
+    "journalctl": 'echo "$(<"$STUB/journal")"',
+    "ln": '[[ $1 == -*n* ]] || { echo "ln 缺 -n"; return 1; }\nprintf %s "${@: -2:1}" >"${!#}"',
+    "readlink": '[ -f "$1" ] && echo "$(<"$1")"',
+    "install": 'local dir="" paths=()\nwhile [ $# -gt 0 ]; do case $1 in -d) dir=1 ;; -m|-o|-g) shift ;; *) paths+=("$1") ;; esac; shift; done\n'
+               'if [ -n "$dir" ]; then mkdir -p "${paths[@]}"; else cp "${paths[@]}"; fi',
 }
 
 
@@ -43,7 +44,7 @@ def posix(path):
 
 
 class InviteHost(unittest.TestCase):
-    """一台假主机：临时目录里的根目录、/etc、/tmp、/opt，加上放在 PATH 最前的替身。"""
+    """一台假主机：临时目录里的根目录、/etc、/tmp、/opt，加上盖住系统命令的替身。"""
 
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="invite-deploy-"))
@@ -53,8 +54,7 @@ class InviteHost(unittest.TestCase):
         for name in ("etc", "tmp", "opt"):
             script = script.replace(f"/{name}/", f"{posix(self.dir)}/{name}/")
         self.script = self.write("remote.sh", script)
-        for name, body in STUBS.items():
-            self.write(f"bin/{name}", f"#!/usr/bin/env bash\n{body}\n")
+        self.stubs = self.write("stubs.sh", "".join(f"{name}() {{\n{body}\n}}\n" for name, body in STUBS.items()))
         mongo = re.search(r"^MONGO_VERSION=(\S+)", script, re.M)[1]
         tools = re.search(r"^TOOLS_VERSION=(\S+)", script, re.M)[1]
         for name in (f"mongodb-linux-x86_64-ubuntu2404-{mongo}/bin/mongod", f"mongodb-database-tools-{tools}/usr/bin/mongodump"):
@@ -90,10 +90,11 @@ class InviteHost(unittest.TestCase):
         return archive
 
     def remote(self, *args):
-        env = os.environ | {"STUB": posix(self.dir)}
-        # 有一个替身没排在最前就不跑，免得碰到本机的命令。
-        command = ('PATH="$STUB/bin:$PATH"; for name in ' + " ".join(STUBS) + '; do '
-                   '[ "$(command -v $name)" = "$STUB/bin/$name" ] || { echo "替身没生效：$name"; exit 97; }; done; exec bash "$0" "$@"')
+        # 非交互的 bash 启动时先读 BASH_ENV：外层核对的和里层执行脚本的是同一份替身。
+        env = os.environ | {"STUB": posix(self.dir), "BASH_ENV": posix(self.stubs)}
+        # 有一个替身没生效就不跑，免得碰到本机的命令。
+        command = ('for name in ' + " ".join(STUBS) + '; do '
+                   '[ "$(type -t $name)" = function ] || { echo "替身没生效：$name"; exit 97; }; done; exec bash "$0" "$@"')
         return subprocess.run([bash(), "-c", command, posix(self.script), posix(self.root), SERVICE, MONGO, str(self.port), *args],
                               capture_output=True, text=True, encoding="utf-8", env=env, timeout=180)
 

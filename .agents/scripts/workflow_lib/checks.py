@@ -12,12 +12,14 @@ import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
 from . import python_unused, redlines
-from .core import (WorkflowError, blocked, changed_files, digest, file_hash, previous_reports, read_json, reference,
-                   require_success, workspace_state)
+from .core import (WorkflowError, blocked, digest, everything_except, file_hash, list_worktrees, previous_reports,
+                   read_json, reference, require_success, same_content, workspace_state)
 
 # skill-creator is a bundled auxiliary skill used to maintain skills; it is not a
 # DGame routing domain and is intentionally excluded from project skill discovery.
 AUXILIARY_SKILLS = {"skill-creator"}
+# OnlineMergeBoardTests.cs 的 PlayOnline 在没有夹具时给出的跳过原因，playmode 靠它认出联机用例；structure 核对两边一致
+ONLINE_SKIP = "需启动隔离的 Fantasy 和 MongoDB，再运行联机验收。"
 
 
 def project_skills(context):
@@ -139,6 +141,9 @@ def structure(context):
     if not package.is_file():
         errors.append(f"Missing embedded Unity Pipeline package: {package}")
     errors.extend(client_parity(context, skills))
+    online = context.project / "Assets/Tests/PlayMode/OnlineMergeBoardTests.cs"
+    if not online.is_file() or f'Assert.Ignore("{ONLINE_SKIP}");' not in online.read_text(encoding="utf-8-sig"):
+        errors.append(f"跳过原因与 checks.ONLINE_SKIP 不一致：{online}")
     if errors:
         raise WorkflowError("\n".join(errors))
     return {"skills": list(skills), "package": str(package)}
@@ -173,16 +178,13 @@ def solution_inputs(context):
 
 UNIT_TESTS_STEP = "workflow-unit-tests"
 # Python 回归不读的目录和文件（.agents/tests 里的 REPO 取用处核对）；其余路径，包括以后新增的目录，都算它的输入。
-UNIT_TEST_UNRELATED = ("Books/", "GLOSSARY.md", "GameClientTests/", "GameHeadless/", "GameServer/", "GameShared/",
-                       "GameUnity/", "docs/")
-# 上面目录里仍算输入的部分
-UNIT_TEST_INPUTS = ("GameServer/Tests/MergeAuthority/", "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs")
+UNIT_TEST_UNRELATED = ("*.md", "Books/", "GameClientTests/", "GameHeadless/", "GameServer/", "GameShared/", "GameUnity/",
+                       "docs/")
+# 两组 git pathspec，合起来就是全部输入；后一组是上面目录里仍算输入的部分。
+UNIT_TEST_INPUTS = (everything_except(UNIT_TEST_UNRELATED),
+                    ["GameServer/Tests/MergeAuthority/", ":(exclude,icase)*.md"])
 # 被 git 忽略、diff 看不到的输入：导表用例整份复制 GameConfig。
 UNIT_TEST_LOCAL_INPUTS = ("GameConfig/Tools/LubanTools/**/*", "GameConfig/GenerateTool_Binary/path_define.*")
-
-
-def touches_unit_tests(paths):
-    return any(path.startswith(UNIT_TEST_INPUTS) or not path.startswith(UNIT_TEST_UNRELATED) for path in paths)
 
 
 def unit_test_state(run):
@@ -193,30 +195,36 @@ def unit_test_state(run):
              for pattern in UNIT_TEST_LOCAL_INPUTS for path in repo.glob(pattern) if path.is_file()}
     state = workspace_state(run)
     if state["commit"] and not state["clean"]:
-        # -uall 逐个列出未跟踪文件，不折叠成目录；--no-renames 让每条都是“XY 路径”。
-        status = run.execute(["git", "status", "--porcelain", "-z", "-uall", "--no-renames"], cwd=repo)
-        state["clean"] = not status.returncode and not touches_unit_tests(
-            entry[3:] for entry in status.stdout.split("\0") if entry)
+        status = [run.execute(["git", "status", "--porcelain", "-uall", "--no-renames", "--", *paths], cwd=repo)
+                  for paths in UNIT_TEST_INPUTS]
+        state["clean"] = not any(part.returncode or part.stdout.strip() for part in status)
     return {**state, "local": digest({"python": sys.version, "files": local})}
 
 
 def reusable_unit_tests(run, state):
-    """Reference to the latest run that executed the tests, if it passed and no input changed since; else None."""
+    """Reference to the newest real run, in any worktree, whose inputs have the same content as this checkout's; None
+    when that run did not pass or there is none."""
     if not state["clean"]:
         return None
-    for data in previous_reports(run):
-        for step in data.get("steps", []):
+    compared = set()
+    for data in previous_reports(run, list_worktrees(run)):
+        steps = data.get("steps")
+        for step in steps if isinstance(steps, list) else ():
             result = step.get("result")
             result = result if isinstance(result, dict) else {}
             if step.get("name") != UNIT_TESTS_STEP or "reference" in result:
                 continue
-            inputs = result.get("inputs", {})
-            if step["status"] != "passed" or not inputs.get("clean") or inputs["local"] != state["local"]:
-                return None
-            changed = changed_files(run, inputs["commit"], state["commit"])
-            if changed is None or touches_unit_tests(changed):
-                return None
-            return reference(data["runId"], inputs["commit"])
+            inputs = result.get("inputs")
+            if not isinstance(inputs, dict) or not inputs.get("clean") or inputs.get("local") != state["local"]:
+                continue
+            commit = inputs.get("commit")
+            if commit in compared:
+                continue
+            compared.add(commit)
+            # 别的线的输入可能和本线差很多，对不上就接着看更早的。
+            if same_content(run, commit, state["commit"], *UNIT_TEST_INPUTS):
+                return (reference(data["runId"], commit, Path(data["project"]).parent)
+                        if step.get("status") == "passed" else None)
     return None
 
 
@@ -225,6 +233,17 @@ def unit_tests(run):
     cited = reusable_unit_tests(run, state)
     if cited:
         return cited
+    try:
+        result = run_unit_tests(run)
+    except WorkflowError as exc:
+        # 没通过也记下输入：内容相同的更早一次通过不能盖过它。
+        raise WorkflowError(str(exc), exc.status, {"inputs": state}) from exc
+    # 运行期间改过文件的结果说不清属于哪个提交，不供引用。
+    state["clean"] = state["clean"] and unit_test_state(run) == state
+    return {**result, "inputs": state}
+
+
+def run_unit_tests(run):
     result = run.execute([sys.executable, Path(__file__).with_name("unittest_parallel.py"),
                           run.context.repo / ".agents" / "tests"], cwd=run.context.repo, timeout=600)
     output = result.stdout + result.stderr
@@ -240,9 +259,7 @@ def unit_tests(run):
     outcomes = re.findall(r"\.\.\. ok\s*$", output, re.M)
     if len(outcomes) != count or not re.search(r"^OK\s*$", output, re.M):
         raise WorkflowError("Workflow unit summary disagrees with individual successful outcomes.")
-    # 运行期间改过文件的结果说不清属于哪个提交，不供引用。
-    state["clean"] = state["clean"] and unit_test_state(run) == state
-    return {"tests": count, "passed": len(outcomes), "skipped": 0, "runner": "unittest", "inputs": state}
+    return {"tests": count, "passed": len(outcomes), "skipped": 0, "runner": "unittest"}
 
 
 def dotnet_build(run, target, description, cwd=None, timeout=300):
@@ -315,7 +332,7 @@ def client_logic_tests(run):
 def verify(run, profile):
     run.step("workflow-structure", lambda: structure(run.context))
     if profile == "commit":
-        # 提交前钩子用：不跑单测（约 2 分钟），单测留给 pre-push 的 pre-merge 与合并门槛。
+        # 提交前钩子用：不跑单测（约 5 分钟），单测留给 pre-push 的 pre-merge 与合并门槛。
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
         run.step("python-unused", lambda: python_unused.scan(run.context))
         return

@@ -13,7 +13,7 @@ from pathlib import Path
 import shutil
 
 from .checks import AUXILIARY_SKILLS
-from .core import blocked
+from .core import blocked, list_worktrees
 
 APPLY_COMMAND = "python -X utf8 .agents/scripts/workflow.py worktree-env --apply"
 LAYOUTS = "GameUnity/UserSettings/Layouts"
@@ -36,15 +36,6 @@ ITEMS = (
     Item("GameConfig/GenerateTool_Binary/path_define.sh", "template",
          "GameConfig/GenerateTool_Binary/path_define_tmp.sh", False, "缺了 luban apply 失败，validate、preview 查不出"),
 )
-
-
-def list_worktrees(run):
-    """Every worktree of this repository, the main checkout first."""
-    completed = run.execute(["git", "worktree", "list", "--porcelain"], cwd=run.context.repo)
-    worktrees = [line[len("worktree "):] for line in completed.stdout.splitlines() if line.startswith("worktree ")]
-    if completed.returncode or not worktrees:
-        blocked(f"git worktree list 失败（退出码 {completed.returncode}），无法确定主 checkout：{completed.stderr.strip()[:300]}")
-    return [Path(worktree) for worktree in worktrees]
 
 
 def same_path(a, b):
