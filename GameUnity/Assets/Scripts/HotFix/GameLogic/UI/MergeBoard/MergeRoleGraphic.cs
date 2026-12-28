@@ -60,15 +60,16 @@ namespace GameLogic
             return base.FillBuffersFromSubmeshInstructions(workingSubmeshInstructions, currentSmartMesh, updateTriangles);
         }
 
-        // Spine 每裁一个三角形就把数组加长一点并整份复制，留够之后不再加长。这里改的个数在每次裁剪开头会清零。
+        // Spine 每裁一个三角形就把数组加长一点并整份复制，留够之后不再加长。
+        // 直接换数组，不调列表自己的加长方法：Spine 不在补充元数据里，热更代码调它的泛型方法，要看旧安装包里有没有编译过那一种。
         private void Reserve(SkeletonClipping clipping)
         {
             var (vertices, indices) = m_reserve ??= MergeRoleSkeleton.ClipReserve(skeleton.Data);
             if (clipping.ClippedVertices.Items.Length >= vertices * 2)
                 return;
-            clipping.ClippedVertices.EnsureSize(vertices * 2);
-            clipping.ClippedUVs.EnsureSize(vertices * 2);
-            clipping.ClippedTriangles.EnsureSize(indices);
+            clipping.ClippedVertices.Items = new float[vertices * 2];
+            clipping.ClippedUVs.Items = new float[vertices * 2];
+            clipping.ClippedTriangles.Items = new int[indices];
         }
     }
 }
