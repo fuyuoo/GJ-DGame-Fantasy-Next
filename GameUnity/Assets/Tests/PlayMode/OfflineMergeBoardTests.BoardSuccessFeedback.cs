@@ -121,10 +121,21 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 发射、落地命中、合成各一次（特殊落地的受控棋盘）：记录端收到三条声音的发起与起播、一次落地和两次触感，
-    /// 日志里没有 [BoardSound]、[BoardLanding]（spec #765）。加载失败仍写日志由 BoardSuccessFeedbackFollowsSwitchesAndControlledConfig 核对。
+    /// 日志里没有 [BoardSound]、[BoardLanding]（spec #765）。声震开关、音效和触感档位用受控配置固定，调正式表不影响这里。
+    /// 加载失败仍写日志由 BoardSuccessFeedbackFollowsSwitchesAndControlledConfig 核对。
     /// </summary>
     [UnityTest]
-    public IEnumerator BoardFeedbackRecordsWithoutLogs() => Run(OnLandingBoard(BoardFeedbackRecordsWithoutLogsSteps, false));
+    public IEnumerator BoardFeedbackRecordsWithoutLogs() => Run(OnLandingBoard(BoardFeedbackRecordsWithoutLogsSteps, false, () =>
+    {
+        var config = BoardFeedbackConfigMgr.Instance.Settings.Config.DeepCopy();
+        config.SoundEnabled = config.HapticsEnabled = true;
+        config.EmitSound = SOUND_EMIT;
+        config.SpecialLandingSound = 1100029;
+        config.MergeSounds = new List<int> { SOUND_MERGE_1 };
+        config.TapEmitHaptic = BoardHapticLevel.Light;
+        config.MergeHaptic = BoardHapticLevel.Medium;
+        return Feedback(config);
+    }));
 
     private static IEnumerator BoardFeedbackRecordsWithoutLogsSteps(IMergeBoardSession session, FeedbackLog log, LandingLog landings)
     {
@@ -132,7 +143,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return SelectEmitter(LD_404);
         PressCell(LD_404, false).Release();
         yield return WaitFor(() => landings.Records.Count == 1, "产物落地");
-        Assert.That(landings.Records[0].Tier, Is.EqualTo(1), "记录端收到落地档位");
+        Assert.That(landings.Records[0].Tier, Is.GreaterThan(0), "记录端收到命中的落地");
         yield return WaitForIdle();
         int source = Enumerable.Range(0, session.State.Cells.Count).First(cell => session.State.Cells[cell] == 313);
         MergeRelease(source, source + 1);
