@@ -8,7 +8,7 @@ using UnityEngine;
 namespace DGame.Tests
 {
     /// <summary>
-    /// BundleAssets 的资源地址与 UIRaw 图片导入约定，见 .agents/skills/dgame-dev/references/asset-import.md。
+    /// BundleAssets 的资源地址与 UIRaw 图片、音频的导入约定，见 .agents/skills/dgame-dev/references/asset-import.md。
     /// </summary>
     public static class BundleAssetRules
     {
@@ -42,6 +42,29 @@ namespace DGame.Tests
             Expect("filterMode", importer.filterMode, FilterMode.Bilinear);
             Expect("npotScale", importer.npotScale, TextureImporterNPOTScale.None);
             Expect("maxTextureSize", importer.maxTextureSize, MAX_TEXTURE_SIZE);
+            return violations;
+        }
+
+        // 音乐最短约 7.5 秒，音效最长 6.5 秒。
+        public const float STREAMING_SECONDS = 7;
+
+        /// <summary>Audios 的音频：统一格式和质量，各平台不单独设置；7 秒及以上用流式，不到的不用。</summary>
+        public static List<string> AudioViolations(AudioImporter importer, float seconds)
+        {
+            var violations = new List<string>();
+            var settings = importer.defaultSampleSettings;
+            void Report(string field, object expected, object actual) =>
+                violations.Add(importer.assetPath + "：" + field + " 应为 " + expected + "，实际 " + actual);
+
+            if (settings.compressionFormat != AudioImportDefaults.COMPRESSION_FORMAT)
+                Report("compressionFormat", AudioImportDefaults.COMPRESSION_FORMAT, settings.compressionFormat);
+            if (!Mathf.Approximately(settings.quality, AudioImportDefaults.QUALITY))
+                Report("quality", AudioImportDefaults.QUALITY, settings.quality);
+            if (importer.ContainsSampleSettingsOverride("Android"))
+                Report("Android 单独设置", "无", "有");
+            bool streams = seconds >= STREAMING_SECONDS;
+            if (streams != (settings.loadType == AudioClipLoadType.Streaming))
+                Report("loadType", (streams ? "" : "非 ") + AudioClipLoadType.Streaming, settings.loadType + "（时长 " + seconds.ToString("0.00") + " 秒）");
             return violations;
         }
 

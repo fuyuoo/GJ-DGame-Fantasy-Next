@@ -102,6 +102,61 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void AudioClipsFollowImportConvention()
+        {
+            var importers = FilesUnder(AudioImportDefaults.AUDIO_FOLDER).Select(AssetImporter.GetAtPath).OfType<AudioImporter>().ToList();
+            Assert.That(importers, Is.Not.Empty, "Audios 下没有检查到音频");
+            var violations = importers.SelectMany(importer => BundleAssetRules.AudioViolations(importer,
+                AssetDatabase.LoadAssetAtPath<AudioClip>(importer.assetPath).length)).ToList();
+            Assert.That(violations, Is.Empty, "音频导入约定见 asset-import.md：\n" + string.Join("\n", violations));
+        }
+
+        /// <summary>新放进 Audios 的音频自动是统一格式和质量；以后手工改过的重新导入时不会被改回来，由上一条报出。</summary>
+        [Test]
+        public void NewAudioClipGetsTheSharedQuality()
+        {
+            string path = AudioImportDefaults.AUDIO_FOLDER + "/ImportFixture" + Guid.NewGuid().ToString("N") + ".wav";
+            try
+            {
+                WriteSilence(path);
+                AssetDatabase.ImportAsset(path);
+                var importer = (AudioImporter)AssetImporter.GetAtPath(path);
+                var settings = importer.defaultSampleSettings;
+                Assert.That(settings.compressionFormat, Is.EqualTo(AudioCompressionFormat.Vorbis));
+                Assert.That(settings.quality, Is.EqualTo(AudioImportDefaults.QUALITY));
+
+                settings.quality = 1;
+                importer.defaultSampleSettings = settings;
+                importer.SaveAndReimport();
+                Assert.That(((AudioImporter)AssetImporter.GetAtPath(path)).defaultSampleSettings.quality, Is.EqualTo(1), "已有 .meta 的不动");
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        // 0.1 秒单声道 16 位静音。
+        private static void WriteSilence(string path)
+        {
+            const int rate = 44100, bytes = rate / 10 * 2;
+            using var writer = new BinaryWriter(File.Create(path));
+            writer.Write("RIFF".ToCharArray());
+            writer.Write(36 + bytes);
+            writer.Write("WAVEfmt ".ToCharArray());
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)1);
+            writer.Write(rate);
+            writer.Write(rate * 2);
+            writer.Write((short)2);
+            writer.Write((short)16);
+            writer.Write("data".ToCharArray());
+            writer.Write(bytes);
+            writer.Write(new byte[bytes]);
+        }
+
+        [Test]
         public void AutomaticFormatNeedsSidesDivisibleByFour()
         {
             string path = "Assets/Editor/Tests/ImportFixture" + Guid.NewGuid().ToString("N") + ".png";

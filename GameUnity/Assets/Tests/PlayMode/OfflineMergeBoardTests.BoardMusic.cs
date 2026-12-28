@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
@@ -189,6 +190,43 @@ public sealed partial class OfflineMergeBoardTests
         }
         GameModule.UIModule.CloseWindow<StarScheduleUI>();
         yield return WaitFor(() => Lobby(session) is { isPlaying: true }, "关掉日程后棋盘音乐重新响起");
+    }
+
+    /// <summary>第 6 天的大厅曲是流式的，相册放的也是这一首：开相册时大厅曲停下、相册从头放；关相册后大厅曲又从头响起（#768）。</summary>
+    [UnityTest]
+    public IEnumerator BoardMusicRestartsAroundTheEncoreAlbum() => Run(OnMusicBoard(EncoreAlbumSteps, session =>
+    {
+        FastForwardTo(session, 6, ForwardStop.AllOrders);
+        Submit(session, MergeCommand.RecordSchedulePhoto(6, session.Rules.Schedules[6].Choices[0], PhotoInk(session.Rules.Schedules[6])), "第 6 天拍照");
+        Submit(session, MergeCommand.ClaimDayReward(), "领取第 6 天日奖励");
+    }));
+
+    private static IEnumerator EncoreAlbumSteps(IMergeBoardSession session)
+    {
+        // 每次从头响起时的播放位置；曲子循环一遍要 8 秒，下面每段都短得多，位置变小只能是重新起播。
+        var starts = new List<float>();
+        float last = Lobby(session).time, frame = 0;
+        void Listen()
+        {
+            frame = Mathf.Max(frame, Time.unscaledDeltaTime);
+            var music = Lobby(session);
+            if (music == null || !music.isPlaying) return;
+            if (music.time < last) starts.Add(music.time);
+            last = music.time;
+        }
+
+        IEnumerator PlaysASecond(string what) =>
+            ObserveFrames(() => last > 1, Listen, $"{what}放了 1 秒", 5);
+
+        yield return PlaysASecond("大厅曲");
+        yield return ObserveFrames(OpenAlbum(), Listen);
+        yield return PlaysASecond("相册的曲子");
+        Assert.That(starts, Has.Count.EqualTo(1), "开相册时大厅曲停下，相册从头放同一首");
+        yield return ObserveFrames(PressStar("m_btnStarAction"), Listen);
+        yield return ObserveFrames(() => !Exists(nameof(StarScheduleUI)) && starts.Count > 1, Listen, "关相册后大厅曲重新响起");
+        yield return PlaysASecond("关相册后的大厅曲");
+        Assert.That(starts, Has.Count.EqualTo(2), "关相册后只重新起播一次");
+        Assert.That(starts, Has.All.LessThan(.1f + frame), "两次都从头响起");
     }
 
     /// <summary>入口依赖的声道行为：音乐还在异步加载时暂停，加载完也不响，恢复后才响。</summary>

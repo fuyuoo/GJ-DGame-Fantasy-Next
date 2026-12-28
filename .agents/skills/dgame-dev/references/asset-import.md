@@ -14,7 +14,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | 不进图集的大图、单张图 | `Assets/BundleAssets/UIRaw/Raw/<分组>/` | 图集工具排除此目录；**不要把单独加载的切图放进 `UIRaw/Atlas`**，图集工具会按图集规则处理它 |
 | 窗口 prefab | `Assets/BundleAssets/UI/` | 窗口 prefab 不嵌进其他 prefab，DGame 按地址单独加载 |
 | 字体 | `Assets/BundleAssets/Fonts/` | `HanChanYunMoHei-Bold.ttf` 是裁过字的，不手工替换；完整字体在 `Tools/FontSubset/Source/`，见[界面字体裁字](#界面字体裁字) |
-| 音效 | `Assets/BundleAssets/Audios/` | 经音效配置表按地址加载（`SoundConfigMgr`），不靠 GUID 引用；文件名沿用来源。超过 10 秒的音乐用流式加载（Load Type 为 Streaming），只走音乐声道，不当音效叠播 |
+| 音效 | `Assets/BundleAssets/Audios/` | 经音效配置表按地址加载（`SoundConfigMgr`），不靠 GUID 引用；文件名沿用来源。压缩与流式见[音频导入](#音频导入) |
 | 视频 | `Assets/BundleAssets/Videos/` | 地址是文件名，由配置表指定（开场视频见 `TbFuncParamConfig.OpeningVideoAddress`）；`link.xml` 已保留 `UnityEngine.VideoModule` |
 | 特效、Spine | `Assets/BundleAssets/Effects/` 或对应功能目录 | 先核对收集分组再放 |
 | 特效依赖的材质、贴图、着色器、序列帧图、Timeline 与 Legacy 动画 | `Assets/AssetArt/Effects/`（`Materials`、`Textures`、`Shaders`、`Timelines`、`Animations`） | 不在收集范围，只随特效 Prefab 作依赖打包、不占地址；`01.mat`、`fx_energy` 这类泛名或与界面图同名的资源放这里不撞地址 |
@@ -39,6 +39,12 @@ python -X utf8 Tools/FontSubset/subset.py build
 ```
 
 然后在本线 Editor 刷新资源，再跑一次检查，把字体和 `charset.txt` 与文案一起提交。`.meta` 不动，Prefab 引用不变。换整份字体时替换 `Source/` 里的文件再 `build`；裁后的内部名是 `DGame UI Sans`，因为协议不许改过的字体沿用原名。
+
+### 音频导入
+
+- 全部音频统一 Vorbis、质量 70%。新文件第一次导入时由 `AudioImportDefaults`（`Assets/DGame/Editor/Utility/`）自动设好，已有 `.meta` 的不动；要改质量只改那里的常量，再用导入接口批量改现有音频。
+- 7 秒及以上用流式加载（Load Type 为 Streaming），只走音乐声道，不当音效叠播；不到 7 秒的不用流式。这一项不会自动设：导入后用 `asset set_import_settings` 改，漏了由下面的[检查](#检查)报出。
+- 新增循环播放的流式音乐后，跑 PlayMode 用例 `StreamingMusicLoopsWithoutGap` 核对接缝；它只读 16 位 PCM 的 wav。
 
 ### 特效迁入
 
@@ -127,7 +133,7 @@ return DGame.AtlasRegionExport.Export("MelodyGiftStand", @"<本线绝对路径>/
 
 ## 检查
 
-Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下五项，新增或改名素材后运行：
+Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下七项，新增或改名素材后运行：
 
 | 用例 | 检查内容 |
 |---|---|
@@ -136,6 +142,8 @@ Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/T
 | `BundleAssetTests.UiRawTexturesFollowImportConvention` | `UIRaw/Atlas`、`UIRaw/Raw` 下图片符合上表，失败时列出路径、字段、应有值和实际值 |
 | `BundleAssetTests.AtlasSpritesUseFullRectMeshes` | `UIRaw/Atlas` 下图片都是整矩形网格，失败时列出路径 |
 | `BundleAssetTests.RawTexturesAreCompressedOnAndroid` | `UIRaw/Raw` 下图片在 Android 上是压缩格式，例外见 `BundleAssetRules.cs` |
+| `BundleAssetTests.AudioClipsFollowImportConvention` | `Audios` 下音频的格式、质量和流式符合[音频导入](#音频导入)，失败时列出路径、字段、应有值和实际值 |
+| `BundleAssetTests.NewAudioClipGetsTheSharedQuality` | 新放进 `Audios` 的文件自动是统一格式和质量，已有 `.meta` 的不动 |
 
 运行方式：MCP `test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`），或 CLI `test run --mode editor --filter DGame.Tooling.Editor.Tests --filter-type assembly`。约定值定义在 `BundleAssetRules.cs`，改约定时文档与代码一起改。
 
