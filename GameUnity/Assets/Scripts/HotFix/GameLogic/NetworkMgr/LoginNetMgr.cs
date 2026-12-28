@@ -21,46 +21,16 @@ namespace GameLogic
 
     public class LoginNetMgr : DataCenterModule<LoginNetMgr>
     {
-        // 认证服务的账号错误码：账号不存在（内测下未受邀、已撤销、口令错误也回它）、口令错误。
-        private const uint ACCOUNT_NOT_EXIST = 1005;
-        private const uint WRONG_PASSWORD = 1006;
-        // 登录页对账号错误只给一句提示，不区分原因。
-        private const uint TEXT_WRONG_ACCOUNT = 51000400;
-
-        /// <summary>登录一步（连接、发一次请求、等回包）的结果。</summary>
+        /// <summary>登录一步（连接、发一次请求、等回包）的结果，只用来决定下一步；提示什么看一并返回的失败原因。</summary>
         private enum LoginStep
         {
             Replied,
-            Unreachable,
-            /// <summary>等满期限。</summary>
+            /// <summary>没连上、登录已取消或重连已作废：不再往下走。</summary>
+            Stopped,
+            /// <summary>等满期限，或读到断开原因是断网。</summary>
             TimedOut,
-            /// <summary>拿到回包前连接断开。</summary>
-            Dropped,
-            /// <summary>登录已取消，或重连已作废。</summary>
-            Abandoned
-        }
-
-        /// <summary>登录没成的原因：服务器回了错误码时带错误码，其余只有原因。由登录的两个入口提示，没有原因时不提示。</summary>
-        private readonly struct LoginFailure
-        {
-            private readonly ESessionFailure m_reason;
-            private readonly uint m_errorCode;
-
-            private LoginFailure(ESessionFailure reason, uint errorCode)
-            {
-                m_reason = reason;
-                m_errorCode = errorCode;
-            }
-
-            public static implicit operator LoginFailure(ESessionFailure reason) => new(reason, 0);
-
-            /// <summary>服务器回的错误；没有错误码（直接断开）时为进入服务器失败。错误码就是文本编号。</summary>
-            public static LoginFailure Refused(uint errorCode) => new(ESessionFailure.EnterFailed, errorCode);
-
-            /// <summary>要提示的文字；没有原因时为空。</summary>
-            public string Text => m_errorCode != 0 ? G.R(m_errorCode)
-                : m_reason == ESessionFailure.None ? null
-                : G.R(SessionFailure.TextOf(m_reason));
+            /// <summary>拿到回包前连接断开，不是断网，或没有读断开原因。</summary>
+            Dropped
         }
 
         // 本次登录的口令只留在内存里供授权过期时重新认证；退出、取消、换号或被拒时清掉。
@@ -155,7 +125,10 @@ namespace GameLogic
         /// 没有拿到回包时连接已断开；已放弃时由放弃的一方断开，这里不碰连接，免得断掉新的一次。
         /// </summary>
         /// <param name="readDropReason">最后一次途中断开时让出一帧读断开原因，分清断网和服务器断开；局内重连不看原因，不等。</param>
-        /// <returns>没有拿到回包时带失败原因；已放弃、正在连接时重复调用、连接被本地断开时没有原因。</returns>
+        /// <returns>
+        /// 没有拿到回包时带失败原因；已放弃、正在连接时重复调用、连接途中被本地断开时没有原因。
+        /// 不读断开原因时，途中断开一律记为进入服务器失败，不能拿来提示。
+        /// </returns>
         private static async FTask<(IResponse Response, LoginStep Step, ESessionFailure Failure)> RequestAsync<T>(string address, int port,
             T request, GameClientStatus status, bool readDropReason, int attempts, Func<bool> abandoned) where T : IRequest
         {
@@ -174,9 +147,9 @@ namespace GameLogic
                 bool connected = await client.ConnectAsync(address, port);
                 Client.TimerScheduler.Remove(timer);
                 if (abandoned())
-                    return (null, LoginStep.Abandoned, ESessionFailure.None);
+                    return (null, LoginStep.Stopped, ESessionFailure.None);
                 if (!connected && !timedOut)
-                    return (null, LoginStep.Unreachable, client.ConnectFailure);
+                    return (null, LoginStep.Stopped, client.ConnectFailure);
 
                 IResponse response = null;
                 if (connected)
@@ -186,7 +159,7 @@ namespace GameLogic
                     if (abandoned())
                     {
                         response?.Dispose();
-                        return (null, LoginStep.Abandoned, ESessionFailure.None);
+                        return (null, LoginStep.Stopped, ESessionFailure.None);
                     }
                     if (response != null)
                         return (response, LoginStep.Replied, ESessionFailure.None);
@@ -196,19 +169,19 @@ namespace GameLogic
                     return (null, LoginStep.TimedOut, ESessionFailure.TimedOut);
 
                 // 断开的原因比空回包晚到，让出一帧再读。
-                var failure = ESessionFailure.EnterFailed;
+                var (step, failure) = (LoginStep.Dropped, ESessionFailure.EnterFailed);
                 if (readDropReason && attempts <= 1)
                 {
                     await UniTask.Yield();
                     if (abandoned())
-                        return (null, LoginStep.Abandoned, ESessionFailure.None);
+                        return (null, LoginStep.Stopped, ESessionFailure.None);
                     if (SessionFailure.IsOutage(client.DropReason))
-                        failure = ESessionFailure.TimedOut;
+                        (step, failure) = (LoginStep.TimedOut, ESessionFailure.TimedOut);
                 }
 
                 client.Disconnect();
                 if (--attempts <= 0)
-                    return (null, LoginStep.Dropped, failure);
+                    return (null, step, failure);
             }
 
             long Remaining() => Math.Max(1, (long)((deadline - UnityEngine.Time.realtimeSinceStartupAsDouble) * 1000));
@@ -249,9 +222,8 @@ namespace GameLogic
                 if (TryGetAuthEntry(out var entry))
                     (response, _, failure) = await RequestAsync(entry.Address, entry.Port, request, status, readDropReason: true, attempts, Cancelled);
                 if (response is { ErrorCode: not 0 })
-                    failure = LoginFailure.Refused(response is A2C_LoginResponse { ErrorCode: ACCOUNT_NOT_EXIST or WRONG_PASSWORD }
-                        ? TEXT_WRONG_ACCOUNT : response.ErrorCode);
-                GameModule.UIModule.ShowTipsUI(failure.Text);
+                    failure = response is A2C_LoginResponse ? LoginFailure.LoginRefused(response.ErrorCode) : LoginFailure.Refused(response.ErrorCode);
+                GameModule.UIModule.ShowTipsUI(failure.Describe(G.R));
                 return response;
             }
             finally
@@ -316,7 +288,7 @@ namespace GameLogic
                     ReturnToLogin();
                 if (login == null)
                 {
-                    GameModule.UIModule.ShowTipsUI(failure.Text);
+                    GameModule.UIModule.ShowTipsUI(failure.Describe(G.R));
                     return;
                 }
 
@@ -397,7 +369,7 @@ namespace GameLogic
                 if (step == LoginStep.Replied)
                     client.Disconnect();
                 // 首次登录超时或途中断网就停下；重连时超时也再认证一次，断开通知可能丢了。
-                if (step is LoginStep.Unreachable or LoginStep.Abandoned || !reconnecting && failure == ESessionFailure.TimedOut)
+                if (step == LoginStep.Stopped || !reconnecting && step == LoginStep.TimedOut)
                     return (null, GateEntry.Failed, failure);
 
                 // 授权失效时 Gate 可能直接断开而不回包，断开和回错误一样处理。
@@ -435,13 +407,13 @@ namespace GameLogic
                 return (GateEntry.Entered, ESessionFailure.None);
             }
 
-            if (response is A2C_LoginResponse { ErrorCode: ACCOUNT_NOT_EXIST or WRONG_PASSWORD })
+            if (response is A2C_LoginResponse && LoginFailure.IsAccountRefused(response.ErrorCode))
             {
                 m_authCredentials = default;
                 LoginDataMgr.Instance.Token = null;
                 // 这个口令本次登录成功过，现在被拒就是账号被撤销：没同步完的操作不再提交。登录页手动输入被拒不走这里，文件保留。
                 DeleteBacklog(username);
-                return (GateEntry.Rejected, LoginFailure.Refused(TEXT_WRONG_ACCOUNT));
+                return (GateEntry.Rejected, LoginFailure.LoginRefused(response.ErrorCode));
             }
 
             return (GateEntry.Failed, response == null ? failure : LoginFailure.Refused(response.ErrorCode));

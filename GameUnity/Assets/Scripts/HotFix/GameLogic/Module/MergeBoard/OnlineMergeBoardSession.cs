@@ -95,7 +95,7 @@ namespace GameLogic
                 return;
             }
 
-            // 版本暂停与提示重连：重新开局协商（未连接时先进 Gate），待确认操作按原序号在协商通过后补发。
+            // 版本暂停与提示重连：重新开局协商（局内未连接时先进 Gate，首次开局未连接就直接失败），待确认操作按原序号在协商通过后补发。
             if (Status is EMergeSessionStatus.OpenFailed or EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired)
                 ResumeAsync().Coroutine();
             else
@@ -355,7 +355,7 @@ namespace GameLogic
                 SetStatus(recovering ? EMergeSessionStatus.Recovering : EMergeSessionStatus.Opening);
             if (!m_client.IsStatusEnter)
             {
-                // 首次开局紧跟在 Gate 回包后面，不重进 Gate；连接已不在就按失败处理。
+                // 首次开局紧跟在上一个回包后面（Gate 登录，或换规则已取消的裁决），不重进 Gate；连接已不在就按失败处理。
                 if (!recovering)
                 {
                     FailOpen(recovering, SessionFailure.OfOpenDrop(timedOut: false, m_client.DropReason));

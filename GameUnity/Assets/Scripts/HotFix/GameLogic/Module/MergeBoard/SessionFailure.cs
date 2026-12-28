@@ -64,7 +64,7 @@ namespace GameLogic
         public static bool IsOutage(SessionDisconnectReason? reason) =>
             reason is SessionDisconnectReason.HeartbeatTimeout or SessionDisconnectReason.NetworkError;
 
-        /// <summary>首次开局没有拿到回包的原因：服务器主动断开、协议错误是没进去，其余是超时或断网。</summary>
+        /// <summary>首次开局没有拿到回包，或拿到时连接已断的原因：服务器主动断开、协议错误是没进去，其余是超时或断网。</summary>
         /// <param name="timedOut">等满了期限，不看断开原因。</param>
         /// <param name="reason">连接被动断开的原因，没有记到时为空。</param>
         public static ESessionFailure OfOpenDrop(bool timedOut, SessionDisconnectReason? reason) =>
