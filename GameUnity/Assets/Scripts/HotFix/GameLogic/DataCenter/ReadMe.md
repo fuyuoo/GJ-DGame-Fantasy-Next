@@ -146,8 +146,8 @@ Client.Start(new DGameFantasyLog());
 **检查步骤**:
 
 1. `GameProto` 和 `GameLogic` 各自的 `csc.rsp` 均包含 `-define:FANTASY`，用于启用 Fantasy 源码生成器。
-2. `GameClient.FantasyAssemblyNames` 包含这两个程序集。新增使用 Fantasy 的热更程序集时，同时更新此名单和新程序集的 `csc.rsp`。
-3. 热更 DLL 加载后，`GameClient.InitAsync` 逐个等待 `RegisterAssembly` 执行对应的 `*_AssemblyInitializer.Initialize()`，再启动 `Client`。本工程不依赖 `FantasySettings.asset` 自动登记这两个程序集。
+2. `UpdateSettings` 的 `HotUpdateAssemblies` 包含这两个程序集。新增使用 Fantasy 的热更程序集时，同时更新此清单和新程序集的 `csc.rsp`。
+3. 热更 DLL 加载后，`GameClient.InitAsync` 经 `RegisterAssemblies` 逐个等待对应的 `*_AssemblyInitializer.Initialize()`，再启动 `Client`。本工程不依赖 `FantasySettings.asset` 自动登记这两个程序集。
 
 ---
 
