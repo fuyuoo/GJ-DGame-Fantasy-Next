@@ -13,7 +13,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | 打进图集的界面切图、棋子图标 | `Assets/BundleAssets/UIRaw/Atlas/<分组>/` | 图集工具按目录生成图集到 `Assets/AssetArt/Atlas`；`Background` 子目录单独成图 |
 | 不进图集的大图、单张图 | `Assets/BundleAssets/UIRaw/Raw/<分组>/` | 图集工具排除此目录；**不要把单独加载的切图放进 `UIRaw/Atlas`**，图集工具会按图集规则处理它 |
 | 窗口 prefab | `Assets/BundleAssets/UI/` | 窗口 prefab 不嵌进其他 prefab，DGame 按地址单独加载 |
-| 字体 | `Assets/BundleAssets/Fonts/` | |
+| 字体 | `Assets/BundleAssets/Fonts/` | `HanChanYunMoHei-Bold.ttf` 是裁过字的，不手工替换；完整字体在 `Tools/FontSubset/Source/`，见[界面字体裁字](#界面字体裁字) |
 | 音效 | `Assets/BundleAssets/Audios/` | 经音效配置表按地址加载（`SoundConfigMgr`），不靠 GUID 引用；文件名沿用来源。超过 10 秒的音乐用流式加载（Load Type 为 Streaming），只走音乐声道，不当音效叠播 |
 | 视频 | `Assets/BundleAssets/Videos/` | 地址是文件名，由配置表指定（开场视频见 `TbFuncParamConfig.OpeningVideoAddress`）；`link.xml` 已保留 `UnityEngine.VideoModule` |
 | 特效、Spine | `Assets/BundleAssets/Effects/` 或对应功能目录 | 先核对收集分组再放 |
@@ -21,6 +21,24 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | TMP 字体资产、精灵资产与材质预设 | `Assets/AssetArt/TMP/` | 只随界面 Prefab 作依赖打包、不占地址：精灵图是 Multiple，不符合 UIRaw 约定；字体资产与 `BundleAssets/Fonts` 里的 ttf 同名，放进去会撞地址。迁入后字体资产的字体源改指本工程 ttf，精灵资产挂在文字组件上，不改 `TMP Settings` |
 
 文件名沿用来源工程命名；与本工程已有资源重名时加功能前缀，并在任务记录里写明映射。
+
+### 界面字体裁字
+
+工程里的 `HanChanYunMoHei-Bold.ttf` 只留 GB2312、常用符号和工程里实际出现的字（导表结果、`BundleAssets/UI` 的 Prefab 文字、热更代码和共享玩法的字符串），清单在 `Tools/FontSubset/charset.txt`。别的字在手机上改用系统字体，粗细和字宽都会变。
+
+改文案、导表或改 Prefab 文字后跑一次检查，不开 Unity，几秒：
+
+```bash
+dotnet run --project GameClientTests -- --filter FontCoversEveryShownCharacter
+```
+
+失败时会列出缺的字和所在文件。确实要用这个字就重新裁一次（先按 `Tools/FontSubset/requirements.txt` 装好 `fonttools`），写错的字直接改文案：
+
+```bash
+python -X utf8 Tools/FontSubset/subset.py build
+```
+
+然后在本线 Editor 刷新资源，再跑一次检查，把字体和 `charset.txt` 与文案一起提交。`.meta` 不动，Prefab 引用不变。换整份字体时替换 `Source/` 里的文件再 `build`；裁后的内部名是 `DGame UI Sans`，因为协议不许改过的字体沿用原名。
 
 ### 特效迁入
 
