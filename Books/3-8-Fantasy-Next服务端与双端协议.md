@@ -77,7 +77,22 @@ sequenceDiagram
     end
 ```
 
-[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 返回玩家数据后，客户端先调用 `OpenForLoginAsync`。首次快照校验成功才调用 `SetCurPlayerData` 激活角色并派发 `OnLoginGateSuccess`，棋盘页沿用已同步的会话。失败会断开 Gate，保留认证和选服供重试，并按原因提示：失败原因和版本处置到文本的判断都在 [SessionFailure](../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/SessionFailure.cs)，登录页和棋盘页共用。首次进入 Gate 等回包途中，因心跳超时或网络错误断开时直接提示登录超时；服务器主动断开时重新认证一次。`LoginNetMgr` 订阅 `G2C_MergeSwitchNotify`，转给本次登录的联机会话。
+[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 返回玩家数据后，客户端先调用 `OpenForLoginAsync`。首次快照校验成功才调用 `SetCurPlayerData` 激活角色并派发 `OnLoginGateSuccess`，棋盘页沿用已同步的会话。失败会断开 Gate，保留认证和选服供重试。`LoginNetMgr` 订阅 `G2C_MergeSwitchNotify`，转给本次登录的联机会话。
+
+登录失败的提示只在两个入口弹，每次失败一条：提交账号（`SubmitAccountAsync`，注册和登录共用）和进入游戏（`LoginGateRequest`）。底层只返回原因：没连上看 `GameClient.ConnectFailure`，连上后被动断开看 `GameClient.DropReason`。原因到文本的判断在 [SessionFailure](../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/SessionFailure.cs)，版本处置的文字也在这里，登录页和棋盘页共用；服务器回的错误码由 [LoginFailure](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginFailure.cs) 换成文本。
+
+等回包途中断开时：
+
+| 在等什么 | 断网（心跳超时、网络错误） | 服务器主动断开 |
+| --- | --- | --- |
+| 认证 | 登录超时 | 进入服务器失败 |
+| 进入 Gate | 登录超时 | 重新认证并再进一次，仍断开为进入服务器失败 |
+| 打开棋盘 | 登录超时 | 进入服务器失败 |
+
+- 登录认证第一次断开时不分原因，在期限内自动重来一次，表中是再断开的结果；注册不重来。
+- 每一步等满 8 秒都是登录超时。
+- 服务进程被强行结束、来不及发断开通知时，客户端只能等到心跳超时，提示登录超时。
+- 局内重连不弹这些提示，由联机会话处理。
 
 玩家断线满 `TbFuncParamConfig.DelayOfflineTime` 毫秒仍没有重新登录时，Gate 把内存里的玩家数据整份写库，再移出内存。所以运维直接改库里的玩家数据前，先确认该玩家已经下线，否则改动会被这次写库盖掉。
 
