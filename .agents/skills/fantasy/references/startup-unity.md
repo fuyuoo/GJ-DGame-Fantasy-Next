@@ -9,12 +9,12 @@
 业务不重新启动框架。示例：`address`、`port` 来自认证配置或选服结果，两个对外场景都是 KCP。
 
 ```csharp
-// 位于业务异步方法；连接失败时不发送后续请求。
+// 位于业务异步方法；连接失败时不发送后续请求。ConnectAsync 不弹提示，原因看 GameClient.Instance.ConnectFailure，由调用方提示。
 if (!await GameClient.Instance.ConnectAsync(address, port))
     return;
 ```
 
-登录先连接 Authentication 取得认证结果和可用服务器，再连接所选 Gate。心跳、断开事件与重连属于 GameClient。
+登录先连接 Authentication 取得认证结果和可用服务器，再连接所选 Gate。心跳间隔和断开事件由 `GameClient` 管；局内断线后何时重连由联机会话 `OnlineMergeBoardSession` 决定。
 
 ## 2. 收发与排查
 
