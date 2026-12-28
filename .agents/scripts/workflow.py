@@ -7,8 +7,8 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import (checks, csc, editor_open, editor_wait, fixture_db, gate, host, improvement_queue, luban,
-                          playmode, wait, worktree_env)
+from workflow_lib import (checks, csc, editor_open, editor_quit, editor_wait, fixture_db, gate, host, improvement_queue,
+                          luban, playmode, wait, worktree_env)
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -95,6 +95,10 @@ def parser():
                                   "one, then wait like editor-wait. Run it in the main session, not in a subagent.")
     opening.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                          help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED}: send the same command again.")
+    closing = commands.add_parser("editor-quit", help="Quit this checkout's Unity Editor and wait until its process is "
+                                  "gone; refused (exit 2) while anything is unsaved (no report directory, no lock).")
+    closing.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
+                         help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when the process is still there.")
     playing = commands.add_parser("playmode", help="Compile, run the matching PlayMode tests in this checkout's Editor and "
                                   "print every result with failure details. No server: online cases are skipped.")
     playing.add_argument("--filter", type=name_filter, required=True, metavar="A|B",
@@ -210,6 +214,8 @@ def main(argv=None):
         return editor_wait.editor_wait(context, args.timeout)
     if args.command == "editor-open":
         return editor_open.editor_open(context, args.timeout)
+    if args.command == "editor-quit":
+        return editor_quit.editor_quit(context, args.timeout)
     if args.command == "host":
         return host.host(context, args.wait, args.free, args.commit, args.timeout)
     run = Run(context, " ".join(argv if argv is not None else sys.argv[1:]))

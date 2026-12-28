@@ -31,11 +31,11 @@ STALLED_SECONDS = 20  # 编译失败后日志停这么久，就当 Editor 停在
 ERRORS_SHOWN = 5
 
 
-def query(cli, project, timeout):
-    """One read-only `editor status`: (exit code, stdout or else stderr); a CLI that cannot start or hangs is exit
-    code None."""
+def query(cli, project, timeout, command=("editor", "status")):
+    """One CLI command, the read-only `editor status` by default: (exit code, stdout or else stderr); a CLI that cannot
+    start or hangs is exit code None."""
     try:
-        completed = subprocess.run([str(arg) for arg in unity_command(cli, project, "editor", "status")],
+        completed = subprocess.run([str(arg) for arg in unity_command(cli, project, *command)],
                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, f"{type(exc).__name__}: {exc}"
