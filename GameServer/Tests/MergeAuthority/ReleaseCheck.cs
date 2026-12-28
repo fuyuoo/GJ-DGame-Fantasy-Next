@@ -20,7 +20,7 @@ using static SaveCheck;
 sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string, bool, FTask<(Session Gate, long Role)>> login)
 {
     private const string Capable = "settle-1";
-    private const int Rejected = 2, Cancelled = 3, Interrupted = 4;
+    private const int Failed = 1, Rejected = 2, Cancelled = 3, Interrupted = 4;
     private const int AllSettled = 2, Committed = 4, Effective = 5;
 
     /// <summary>一套规则和它在服务端的发布号。</summary>
@@ -417,8 +417,12 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
             "没有提交成：批次回到等待放行，原规则接着服务，存档和指针不变");
 
         await FailNextWriteAfterApply(m_batches);
-        var unsure = await m_operator.Execute(ReleaseCommand(70, Client));
+        // 紧跟着交一条撤回实现：它先把这一批补完，再按目标规则判断（切换得来的版本没有同规则的上一版）。
+        string committing = m_operator.Issue(ReleaseCommand(70, Client)), next = m_operator.Issue(Command("withdraw", generation: 71));
+        var (unsure, late) = (await m_operator.Result(committing), await m_operator.Result(next));
         Require((int)unsure["code"]! == Interrupted, $"提交已写入但报错：{unsure["message"]}");
+        Require((int)late["code"]! == Rejected && ((string)late["message"]!).Contains("没有可撤回的上一版本") && Current(late) == (m_target.Release, 70) && await BatchState(70) == Effective,
+            $"已放行没补完时紧接着撤回实现：先补完，再按补完后的版本拒绝，执行 {Current(late)}：{late["message"]}");
         await UntilEffective("提交已写入但报错");
 
         await BeginSettled("", 71);

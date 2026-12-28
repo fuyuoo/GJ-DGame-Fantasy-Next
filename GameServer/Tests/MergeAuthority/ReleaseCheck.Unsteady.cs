@@ -41,6 +41,15 @@ sealed partial class ReleaseCheck
     private async FTask BegunThenReplaced()
     {
         m_operator.Admit("fix-59", 59, "fix", m_changeRules);
+        // 批次读不到，就不知道有没有没结束的：两条命令都不能动。
+        var unread = File.ReadAllBytes(m_operator.Pointer);
+        await RefuseReadsAndWrites(m_batches, 0);
+        var activated = await m_operator.Execute(Command("activate", "fix-59"));
+        var withdrawn = await m_operator.Execute(Command("withdraw", generation: 59));
+        await Clear(m_saves);
+        foreach (var (failed, check) in new[] { (activated, "激活"), (withdrawn, "撤回实现") })
+            Require((int)failed["code"]! == Failed && Current(failed) == (m_now.Release, m_current) && File.ReadAllBytes(m_operator.Pointer).AsSpan().SequenceEqual(unread),
+                $"读不到批次时{check}：执行失败，路由和指针不变；{Outcome(failed)}（{failed["code"]}），执行 {Current(failed)}：{failed["message"]}");
         foreach (var (generation, command, check) in new[]
         {
             (57L, Command("activate", "fix-59"), "激活"), (58L, Command("withdraw", generation: 59), "撤回实现")
