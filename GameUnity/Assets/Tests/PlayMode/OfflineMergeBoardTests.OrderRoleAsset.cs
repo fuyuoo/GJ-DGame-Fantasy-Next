@@ -47,6 +47,13 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return LoadOrderRoles(roles, spines, baseline);
 
+            // 出现后画过一帧，用到裁剪的（目前只有 2 号）已经把裁剪输出留够，其余的没有预留；待机、反馈播完都不再增长。
+            yield return null;
+            var clipCapacity = spines.Select(spine => ((MergeRoleGraphic)spine.Graphic).ClipCapacity).ToArray();
+            for (int i = 0; i < roles.Length; i++)
+                Assert.That(clipCapacity[i] > 0, Is.EqualTo(MergeRoleSkeleton.ClipReserve(spines[i].Graphic.Skeleton.Data).Vertices > 0), $"角色 {roles[i].Id} 用到裁剪才预留");
+            Assert.That(clipCapacity.Any(capacity => capacity > 0), Is.True, "至少有一个角色用到裁剪");
+
             // 待机走满一轮仍是同一段循环。
             var idleEntries = spines.Select(spine => OrderRoleTrack(spine.Graphic)).ToArray();
             float idleLength = spines.Max(spine => spine.Graphic.Skeleton.Data.FindAnimation(spine.Role.IdleAnimation).Duration);
@@ -101,6 +108,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(log.Count(line => line.StartsWith($"start {role.IdleAnimation}")), Is.EqualTo(1), $"角色 {role.Id} 回到待机一次：{string.Join("；", log)}");
                 var track = OrderRoleTrack(spines[i].Graphic);
                 Assert.That(track.Animation.Name == role.IdleAnimation && track.Loop, Is.True, $"角色 {role.Id} 反馈后回待机循环");
+                Assert.That(((MergeRoleGraphic)spines[i].Graphic).ClipCapacity, Is.EqualTo(clipCapacity[i]), $"角色 {role.Id} 的裁剪输出数组没有再增长");
             }
 
             Assert.That(stage.Root.GetComponentsInChildren<SkeletonGraphic>(true).SelectMany(graphic => graphic.GetComponentsInChildren<Graphic>(true))
@@ -315,7 +323,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline), "引用回到基线");
     }
 
-    /// <summary>缺资源、缺待机或缺反馈动作：不生成节点、不占引用，一条错误日志写明上下文、角色 ID、字段和值。</summary>
+    /// <summary>缺资源、骨骼内容损坏、缺待机或缺反馈动作：不生成节点、不占引用，一条错误日志写明上下文、角色 ID、字段和值。</summary>
     [UnityTest]
     public IEnumerator OrderRoleAssetReportsBrokenRoles() => Run(OrderRoleAssetReportsBrokenRolesSteps());
 
@@ -326,6 +334,8 @@ public sealed partial class OfflineMergeBoardTests
         int baseline = SkeletonDataRefs(production.SkeletonData);
         var stage = OrderRoleStage(1);
         var spine = new MergeOrderRoleSpine(stage.Mounts[0], OrderRoleMaterial());
+        SkeletonDataAsset damaged = null;
+        TextAsset skeletonFile = null;
         var broken = new[]
         {
             (Role: new MergeOrderRoleConfig { Id = 9, SkeletonData = "ani_role_9_SkeletonData", IdleAnimation = "daiji", FeedbackAnimation = "xiao" },
@@ -351,9 +361,31 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(stage.Mounts[0].GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, $"角色 {role.Id} 不留节点");
                 Assert.That(SkeletonDataRefs(production.SkeletonData), Is.EqualTo(baseline), $"角色 {role.Id} 不占引用");
             }
+
+            // 骨骼内容损坏：资源在，读不出骨骼。
+            yield return spine.LoadAsync(production, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            damaged = spine.Graphic.skeletonDataAsset;
+            skeletonFile = damaged.skeletonJSON;
+            spine.Clear();
+            yield return null;
+            damaged.skeletonJSON = new TextAsset("not a skeleton") { name = skeletonFile.name };
+            damaged.Clear();
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(
+                $"{ORDER_ROLE_CONTEXT}：订单角色 {production.Id} 的 SkeletonData=\"{production.SkeletonData}\"：资源缺失或骨骼数据无效")));
+            bool shown = true;
+            yield return spine.LoadAsync(production, ORDER_ROLE_CONTEXT, default).ToCoroutine(result => shown = result);
+            Assert.That(shown, Is.False, "骨骼内容损坏时不加载");
+            Assert.That(spine.Role, Is.Null);
+            Assert.That(stage.Mounts[0].GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, "骨骼内容损坏时不留节点");
+            Assert.That(SkeletonDataRefs(production.SkeletonData), Is.EqualTo(baseline), "骨骼内容损坏时归还引用");
         }
         finally
         {
+            if (damaged != null)
+            {
+                damaged.skeletonJSON = skeletonFile;
+                damaged.Clear();
+            }
             spine.Clear();
             UnityEngine.Object.Destroy(stage.Root);
         }

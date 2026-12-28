@@ -126,7 +126,7 @@ namespace GameLogic
             var node = new GameObject(name, typeof(RectTransform));
             node.SetActive(false);
             node.transform.SetParent(mount, false);
-            var graphic = node.AddComponent<SkeletonGraphic>();
+            var graphic = node.AddComponent<MergeRoleGraphic>();
             graphic.material = material;
             graphic.raycastTarget = false;
             graphic.allowMultipleCanvasRenderers = true;

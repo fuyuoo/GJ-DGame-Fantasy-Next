@@ -54,6 +54,8 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePieceDetail.cs" Link="Client/MergePieceDetail.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/StarAlbumRows.cs" Link="Client/StarAlbumRows.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/StarRow.cs" Link="Client/StarRow.cs" />
+    <!-- 引用 Spine，用骨骼转换工具里编译的同一份源码。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeRoleSkeleton.cs" Link="Client/MergeRoleSkeleton.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/IMergeBoardSession.cs" Link="Client/IMergeBoardSession.cs" />
     <!-- 联机会话的确认账本：只依赖共享核心。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeConfirmationLedger.cs" Link="Client/MergeConfirmationLedger.cs" />
