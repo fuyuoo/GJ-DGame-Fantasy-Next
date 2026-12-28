@@ -337,7 +337,7 @@ namespace GameLogic
             bool Cancelled() => cancels != m_cancels;
         }
 
-        /// <summary>联机会话断线后重新进入 Gate。不弹提示：局内由会话处理，首次开局途中断线由登录流程按失败原因提示一次。</summary>
+        /// <summary>局内断线后重新进入 Gate。不弹提示，由会话处理。</summary>
         /// <param name="abandoned">会话已经放弃这次重连（断开后要立即重来或已释放）：不再重新认证。</param>
         internal async FTask<GateEntry> AuthenticateGateAsync(Func<bool> abandoned)
         {

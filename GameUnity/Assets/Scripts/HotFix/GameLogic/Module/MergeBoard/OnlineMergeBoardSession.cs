@@ -362,6 +362,13 @@ namespace GameLogic
                 SetStatus(recovering ? EMergeSessionStatus.Recovering : EMergeSessionStatus.Opening);
             if (!m_client.IsStatusEnter)
             {
+                // 首次开局紧跟在 Gate 回包后面，不重进 Gate；连接已不在就按失败处理。
+                if (!recovering)
+                {
+                    FailOpen(recovering, SessionFailure.OfOpenDrop(timedOut: false, m_client.DropReason));
+                    return;
+                }
+
                 m_commandTimedOut = false;
                 m_openTimedOut = false;
                 var entry = await LoginNetMgr.Instance.AuthenticateGateAsync(abandoned: () => m_restart || m_disposed);
@@ -375,7 +382,7 @@ namespace GameLogic
                 }
                 if (entry != GateEntry.Entered)
                 {
-                    FailOpen(recovering, ESessionFailure.TimedOut);
+                    FailOpen(recovering, ESessionFailure.None);
                     return;
                 }
             }
@@ -396,10 +403,22 @@ namespace GameLogic
 
             m_openTimedOut = timedOut;
             var response = message as G2C_OpenMergeResponse;
-            bool replied = m_client.IsStatusEnter && response != null;
-            if (!replied || response.ErrorCode != 0)
+            if (!m_client.IsStatusEnter || response == null)
             {
-                FailOpen(recovering, SessionFailure.OfOpen(replied, response?.ErrorCode ?? 0, response?.Status ?? default));
+                // 断开的原因比空回包晚到，让出一帧再读；局内重连不看原因，不等。
+                if (!recovering && !timedOut)
+                {
+                    await UniTask.Yield();
+                    if (m_disposed)
+                        return;
+                }
+                FailOpen(recovering, SessionFailure.OfOpenDrop(timedOut, m_client.DropReason));
+                return;
+            }
+
+            if (response.ErrorCode != 0)
+            {
+                FailOpen(recovering, SessionFailure.OfOpen(response.ErrorCode, response.Status));
                 return;
             }
 
@@ -446,8 +465,7 @@ namespace GameLogic
             if (response.Status != MergePlayStatus.Success || string.IsNullOrWhiteSpace(response.Branch) ||
                 response.Branch == m_branch || !TryReadSnapshot(response, out var confirmed))
             {
-                // 授权失效时上面已主动断开，所以只看回包，不看连接。
-                FailOpen(recovering, SessionFailure.OfOpen(true, 0, response.Status));
+                FailOpen(recovering, SessionFailure.OfOpen(0, response.Status));
                 return;
             }
 

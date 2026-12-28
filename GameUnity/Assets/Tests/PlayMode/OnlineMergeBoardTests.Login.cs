@@ -339,6 +339,32 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.Authentications, Is.EqualTo(1), "没有重新认证");
     }
 
+    /// <summary>打开棋盘等回包时服务器主动断开（重启、维护）：断开 1 秒内提示进入服务器失败，不说登录超时；恢复后点一次就进入（#752）。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator LoginServerCloseWhileOpeningNamesTheReasonOnce() => Run(PlayOnline(CloseWhileOpening));
+
+    private static IEnumerator CloseWhileOpening(OnlineFixture online)
+    {
+        yield return Authenticate(online);
+        online.Sending = (_, message) =>
+        {
+            if (message is C2G_OpenMergeRequest)
+                online.Net.Gate.HoldReplies = true;
+        };
+        yield return online.Enter();
+        yield return WaitFor(() => online.Openings == 1, "首次开局已发出");
+        online.Net.Gate.DropClients();
+        yield return ExpectOneTip(EnterFailed, 0, 1);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "不打开棋盘");
+        Assert.That(online.GateLogins, Is.EqualTo(1), "没有自己重进 Gate");
+
+        online.Sending = null;
+        online.Net.Gate.HoldReplies = false;
+        yield return online.Enter();
+        yield return online.EnterBoard();
+        Assert.That(online.Authentications, Is.EqualTo(1), "没有重新认证");
+    }
+
     /// <summary>解析服务器地址要 2 秒：期间画面不停。解析过的地址在 Gate 和重连时直接用，连不上才重新解析。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator SlowNameLookupKeepsFramesRunning() => Run(PlayOnline(LookUpSlowly));
