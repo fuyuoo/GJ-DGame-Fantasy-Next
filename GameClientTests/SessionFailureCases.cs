@@ -27,6 +27,7 @@ internal static class SessionFailureCases
         new(EMergeSessionStatus.OpenFailed, "#51000402", ESessionFailure.TimedOut),
         new(EMergeSessionStatus.OpenFailed, "#51000470", ESessionFailure.EnterFailed),
         new(EMergeSessionStatus.OpenFailed, "#51000235", ESessionFailure.LoginExpired),
+        new(EMergeSessionStatus.OpenFailed, "#51000228", ESessionFailure.NoServer),
         new(EMergeSessionStatus.OpenFailed, "#51000236", ESessionFailure.ProgressUnavailable),
         new(EMergeSessionStatus.OpenFailed, "#51000472", ESessionFailure.ProgressMismatch),
         new(EMergeSessionStatus.OpenFailed, "#51000470"),

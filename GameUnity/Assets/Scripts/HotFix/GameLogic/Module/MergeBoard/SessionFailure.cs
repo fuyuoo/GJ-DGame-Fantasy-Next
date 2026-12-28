@@ -16,6 +16,8 @@ namespace GameLogic
         EnterFailed,
         /// <summary>登录授权失效。</summary>
         LoginExpired,
+        /// <summary>没有选区服。</summary>
+        NoServer,
         /// <summary>服务器读不到进度；存档切不过来还是数据库故障，看服务端日志。</summary>
         ProgressUnavailable,
         /// <summary>服务器给了进度，但和当前版本对不上。</summary>
@@ -28,6 +30,7 @@ namespace GameLogic
     /// </summary>
     public static class SessionFailure
     {
+        private const int TEXT_NO_SERVER = 51000228;
         private const int TEXT_LOGIN_EXPIRED = 51000235;
         private const int TEXT_PROGRESS_UNAVAILABLE = 51000236;
         private const int TEXT_NETWORK_UNAVAILABLE = 51000401;
@@ -84,6 +87,7 @@ namespace GameLogic
             ESessionFailure.NetworkUnavailable => TEXT_NETWORK_UNAVAILABLE,
             ESessionFailure.TimedOut => TEXT_LOGIN_TIMEOUT,
             ESessionFailure.LoginExpired => TEXT_LOGIN_EXPIRED,
+            ESessionFailure.NoServer => TEXT_NO_SERVER,
             ESessionFailure.ProgressUnavailable => TEXT_PROGRESS_UNAVAILABLE,
             ESessionFailure.ProgressMismatch => TEXT_PROGRESS_MISMATCH,
             _ => TEXT_ENTER_FAILED

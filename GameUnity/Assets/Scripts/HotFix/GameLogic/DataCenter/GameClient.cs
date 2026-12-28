@@ -89,6 +89,9 @@ namespace GameLogic
         /// </summary>
         internal SessionDisconnectReason? DropReason { get; private set; }
 
+        /// <summary>最近一次 <see cref="ConnectAsync"/> 没连上的原因，每次调用时先清空；正在连接时重复调用、连接被本地断开都不算失败原因，为 None。</summary>
+        internal ESessionFailure ConnectFailure { get; private set; }
+
         /// <summary>
         /// 是否打印每条收发消息的内容，只在 Debug 包和编辑器里生效。
         /// </summary>
@@ -192,24 +195,14 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 同步连接网络
+        /// 异步连接网络。这里不提示，没连上的原因见 <see cref="ConnectFailure"/>。
         /// </summary>
         /// <param name="address">ip地址</param>
         /// <param name="port">端口号</param>
-        public void Connect(string address, int port)
-        {
-            ConnectAsync(address, port).Coroutine();
-        }
-
-        /// <summary>
-        /// 异步连接网络
-        /// </summary>
-        /// <param name="address">ip地址</param>
-        /// <param name="port">端口号</param>
-        /// <param name="showProgress">是否提示连接失败；登录的等待界面由登录流程管理</param>
         /// <returns>连接成功返回 true</returns>
-        public async FTask<bool> ConnectAsync(string address, int port, bool showProgress = true)
+        public async FTask<bool> ConnectAsync(string address, int port)
         {
+            ConnectFailure = ESessionFailure.None;
             // 防止重复多次连接
             if (m_connecting != null)
             {
@@ -237,8 +230,8 @@ namespace GameLogic
             if (error != null)
             {
                 DLogger.Info($"[GameClient] Connected to server fail: {error.Message}");
-                OnConnectFail(showProgress, SessionFailure.OfConnect(
-                    Application.internetReachability == NetworkReachability.NotReachable, error));
+                ConnectFailure = SessionFailure.OfConnect(Application.internetReachability == NetworkReachability.NotReachable, error);
+                Status = GameClientStatus.StatusClose;
                 return false;
             }
 
@@ -313,16 +306,6 @@ namespace GameLogic
             Status = GameClientStatus.StatusConnected;
             DLogger.Info("[GameClient] Connected to server success");
         }
-
-        private void OnConnectFail(bool showProgress, ESessionFailure failure)
-        {
-            if (showProgress)
-                ShowFailure(failure);
-            Status = GameClientStatus.StatusClose;
-        }
-
-        /// <summary>按失败原因提示。</summary>
-        internal static void ShowFailure(ESessionFailure failure) => GameModule.UIModule.ShowTipsUI(G.R(SessionFailure.TextOf(failure)));
 
         private void OnConnectDisconnect(Session session, SessionDisconnectReason reason)
         {

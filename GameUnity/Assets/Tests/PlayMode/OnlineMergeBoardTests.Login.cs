@@ -422,8 +422,10 @@ public sealed partial class OnlineMergeBoardTests
             : new[] { IPAddress.Loopback });
         online.StartAuthentication();
         yield return ExpectOneTip(EnterFailed, 0, 2);
+        Assert.That(GameClient.Instance.ConnectFailure, Is.EqualTo(ESessionFailure.EnterFailed));
         Volatile.Write(ref fail, false);
         yield return online.SignIn();
+        Assert.That(GameClient.Instance.ConnectFailure, Is.EqualTo(ESessionFailure.None), "不留上一次的原因");
         yield return online.EnterBoard();
     }
 
