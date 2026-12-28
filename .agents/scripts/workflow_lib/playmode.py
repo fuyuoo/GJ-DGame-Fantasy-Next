@@ -12,12 +12,10 @@ import re
 import time
 
 from . import editor_wait
+from .checks import ONLINE_SKIP
 from .core import WorkflowError, blocked, editor_rules, project_lock, read_json, unity_command, write_json
 from .gate import UnityEditor, parse_json, parse_records
 from .wait import AGAIN, LIMIT
-
-# OnlineMergeBoardTests.cs 的 PlayOnline 在没有夹具时给出的跳过原因；test_playmode.py 核对两边一致
-ONLINE_SKIP = "需启动隔离的 Fantasy 和 MongoDB，再运行联机验收。"
 
 SHOTS = "Library/DGame.MergeBoard.Screenshots"  # PlayMode 测试辅助只在它存在时取图
 MARKER = "playmode.json"  # .agents/runs 下，记着上次没等完的一轮

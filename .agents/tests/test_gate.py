@@ -617,7 +617,7 @@ class GateReuseTests(GateTestCase):
 
 
 class UnitTestReuseTests(GateTestCase):
-    """workflow-unit-tests 的输入相对最近一次真跑没变、也没有未提交的输入时引用那一次；否则真跑。"""
+    """任一 worktree 里最近一次输入内容相同的真跑通过、也没有未提交的输入时引用那一次；否则真跑。"""
 
     LUBAN = "GameConfig/Tools/LubanTools/Luban.dll"  # 被忽略、git 看不到的输入
 
@@ -647,19 +647,21 @@ class UnitTestReuseTests(GateTestCase):
 
     def test_unrelated_changes_cite_the_run_that_really_ran(self):
         commit = self.git("rev-parse", "HEAD")
-        for name in ("GameUnity/Assets/Board.cs", "docs/a.md", "GLOSSARY.md"):  # 后几次的引用仍指向真跑的那次
+        for name in ("GameUnity/Assets/Board.cs", "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs", "docs/a.md",
+                     "GLOSSARY.md", ".agents/skills/alpha/SKILL.md", "GameServer/Tests/MergeAuthority/README.md"):
+            # 后几次的引用仍指向真跑的那次
             self.commit(name)
             result = self.gate()
             self.assertNotIn("unittest", result.calls)
             self.assertEqual(self.status(result, "workflow-unit-tests"), ["passed"])
             self.assertEqual(result.steps["workflow-unit-tests"]["result"], {
                 "reference": f"引用 {self.first.report['runId']}（{commit}）",
-                "runId": self.first.report["runId"], "commit": commit})
+                "runId": self.first.report["runId"], "commit": commit, "worktree": str(self.repo.resolve())})
 
     def test_changed_or_uncommitted_inputs_run_again(self):
         for name in (".agents/tests/test_a.py", "GameConfig/luban.conf", "Tools/BuildTools/build.bat",
                      "GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1",
-                     "GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs", "NewFolder/unknown.txt"):
+                     ".agents/skills/alpha/scripts/a.py", "NewFolder/unknown.txt"):
             with self.subTest(name):
                 self.commit(name)
                 self.assertIn("unittest", self.gate().calls)
@@ -684,18 +686,39 @@ class UnitTestReuseTests(GateTestCase):
         write_files(self.repo, {"GameServer/Tests/MergeAuthority/New/x.ps1": "untracked\n"})
         self.assertIn("unittest", self.gate().calls)
 
-    def test_a_run_in_another_worktree_is_not_cited(self):
+    def write_report(self, worktree, name, status="passed", **inputs):
+        """report.json of a real run in another worktree; inputs default to this checkout's first run."""
+        first = self.first.steps["workflow-unit-tests"]["result"]["inputs"]
+        core.write_json(worktree / ".agents/runs" / name / "report.json", {
+            "runId": name, "project": str(worktree / "GameUnity"),
+            "steps": [{"name": "workflow-unit-tests", "status": status, "result": {"inputs": {**first, **inputs}}}]})
+
+    def test_a_run_in_another_worktree_is_cited_only_when_its_inputs_have_the_same_content(self):
         other = self.other_worktree()
-        self.assertNotIn("unittest", self.gate().calls)
-        (other / ".agents").mkdir(exist_ok=True)
-        shutil.move(self.repo / ".agents/runs", other / ".agents/runs")
+        self.commit(".agents/tests/test_a.py")
+        head = self.git("rev-parse", "HEAD")
+        for name, inputs in (("9001", {}), ("9002", {"commit": head, "local": "x"}), ("9003", {"commit": head, "clean": False}),
+                             ("9004", {"commit": "0" * 40}), ("9005", {"commit": None})):
+            self.write_report(other, name, **inputs)
         self.assertIn("unittest", self.gate().calls)
 
-    def test_a_later_failed_run_is_not_hidden_by_an_older_pass(self):
+        shutil.rmtree(self.repo / ".agents/runs")
+        self.write_report(other, "8000", commit=head)  # 比上面几条旧，不被它们挡住
+        self.commit("docs/a.md")
+        result = self.gate()
+        self.assertNotIn("unittest", result.calls)
+        cited = result.steps["workflow-unit-tests"]["result"]
+        self.assertEqual((cited["runId"], cited["commit"], cited["worktree"]), ("8000", head, str(other)))
+
+    def test_a_later_failed_run_is_not_hidden_by_an_older_pass_with_the_same_inputs(self):
         self.commit(".agents/tests/test_a.py")
-        self.assertEqual(self.status(self.gate(unittest=(1, "FAILED (failures=1)\n")), "workflow-unit-tests"), ["failed"])
-        self.git("revert", "--no-edit", "HEAD")
-        self.assertIn("unittest", self.gate().calls)
+        head = self.git("rev-parse", "HEAD")
+        failed = self.gate(unittest=(1, "FAILED (failures=1)\n"))
+        self.assertEqual(self.status(failed, "workflow-unit-tests"), ["failed"])
+        self.write_report(self.other_worktree(), "0000", commit=head)
+        self.assertIn("unittest", self.gate(unittest=(1, "FAILED (failures=1)\n")).calls)
+        self.git("revert", "--no-edit", "HEAD")  # 内容回到第一次通过时：失败的是另一份内容，不挡
+        self.assertNotIn("unittest", self.gate().calls)
 
     def test_a_worktree_edited_during_the_run_is_not_cited(self):
         self.commit(".agents/tests/test_a.py")
