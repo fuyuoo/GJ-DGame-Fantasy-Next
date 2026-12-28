@@ -203,9 +203,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator EncoreAlbumSteps(IMergeBoardSession session)
     {
-        // 混音线程比播出最多提前这么多，读到的位置会快这些。
-        AudioSettings.GetDSPBufferSize(out int bufferLength, out int buffers);
-        float mixedAhead = (float)bufferLength * buffers / AudioSettings.outputSampleRate;
+        float mixedAhead = MixedAheadSeconds();
         float length = Lobby(session).clip.length, last = Lobby(session).time;
         double listened = Time.realtimeSinceStartupAsDouble;
         // 每次重新起播后第一次看到的位置，和从头放起这时最多能放到哪里。
@@ -302,15 +300,35 @@ public sealed partial class OfflineMergeBoardTests
         return UnityEngine.Object.FindObjectsOfType<AudioSource>().SingleOrDefault(source => source.clip != null && source.clip.name == clip);
     }
 
+    /// <summary>混音线程比播出最多提前多久：整条混音队列（缓冲长度 × 个数）的时长，读到的播放位置会快这些。</summary>
+    private static float MixedAheadSeconds()
+    {
+        AudioSettings.GetDSPBufferSize(out int bufferLength, out int buffers);
+        return (float)bufferLength * buffers / AudioSettings.outputSampleRate;
+    }
+
+    /// <summary>
+    /// 立刻停下；混音线程可能还有没混完的缓冲，停稳前位置最多再走一条混音队列（<see cref="MixedAheadSeconds"/>），之后 10 帧一点不动。
+    /// </summary>
     private static IEnumerator StaysPaused(AudioSource music, string what)
     {
-        int stopped = music.timeSamples;
+        float mixedAhead = MixedAheadSeconds();
+        int queue = music.clip == null ? 0 : Mathf.CeilToInt(mixedAhead * music.clip.frequency);
+        int paused = music.timeSamples;
+        for (float end = Time.realtimeSinceStartup + mixedAhead; Time.realtimeSinceStartup < end;)
+        {
+            Assert.That(music.isPlaying, Is.False, $"{what}：立刻停下");
+            yield return null;
+        }
+        int settled = music.timeSamples;
+        Assert.That(settled, Is.InRange(paused, paused + queue), $"{what}：最多放完混音队列");
         for (int frame = 0; frame < 10; frame++)
         {
             Assert.That(music.isPlaying, Is.False, $"{what}：第 {frame} 帧停着");
+            Assert.That(music.timeSamples, Is.EqualTo(settled), $"{what}：第 {frame} 帧没有往前播");
             yield return null;
         }
-        Assert.That(music.timeSamples, Is.EqualTo(stopped), $"{what}：没有往前播");
+        Assert.That(music.timeSamples, Is.EqualTo(settled), $"{what}：没有往前播");
     }
 
     /// <summary>开页前腾出空格：三种结束方式各放一个棋子。</summary>

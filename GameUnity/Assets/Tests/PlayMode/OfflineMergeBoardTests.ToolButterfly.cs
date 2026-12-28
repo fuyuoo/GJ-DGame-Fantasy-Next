@@ -138,10 +138,11 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(OrderChimes(log), Is.EqualTo(nearLight.Count), $"{when}：提示音和露出来那张的光效一起");
             foreach (var (from, text) in notes.Reverse())
             {
-                if (!Before(from) && !After(from))
-                    break;
-                if (Before(from))
+                // 补间逐帧累加时间，和时钟相减有舍入误差，正好落在切换点的那一帧可能先换字。
+                if (Before(from - Time.deltaTime))
                     continue;
+                if (!After(from))
+                    break;
                 Assert.That(Shown("m_textGuideNote"), Is.EqualTo(text), $"{when}：信息栏");
                 break;
             }
