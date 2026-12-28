@@ -47,11 +47,9 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return LoadOrderRoles(roles, spines, baseline);
 
-            // 出现后画过一帧，用到裁剪的（目前只有 2 号）已经把裁剪输出留够，其余的没有预留；待机、反馈播完都不再增长。
+            // 出现后画过一帧，用到裁剪的已经把裁剪输出留够，待机、反馈播完都不再增长（#763 验收）。留多少由 GameClientTests 的 MergeRoleSkeleton 用例核对。
             yield return null;
             var clipCapacity = spines.Select(spine => ((MergeRoleGraphic)spine.Graphic).ClipCapacity).ToArray();
-            for (int i = 0; i < roles.Length; i++)
-                Assert.That(clipCapacity[i] > 0, Is.EqualTo(MergeRoleSkeleton.ClipReserve(spines[i].Graphic.Skeleton.Data).Vertices > 0), $"角色 {roles[i].Id} 用到裁剪才预留");
             Assert.That(clipCapacity.Any(capacity => capacity > 0), Is.True, "至少有一个角色用到裁剪");
 
             // 待机走满一轮仍是同一段循环。
