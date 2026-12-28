@@ -10,8 +10,8 @@ import time
 import uuid
 
 from . import checks, host, worktree_env
-from .core import (EDITOR_RULES, WorkflowError, blocked, editor_rules, output_tail, previous_reports, read_json,
-                   reference, unity_command, workspace_state)
+from .core import (EDITOR_RULES, WorkflowError, blocked, editor_rules, everything_except, list_worktrees, output_tail,
+                   previous_reports, read_json, reference, same_content, unity_command, workspace_state)
 
 ENV_STEP = "worktree-env"  # 在 worktree 里开跑前的只读环境检查；主 checkout 直接通过
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
@@ -49,7 +49,7 @@ def run_steps(run):
     checks.verify(run, "pre-merge")
     if previous:
         for name in REUSABLE_STEPS:
-            run.step(name, lambda: {**reference(previous["runId"], previous["commit"]), "worktree": previous["worktree"]})
+            run.step(name, lambda: reference(previous["runId"], previous["commit"], previous["worktree"]))
         return
     run.step("server-solution-build", lambda: server_build(run))
     deleted_before = deleted_assets(run)
@@ -95,7 +95,7 @@ def reusable_report(run, state):
     if not state["clean"]:
         return None
     compared = set()
-    for data in previous_reports(run, worktree_env.list_worktrees(run)):
+    for data in previous_reports(run, list_worktrees(run)):
         result = data.get("result")
         if (not isinstance(result, dict) or result.get("profile") != "gate" or not data.get("finishedAt")
                 or data.get("status") != "passed" or not result.get("clean")):
@@ -105,25 +105,9 @@ def reusable_report(run, state):
             continue
         compared.add(cited["commit"])
         # 别的线的报告可能和本线差很多，对不上就接着看更早的。
-        if only_reusable_changes(run, cited["commit"], state["commit"]):
+        if same_content(run, cited["commit"], state["commit"], everything_except(REUSE_PATHS), REUSE_EXCEPTIONS):
             return {"runId": cited["runId"], "commit": cited["commit"], "worktree": str(Path(cited["project"]).parent)}
     return None
-
-
-def only_reusable_changes(run, old, new):
-    """Whether every path that differs is in REUSE_PATHS and none in REUSE_EXCEPTIONS; False when git cannot compare
-    (e.g. the commit is gone or damaged).
-
-    --quiet instead of a file list: up to a hundred candidates would put megabytes of names into report.json. Without
-    rename detection a move out of a path that is not listed still counts as a deletion there."""
-    if not re.fullmatch(r"[0-9a-f]{40,64}", old):
-        return False
-    try:
-        return all(run.execute(["git", "diff", "--quiet", "--no-renames", old, new, "--", *paths],
-                               cwd=run.context.repo).returncode == 0
-                   for paths in ((".", *(f":(exclude,icase){path}" for path in REUSE_PATHS)), REUSE_EXCEPTIONS))
-    except WorkflowError:
-        return False
 
 
 def server_build(run):

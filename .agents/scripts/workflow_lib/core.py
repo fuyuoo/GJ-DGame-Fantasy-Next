@@ -260,15 +260,38 @@ def previous_reports(run, worktrees=()):
             yield data
 
 
-def changed_files(run, old, new):
-    """Paths that differ between two commits, both sides of a rename; None when git cannot compare them."""
-    diff = run.execute(["git", "diff", "--name-only", "--no-renames", "-z", old, new], cwd=run.context.repo)
-    return None if diff.returncode else [name for name in diff.stdout.split("\0") if name]
+def list_worktrees(run):
+    """Every worktree of this repository, the main checkout first."""
+    completed = run.execute(["git", "worktree", "list", "--porcelain"], cwd=run.context.repo)
+    worktrees = [line[len("worktree "):] for line in completed.stdout.splitlines() if line.startswith("worktree ")]
+    if completed.returncode or not worktrees:
+        blocked(f"git worktree list 失败（退出码 {completed.returncode}），无法确定主 checkout：{completed.stderr.strip()[:300]}")
+    return [Path(worktree) for worktree in worktrees]
 
 
-def reference(run_id, commit):
-    """Step result that cites an earlier passed run instead of running again."""
-    return {"reference": f"引用 {run_id}（{commit}）", "runId": run_id, "commit": commit}
+def same_content(run, old, new, *pathspecs):
+    """Whether the files each pathspec list selects are identical in both commits; False when git cannot compare
+    (e.g. the commit is gone or damaged).
+
+    --quiet instead of a file list: up to a hundred candidates would put megabytes of names into report.json. Without
+    rename detection a move out of the selected paths still counts as a deletion there."""
+    if not isinstance(old, str) or not re.fullmatch(r"[0-9a-f]{40,64}", old):
+        return False
+    try:
+        return all(run.execute(["git", "diff", "--quiet", "--no-renames", old, new, "--", *paths],
+                               cwd=run.context.repo).returncode == 0 for paths in pathspecs)
+    except WorkflowError:
+        return False
+
+
+def everything_except(paths):
+    """Pathspec list for the whole repository without `paths` (case-insensitive)."""
+    return [".", *(f":(exclude,icase){path}" for path in paths)]
+
+
+def reference(run_id, commit, worktree):
+    """Step result that cites an earlier passed run, in this or another worktree, instead of running again."""
+    return {"reference": f"引用 {run_id}（{commit}）", "runId": run_id, "commit": commit, "worktree": str(worktree)}
 
 
 def aggregate(steps):
