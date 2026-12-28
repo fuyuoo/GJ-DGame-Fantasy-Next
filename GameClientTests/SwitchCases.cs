@@ -14,6 +14,7 @@ internal static class SwitchCases
         (nameof(SwitchProgressHandlesEachBatchOnce), SwitchProgressHandlesEachBatchOnce),
         (nameof(SwitchProgressStopsAtCancellation), SwitchProgressStopsAtCancellation),
         (nameof(SwitchProgressEndsOnRevocation), SwitchProgressEndsOnRevocation),
+        (nameof(SwitchEntryIsColdUntilTheSavedBacklogIsSent), SwitchEntryIsColdUntilTheSavedBacklogIsSent),
         (nameof(LedgerClosesOnALostConfirmation), LedgerClosesOnALostConfirmation),
         (nameof(LedgerDropsWhatWasNotSettledWhenClosing), LedgerDropsWhatWasNotSettledWhenClosing),
         (nameof(LedgerClosesOnADifferentDigest), LedgerClosesOnADifferentDigest),
@@ -76,6 +77,24 @@ internal static class SwitchCases
         Check.True(!progress.Rule(Batch(5), MergeSettleDisposition.InviteRevoked), "只处理一次");
         Check.True(!progress.Rule(Batch(5), MergeSettleDisposition.TargetEffective), "撤销后不理会生效");
         Check.Equal(EMergeSwitchPhase.Revoked, progress.Phase, "停在撤销");
+    }
+
+    /// <summary>局内遇到切换一律算续接；登录时就遇到的，接上本机积压并发完之后才算续接，没接上的一直是冷登录。</summary>
+    private static void SwitchEntryIsColdUntilTheSavedBacklogIsSent()
+    {
+        foreach (var (atLogin, pending, resumed, expected) in new[]
+                 {
+                     (false, false, false, MergeSwitchEntry.Resume),
+                     (false, false, true, MergeSwitchEntry.Resume),
+                     (false, true, false, MergeSwitchEntry.Resume),
+                     (false, true, true, MergeSwitchEntry.Resume),
+                     (true, false, false, MergeSwitchEntry.ColdLogin),
+                     (true, false, true, MergeSwitchEntry.Resume),
+                     (true, true, false, MergeSwitchEntry.ColdLogin),
+                     (true, true, true, MergeSwitchEntry.ColdLogin)
+                 })
+            Check.Equal(expected, MergeSwitchProgress.EntryOf(atLogin, pending, resumed),
+                $"登录时遇到 {atLogin}、还有积压 {pending}、接上本机积压 {resumed}");
     }
 
     private static readonly MergeRules s_rules = ControlledRules.Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E");

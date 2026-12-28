@@ -1207,6 +1207,7 @@ public sealed partial class OnlineMergeBoardTests
         GameClient.Instance.Disconnect();
         yield return WaitFor(() => online.CancelledConnect.HasValue, "已处理迟到的连接结果");
         Assert.That(online.CancelledConnect, Is.False);
+        Assert.That(GameClient.Instance.ConnectFailure, Is.EqualTo(ESessionFailure.None), "本地断开不算失败原因");
         Assert.That(GameClient.Instance.Status, Is.EqualTo(GameClientStatus.StatusClose));
 
         yield return online.Login();
@@ -2355,7 +2356,7 @@ public sealed partial class OnlineMergeBoardTests
 
         public async FTask ConnectAndObserve()
         {
-            CancelledConnect = await GameClient.Instance.ConnectAsync("127.0.0.1", m_authPort, showProgress: false);
+            CancelledConnect = await GameClient.Instance.ConnectAsync("127.0.0.1", m_authPort);
         }
 
         public async FTask LoginFromAnotherSession(string token, int serverId)

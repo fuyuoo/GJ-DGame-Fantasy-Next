@@ -84,5 +84,13 @@ namespace GameLogic
             Phase = next;
             return true;
         }
+
+        /// <summary>
+        /// 结清回执里声明冷登录还是续接。登录时接上的积压发完以后，已经知道没有落下的操作，和局内续接一样。
+        /// </summary>
+        /// <param name="atLogin">登录时就遇到这一批切换。</param>
+        /// <param name="savedResumed">接上了本机存下的积压。</param>
+        public static MergeSwitchEntry EntryOf(bool atLogin, bool hasPending, bool savedResumed) =>
+            atLogin && (hasPending || !savedResumed) ? MergeSwitchEntry.ColdLogin : MergeSwitchEntry.Resume;
     }
 }
