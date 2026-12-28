@@ -30,14 +30,7 @@ namespace GameLogic
         private readonly MergeResendBackoff m_backoff = new();
         // 第几次退避等待：等待期间已经重发过（玩家点重试、重连后又失败）时，旧的等待到点作废。
         private int m_resendWait;
-        private bool m_reconnecting;
-        // 正在进行或等着间隔的一轮作废，要立即重来。
-        private bool m_restart;
-        // 下一轮重连的时刻（真实秒）。
-        private double m_nextRoundAt;
-        // 断线后还没恢复；这次断线已经提示过。
-        private bool m_lost;
-        private bool m_lostShown;
+        private readonly MergeReconnectRounds m_reconnect = new(GameClient.HeartBeatInterval / 1000.0);
         private readonly MergeNetworkWatch m_network = new(MergeDevice.NetworkKind());
         private bool m_disposed;
 
@@ -106,7 +99,7 @@ namespace GameLogic
             if (Status is EMergeSessionStatus.OpenFailed or EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired)
                 ResumeAsync().Coroutine();
             else
-                m_nextRoundAt = 0;
+                m_reconnect.SkipInterval();
         }
 
         private async FTask ResumeAsync()
@@ -358,7 +351,7 @@ namespace GameLogic
             bool recovering = !string.IsNullOrEmpty(m_branch);
             Failure = ESessionFailure.None;
             // 断线后的各轮重连保持断开时的状态，界面文字只在第一轮失败时换一次。
-            if (!m_reconnecting)
+            if (!m_reconnect.Running)
                 SetStatus(recovering ? EMergeSessionStatus.Recovering : EMergeSessionStatus.Opening);
             if (!m_client.IsStatusEnter)
             {
@@ -371,7 +364,7 @@ namespace GameLogic
 
                 m_commandTimedOut = false;
                 m_openTimedOut = false;
-                var entry = await LoginNetMgr.Instance.AuthenticateGateAsync(abandoned: () => m_restart || m_disposed);
+                var entry = await LoginNetMgr.Instance.AuthenticateGateAsync(abandoned: () => m_reconnect.Abandoned || m_disposed);
                 // 授权被明确拒绝（邀请撤销等）：回登录页，会话随之释放，不再重连、不再预测，积压连同本机文件一并丢弃。
                 if (entry == GateEntry.Rejected && !m_disposed)
                 {
@@ -503,7 +496,7 @@ namespace GameLogic
             m_branch = response.Branch;
             m_branchClosed = false;
             m_commandTimedOut = false;
-            m_lost = m_lostShown = false;
+            m_reconnect.Recover();
             // 接上了原来的预测就什么都不打断；玩法状态被整体替换时才让界面重建。
             if (recovering && replaced)
             {
@@ -534,7 +527,7 @@ namespace GameLogic
                 return;
             }
 
-            if (!m_reconnecting)
+            if (!m_reconnect.Running)
             {
                 SetStatus(m_client.IsStatusEnter ? EMergeSessionStatus.RecoveryFailed : EMergeSessionStatus.Disconnected);
                 RecoverConnection().Coroutine();
@@ -542,15 +535,12 @@ namespace GameLogic
             }
 
             // 作废的一轮不算失败。
-            if (m_restart || m_disposed)
+            if (m_reconnect.Abandoned || m_disposed)
                 return;
 
             SetStatus(EMergeSessionStatus.RecoveryFailed);
-            if (m_lost && !m_lostShown)
-            {
-                m_lostShown = true;
+            if (m_reconnect.TakeLostTip())
                 GameModule.UIModule.ShowTipsUI(G.R(SessionFailure.CONNECTION_LOST));
-            }
         }
 
         private bool TryReadSnapshot(G2C_OpenMergeResponse response, out MergeGame game)
@@ -608,8 +598,7 @@ namespace GameLogic
 
         private void OnConnectionClosed()
         {
-            bool justLost = !m_lost;
-            m_lost = true;
+            bool justLost = m_reconnect.Lose();
             if (Status is EMergeSessionStatus.Ready or EMergeSessionStatus.AwaitingCommandRetry or EMergeSessionStatus.SwitchSettled)
             {
                 SetStatus(EMergeSessionStatus.Disconnected);
@@ -618,7 +607,7 @@ namespace GameLogic
             // 在原连接上重新开局失败后才断线（在途的开局先以空结果返回，之后才有这个通知）：从断线后的第一轮算起。
             else if (justLost && Status == EMergeSessionStatus.RecoveryFailed)
             {
-                m_restart = true;
+                m_reconnect.Abandon();
                 SetStatus(EMergeSessionStatus.Disconnected);
             }
         }
@@ -629,44 +618,44 @@ namespace GameLogic
         /// </summary>
         private async FTask RecoverConnection()
         {
-            m_reconnecting = true;
+            m_reconnect.Begin(m_client.IsStatusEnter, UnityEngine.Time.realtimeSinceStartupAsDouble);
             try
             {
-                m_nextRoundAt = m_client.IsStatusEnter ? NextRoundTime() : 0;
                 while (!m_disposed && (Status is EMergeSessionStatus.Disconnected or EMergeSessionStatus.RecoveryFailed))
                 {
                     // 至少让出一帧：断开的通知和在途发送先收尾。
                     do
                         await UniTask.Yield();
-                    while (!m_disposed && (m_sending || !m_restart && UnityEngine.Time.realtimeSinceStartupAsDouble < m_nextRoundAt));
+                    while (!m_disposed && !m_reconnect.IsDue(m_sending, UnityEngine.Time.realtimeSinceStartupAsDouble));
                     if (m_disposed)
                         return;
 
-                    m_restart = false;
+                    m_reconnect.StartRound();
                     await OpenAsync();
-                    m_nextRoundAt = NextRoundTime();
+                    m_reconnect.FinishRound(UnityEngine.Time.realtimeSinceStartupAsDouble);
                 }
             }
             finally
             {
-                m_reconnecting = false;
+                m_reconnect.End();
             }
 
             if (Status == EMergeSessionStatus.Ready)
                 await SendPending();
         }
 
+        /// <summary>下一次结清回执的时刻，与重连同一间隔。</summary>
         private static double NextRoundTime() =>
             UnityEngine.Time.realtimeSinceStartupAsDouble + GameClient.HeartBeatInterval / 1000.0;
 
         /// <summary>网络已换或离开太久：旧连接和进行中的重连都作废，立即重来。首次开局和停在版本处置上时不处理。</summary>
         private void ReconnectNow()
         {
-            if (!m_reconnecting && Status is not (EMergeSessionStatus.Ready or EMergeSessionStatus.AwaitingCommandRetry
+            if (!m_reconnect.Running && Status is not (EMergeSessionStatus.Ready or EMergeSessionStatus.AwaitingCommandRetry
                     or EMergeSessionStatus.Recovering or EMergeSessionStatus.SwitchSettled))
                 return;
 
-            m_restart = true;
+            m_reconnect.Abandon();
             m_client.Disconnect();
         }
 

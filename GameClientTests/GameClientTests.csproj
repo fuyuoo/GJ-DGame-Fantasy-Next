@@ -58,6 +58,7 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeBacklogStore.cs" Link="Client/MergeBacklogStore.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeResendBackoff.cs" Link="Client/MergeResendBackoff.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeNetworkWatch.cs" Link="Client/MergeNetworkWatch.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeReconnectRounds.cs" Link="Client/MergeReconnectRounds.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeSyncWait.cs" Link="Client/MergeSyncWait.cs" />
     <!-- 规则切换的客户端进度：另依赖协议枚举（生成文件里只有枚举）。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeSwitchProgress.cs" Link="Client/MergeSwitchProgress.cs" />

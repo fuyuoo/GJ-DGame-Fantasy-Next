@@ -184,7 +184,7 @@ namespace GameLogic
             switch (ruling?.Disposition)
             {
                 case MergeSettleDisposition.SettledAwaitBatch or MergeSettleDisposition.TargetEffective when SwitchPaused:
-                    m_lost = m_lostShown = false;
+                    m_reconnect.Recover();
                     DroppedPending |= unusable;
                     SetStatus(ClosedStatus);
                     RunSettle().Coroutine();
@@ -266,8 +266,7 @@ namespace GameLogic
             state.Target.MinHostVersion = target.MinHostVersion;
             state.Target.Generation = target.Generation;
             state.Target.Action = MergeVersionAction.SettleOldBranch;
-            // 登录时接上的积压发完以后，已经知道没有落下的操作，和局内续接一样。
-            state.Entry = m_coldEntry && (pending > 0 || !m_savedResumed) ? MergeSwitchEntry.ColdLogin : MergeSwitchEntry.Resume;
+            state.Entry = MergeSwitchProgress.EntryOf(m_coldEntry, pending > 0, m_savedResumed);
             state.HasPendingQueue = pending > 0;
             state.ConfirmedSequence = m_ledger.ConfirmedSequence;
             state.ConfirmedDigest = m_ledger.ConfirmedDigest ?? string.Empty;
