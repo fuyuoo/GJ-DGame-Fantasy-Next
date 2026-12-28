@@ -223,7 +223,7 @@ function Write-InvitePlan($Plan) {
     "拓扑配置      $($Plan.FantasyName) sha256 $($Plan.Fantasy)（远端为版本目录里的 Fantasy.invite.jsonc）"
     "配置目录      $(if ($Plan.Binary) { "$($Plan.Binary.Files) 个文件，摘要 $($Plan.Binary.Digest)" } else { '未生成' })"
     "业务开关      GameConfig 源表的内测变体导出（--variant default=$InviteVariant）；部署期只注入入口地址与端口，客户端入口用$($Plan.ClientEntry)"
-    "发布文件      $(if ($Plan.Publish) { "$($Plan.Publish.Files) 个文件，摘要 $($Plan.Publish.Digest)" } else { '部署时生成（dotnet publish linux-x64 自包含）' })"
+    "发布文件      $(if ($Plan.Publish) { "$($Plan.Publish.Files) 个文件，摘要 $($Plan.Publish.Digest)" } else { 'Upload 时生成（dotnet publish linux-x64 自包含）' })"
     '待用端口'
     foreach ($port in $Plan.Ports) { "  $($port.Proto) $($port.Port)  $(if ($port.Scope -eq 'outer') { "只绑$($Plan.Entry)" } else { '只绑本机' })  $($port.Use)" }
     if ($Plan.Plain) { '接入方式      公网明文：口令与登录令牌不加密，仅限本轮内部测试（#282 偏差），云厂商防火墙只放两个 KCP UDP 端口' }
@@ -231,7 +231,7 @@ function Write-InvitePlan($Plan) {
     "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，运行环境与签发材料 /etc/$($Plan.Service)"
     "版本协商绑定  $(if ($Plan.Binding.Count) { $Plan.Binding -join '，' } else { '无' })"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
-    '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
+    '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：映射改回上一版本的目标和代次后 -Action Install -Release <上一版本>，存档不回滚；装新版后激活过实现或换过规则的，要用旧代码 Upload 一份更高代次的版本'
     if ($Plan.Problems.Count -eq 0) { '结论          可以部署' }
     else { '结论          阻止部署'; foreach ($problem in $Plan.Problems) { "  BLOCK $problem" } }
 }

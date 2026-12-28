@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # 云端内测服务的远端操作（#287），由 Tools/BuildTools/Deploy-Invite.ps1 经 ssh 以 sudo 调用。
 # 用法：invite-remote.sh <根目录> <游戏单元> <数据库单元> <数据库端口> <动作> [参数...]
-#   inspect <接入方式>      只读核对：根目录、单元、端口占用、能否取到对外绑定地址（Preview 与部署前调用，不写任何东西）
-#   install <版本目录名> <接入方式> <入口地址>
-#                           从 /tmp/<版本目录名>.tgz 安装或切换版本并启动（数据库、签发材料已存在时保留）
+#   inspect <接入方式>      只读核对：根目录、单元、端口占用、能否取到对外绑定地址（Preview 与 Upload 前调用，不写任何东西）
+#   upload <版本名>         把 /tmp/<版本名>.tgz 解到版本目录并核对摘要，不动正在跑的服务；不符时不留半份，同名版本不覆盖
+#   install <版本名> <接入方式> <入口地址> <目标发布号> <代次>
+#                           切到主机上已有的版本并重启（数据库、签发材料已存在时保留）；先核对摘要，以及版本里的目标发布号和代次，不过就什么都不改
 #                           接入方式 tailscale 绑隧道地址；public 绑出网网卡的内网地址（公网经 NAT 映射，明文，#282 偏差）
 #   status                  服务状态、PID、内存、监听范围与当前版本
 #   sample <秒数>           每秒采样游戏与数据库进程的 CPU 节拍和常驻内存、主机可用内存，结束时报告期间的错误日志条数与重启次数
@@ -262,15 +263,51 @@ wait_started() {
         systemctl is-failed -q "$SERVICE" && break
         sleep 1
     done
-    journalctl -u "$SERVICE" --since "$since" -o cat --no-pager | grep -E '部署未就绪|Exception|缺少|不符' | head -5
+    journalctl -u "$SERVICE" --since "$since" -o cat --no-pager | grep -E '部署未就绪|Exception|缺少|不符' | head -5 || true
     die "$SERVICE 60 秒内未就绪"
 }
 
-install_release() {
-    local release=$1 mode=$2 entry=$3 archive="/tmp/$1.tgz"
-    [ -f "$archive" ] || die "缺少上传的版本归档 $archive"
+check_owned() {
     [ -e "$ROOT" ] && { [ ! -f "$MARKER" ] || ! root_owned; } && die "根目录已存在且不属于本服务"
     unit_owned "$SERVICE" && unit_owned "$MONGO_SERVICE" || die "单元文件已存在且不属于本服务"
+}
+
+check_release_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "版本名不合法"; }
+
+verify_release() { (cd "$ROOT/releases/$1" && sha256sum -c --quiet manifest.sha256) || die "版本文件摘要与清单不符"; }
+
+upload_release() {
+    local release=$1
+    check_release_name "$release"
+    local archive="/tmp/$release.tgz" target="$ROOT/releases/$release"
+    [ -f "$archive" ] || die "缺少上传的版本归档 $archive"
+    check_owned
+    [ ! -e "$target" ] || die "版本 $release 已存在，不覆盖"
+
+    install -d -m 755 -o root -g root "$ROOT" "$ROOT/releases"
+    [ -s "$MARKER" ] || echo "$SERVICE" >"$MARKER"
+    # 中途失败或断线都不留半份。
+    trap "rm -rf '$target' '$archive'" EXIT
+    tar -xzf "$archive" -C "$ROOT/releases" || die "解包失败"
+    # 开发机（Windows）打的包不带执行位：版本目录统一只读，两个程序入口加执行位。
+    chown -R root:root "$target"
+    chmod -R u=rwX,go=rX "$target"
+    chmod 755 "$target/server/Main" "$target/tools/InviteAccess"
+    verify_release "$release"
+    trap - EXIT
+    rm -f "$archive"
+    say "版本 $release 已核对，当前版本不变"
+}
+
+install_release() {
+    local release=$1 mode=$2 entry=$3 target=$4 generation=$5 home="$ROOT/releases/$1"
+    # 核对都在改动之前：有一项不过，线上什么都不变。
+    check_release_name "$release"
+    check_owned
+    [ -d "$home" ] || die "主机上没有版本 $release，先 Upload"
+    verify_release "$release"
+    grep -qxF "DGAME_TARGET_RELEASE=$target" "$home/release.env" && grep -qxF "DGAME_RELEASE_GENERATION=$generation" "$home/release.env" ||
+        die "版本 $release 的目标发布号或代次与当前映射不同（$(grep -E '^DGAME_(TARGET_RELEASE|RELEASE_GENERATION)=' "$home/release.env" | paste -sd' ')）"
     [[ $entry =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "入口地址不是 IPv4"
     local bind; bind=$(bind_address "$mode")
     [ -n "$bind" ] || die "本机取不到 $mode 方式的绑定地址"
@@ -294,18 +331,10 @@ install_release() {
     chown root:"$GAME_USER" "$ETC/net.env" "$ETC/secret.env"
     chmod 640 "$ETC/net.env" "$ETC/secret.env"
 
-    rm -rf "${ROOT:?}/releases/$release"
-    tar -xzf "$archive" -C "$ROOT/releases"
-    # 开发机（Windows）打的包不带执行位：版本目录统一只读，两个程序入口加执行位。
-    chown -R root:root "$ROOT/releases/$release"
-    chmod -R u=rwX,go=rX "$ROOT/releases/$release"
-    chmod 755 "$ROOT/releases/$release/server/Main" "$ROOT/releases/$release/tools/InviteAccess"
-    rm -f "$archive"
-    (cd "$ROOT/releases/$release" && sha256sum -c --quiet manifest.sha256) || die "版本文件摘要与清单不符"
     local previous; previous=$(readlink "$ROOT/current" 2>/dev/null || echo 无)
-    if grep -q '^DGAME_GAMEPLAY_ROOT=' "$ROOT/releases/$release/release.env"; then prepare_gameplay "$ROOT/releases/$release"; fi
+    if grep -q '^DGAME_GAMEPLAY_ROOT=' "$home/release.env"; then prepare_gameplay "$home"; fi
     ln -sfn "releases/$release" "$ROOT/current"
-    say "当前版本 $release（上一版本 ${previous#releases/}）"
+    say "当前版本 $release（上一版本 ${previous#releases/}；要退回就 Install 上一版本）"
 
     write_units
     systemctl daemon-reload
@@ -409,7 +438,8 @@ invite() {
 
 case $ACTION in
     inspect) inspect "${1:-}" ;;
-    install) install_release "$1" "$2" "$3" ;;
+    upload) upload_release "$1" ;;
+    install) install_release "$1" "$2" "$3" "$4" "$5" ;;
     status) status ;;
     sample) sample "$1" ;;
     backup) backup ;;
