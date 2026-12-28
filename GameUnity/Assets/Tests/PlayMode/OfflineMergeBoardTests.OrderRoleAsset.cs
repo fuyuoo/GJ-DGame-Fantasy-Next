@@ -47,6 +47,11 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return LoadOrderRoles(roles, spines, baseline);
 
+            // 出现后画过一帧，用到裁剪的已经把裁剪输出留够，待机、反馈播完都不再增长（#763 验收）。留多少由 GameClientTests 的 MergeRoleSkeleton 用例核对。
+            yield return null;
+            var clipCapacity = spines.Select(spine => ((MergeRoleGraphic)spine.Graphic).ClipCapacity).ToArray();
+            Assert.That(clipCapacity.Any(capacity => capacity > 0), Is.True, "至少有一个角色用到裁剪");
+
             // 待机走满一轮仍是同一段循环。
             var idleEntries = spines.Select(spine => OrderRoleTrack(spine.Graphic)).ToArray();
             float idleLength = spines.Max(spine => spine.Graphic.Skeleton.Data.FindAnimation(spine.Role.IdleAnimation).Duration);
@@ -101,6 +106,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(log.Count(line => line.StartsWith($"start {role.IdleAnimation}")), Is.EqualTo(1), $"角色 {role.Id} 回到待机一次：{string.Join("；", log)}");
                 var track = OrderRoleTrack(spines[i].Graphic);
                 Assert.That(track.Animation.Name == role.IdleAnimation && track.Loop, Is.True, $"角色 {role.Id} 反馈后回待机循环");
+                Assert.That(((MergeRoleGraphic)spines[i].Graphic).ClipCapacity, Is.EqualTo(clipCapacity[i]), $"角色 {role.Id} 的裁剪输出数组没有再增长");
             }
 
             Assert.That(stage.Root.GetComponentsInChildren<SkeletonGraphic>(true).SelectMany(graphic => graphic.GetComponentsInChildren<Graphic>(true))
@@ -268,35 +274,15 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 骨骼数据还没读过时，两个实例同时要同一个角色都能显示、共用一份骨骼数据、各持一份引用；读到一半清空的不留节点、不占引用，
-    /// 早清晚清都一样，接着再要一次照常显示。平时在工作线程解析，那里出错时退回主线程。
+    /// 骨骼数据还没读过时，两个实例同时要同一个角色都能显示、共用一份骨骼数据、各持一份引用；加载途中清空的不留节点、不占引用，
+    /// 早清晚清都一样，接着再要一次照常显示。
     /// </summary>
     [UnityTest]
     public IEnumerator OrderRoleAssetSharesTheDataBeingRead() => Run(OrderRoleAssetSharesTheDataBeingReadSteps());
 
-    /// <summary>数订单角色的骨骼数据退回主线程解析的次数（看警告）；看到时先调 <see cref="Seen"/>，这时还没开始在主线程解析。</summary>
-    private sealed class RoleFallbacks : IDisposable
-    {
-        public int Count { get; private set; }
-        public Action Seen { get; set; }
-
-        public RoleFallbacks() => Application.logMessageReceived += OnLog;
-
-        public void Dispose() => Application.logMessageReceived -= OnLog;
-
-        private void OnLog(string message, string stack, LogType type)
-        {
-            if (type != LogType.Warning || !message.Contains("在工作线程解析失败"))
-                return;
-            Count++;
-            Seen?.Invoke();
-        }
-    }
-
     private static IEnumerator OrderRoleAssetSharesTheDataBeingReadSteps()
     {
         yield return LoadLogin();
-        using var fallbacks = new RoleFallbacks();
         var role = TbMergeOrderRoleConfig.DataMap[1];
         int baseline = SkeletonDataRefs(role.SkeletonData);
         var stage = OrderRoleStage(2);
@@ -325,28 +311,6 @@ public sealed partial class OfflineMergeBoardTests
 
             yield return spines[0].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
             Assert.That(spines[0].Graphic.SkeletonData, Is.SameAs(spines[1].Graphic.SkeletonData), "共用一份骨骼数据");
-
-            Assert.That(fallbacks.Count, Is.Zero, "都在工作线程解析，没有退回主线程");
-
-            // 文本读不出来时工作线程会失败：打警告、退回主线程，角色照样出来。看到警告就换回好的文本，主线程才读得出来。
-            foreach (var spine in spines)
-                spine.Clear();
-            yield return null;
-            asset.Clear();
-            var json = asset.skeletonJSON;
-            asset.skeletonJSON = new TextAsset("{\"bones\":[");
-            fallbacks.Seen = () => asset.skeletonJSON = json;
-            try
-            {
-                yield return spines[0].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
-            }
-            finally
-            {
-                asset.skeletonJSON = json;
-            }
-            Assert.That(fallbacks.Count, Is.EqualTo(1), "解析失败时打一次警告");
-            Assert.That(spines[0].Graphic.IsValid, Is.True, "解析失败时角色照样显示");
-            Assert.That(OrderRoleTrack(spines[0].Graphic).Animation.Name, Is.EqualTo(role.IdleAnimation), "照样待机");
         }
         finally
         {
@@ -357,7 +321,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline), "引用回到基线");
     }
 
-    /// <summary>缺资源、缺待机或缺反馈动作：不生成节点、不占引用，一条错误日志写明上下文、角色 ID、字段和值。</summary>
+    /// <summary>缺资源、骨骼内容损坏、缺待机或缺反馈动作：不生成节点、不占引用，一条错误日志写明上下文、角色 ID、字段和值。</summary>
     [UnityTest]
     public IEnumerator OrderRoleAssetReportsBrokenRoles() => Run(OrderRoleAssetReportsBrokenRolesSteps());
 
@@ -368,6 +332,8 @@ public sealed partial class OfflineMergeBoardTests
         int baseline = SkeletonDataRefs(production.SkeletonData);
         var stage = OrderRoleStage(1);
         var spine = new MergeOrderRoleSpine(stage.Mounts[0], OrderRoleMaterial());
+        SkeletonDataAsset damaged = null;
+        TextAsset skeletonFile = null;
         var broken = new[]
         {
             (Role: new MergeOrderRoleConfig { Id = 9, SkeletonData = "ani_role_9_SkeletonData", IdleAnimation = "daiji", FeedbackAnimation = "xiao" },
@@ -393,9 +359,31 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(stage.Mounts[0].GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, $"角色 {role.Id} 不留节点");
                 Assert.That(SkeletonDataRefs(production.SkeletonData), Is.EqualTo(baseline), $"角色 {role.Id} 不占引用");
             }
+
+            // 骨骼内容损坏：资源在，读不出骨骼。
+            yield return spine.LoadAsync(production, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            damaged = spine.Graphic.skeletonDataAsset;
+            skeletonFile = damaged.skeletonJSON;
+            spine.Clear();
+            yield return null;
+            damaged.skeletonJSON = new TextAsset("not a skeleton") { name = skeletonFile.name };
+            damaged.Clear();
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(
+                $"{ORDER_ROLE_CONTEXT}：订单角色 {production.Id} 的 SkeletonData=\"{production.SkeletonData}\"：资源缺失或骨骼数据无效")));
+            bool shown = true;
+            yield return spine.LoadAsync(production, ORDER_ROLE_CONTEXT, default).ToCoroutine(result => shown = result);
+            Assert.That(shown, Is.False, "骨骼内容损坏时不加载");
+            Assert.That(spine.Role, Is.Null);
+            Assert.That(stage.Mounts[0].GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, "骨骼内容损坏时不留节点");
+            Assert.That(SkeletonDataRefs(production.SkeletonData), Is.EqualTo(baseline), "骨骼内容损坏时归还引用");
         }
         finally
         {
+            if (damaged != null)
+            {
+                damaged.skeletonJSON = skeletonFile;
+                damaged.Clear();
+            }
             spine.Clear();
             UnityEngine.Object.Destroy(stage.Root);
         }

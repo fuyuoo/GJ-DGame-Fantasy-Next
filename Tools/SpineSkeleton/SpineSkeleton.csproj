@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    角色骨骼转换：Spine JSON 转二进制，写出前逐值比对；核对源 JSON 与资源目录里的二进制。
+    读取用的是工程内嵌包里的同一份 Spine 源码，与运行时读到的结果一致。用法见 Program.cs。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Spine 源码没有可空注解，也有自己的一批警告。 -->
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);CS0108;CS0162;CS0436;CS0618;CS0649;CS1570;CS1572;CS1573;CS1591;CA2022</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ColorMono.cs 是给 XNA / MonoGame 的颜色类型，这里用 ColorOther.cs。 -->
+    <Compile Include="../../GameUnity/Packages/com.esotericsoftware.spine.spine-csharp/**/*.cs" Exclude="../../GameUnity/Packages/com.esotericsoftware.spine.spine-csharp/ColorMono.cs" Link="Spine/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

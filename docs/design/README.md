@@ -74,5 +74,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 棋盘代码整理 · 订单栏与信息栏拆出、窗口显隐回调、订单角色加载 | [棋盘与生产](系统/棋盘与生产/设计.md)、[新手引导](系统/新手引导/设计.md) | [#708](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/708) | 已验收 |
 | 开发工具链 · 门槛少跑整轮，测试脚本少误判 | [开发工具链](系统/开发工具链/设计.md#状态) | [#734](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/734) | 已验收 |
 | 二合玩法 · 登录失败提示收成一处，断线重连的安排可单独测 | [设计](系统/二合玩法/设计.md#正常游玩) | [#751](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/751) | 已验收 |
-| 订单角色 · 骨骼换二进制 | [设计](系统/订单与经营日/设计.md#规划骨骼换二进制758) | [#758](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/758) | 规划 |
+| 订单角色 · 骨骼换二进制 | [设计](系统/订单与经营日/设计.md#角色骨骼758) | [#758](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/758) | 已验收（设备上未验证，投补丁后复核） |
 | 热更与出包 · 操作日志、字体裁字与音频压缩 | [设计](系统/热更与出包/设计.md#规划操作日志字体裁字与音频压缩765) | [#765](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/765) | 规划 |
