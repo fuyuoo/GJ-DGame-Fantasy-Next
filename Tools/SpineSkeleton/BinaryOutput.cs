@@ -11,7 +11,7 @@ internal sealed class BinaryOutput
     public void Byte(int value) => _stream.WriteByte((byte)value);
 
     /// <summary>变长正整数，每字节 7 位。</summary>
-    public void Count(int value)
+    public void VarInt(int value)
     {
         uint rest = (uint)value;
         for (; rest >= 0x80; rest >>= 7)
@@ -42,7 +42,7 @@ internal sealed class BinaryOutput
     public void Text(string value)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(value);
-        Count(bytes.Length + 1);
+        VarInt(bytes.Length + 1);
         _stream.Write(bytes);
     }
 

@@ -16,6 +16,7 @@ public sealed class SkeletonConverter
     private readonly BinaryOutput _body = new();
     private readonly List<string> _strings = [];
     private readonly Dictionary<string, int> _stringIndices = [];
+    private readonly List<JsonMap> _sliders = [];
 
     private Dictionary<string, int> _bones;
     private Dictionary<string, int> _slots;
@@ -38,13 +39,13 @@ public sealed class SkeletonConverter
         WriteSlots(root.Maps("slots"));
         WriteConstraints(constraints);
         WriteSkins(root);
-        _body.Count(0); // 事件
+        _body.VarInt(0); // 事件
         WriteAnimations(animations);
-        WriteSliderAnimations(constraints, Index(animations.Keys, animations.Path));
+        WriteSliderAnimations(Index(animations.Keys, animations.Path));
 
         var output = new BinaryOutput();
         WriteHeader(output, root.Map("skeleton"));
-        output.Count(_strings.Count);
+        output.VarInt(_strings.Count);
         foreach (string text in _strings)
             output.Text(text);
         output.Append(_body);
@@ -71,13 +72,13 @@ public sealed class SkeletonConverter
     private void WriteBones(List<JsonMap> bones)
     {
         _bones = Index(bones.Select(bone => bone.Text("name")), "root.bones");
-        _body.Count(bones.Count);
+        _body.VarInt(bones.Count);
         for (int index = 0; index < bones.Count; index++)
         {
             JsonMap bone = bones[index].Only("name", "parent", "x", "y", "rotation", "length", "scaleX", "scaleY", "inherit");
             _body.Text(bone.Text("name"));
             if (index > 0)
-                _body.Count(Find(_bones, bone, "parent"));
+                _body.VarInt(Find(_bones, bone, "parent"));
             else if (bone.Has("parent"))
                 throw bone.Unsupported("parent", bone.Text("parent"));
             _body.Float(bone.Number("rotation", 0));
@@ -95,23 +96,23 @@ public sealed class SkeletonConverter
     private void WriteSlots(List<JsonMap> slots)
     {
         _slots = Index(slots.Select(slot => slot.Text("name")), "root.slots");
-        _body.Count(slots.Count);
+        _body.VarInt(slots.Count);
         foreach (JsonMap slot in slots)
         {
             slot.Only("name", "bone", "attachment", "color", "blend");
             _body.Text(slot.Text("name"));
-            _body.Count(Find(_bones, slot, "bone"));
+            _body.VarInt(Find(_bones, slot, "bone"));
             _body.Color(slot.Has("color") ? slot.Color("color") : 0xffffffff);
             _body.Color(NO_DARK_COLOR);
             WriteReference(slot.OptionalText("attachment"));
-            _body.Count(slot.Choice<BlendMode>("blend"));
+            _body.VarInt(slot.Choice<BlendMode>("blend"));
         }
     }
 
     private void WriteConstraints(List<JsonMap> constraints)
     {
         Index(constraints.Select(constraint => constraint.Text("name")), "root.constraints");
-        _body.Count(constraints.Count);
+        _body.VarInt(constraints.Count);
         foreach (JsonMap constraint in constraints)
         {
             _body.Text(constraint.Text("name"));
@@ -138,10 +139,10 @@ public sealed class SkeletonConverter
         ik.Only("type", "name", "bones", "target", "mix", "bendPositive");
         _body.Byte(SkeletonBinary.CONSTRAINT_IK);
         var bones = ik.List("bones");
-        _body.Count(bones.Count);
+        _body.VarInt(bones.Count);
         foreach (object bone in bones)
-            _body.Count(Find(_bones, bone as string, $"{ik.Path}.bones"));
-        _body.Count(Find(_bones, ik, "target"));
+            _body.VarInt(Find(_bones, bone as string, $"{ik.Path}.bones"));
+        _body.VarInt(Find(_bones, ik, "target"));
         _body.Byte((ik.Flag("bendPositive", true) ? 0 : BEND_NEGATIVE) | HAS_MIX | MIX_VALUE);
         _body.Float(ik.Number("mix", 1));
     }
@@ -151,7 +152,7 @@ public sealed class SkeletonConverter
         const int HAS_ROTATE = 8, HAS_LIMIT = 64, HAS_MASS = 128, HAS_MIX = 128, STEPS_PER_SECOND = 60;
         physics.Only("type", "name", "bone", "rotate", "inertia", "strength", "damping", "mass", "limit");
         _body.Byte(SkeletonBinary.CONSTRAINT_PHYSICS);
-        _body.Count(Find(_bones, physics, "bone"));
+        _body.VarInt(Find(_bones, physics, "bone"));
         _body.Byte(HAS_ROTATE | HAS_LIMIT | HAS_MASS);
         _body.Float(physics.Number("rotate", 0));
         _body.Float(physics.Number("limit", 5000));
@@ -172,7 +173,7 @@ public sealed class SkeletonConverter
         slider.Only("type", "name", "bone", "property", "local", "additive", "from", "to", "scale", "animation");
         _body.Byte(SkeletonBinary.CONSTRAINT_SLIDER);
         _body.Byte((slider.Flag("additive", false) ? ADDITIVE : 0) | HAS_MIX | HAS_BONE | (slider.Flag("local", false) ? LOCAL : 0));
-        _body.Count(Find(_bones, slider, "bone"));
+        _body.VarInt(Find(_bones, slider, "bone"));
         _body.Float(slider.Number("from", 0));
         string property = slider.Text("property");
         _body.Byte(property switch
@@ -187,12 +188,13 @@ public sealed class SkeletonConverter
         });
         _body.Float(slider.Number("to", 0));
         _body.Float(slider.Number("scale", 1));
+        _sliders.Add(slider);
     }
 
-    private void WriteSliderAnimations(List<JsonMap> constraints, Dictionary<string, int> animations)
+    private void WriteSliderAnimations(Dictionary<string, int> animations)
     {
-        foreach (JsonMap slider in constraints.Where(constraint => constraint.Text("type") == "slider"))
-            _body.Count(Find(animations, slider, "animation"));
+        foreach (JsonMap slider in _sliders)
+            _body.VarInt(Find(animations, slider, "animation"));
     }
 
     private void WriteSkins(JsonMap root)
@@ -201,19 +203,19 @@ public sealed class SkeletonConverter
         if (skins.Count != 1 || skins[0].Text("name") != DEFAULT_SKIN)
             throw new SkeletonException($"只支持一个名为 {DEFAULT_SKIN} 的皮肤：root.skins = {string.Join("、", skins.Select(skin => skin.Text("name")))}");
         JsonMap slots = skins[0].Only("name", "attachments").Map("attachments");
-        _body.Count(slots.Count);
+        _body.VarInt(slots.Count);
         foreach (string slot in slots.Keys)
         {
             JsonMap attachments = slots.Map(slot);
-            _body.Count(Find(_slots, slot, slots.Path));
-            _body.Count(attachments.Count);
+            _body.VarInt(Find(_slots, slot, slots.Path));
+            _body.VarInt(attachments.Count);
             foreach (string name in attachments.Keys)
             {
                 WriteReference(name);
                 WriteAttachment(name, attachments.Map(name));
             }
         }
-        _body.Count(0); // 其他皮肤
+        _body.VarInt(0); // 其他皮肤
     }
 
     private void WriteAttachment(string name, JsonMap attachment)
@@ -227,7 +229,7 @@ public sealed class SkeletonConverter
             case "clipping":
                 WriteClipping(attachment);
                 break;
-            default:
+            default: // 要收别的能画出来的附件（region），也要改 MergeRoleSkeleton.ClipReserve
                 throw new SkeletonException($"不支持的附件类型：{attachment.Path} = {type}");
         }
     }
@@ -250,30 +252,30 @@ public sealed class SkeletonConverter
         _body.Byte((int)AttachmentType.Mesh | (path != name ? HAS_PATH : 0) | (weighted ? WEIGHTED : 0));
         if (path != name)
             WriteReference(path);
-        _body.Count(hull);
+        _body.VarInt(hull);
         WriteVertices(vertices, uvs.Length / 2, weighted, mesh);
         _body.Floats(uvs);
         foreach (float corner in triangles)
-            _body.Count((int)corner);
-        _body.Count(0); // 没有别的插槽共用它的时间轴
+            _body.VarInt((int)corner);
+        _body.VarInt(0); // 没有别的插槽共用它的时间轴
     }
 
     private void WriteClipping(JsonMap clipping)
     {
         const int WEIGHTED = 16, CONVEX = 32;
-        clipping.Only("type", "end", "vertexCount", "vertices", "convex");
+        clipping.Only("type", "end", "vertexCount", "vertices", "convex"); // 要收反向裁剪（inverse），客户端 MergeRoleSkeleton.ClipReserve 的预留量也要改
         int count = (int)clipping.Number("vertexCount");
         float[] vertices = clipping.Numbers("vertices");
         bool weighted = vertices.Length != count * 2;
         _body.Byte((int)AttachmentType.Clipping | (weighted ? WEIGHTED : 0) | (clipping.Flag("convex", false) ? CONVEX : 0));
-        _body.Count(Find(_slots, clipping, "end"));
+        _body.VarInt(Find(_slots, clipping, "end"));
         WriteVertices(vertices, count, weighted, clipping);
     }
 
     // 带权重的顶点在 JSON 里是一串：骨骼数，然后每根骨骼的序号、x、y、权重。
     private void WriteVertices(float[] vertices, int count, bool weighted, JsonMap owner)
     {
-        _body.Count(count);
+        _body.VarInt(count);
         if (!weighted)
         {
             _body.Floats(vertices);
@@ -286,45 +288,46 @@ public sealed class SkeletonConverter
             int bones = (int)vertices[at++];
             if (at + bones * 4 > vertices.Length)
                 throw new SkeletonException($"顶点权重不完整：{owner.Path}.vertices");
-            weights.Count(bones);
+            weights.VarInt(bones);
             indexCount += 1 + bones;
             for (int end = at + bones * 4; at < end; at += 4)
             {
-                weights.Count((int)vertices[at]);
+                weights.VarInt((int)vertices[at]);
                 weights.Floats(vertices.Skip(at + 1).Take(3));
             }
         }
-        _body.Count(indexCount);
+        _body.VarInt(indexCount);
         _body.Append(weights);
     }
 
     private void WriteAnimations(JsonMap animations)
     {
-        _body.Count(animations.Count);
+        _body.VarInt(animations.Count);
         foreach (string name in animations.Keys)
         {
+            // 要收改绘制顺序的动画（drawOrder），客户端 MergeRoleSkeleton.ClipReserve 也要改：它按原始顺序找被裁的网格
             JsonMap animation = animations.Map(name).Only("slots", "bones", "attachments");
             _body.Text(name);
-            _body.Count(0); // 时间轴数，读取时只用来预留容量
+            _body.VarInt(0); // 时间轴数，读取时只用来预留容量
             WriteSlotTimelines(animation.OptionalMap("slots"));
             WriteBoneTimelines(animation.OptionalMap("bones"));
             for (int kind = 0; kind < 5; kind++)
-                _body.Count(0); // 反向动力学、变换、路径、物理、滑杆的时间轴
+                _body.VarInt(0); // 反向动力学、变换、路径、物理、滑杆的时间轴
             WriteDeformTimelines(animation.OptionalMap("attachments"));
-            _body.Count(0); // 绘制顺序
-            _body.Count(0); // 分组绘制顺序
-            _body.Count(0); // 事件
+            _body.VarInt(0); // 绘制顺序
+            _body.VarInt(0); // 分组绘制顺序
+            _body.VarInt(0); // 事件
         }
     }
 
     private void WriteSlotTimelines(JsonMap slots)
     {
-        _body.Count(slots.Count);
+        _body.VarInt(slots.Count);
         foreach (string slot in slots.Keys)
         {
             JsonMap timelines = slots.Map(slot);
-            _body.Count(Find(_slots, slot, slots.Path));
-            _body.Count(timelines.Count);
+            _body.VarInt(Find(_slots, slot, slots.Path));
+            _body.VarInt(timelines.Count);
             foreach (string type in timelines.Keys)
             {
                 switch (type)
@@ -350,7 +353,7 @@ public sealed class SkeletonConverter
     private void WriteAttachmentTimeline(List<JsonMap> frames)
     {
         _body.Byte(SkeletonBinary.SLOT_ATTACHMENT);
-        _body.Count(frames.Count);
+        _body.VarInt(frames.Count);
         foreach (JsonMap frame in frames)
         {
             _body.Float(frame.Number("time", 0));
@@ -360,12 +363,12 @@ public sealed class SkeletonConverter
 
     private void WriteBoneTimelines(JsonMap bones)
     {
-        _body.Count(bones.Count);
+        _body.VarInt(bones.Count);
         foreach (string bone in bones.Keys)
         {
             JsonMap timelines = bones.Map(bone);
-            _body.Count(Find(_bones, bone, bones.Path));
-            _body.Count(timelines.Count);
+            _body.VarInt(Find(_bones, bone, bones.Path));
+            _body.VarInt(timelines.Count);
             foreach (string type in timelines.Keys)
             {
                 switch (type)
@@ -400,8 +403,8 @@ public sealed class SkeletonConverter
     private void WriteCurveTimeline(int type, int channels, List<JsonMap> frames, Action<JsonMap> writeValue)
     {
         _body.Byte(type);
-        _body.Count(frames.Count);
-        _body.Count(BezierCount(frames, channels));
+        _body.VarInt(frames.Count);
+        _body.VarInt(BezierCount(frames, channels));
         for (int index = 0; index < frames.Count; index++)
         {
             _body.Float(frames[index].Number("time", 0));
@@ -413,19 +416,19 @@ public sealed class SkeletonConverter
 
     private void WriteDeformTimelines(JsonMap skins)
     {
-        _body.Count(skins.Count);
+        _body.VarInt(skins.Count);
         foreach (string skin in skins.Keys)
         {
             if (skin != DEFAULT_SKIN)
                 throw new SkeletonException($"不支持的皮肤：{skins.Path}.{skin}");
             JsonMap slots = skins.Map(skin);
-            _body.Count(0); // 皮肤序号
-            _body.Count(slots.Count);
+            _body.VarInt(0); // 皮肤序号
+            _body.VarInt(slots.Count);
             foreach (string slot in slots.Keys)
             {
                 JsonMap attachments = slots.Map(slot);
-                _body.Count(Find(_slots, slot, slots.Path));
-                _body.Count(attachments.Count);
+                _body.VarInt(Find(_slots, slot, slots.Path));
+                _body.VarInt(attachments.Count);
                 foreach (string name in attachments.Keys)
                 {
                     JsonMap timelines = attachments.Map(name).Only("deform");
@@ -440,8 +443,8 @@ public sealed class SkeletonConverter
     private void WriteDeformTimeline(List<JsonMap> frames)
     {
         _body.Byte(SkeletonBinary.ATTACHMENT_DEFORM);
-        _body.Count(frames.Count);
-        _body.Count(BezierCount(frames, 1));
+        _body.VarInt(frames.Count);
+        _body.VarInt(BezierCount(frames, 1));
         for (int index = 0; index < frames.Count; index++)
         {
             JsonMap frame = frames[index];
@@ -449,10 +452,10 @@ public sealed class SkeletonConverter
             if (index > 0)
                 WriteCurve(frames[index - 1], 1);
             float[] vertices = frame.Has("vertices") ? frame.Numbers("vertices") : [];
-            _body.Count(vertices.Length);
+            _body.VarInt(vertices.Length);
             if (vertices.Length > 0)
             {
-                _body.Count((int)frame.Number("offset", 0));
+                _body.VarInt((int)frame.Number("offset", 0));
                 _body.Floats(vertices);
             }
         }
@@ -500,7 +503,7 @@ public sealed class SkeletonConverter
     {
         if (text == null)
         {
-            _body.Count(0);
+            _body.VarInt(0);
             return;
         }
         if (!_stringIndices.TryGetValue(text, out int index))
@@ -508,7 +511,7 @@ public sealed class SkeletonConverter
             _stringIndices[text] = index = _strings.Count;
             _strings.Add(text);
         }
-        _body.Count(index + 1);
+        _body.VarInt(index + 1);
     }
 
     private static Dictionary<string, int> Index(IEnumerable<string> names, string path)

@@ -8,7 +8,6 @@ public sealed class SkeletonFolder(string source, string assets)
 {
     private const string JSON = ".json";
     private const string BINARY = ".skel.bytes";
-    private const string COMMAND = "dotnet run --project Tools/SpineSkeleton -- convert ";
 
     // 资源目录里只核对引导和订单角色，别处的骨骼不归这个工具管。
     private static readonly string[] ASSET_FOLDERS = ["Guide", "OrderRole"];
@@ -47,18 +46,20 @@ public sealed class SkeletonFolder(string source, string assets)
             string target = Path.Combine(assets, BinaryPath(path));
             string problem = Build(path, out byte[] binary);
             if (problem != null)
-                problems.Add($"{name} 不能转换：{problem}。改好源 JSON 后运行 {COMMAND}{name}");
+                Report(name, $"不能转换：{problem}。改好源 JSON 后");
             else if (!File.Exists(target))
-                problems.Add($"{name} 缺二进制 {target}，运行 {COMMAND}{name}");
+                Report(name, $"缺二进制 {target}，");
             else if (!binary.AsSpan().SequenceEqual(File.ReadAllBytes(target)))
-                problems.Add($"{name} 的二进制与源 JSON 对不上，运行 {COMMAND}{name}");
+                Report(name, "的二进制与源 JSON 对不上，");
         }
         var expected = sources.Select(BinaryPath).ToHashSet();
         foreach (string path in Assets(BINARY).Where(path => !expected.Contains(path)))
-            problems.Add($"{NameOf(path)} 多出二进制 {Path.Combine(assets, path)}，没有源 JSON。不用就删掉，要用就补上源 JSON 后运行 {COMMAND}{NameOf(path)}");
+            Report(NameOf(path), $"多出二进制 {Path.Combine(assets, path)}，没有源 JSON。不用就删掉，要用就补上源 JSON 后");
         foreach (string path in Assets(JSON))
-            problems.Add($"{NameOf(path)} 的骨骼 JSON 在资源目录里：{Path.Combine(assets, path)}。移到 {Path.Combine(source, path)} 后运行 {COMMAND}{NameOf(path)}");
+            Report(NameOf(path), $"的骨骼 JSON 在资源目录里：{Path.Combine(assets, path)}。移到 {Path.Combine(source, path)} 后");
         return problems;
+
+        void Report(string name, string text) => problems.Add($"{name} {text}运行 dotnet run --project Tools/SpineSkeleton -- convert {name}");
     }
 
     // 转换后读回来逐值比对，返回问题；没有问题时为 null。
