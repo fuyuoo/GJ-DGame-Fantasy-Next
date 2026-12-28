@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 // 本文件只依赖 .NET 与 Newtonsoft.Json：Test-AndroidPatch.ps1 直接编译它，核对发布端写出的入口和清单。
 namespace DGame.Patch
 {
-    /// <summary>补丁准备与冷启动试用的失败阶段，写进失败记录与提示（提示名顺序同 UpdateUIDefine.Patch_Stage_Names）。</summary>
+    /// <summary>补丁准备与冷启动试用的失败阶段，写进失败记录；提示里显示为编号的字母（ProcedureBase.STAGE_CODES 按这里的顺序，新增阶段要一起加）。</summary>
     public enum PatchStage
     {
         Entry,
@@ -29,11 +29,33 @@ namespace DGame.Patch
         Startup,
     }
 
+    /// <summary>失败原因，决定给玩家看哪句提示；数值就是提示里编号的后两位，不改已有的值。</summary>
+    public enum PatchReason
+    {
+        /// <summary>连不上、断网或超时。</summary>
+        Network = 1,
+        /// <summary>服务器有回应，但没给出文件（404 等）。</summary>
+        Server = 2,
+        /// <summary>内容不符：验签、摘要、代次、范围或安装包要求对不上。</summary>
+        Content = 3,
+        Space = 4,
+        Write = 5,
+        /// <summary>资源、程序集或配置没能载入。</summary>
+        Load = 6,
+        /// <summary>补丁是给更旧的安装包的：本机用不上，按无需更新处理，不提示玩家。</summary>
+        OlderHost = 7,
+    }
+
     public sealed class PatchException : Exception
     {
-        public PatchException(PatchStage stage, string message) : base(message) => Stage = stage;
+        public PatchException(PatchStage stage, string message, PatchReason reason = PatchReason.Content) : base(message)
+        {
+            Stage = stage;
+            Reason = reason;
+        }
 
         public PatchStage Stage { get; }
+        public PatchReason Reason { get; }
     }
 
     /// <summary>本安装包的补丁范围：渠道与环境决定入口与本地目录，宿主决定能接受的清单。</summary>
@@ -100,6 +122,10 @@ namespace DGame.Patch
 
         /// <summary>版本目录里一个文件相对请求根的位置。</summary>
         public static string ReleaseKey(string channel, string release, string path) => $"{channel}/releases/{release}/{path}";
+
+        /// <summary>版本目录里 YooAsset 的三个版本文件。</summary>
+        public static string[] VersionFiles(string packageName, string release) =>
+            new[] { $"{packageName}.version", $"{packageName}_{release}.hash", $"{packageName}_{release}.bytes" };
 
         public static string Sha256Hex(byte[] bytes)
         {
@@ -251,11 +277,12 @@ namespace DGame.Patch
             }
             if (!string.IsNullOrEmpty(scope.ApplicationId) && Text(client, "applicationId") != scope.ApplicationId)
             {
-                throw new PatchException(PatchStage.Host, $"清单要求应用 {Text(client, "applicationId")}，本机为 {scope.ApplicationId}");
+                // 装更新的安装包也解决不了，不用 Host
+                throw new PatchException(PatchStage.Manifest, $"清单要求应用 {Text(client, "applicationId")}，本机为 {scope.ApplicationId}");
             }
             if (!string.IsNullOrEmpty(scope.HostVersion) && Text(client, "bundleVersion") != scope.HostVersion)
             {
-                throw new PatchException(PatchStage.Host, $"清单要求安装包 {Text(client, "bundleVersion")}，本机为 {scope.HostVersion}");
+                throw HostMismatch(Text(client, "bundleVersion"), scope.HostVersion);
             }
 
             var result = new PatchRelease { Release = release, ManifestSha256 = Sha256Hex(bytes), EnvelopeBytes = bytes };
@@ -273,7 +300,7 @@ namespace DGame.Patch
                     result.Files.Add(file);
                 }
             }
-            foreach (string required in new[] { $"{scope.PackageName}.version", $"{scope.PackageName}_{release}.hash", $"{scope.PackageName}_{release}.bytes" })
+            foreach (string required in VersionFiles(scope.PackageName, release))
             {
                 if (!byPath.ContainsKey(required))
                 {
@@ -295,6 +322,17 @@ namespace DGame.Patch
                 }
             }
             return result;
+        }
+
+        /// <summary>安装包版本不同的补丁一律不收，这里只分清原因：按数字比较，要求更高、本机更高，或版本号看不懂。</summary>
+        private static PatchException HostMismatch(string required, string installed)
+        {
+            string message = $"清单要求安装包 {required}，本机为 {installed}";
+            if (!Version.TryParse(required, out var need) || !Version.TryParse(installed, out var have))
+            {
+                return new PatchException(PatchStage.Manifest, message);
+            }
+            return new PatchException(PatchStage.Host, message, need > have ? PatchReason.Content : PatchReason.OlderHost);
         }
 
         private static void CheckScope(JObject data, PatchScope scope, PatchStage stage)

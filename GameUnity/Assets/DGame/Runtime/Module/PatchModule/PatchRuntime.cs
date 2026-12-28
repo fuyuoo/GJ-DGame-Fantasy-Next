@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -33,13 +34,13 @@ namespace DGame.Patch
             Sources = new[] { Settings.UpdateSettings.GetResDownloadPath(), Settings.UpdateSettings.GetFallbackResDownloadPath() },
             StallSeconds = Settings.UpdateSettings.PatchTimeoutSeconds,
             ReserveBytes = Settings.UpdateSettings.PatchReserveMegabytes * 1048576L,
-        }, new UnityPatchTransport(), new DevicePatchDisk());
+            PromptBytes = Settings.UpdateSettings.PatchPromptMegabytes * 1048576L,
+            ParallelDownloads = Settings.UpdateSettings.PatchParallelDownloads,
+            EntrySeconds = Settings.UpdateSettings.PatchEntryTimeoutSeconds,
+        }, new UnityPatchTransport(), new DevicePatchDisk(), new BuiltinPatchFiles(Settings.UpdateSettings.PackageName, Settings.UpdateSettings.PatchTimeoutSeconds));
 
         /// <summary>本次启动选中的版本；InitPackageProcedure 选定，之后只读。非 Host 模式为空。</summary>
         public static PatchBoot Boot { get; private set; }
-
-        /// <summary>最近一次入口检查，CreateDownloaderProcedure 写入、DownloadFileProcedure 读取。</summary>
-        public static PatchCheck LastCheck { get; set; }
 
         private static PatchLaunch s_launch;
 
@@ -61,8 +62,20 @@ namespace DGame.Patch
             return Boot;
         }
 
-        /// <summary>登录页可用且本地规则能装配：试用版本转为当前可用。返回是否提交了试用版本。</summary>
-        public static bool CommitBoot() => s_launch != null && s_launch.Commit();
+        /// <summary>登录页可用且本地规则能装配：试用版本转为当前可用，然后在后台清理用不到的旧目录。返回是否提交了试用版本。</summary>
+        public static bool CommitBoot()
+        {
+            if (s_launch == null)
+            {
+                return false;
+            }
+            bool committed = s_launch.Commit();
+            s_launch.CleanUpAsync().Forget();
+            return committed;
+        }
+
+        /// <summary>在线程池里做磁盘活，做完回到主线程。</summary>
+        internal static UniTask InBackground(Action work) => UniTask.RunOnThreadPool(work);
 
         /// <summary>装载或进入业务失败：隔离本次版本，下次新进程退回上个完整版本或内置基线。</summary>
         public static void FailBoot(PatchStage stage, string detail) => s_launch?.Fail(stage, detail);
@@ -79,7 +92,8 @@ namespace DGame.Patch
                 HostVersion = Application.version,
                 PublicKeyXml = settings.PatchPublicKey,
             };
-            return new PatchStore(Path.Combine(Application.persistentDataPath, "DGamePatch", scope.Environment, scope.Channel), scope);
+            // 路径和范围都在主线程取好，后台线程只用这里传进去的值
+            return new PatchStore(Path.Combine(Application.persistentDataPath, PatchReleaseFiles.ROOT_DIRECTORY, scope.Environment, scope.Channel), scope, InBackground);
         }
     }
 
@@ -87,31 +101,37 @@ namespace DGame.Patch
     /// 无进展超时（#299）：从请求开始算，连续 stallSeconds 秒收到的字节数没有增加就判停滞；只要还在收数据，总时长不限。
     /// 时钟与“下一帧”由调用方传入，测试用模拟时钟同步跑完。
     /// </summary>
-    public static class PatchStall
+    internal static class PatchStall
     {
-        /// <summary>请求结束返回 false，停滞返回 true；取消时抛 <see cref="OperationCanceledException"/>。</summary>
-        public static async UniTask<bool> WaitAsync(Func<bool> isDone, Func<long> receivedBytes, int stallSeconds, Func<double> clock,
-            Func<UniTask> nextFrame, CancellationToken cancellationToken)
+        /// <summary>请求结束返回 null，停滞或超过 <paramref name="limitSeconds"/> 总时长（0 表示不限）返回是哪一种，写日志用；取消时抛 <see cref="OperationCanceledException"/>。</summary>
+        public static async UniTask<string> WaitAsync(Func<bool> isDone, Func<long> receivedBytes, int stallSeconds, Func<double> clock,
+            Func<UniTask> nextFrame, CancellationToken cancellationToken, Action<long> onReceived = null, int limitSeconds = 0)
         {
             long bytes = 0;
-            double since = clock();
+            double startedAt = clock();
+            double since = startedAt;
             while (!isDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 long received = receivedBytes();
                 double now = clock();
+                if (limitSeconds > 0 && now - startedAt >= limitSeconds)
+                {
+                    return $"{limitSeconds} 秒内没有读完";
+                }
                 if (received != bytes)
                 {
                     bytes = received;
                     since = now;
+                    onReceived?.Invoke(received);
                 }
                 else if (now - since >= stallSeconds)
                 {
-                    return true;
+                    return $"连续 {stallSeconds} 秒没有收到新数据";
                 }
                 await nextFrame();
             }
-            return false;
+            return null;
         }
     }
 
@@ -121,7 +141,7 @@ namespace DGame.Patch
     /// </summary>
     public sealed class UnityPatchTransport : IPatchTransport
     {
-        public async UniTask<PatchResponse> GetAsync(string url, int stallSeconds, CancellationToken cancellationToken)
+        public async UniTask<PatchResponse> GetAsync(string url, int stallSeconds, int limitSeconds, Action<long> onReceived, CancellationToken cancellationToken)
         {
             try
             {
@@ -129,11 +149,11 @@ namespace DGame.Patch
                 {
                     request.redirectLimit = 0;
                     var operation = request.SendWebRequest();
-                    bool stalled;
+                    string timedOut;
                     try
                     {
-                        stalled = await PatchStall.WaitAsync(() => operation.isDone, () => (long)request.downloadedBytes, stallSeconds,
-                            () => Time.realtimeSinceStartupAsDouble, () => UniTask.Yield().ToUniTask(), cancellationToken);
+                        timedOut = await PatchStall.WaitAsync(() => operation.isDone, () => (long)request.downloadedBytes, stallSeconds,
+                            () => Time.realtimeSinceStartupAsDouble, () => UniTask.Yield().ToUniTask(), cancellationToken, onReceived, limitSeconds);
                     }
                     finally
                     {
@@ -142,9 +162,9 @@ namespace DGame.Patch
                             request.Abort();
                         }
                     }
-                    if (stalled)
+                    if (timedOut != null)
                     {
-                        return PatchResponse.Fail(PatchNetError.Timeout, $"连续 {stallSeconds} 秒没有收到新数据（已收 {request.downloadedBytes} 字节）");
+                        return PatchResponse.Fail(PatchNetError.Timeout, $"{timedOut}（已收 {request.downloadedBytes} 字节）");
                     }
                     switch (request.result)
                     {
@@ -162,6 +182,57 @@ namespace DGame.Patch
             {
                 return PatchResponse.Fail(PatchNetError.Http, $"请求未发出：{e.GetType().Name} {e.Message}");
             }
+        }
+    }
+
+    /// <summary>
+    /// StreamingAssets 里的内置资源包：有哪些文件读 YooAsset 的内置目录清单，内容用 UnityWebRequest 读，Android 上它们在 APK 里、不能按磁盘文件打开。
+    /// 读不出只写日志，调用方改为下载。
+    /// </summary>
+    internal sealed class BuiltinPatchFiles : IPatchBuiltinFiles
+    {
+        private readonly UnityPatchTransport m_reader = new UnityPatchTransport();
+        private readonly string m_packageName;
+        private readonly int m_stallSeconds;
+        private ICollection<string> m_names;
+
+        public BuiltinPatchFiles(string packageName, int stallSeconds)
+        {
+            m_packageName = packageName;
+            m_stallSeconds = stallSeconds;
+        }
+
+        public async UniTask<ICollection<string>> NamesAsync(CancellationToken cancellationToken)
+        {
+            if (m_names != null)
+            {
+                return m_names;
+            }
+            var catalog = await ReadAsync(PatchFileSystem.BUILTIN_CATALOG_FILE, cancellationToken);
+            if (catalog == null)
+            {
+                return Array.Empty<string>();
+            }
+            try
+            {
+                m_names = PatchFileSystem.ReadBuiltinNames(catalog);
+            }
+            catch (Exception e)
+            {
+                DLogger.Warning($"======== 安装包内置目录清单不可用，不复用包内文件：{e.GetType().Name} {e.Message} ========");
+                m_names = Array.Empty<string>();
+            }
+            return m_names;
+        }
+
+        public async UniTask<byte[]> ReadAsync(string file, CancellationToken cancellationToken)
+        {
+            var response = await m_reader.GetAsync(PatchFileSystem.BuiltinUrl(m_packageName, file), m_stallSeconds, 0, null, cancellationToken);
+            if (!response.Ok)
+            {
+                DLogger.Warning($"======== 安装包内置文件读不出：{file} {response.Error} {response.Detail} ========");
+            }
+            return response.Bytes;
         }
     }
 

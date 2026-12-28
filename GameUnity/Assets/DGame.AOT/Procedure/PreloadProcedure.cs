@@ -34,8 +34,8 @@ namespace Procedure
             m_failed = false;
             m_progress = 0;
             m_loadFlag.Clear();
-            // 正在载入...{0}%
-            LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Preload_Loading_Tips, 0));
+            LauncherMgr.ShowUI<LoadUpdateUI>(ProgressTips());
+            LauncherMgr.RefreshProgress(m_progress);
             // GameEvent.Send("UILoadUpdate.RefreshVersion");
             PreloadResources();
         }
@@ -101,27 +101,10 @@ namespace Procedure
 
             if (m_loadFlag.Count != 0)
             {
-                // 正在载入...{0}%
                 m_progress = (float)loadCnt / totalCnt;
-                LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Preload_Loading_Tips,
-                    m_progress * 100));
-            }
-            else
-            {
-                string progressStr = $"{m_progress * 100:f1}";
-
-                if (Mathf.Abs(m_progress - 1f) < 0.001f)
-                {
-                    // 载入完成
-                    LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Preload_Loading_Success_Tips);
-                }
-                else
-                {
-                    // 正在载入...{0}%
-                    LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Preload_Loading_Tips, progressStr));
-                }
             }
 
+            LauncherMgr.RefreshUpdateText(ProgressTips());
             LauncherMgr.RefreshProgress(m_progress);
 
             if (loadCnt < totalCnt)
@@ -131,6 +114,9 @@ namespace Procedure
 
             SwitchState<LoadAssemblyProcedure>();
         }
+
+        /// <summary>正在载入 {0}%</summary>
+        private string ProgressTips() => Utility.StringUtil.Format(UpdateUIDefine.Instance.Preload_Loading_Tips.Text, Mathf.FloorToInt(m_progress * 100));
 
         private async UniTaskVoid SmoothValue(float value, float duration, Action callback = null)
         {
@@ -154,10 +140,9 @@ namespace Procedure
             {
                 return;
             }
-            if (DGame.Patch.PatchRuntime.Boot is { IsBuiltin: false })
+            if (BootGuard.TryFailPatch(DGame.Patch.PatchStage.Preload, $"{assetName}：{errormessage}"))
             {
                 m_failed = true;
-                BootGuard.Fail(DGame.Patch.PatchStage.Preload, $"{assetName}：{errormessage}");
                 return;
             }
             DLogger.Warning("无法预加载资源文件 '{0}' 错误信息: '{1}'.", assetName, errormessage);

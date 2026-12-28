@@ -13,7 +13,6 @@ MonoBehaviour:
   m_Name: ProcedureSettings
   m_EditorClassIdentifier: 
   availableProcedureTypeNames:
-  - Procedure.ClearCacheProcedure
   - Procedure.CreateDownloaderProcedure
   - Procedure.DownloadFileProcedure
   - Procedure.DownloadOverProcedure

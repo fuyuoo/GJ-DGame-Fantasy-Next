@@ -2,7 +2,6 @@
 using DGame;
 using DGame.Patch;
 using Launcher;
-using UnityEngine;
 using YooAsset;
 
 namespace Procedure
@@ -20,17 +19,14 @@ namespace Procedure
         {
             // DLogger.Info("======== 4-进入资源初始化 InitResourceProcedure 流程 ========");
             m_initResourcesComplete = false;
-            // 初始化资源中...
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Init_Resource_Tips);
-
             // 使用单机资源模式时：需要在初始化资源前 先构建 AssetBundle 并复制到 StreamingAssets 中 否则会提示 HTTP 404 错误
             InitResources().Forget();
         }
 
         private async UniTaskVoid InitResources()
         {
-            // 更新清单文件...
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Init_Resource_Update_Manifest_Tips);
+            // 正在准备…
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Preparing_Tips.Text);
             // 1.获取资源清单的版本信息
             var operation1 = m_resourceModule.RequestPackageVersionAsync();
             await operation1.ToUniTask();
@@ -56,23 +52,7 @@ namespace Procedure
             m_initResourcesComplete = true;
         }
 
-        private void OnInitResourcesError(string message)
-        {
-            // 本机补丁版本的清单读不出：本进程已锁定它，隔离后下次启动退回上个完整版本或内置基线
-            if (PatchRuntime.Boot is { IsBuiltin: false })
-            {
-                BootGuard.Fail(PatchStage.Verify, message);
-                return;
-            }
-
-            DLogger.Error(message);
-            // 初始化资源失败！点击确认重试\n <color=#FF0000>原因: {0}</color>
-            LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Init_Resource_Error_Try_Again_WebGL_Tips, message),
-                () =>
-                {
-                    InitResources().Forget();
-                }, Application.Quit);
-        }
+        private void OnInitResourcesError(string message) => ShowLoadFailure(PatchRuntime.Boot, message, () => InitResources().Forget());
 
         public override void OnUpdate(float elapseSeconds, float realElapseSeconds)
         {

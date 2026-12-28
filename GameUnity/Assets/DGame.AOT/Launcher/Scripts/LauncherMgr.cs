@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using DGame;
+using DG.Tweening;
 using UnityEngine;
 
 namespace Launcher
 {
     public static class LauncherMgr
     {
+        /// <summary>登录页的弹出动画约 0.3 秒，没铺满前四周会露出底下。</summary>
+        private const float LOGIN_COVER_SECONDS = 0.5f;
         private static string UI_ROOT_PATH = "UIRoot/UICanvas";
         private static string UI_WINDOW_PATH = "UIWindow/";
         private static Transform m_uiRoot;
@@ -88,6 +91,10 @@ namespace Launcher
             uiWindow?.Hide();
             UnityEngine.Object.DestroyImmediate(uiWindow?.gameObject);
             m_uiMapDict.Remove(uiName);
+            if (uiWindow is LoadTipsUI)
+            {
+                GetActiveUI<LoadUpdateUI>()?.SetProgressVisible(true);
+            }
         }
 
         public static T GetActiveUI<T>() where T : UIBase
@@ -110,15 +117,29 @@ namespace Launcher
             m_uiMapDict.Clear();
         }
 
+        /// <summary>登录页已打开、盖在启动画面上面：等它铺满再关启动画面。</summary>
+        internal static void HideUnderLogin() => DOVirtual.DelayedCall(LOGIN_COVER_SECONDS, HideAllUI);
+
         #region UI调用
 
-        public static void ShowMessageBox(string desc, Action onConfirm = null,
-            Action onCancel = null, Action onUpdate = null)
+        /// <summary>弹对话框。背后是启动画面，进度条在对话框关掉后才恢复。</summary>
+        /// <param name="cancelText">第二个按钮的文字，不传就只有一个按钮。</param>
+        public static void ShowMessageBox(string desc, string confirmText, Action onConfirm, string cancelText = null, Action onCancel = null)
         {
+            if (GetActiveUI<LoadUpdateUI>() == null)
+            {
+                ShowUI<LoadUpdateUI>();
+            }
+            GetActiveUI<LoadUpdateUI>()?.SetProgressVisible(false);
             ShowUI<LoadTipsUI>(desc);
-            var ui = GetActiveUI<LoadTipsUI>();
-            ui?.SetAllCallback(onConfirm, onUpdate, onCancel);
+            GetActiveUI<LoadTipsUI>()?.SetButtons(confirmText, onConfirm, cancelText, onCancel);
         }
+
+        /// <summary>只换更新界面的文字，不重置进度和按钮；下载中逐帧刷新用。</summary>
+        public static void RefreshUpdateText(string text) => GetActiveUI<LoadUpdateUI>()?.RefreshText(text);
+
+        /// <summary>在更新界面显示“先进游戏”按钮，<paramref name="onClick"/> 为空时隐藏；重新 ShowUI 也会隐藏它。</summary>
+        public static void SetPlayNow(Action onClick) => GetActiveUI<LoadUpdateUI>()?.SetPlayNow(onClick);
 
         public static void RefreshProgress(float progress)
         {

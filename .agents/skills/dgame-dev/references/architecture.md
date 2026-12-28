@@ -113,7 +113,7 @@ LaunchProcedure
   → InitResourceProcedure
   → CreateDownloaderProcedure / PreloadProcedure
   → DownloadFileProcedure / PreloadProcedure
-  → DownloadOverProcedure / ClearCacheProcedure / PreloadProcedure
+  → DownloadOverProcedure / PreloadProcedure
   → PreloadProcedure
   → LoadAssemblyProcedure
   → StartGameProcedure
@@ -125,7 +125,7 @@ LaunchProcedure
 - `SplashProcedure` 进入 `InitPackageProcedure`。
 - `InitPackageProcedure` 在 Host 模式下先锁定启动版本（`PatchRuntime.SelectBootAsync`），再初始化 YooAsset Package，进入 `InitResourceProcedure`。
 - `InitResourceProcedure` 在编辑器、单机、WebGL 或边玩边下模式可直接进入 `PreloadProcedure`。
-- Host（未开边玩边下）一律进入 `CreateDownloaderProcedure` 读签名入口：有候选时走 `DownloadFileProcedure` → `DownloadOverProcedure` → `ClearCacheProcedure` → `PreloadProcedure`；已就绪、无需下载或失败后继续用本机版本时直接进入 `PreloadProcedure`。
+- Host（未开边玩边下）一律进入 `CreateDownloaderProcedure` 读签名入口：有候选时走 `DownloadFileProcedure` → `DownloadOverProcedure` → `PreloadProcedure`；无需下载、读不到入口或失败后继续用本机版本时直接进入 `PreloadProcedure`。
 
 `LoadAssemblyProcedure` 通过反射查找 `GameStart.Entrance`，`objects[0]` 是 `List<Assembly>`。
 

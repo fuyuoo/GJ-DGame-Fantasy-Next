@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
+using Cysharp.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 namespace DGame.Patch
@@ -77,7 +78,7 @@ namespace DGame.Patch
         private const string STATE_FILE = "state.json";
         /// <summary>状态文件读坏时改成这个名字留下，供排查。</summary>
         public const string CORRUPT_SUFFIX = ".corrupt";
-        /// <summary>已验真的最高代次另存一份，状态文件读坏后仍能拒绝旧入口重放。</summary>
+        /// <summary>已验真的最高代次和那一代入口指向的版本另存一份，状态文件读坏后仍能拒绝旧入口重放、拒绝同代次换了内容的入口。</summary>
         private const string GENERATION_FILE = "highest-generation";
         /// <summary>试用凭据：开始试用时写下版本，走到提交时改名为已提交。改名不占新空间，存储写满时也能留下“已启动成功”。</summary>
         private const string TRIAL_FILE = "trial";
@@ -87,26 +88,48 @@ namespace DGame.Patch
         /// <summary>启动恢复或提交没能写进磁盘的记录：本进程以它为准，下一次写入成功时一并落盘。</summary>
         private string m_unsaved;
 
-        public PatchStore(string root, PatchScope scope)
+        /// <param name="background">怎样执行 <see cref="Background"/>；不传就在调用处直接做完。</param>
+        public PatchStore(string root, PatchScope scope, Func<Action, UniTask> background = null)
         {
             Root = root;
             Scope = scope;
+            Releases = new PatchReleaseFiles(Path.Combine(root, "releases"), scope);
+            Background = background ?? (work =>
+            {
+                work();
+                return UniTask.CompletedTask;
+            });
         }
+
+        /// <summary>
+        /// 执行耗时的磁盘活（整版校验、复制、删目录），正式环境在线程池里做，画面不停住。传进去的活只碰版本目录里的文件，
+        /// 不读写补丁状态、不调 Unity API，日志走 <see cref="PatchReleaseFiles.Warn"/>。
+        /// </summary>
+        internal Func<Action, UniTask> Background { get; }
+
+        /// <summary>重读状态文件前怎样等（毫秒）；测试换掉它，在等的时候恢复文件。</summary>
+        internal Action<int> ReadRetryWait { get; set; } = Thread.Sleep;
 
         public string Root { get; }
         public PatchScope Scope { get; }
 
-        public string ReleasesRoot => Path.Combine(Root, "releases");
-
-        public string ReleaseDir(string release) => Path.Combine(ReleasesRoot, release);
+        /// <summary>各版本目录里的文件；校验、复用与删除都在那里。</summary>
+        public PatchReleaseFiles Releases { get; }
 
         /// <summary>
-        /// 读最新记录。最高代次取状态文件与单独保存的那份里较大的；状态文件重试后仍读不出、或内容解析不了时改名保留，换成一份只带最高代次的新记录。
+        /// 读最新记录。最高代次与入口目标取状态文件与单独保存的那份里较新的；状态文件重试后仍读不出、或内容解析不了时改名保留，
+        /// 换成一份只带最高代次与入口目标的新记录。
         /// </summary>
-        public PatchState Load()
+        public PatchState Load() => WithSavedGeneration(ReadState());
+
+        private PatchState WithSavedGeneration(PatchState state)
         {
-            var state = ReadState();
-            state.HighestGeneration = Math.Max(state.HighestGeneration, ReadGeneration());
+            var (generation, target) = ReadGeneration();
+            if (generation >= state.HighestGeneration)
+            {
+                state.HighestGeneration = generation;
+                state.Target = target ?? state.Target;
+            }
             return state;
         }
 
@@ -117,18 +140,14 @@ namespace DGame.Patch
                 return Parse(m_unsaved);
             }
             string path = Path.Combine(Root, STATE_FILE);
-            if (!File.Exists(path))
-            {
-                return NewState();
-            }
             try
             {
-                return Parse(ReadText(path));
+                string text = ReadText(path);
+                return text == null ? NewState() : Parse(text);
             }
             catch (Exception e)
             {
-                var state = NewState();
-                state.HighestGeneration = ReadGeneration();
+                var state = WithSavedGeneration(NewState());
                 state.LastFailure = new PatchFailureRecord { Stage = PatchStage.Register, Detail = $"状态文件无法读取：{e.Message}" };
                 DLogger.Warning($"======== 补丁{state.LastFailure.Detail} ========");
                 try
@@ -145,8 +164,8 @@ namespace DGame.Patch
             }
         }
 
-        /// <summary>读文本；可能只是被短暂占用，稍等重试几次，仍失败才抛出。</summary>
-        private static string ReadText(string path)
+        /// <summary>读文本，没有这个文件返回 null；可能只是被短暂占用或暂时没有权限，稍等重试几次，仍失败才抛出。</summary>
+        private string ReadText(string path)
         {
             for (int attempt = 1; ; attempt++)
             {
@@ -154,9 +173,13 @@ namespace DGame.Patch
                 {
                     return File.ReadAllText(path, Encoding.UTF8);
                 }
-                catch (IOException) when (attempt < 5)
+                catch (Exception e) when (e is FileNotFoundException || e is DirectoryNotFoundException)
                 {
-                    Thread.Sleep(20 * attempt);
+                    return null;
+                }
+                catch (Exception e) when (attempt < 5 && (e is IOException || e is UnauthorizedAccessException))
+                {
+                    ReadRetryWait(20 * attempt);
                 }
             }
         }
@@ -192,29 +215,35 @@ namespace DGame.Patch
             return state;
         }
 
-        private long ReadGeneration()
+        private (long Generation, PatchVersionRecord Target) ReadGeneration()
         {
-            string path = Path.Combine(Root, GENERATION_FILE);
             try
             {
-                return File.Exists(path) && long.TryParse(File.ReadAllText(path), out long generation) ? generation : 0;
+                string text = ReadText(Path.Combine(Root, GENERATION_FILE));
+                if (text == null)
+                {
+                    return (0, null);
+                }
+                var data = JObject.Parse(text);
+                return ((long)data["generation"], ReadRecord(data["target"]));
             }
             catch (Exception e)
             {
                 DLogger.Warning($"======== 补丁最高代次无法读取：{e.GetType().Name} {e.Message} ========");
-                return 0;
+                return (0, null);
             }
         }
 
         /// <summary>
         /// 整份写入，只供本类的迁移方法与测试夹具使用。先写最高代次再写状态：中途退出时代次只会偏高，不会让旧入口通过。
         /// </summary>
-        public void Save(PatchState state)
+        internal void Save(PatchState state)
         {
             Directory.CreateDirectory(Root);
-            if (state.HighestGeneration > ReadGeneration())
+            if (state.HighestGeneration > ReadGeneration().Generation)
             {
-                WriteText(Path.Combine(Root, GENERATION_FILE), state.HighestGeneration.ToString());
+                var target = state.Target?.Generation == state.HighestGeneration ? state.Target : null;
+                WriteText(Path.Combine(Root, GENERATION_FILE), new JObject { ["generation"] = state.HighestGeneration, ["target"] = WriteRecord(target) }.ToString());
             }
             WriteText(Path.Combine(Root, STATE_FILE), Serialize(state));
             m_unsaved = null;
@@ -274,6 +303,7 @@ namespace DGame.Patch
         /// <summary>
         /// 验真读到的入口并记下目标、撤回与最高代次；待试候选不再是入口目标（新发布或撤回）就作废，文件留给回收。
         /// 验签不过、旧代次重放，或代次与已记目标相同而内容不同时抛 <see cref="PatchException"/>，记录不变。
+        /// 和已记的完全一样就不写盘：存储写满时，没有新版本不该算失败。
         /// </summary>
         public PatchEntry RegisterEntry(byte[] entryBytes)
         {
@@ -284,10 +314,20 @@ namespace DGame.Patch
             {
                 throw new PatchException(PatchStage.Entry, $"同代次异物：入口代次 {entry.Generation} 指向 {entry.Release}，与已验真的同代次目标 {target.Release} 内容不同");
             }
+            bool dropPending = state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256);
+            if (!dropPending && target?.Generation == entry.Generation && new HashSet<string>(state.Withdrawn).SetEquals(entry.Withdrawn))
+            {
+                // 还有没落盘的记录，或另存的最高代次丢了：顺便补上，补不上也不打断
+                if (m_unsaved != null || ReadGeneration().Generation < entry.Generation)
+                {
+                    SaveOrKeep(state);
+                }
+                return entry;
+            }
             state.HighestGeneration = entry.Generation;
             state.Target = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
             state.Withdrawn = entry.Withdrawn;
-            if (state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256))
+            if (dropPending)
             {
                 state.Pending = null;
             }
@@ -321,7 +361,7 @@ namespace DGame.Patch
         /// <summary>
         /// 入口复核过之后写下试用标记，返回 null。候选已被入口作废、撤回、隔离或本地不完整时不试用并作废待试，返回原因。
         /// </summary>
-        public string BeginTrial(string release)
+        public async UniTask<string> BeginTrialAsync(string release)
         {
             var state = Load();
             if (state.Pending == null || state.Pending.Release != release)
@@ -330,7 +370,7 @@ namespace DGame.Patch
             }
             var problems = state.Withdrawn.Contains(release) || state.Quarantined.Contains(release)
                 ? new List<string> { "已撤回或隔离" }
-                : VerifyRelease(state.Pending);
+                : await VerifyAsync(state.Pending);
             if (problems.Count > 0)
             {
                 state.Pending = null;
@@ -343,6 +383,14 @@ namespace DGame.Patch
             state.Trial = state.Pending;
             Save(state);
             return null;
+        }
+
+        /// <summary>在后台完整校验一个版本目录，见 <see cref="PatchReleaseFiles.Verify"/>。</summary>
+        internal async UniTask<List<string>> VerifyAsync(PatchVersionRecord record)
+        {
+            List<string> problems = null;
+            await Background(() => problems = Releases.Verify(record));
+            return problems;
         }
 
         private static string TrialMark(PatchVersionRecord record) => $"{record.Release} {record.ManifestSha256}";
@@ -365,8 +413,7 @@ namespace DGame.Patch
         {
             try
             {
-                string path = Path.Combine(Root, TRIAL_COMMITTED_FILE);
-                return File.Exists(path) && File.ReadAllText(path) == TrialMark(trial);
+                return ReadText(Path.Combine(Root, TRIAL_COMMITTED_FILE)) == TrialMark(trial);
             }
             catch (Exception e)
             {
@@ -513,7 +560,7 @@ namespace DGame.Patch
         /// 选启动版本：当前可用版本未撤回、未隔离且完整校验通过才用，否则上个可用版本，否则内置基线。
         /// 已验真的入口指向内置基线（撤回到 builtin）时直接用内置基线。只读，不改记录。
         /// </summary>
-        public PatchBoot SelectBoot()
+        public async UniTask<PatchBoot> SelectBootAsync()
         {
             var state = Load();
             if (state.Target != null && state.Target.Release == PatchProtocol.BUILTIN)
@@ -537,96 +584,22 @@ namespace DGame.Patch
                     reasons.Add($"{record.Release} 已隔离");
                     continue;
                 }
-                var problems = VerifyRelease(record);
+                var problems = await VerifyAsync(record);
                 if (problems.Count == 0)
                 {
-                    return new PatchBoot { Release = record.Release, PackageRoot = ReleaseDir(record.Release), Reason = string.Join("；", reasons) };
+                    return new PatchBoot { Release = record.Release, PackageRoot = Releases.Dir(record.Release), Reason = string.Join("；", reasons) };
                 }
                 reasons.Add($"{record.Release} 不完整：{problems[0]}");
             }
             return new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = reasons.Count == 0 ? "没有可用版本记录" : string.Join("；", reasons) };
         }
 
-        /// <summary>完整校验一个已登记的版本目录：签名清单与登记摘要一致，每个文件长度与摘要都对。返回问题列表。</summary>
-        public List<string> VerifyRelease(PatchVersionRecord record)
-        {
-            var problems = new List<string>();
-            var release = ReadLocalRelease(record.Release, problems);
-            if (release == null)
-            {
-                return problems;
-            }
-            if (release.ManifestSha256 != record.ManifestSha256)
-            {
-                problems.Add("签名清单与登记的摘要不符");
-                return problems;
-            }
-            problems.AddRange(FindDamaged(release, ReleaseDir(record.Release)));
-            return problems;
-        }
-
-        /// <summary>读版本目录里的签名清单并验签；读不到或不合法时返回 null 并写入问题。</summary>
-        public PatchRelease ReadLocalRelease(string release, List<string> problems)
-        {
-            string path = Path.Combine(ReleaseDir(release), PatchProtocol.MANIFEST_FILE);
-            if (!File.Exists(path))
-            {
-                problems.Add("缺签名清单");
-                return null;
-            }
-            try
-            {
-                return PatchProtocol.ReadVerifiedRelease(File.ReadAllBytes(path), Scope, release);
-            }
-            catch (Exception e)
-            {
-                // 读不出、验签不过，或字段名坏了解析抛出别的异常，都算这个版本不完整，不能挡住退回别的版本
-                problems.Add(e.Message);
-                return null;
-            }
-        }
-
-        /// <summary>列出目录里缺失、读不出或长度、摘要不符的文件。</summary>
-        public static List<string> FindDamaged(PatchRelease release, string dir)
-        {
-            var damaged = new List<string>();
-            foreach (var file in release.Files)
-            {
-                if (!IsIntact(Path.Combine(dir, file.Path), file))
-                {
-                    damaged.Add(file.Path);
-                }
-            }
-            return damaged;
-        }
-
-        /// <summary>文件在且长度、摘要都对。在但读不出（坏块、无权限）也算不完整：启动退回别的版本，下载时重新下。</summary>
-        public static bool IsIntact(string path, PatchFile file)
-        {
-            try
-            {
-                var info = new FileInfo(path);
-                return info.Exists && info.Length == file.Length && PatchProtocol.Sha256File(path) == file.Sha256;
-            }
-            catch (Exception e) when (IsReadError(e))
-            {
-                DLogger.Warning($"======== 补丁文件读不出，按不完整处理：{file.Path} {e.GetType().Name} ========");
-                return false;
-            }
-        }
-
-        private static bool IsReadError(Exception e) => e is IOException || e is UnauthorizedAccessException;
-
         /// <summary>
-        /// 回收：删掉待试、试用、当前可用、上个可用与本次运行版本之外的版本目录，以及残留的临时文件。返回删掉的目录名。
+        /// 回收：删掉入口目标、待试、试用、当前可用、上个可用与本次运行版本之外的版本目录和残留的临时文件，再删其他渠道、环境的补丁目录。
+        /// 入口目标可能只下了一部分（玩家点了“先进游戏”），留着下次接着下；已撤回或隔离的不留。返回删掉的目录名，删不掉的只写日志。
         /// </summary>
-        public List<string> CollectGarbage(string running)
+        public async UniTask<List<string>> CollectGarbageAsync(string running)
         {
-            var removed = new List<string>();
-            if (!Directory.Exists(ReleasesRoot))
-            {
-                return removed;
-            }
             var state = Load();
             var keep = new HashSet<string>(StringComparer.Ordinal) { running ?? string.Empty };
             foreach (var record in new[] { state.Pending, state.Trial, state.Active, state.Previous })
@@ -636,20 +609,17 @@ namespace DGame.Patch
                     keep.Add(record.Release);
                 }
             }
-            foreach (string dir in Directory.GetDirectories(ReleasesRoot))
+            var target = state.Target;
+            if (target != null && !state.Withdrawn.Contains(target.Release) && !state.Quarantined.Contains(target.Release))
             {
-                string name = Path.GetFileName(dir);
-                if (!keep.Contains(name))
-                {
-                    Directory.Delete(dir, true);
-                    removed.Add(name);
-                    continue;
-                }
-                foreach (string part in Directory.GetFiles(dir, "*" + PART_SUFFIX))
-                {
-                    File.Delete(part);
-                }
+                keep.Add(target.Release);
             }
+            var removed = new List<string>();
+            await Background(() =>
+            {
+                removed.AddRange(Releases.DeleteExcept(keep));
+                removed.AddRange(Releases.DeleteOtherScopes());
+            });
             return removed;
         }
 

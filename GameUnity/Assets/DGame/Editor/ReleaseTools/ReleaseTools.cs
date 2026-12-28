@@ -677,6 +677,9 @@ namespace DGame
             }
         }
 
+        /// <summary>最近一次打安装包的 BuildReport 摘要，给 <see cref="BuildResultFile"/> 写结果；没走到那一步时为空。</summary>
+        public static BuildSummary? LastPlayerSummary { get; set; }
+
         private static bool BuildPlayerWithConfig(BuildTarget buildTarget, string locationPathName,
             bool developmentBuild)
         {
@@ -706,6 +709,7 @@ namespace DGame
                 options = developmentBuild ? BuildOptions.Development : BuildOptions.None,
             };
             BuildSummary summary = BuildPipeline.BuildPlayer(buildPlayerOptions).summary;
+            LastPlayerSummary = summary;
 
             if (summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded)
             {

@@ -15,17 +15,26 @@ namespace Procedure
     {
         public override bool UseNativeDialog { get; }
 
+        /// <summary>流程共享数据里的入口检查结果（<see cref="PatchCheck"/>），进入本流程前由 <see cref="CreateDownloaderProcedure"/> 写入。</summary>
+        internal const string CHECK_KEY = "PatchCheck";
+
         private CancellationTokenSource m_cancellation;
+        /// <summary>收到第一批数据前的时刻，算平均网速用；复制本机文件的时间不算。</summary>
         private float m_startTime;
 
         public override void OnEnter()
         {
             DLogger.Info("======== 6-下载整版候选 ========");
-            // 开始下载更新文件...
-            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_File_Begin_Tips);
-            m_startTime = Time.realtimeSinceStartup;
+            Begin(PatchRuntime.Preparer, GetShareData<PatchCheck>(CHECK_KEY), () => UniTask.Yield().ToUniTask());
+        }
+
+        /// <summary>显示下载画面并开始准备。点“先进游戏”就离开本流程，<see cref="OnExit"/> 取消下载，已校验的文件留着下次接着用。</summary>
+        internal void Begin(PatchPreparer preparer, PatchCheck check, Func<UniTask> nextFrame)
+        {
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Preparing_Tips.Text);
+            LauncherMgr.SetPlayNow(ContinueWithLocalVersion);
             m_cancellation = new CancellationTokenSource();
-            Download(PatchRuntime.LastCheck, m_cancellation.Token).Forget();
+            Download(preparer, check, nextFrame, m_cancellation.Token).Forget();
         }
 
         public override void OnExit()
@@ -35,18 +44,23 @@ namespace Procedure
             m_cancellation = null;
         }
 
-        private async UniTaskVoid Download(PatchCheck check, CancellationToken cancellationToken)
+        /// <summary>
+        /// 准备候选，按结果转到下一个流程或弹失败框。下一帧才开始：<see cref="PatchPreparer.PrepareAsync"/> 可能同步返回（空间不足、候选已变化），
+        /// 不延后就会在本流程的 OnEnter 里再次切换流程。
+        /// </summary>
+        internal async UniTask<PatchOutcome> Download(PatchPreparer preparer, PatchCheck check, Func<UniTask> nextFrame, CancellationToken cancellationToken)
         {
-            var outcome = await PrepareNextFrame(PatchRuntime.Preparer, check, progress =>
+            await nextFrame();
+            var outcome = await preparer.PrepareAsync(check, progress =>
             {
                 if (!cancellationToken.IsCancellationRequested)
                 {
-                    ShowProgress(progress);
+                    ShowProgress(progress, check.NeedsPrompt);
                 }
-            }, () => UniTask.Yield().ToUniTask(), cancellationToken);
+            }, cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
-                return;
+                return outcome;
             }
             DLogger.Info($"======== 候选 {check.Entry.Release}：{outcome.Kind}，下载 {outcome.Downloaded}，复用 {outcome.Reused} {outcome.Detail} ========");
             switch (outcome.Kind)
@@ -56,9 +70,14 @@ namespace Procedure
                     break;
 
                 case PatchOutcomeKind.Failed:
-                    // 新版本未准备好（{0}）：{1}，确定重试，取消继续使用本机版本
-                    LauncherMgr.ShowMessageBox(FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, outcome.Stage, outcome.Detail),
-                        SwitchState<CreateDownloaderProcedure>, ContinueWithLocalVersion);
+                    LauncherMgr.SetPlayNow(null);
+                    ShowUpdateFailure(outcome.Stage, outcome.Reason, outcome.Detail, outcome.ShortBytes);
+                    break;
+
+                case PatchOutcomeKind.MoreToDownload:
+                    // 不算接着下：重新检查时带着新大小再问一次
+                    RemoveShareData(CHECK_KEY);
+                    SwitchState<CreateDownloaderProcedure>();
                     break;
 
                 default:
@@ -66,35 +85,33 @@ namespace Procedure
                     SwitchState<CreateDownloaderProcedure>();
                     break;
             }
+            return outcome;
         }
 
-        /// <summary>
-        /// 下一帧才开始准备候选：<see cref="PatchPreparer.PrepareAsync"/> 可能同步返回（空间不足、候选已变化），
-        /// 不延后就会在本流程的 OnEnter 里再次切换流程。
-        /// </summary>
-        public static async UniTask<PatchOutcome> PrepareNextFrame(PatchPreparer preparer, PatchCheck check, Action<PatchProgress> onProgress,
-            Func<UniTask> nextFrame, CancellationToken cancellationToken)
+        /// <param name="showSize">玩家同意下载的才写大小和剩余时间；没问过的（很小）与全部收完后只写正在准备。</param>
+        private void ShowProgress(PatchProgress progress, bool showSize)
         {
-            await nextFrame();
-            return await preparer.PrepareAsync(check, onProgress, cancellationToken);
+            if (progress.DoneBytes == 0)
+            {
+                m_startTime = Time.realtimeSinceStartup;
+            }
+            LauncherMgr.RefreshUpdateText(showSize && progress.DoneBytes < progress.TotalBytes
+                ? ProgressTips(progress, Time.realtimeSinceStartup - m_startTime)
+                : UpdateUIDefine.Instance.Preparing_Tips.Text);
+            LauncherMgr.RefreshProgress(progress.Ratio);
         }
 
-        private void ShowProgress(PatchProgress progress)
+        /// <summary>下载进度文字：正在下载 {0} / {1} MB，约剩 {2}。剩余时间按平均网速算，还没有数据时写 --:--。</summary>
+        internal static string ProgressTips(PatchProgress progress, float elapsedSeconds)
         {
             const float BYTES_PER_MB = 1024f * 1024f;
-            float elapsed = Mathf.Max(Time.realtimeSinceStartup - m_startTime, 0.01f);
-            float speed = progress.DoneBytes / elapsed;
-            int remaining = speed > 0 ? (int)((progress.TotalBytes - progress.DoneBytes) / speed) : 0;
-            // 正在更新，已更新 {0}/{1} ({2:F2}%)
-            string line1 = Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Update_Line1_Tips, progress.DoneFiles, progress.TotalFiles, progress.Ratio * 100);
-            // 已更新大小 {0}MB/{1}MB
-            string line2 = Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Update_Line2_Tips,
-                (progress.DoneBytes / BYTES_PER_MB).ToString("f1"), (progress.TotalBytes / BYTES_PER_MB).ToString("f1"));
-            // 当前网速 {0}/s，剩余时间 {1}
-            string line3 = Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Update_Line3_Tips,
-                Utility.File.GetLengthString((int)speed), new TimeSpan(0, 0, remaining).ToString(@"hh\:mm\:ss"));
-            LauncherMgr.ShowUI<LoadUpdateUI>($"{line1}\n{line2}\n{line3}");
-            LauncherMgr.RefreshProgress(progress.Ratio);
+            string left = "--:--";
+            if (progress.DoneBytes > 0)
+            {
+                var remaining = TimeSpan.FromSeconds((double)(progress.TotalBytes - progress.DoneBytes) / progress.DoneBytes * elapsedSeconds);
+                left = $"{(int)remaining.TotalMinutes}:{remaining.Seconds:00}";
+            }
+            return Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Progress_Tips.Text, progress.DoneBytes / BYTES_PER_MB, progress.TotalBytes / BYTES_PER_MB, left);
         }
     }
 }

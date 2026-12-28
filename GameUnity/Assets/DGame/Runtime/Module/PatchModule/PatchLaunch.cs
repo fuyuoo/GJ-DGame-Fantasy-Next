@@ -9,7 +9,7 @@ namespace DGame.Patch
     /// 一个进程的启动版本（#298）。先隔离上次没走完的试用，再在线复核待试候选；不试用时按当前可用、上个可用、内置基线选择。
     /// 每个进程只选一次：装载开始后的失败只记录并隔离，本进程不换装另一套，下一次新进程按记录恢复。
     /// </summary>
-    public sealed class PatchLaunch
+    internal sealed class PatchLaunch
     {
         private readonly PatchStore m_store;
         private readonly PatchPreparer m_preparer;
@@ -48,14 +48,14 @@ namespace DGame.Patch
                 string refused = await m_preparer.ConfirmTrialAsync(cancellationToken);
                 if (refused == null)
                 {
-                    boot = new PatchBoot { Release = pending.Release, PackageRoot = m_store.ReleaseDir(pending.Release), IsTrial = true };
+                    boot = new PatchBoot { Release = pending.Release, PackageRoot = m_store.Releases.Dir(pending.Release), IsTrial = true };
                 }
                 else
                 {
                     reasons.Add(refused);
                 }
             }
-            boot ??= m_store.SelectBoot();
+            boot ??= await m_store.SelectBootAsync();
             if (!string.IsNullOrEmpty(boot.Reason))
             {
                 reasons.Add(boot.Reason);
@@ -78,6 +78,20 @@ namespace DGame.Patch
             }
             Committed = true;
             return Boot.IsTrial && m_store.CommitTrial(Boot.Release);
+        }
+
+        /// <summary>
+        /// 清理用不到的旧版本目录和其他渠道、环境的补丁目录。本次版本进了登录页（<see cref="Commit"/> 之后）才动手：
+        /// 进不去的话，这些旧目录可能还要用。
+        /// </summary>
+        public async UniTask CleanUpAsync()
+        {
+            if (!Committed)
+            {
+                return;
+            }
+            var removed = await m_store.CollectGarbageAsync(Boot.Release);
+            DLogger.Info($"======== 清理旧补丁目录 {removed.Count} 个：{string.Join("、", removed)} ========");
         }
 
         /// <summary>装载或进入业务失败：记下阶段并隔离本次版本。只记第一次；提交之后的错误不算启动失败。</summary>

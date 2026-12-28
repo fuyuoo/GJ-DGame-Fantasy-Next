@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.Patch;
@@ -65,7 +67,7 @@ namespace DGame.Tests
             var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
             Assert.That(boot.Release, Is.EqualTo(expected), exit.ToString());
             Assert.That(boot.IsTrial, Is.EqualTo(trial));
-            Assert.That(m_fx.Store.VerifyRelease(Record(boot.Release)), Is.Empty, "选中的是完整的单一版本");
+            Assert.That(m_fx.Store.Releases.Verify(Record(boot.Release)), Is.Empty, "选中的是完整的单一版本");
             var state = m_fx.Store.Load();
             switch (exit)
             {
@@ -127,7 +129,7 @@ namespace DGame.Tests
             var next = Run(NewProcess().SelectAsync(CancellationToken.None));
             Assert.That(next.Release, Is.EqualTo("r1"));
             Assert.That(next.IsTrial, Is.False);
-            Assert.That(m_fx.Store.VerifyRelease(state.Active), Is.Empty);
+            Assert.That(m_fx.Store.Releases.Verify(state.Active), Is.Empty);
         }
 
         [Test]
@@ -251,7 +253,7 @@ namespace DGame.Tests
 
             var process = NewProcess();
             Assert.That(Run(process.SelectAsync(CancellationToken.None)).IsTrial, Is.True);
-            Assert.That(m_fx.Store.CollectGarbage("r2"), Is.EqualTo(new[] { "r0" }), "试用期间保留试用与当前可用版本");
+            Assert.That(Run(m_fx.Store.CollectGarbageAsync("r2")), Is.EqualTo(new[] { "r0" }), "试用期间保留试用与当前可用版本");
             Assert.That(process.Commit(), Is.True);
             Assert.That(process.Commit(), Is.False, "只提交一次");
             var state = m_fx.Store.Load();
@@ -285,6 +287,138 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void OldChannelFoldersAreRemovedAfterLogin()
+        {
+            m_fx.Install("r1", active: true);
+            var old = OldFolders();
+            // 玩家点了“先进游戏”：r2 只下了一部分，下次还要接着用。
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            var preparer = m_fx.NewPreparer("r1");
+            m_fx.Transport.FailAfter = 2;
+            Run(preparer.PrepareAsync(Run(preparer.CheckAsync(CancellationToken.None)), null, CancellationToken.None));
+
+            string outside = Folder(Path.GetDirectoryName(m_fx.PatchesRoot), "saves", "qa");
+            Run(EnterLogin().CleanUpAsync());
+            Assert.That(old, Is.All.Not.Matches<string>(Directory.Exists));
+            Assert.That(Directory.Exists(outside), Is.True, "补丁总目录之外不碰");
+            Assert.That(Directory.GetFiles(m_fx.Store.Releases.Dir("r2")), Has.Length.EqualTo(3), "没下完的候选留给下次：下好的两个和从 r1 复制的一个");
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+        }
+
+        [TestCase(false, TestName = "OldFoldersStayUntilTheVersionReachesLogin(还没进登录页)")]
+        [TestCase(true, TestName = "OldFoldersStayUntilTheVersionReachesLogin(启动失败)")]
+        public void OldFoldersStayUntilTheVersionReachesLogin(bool failed)
+        {
+            m_fx.Install("r1", active: true);
+            var old = OldFolders();
+            var process = NewProcess();
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            if (failed)
+            {
+                process.Fail(PatchStage.Startup, "受控");
+                process.Commit();
+            }
+            Run(process.CleanUpAsync());
+            Assert.That(old, Is.All.Matches<string>(Directory.Exists));
+        }
+
+        [Test]
+        public void FoldersThatCannotBeDeletedAreLeftForTheNextTime()
+        {
+            m_fx.Install("r1", active: true);
+            var old = OldFolders();
+            string release = m_fx.Store.Releases.Dir("r0");
+            string channel = Path.Combine(m_fx.PatchesRoot, "invite-old", "aa");
+            var process = EnterLogin();
+            using (Lock(release, "ui.bundle"))
+            using (Lock(channel, "file"))
+            {
+                Run(process.CleanUpAsync());
+            }
+            Assert.That(old.Where(Directory.Exists), Is.EquivalentTo(new[] { release, channel }), "删不掉的留着，其余照删");
+            Run(process.CleanUpAsync());
+            Assert.That(old, Is.All.Not.Matches<string>(Directory.Exists));
+        }
+
+        [Test]
+        public void FoldersThatCannotBeListedDoNotStopTheCleaning()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None));
+            var old = OldFolders();
+            // 目录联接指向已不存在的位置：看得见这个目录，但列不出内容。
+            string candidate = m_fx.Store.Releases.Dir("r2");
+            string environment = Path.Combine(m_fx.PatchesRoot, "invite-a");
+            try
+            {
+                BrokenFolder(candidate);
+                BrokenFolder(environment);
+                Assert.That(() => Directory.GetFiles(candidate), Throws.InstanceOf<IOException>());
+                Run(EnterLogin().CleanUpAsync());
+                Assert.That(old, Is.All.Not.Matches<string>(Directory.Exists), "其余照清");
+            }
+            finally
+            {
+                Command($"rmdir \"{candidate}\" & rmdir \"{environment}\"");
+            }
+        }
+
+        /// <summary>用不到的旧目录：同渠道的两个旧版本、同环境的别的渠道、别的环境。</summary>
+        private string[] OldFolders()
+        {
+            m_fx.Install("r0");
+            m_fx.Install("r7");
+            return new[]
+            {
+                m_fx.Store.Releases.Dir("r0"), m_fx.Store.Releases.Dir("r7"), Folder(m_fx.PatchesRoot, PatchFixture.ENVIRONMENT, "old"),
+                Folder(m_fx.PatchesRoot, "invite-old", "aa"), Folder(m_fx.PatchesRoot, "invite-old", "qa"), Folder(m_fx.PatchesRoot, "invite-older", "qa"),
+            };
+        }
+
+        private PatchLaunch EnterLogin()
+        {
+            var process = NewProcess();
+            Run(process.SelectAsync(CancellationToken.None));
+            process.Commit();
+            return process;
+        }
+
+        private static void BrokenFolder(string path)
+        {
+            string target = path + ".target";
+            Directory.CreateDirectory(target);
+            Command($"mklink /J \"{path}\" \"{target}\"");
+            Directory.Delete(target);
+        }
+
+        private static void Command(string text)
+        {
+            var info = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c \"{text}\"") { UseShellExecute = false, CreateNoWindow = true };
+            using (var process = System.Diagnostics.Process.Start(info))
+            {
+                process.WaitForExit();
+            }
+        }
+
+        private static string Folder(params string[] parts)
+        {
+            string dir = Path.Combine(parts);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "file"), "旧文件");
+            return dir;
+        }
+
+        private static FileStream Lock(string dir, string file) => new FileStream(Path.Combine(dir, file), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        private static void Run(UniTask task)
+        {
+            Assert.That(task.Status, Is.EqualTo(UniTaskStatus.Succeeded));
+        }
+
+        [Test]
         public void AndroidPatchBootWithdrawToBuiltinReturnsToBuiltin()
         {
             m_fx.Install("r1", active: true);
@@ -313,7 +447,7 @@ namespace DGame.Tests
             // 断网冷启：已验真的入口记录仍指向 builtin，不退回被撤回的版本。
             m_fx.Transport.FailAll = PatchNetError.Offline;
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True);
-            Assert.That(m_fx.Store.VerifyRelease(Record("r1")), Is.Empty, "撤回不删本机文件");
+            Assert.That(m_fx.Store.Releases.Verify(Record("r1")), Is.Empty, "撤回不删本机文件");
         }
 
         [Test]
@@ -357,6 +491,32 @@ namespace DGame.Tests
             Assert.That(m_fx.Store.Load().Quarantined, Does.Contain("r1"));
         }
 
+        public enum OldRecord
+        {
+            Active,
+            Pending,
+            Previous,
+        }
+
+        /// <summary>#721 V5：在 1.0 的包上装好的补丁，覆盖安装 1.1 之后一个都不能加载。</summary>
+        [Test]
+        public void NewHostIgnoresPatchesOfTheOldOne([Values] OldRecord record)
+        {
+            m_fx.Install("r1", active: record != OldRecord.Previous, previous: record == OldRecord.Previous);
+            if (record == OldRecord.Pending)
+            {
+                m_fx.Publish("r2", "b");
+                m_fx.SetEntry(1, "r2");
+                Prepare("r1");
+            }
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo(record == OldRecord.Pending ? "r2" : "r1"), "旧包上会用它");
+
+            var store = new PatchStore(m_fx.Store.Root, m_fx.ScopeWith(hostVersion: "1.1.0"));
+            var boot = Run(new PatchLaunch(store, m_fx.NewPreparer(store: store)).SelectAsync(CancellationToken.None));
+            Assert.That(boot.IsBuiltin, Is.True, $"{boot.Release}：{boot.Reason}");
+            Assert.That(boot.IsTrial, Is.False);
+        }
+
         [Test]
         public void AndroidPatchBootNeverSelectsAQuarantinedVersion()
         {
@@ -376,7 +536,7 @@ namespace DGame.Tests
         {
             m_fx.Install("r1", previous: true);
             m_fx.Install("r2", active: true);
-            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r2"), file), FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new FileStream(Path.Combine(m_fx.Store.Releases.Dir("r2"), file), FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
                 Assert.That(boot.Release, Is.EqualTo("r1"), "读不出按不完整处理，退回完好的版本");
@@ -392,7 +552,7 @@ namespace DGame.Tests
             // 存储静默出错：字段名坏了，但仍是合法 JSON。
             m_fx.Install("r1", previous: true);
             m_fx.Install("r2", active: true);
-            RenameField(Path.Combine(m_fx.Store.ReleaseDir("r2"), PatchProtocol.MANIFEST_FILE), field);
+            RenameField(Path.Combine(m_fx.Store.Releases.Dir("r2"), PatchProtocol.MANIFEST_FILE), field);
             var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
             Assert.That(boot.Release, Is.EqualTo("r1"));
             Assert.That(boot.Reason, Does.Contain("r2 不完整"));
@@ -426,6 +586,8 @@ namespace DGame.Tests
 
             m_fx.Damage("r2", "ui.bundle");
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            // 受控的资源包名不带内容哈希，r1 里同名不同内容；差的这点字节不用再问。
+            m_fx.PromptBytes = 1048576;
             var preparer = m_fx.NewPreparer("r1");
             var check = Run(preparer.CheckAsync(CancellationToken.None));
             Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), check.Detail);
@@ -474,9 +636,18 @@ namespace DGame.Tests
             Assert.That(JToken.DeepEquals(shipped, defaults), Is.True,
                 "随包启动文本与 TextDefine 默认值一致；改字段或文案后用菜单 DGame Tools/Settings/Save Update UI Define Config 重新生成");
             Assert.That(shipped.Property("Game_Version_Key"), Is.Null, "不再记录 GAME_VERSION");
-            Assert.That(new TextDefine().Patch_Stage_Names.Split('|'), Has.Length.EqualTo(Enum.GetValues(typeof(PatchStage)).Length),
-                "每个失败阶段都有提示名");
+            foreach (var text in shipped.Properties())
+            {
+                string chinese = (string)text.Value["CN"];
+                string english = (string)text.Value["EN"];
+                Assert.That(chinese, Is.Not.Empty, text.Name);
+                Assert.That(english, Is.Not.Empty.And.Not.Match(@"\p{IsCJKUnifiedIdeographs}"), text.Name);
+                Assert.That(Placeholders(english), Is.EqualTo(Placeholders(chinese)), $"{text.Name} 两种语言的占位符一致");
+            }
         }
+
+        private static string[] Placeholders(string text) =>
+            Regex.Matches(text, @"\{.*?\}").Cast<Match>().Select(match => match.Value).ToArray();
 
         private PatchLaunch NewProcess() => new PatchLaunch(new PatchStore(m_fx.Store.Root, m_fx.Store.Scope), m_fx.NewPreparer());
 

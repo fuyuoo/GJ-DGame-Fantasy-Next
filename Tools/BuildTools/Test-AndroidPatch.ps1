@@ -102,6 +102,99 @@ using Engine;
     [DGame.PatchTest.Compiler]::Compile((Join-Path $Dir 'bad/Hot.dll'), $code.Replace('//BAD', $bad), 'D:\line\GameUnity\Assets\Scripts\HotFix\Board.cs', $runtime, $full)
 }
 
+# 密钥检查用的假安装包：资源包按 UnityFS 写，内容 LZ4 压缩，offset 是前面加的空字节数。
+function New-KeySampleType {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+namespace DGame.PatchTest
+{
+    public static class KeySample
+    {
+        public static void Apk(string path, Dictionary<string, byte[]> files)
+        {
+            File.Delete(path);
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            foreach (var file in files)
+            {
+                using var stream = zip.CreateEntry(file.Key, CompressionLevel.NoCompression).Open();
+                stream.Write(file.Value);
+            }
+        }
+
+        public static byte[] Bundle(byte[] content, int offset)
+        {
+            byte[] data = Lz4(content);
+            var info = new MemoryStream();
+            info.Write(new byte[16]);
+            Int(info, 1); Int(info, content.Length); Int(info, data.Length); info.Write(new byte[] { 0, 2 });
+            Int(info, 0);
+            byte[] packed = Lz4(info.ToArray());
+            var bundle = new MemoryStream();
+            bundle.Write(Encoding.ASCII.GetBytes("UnityFS\0"));
+            Int(bundle, 8);
+            bundle.Write(Encoding.ASCII.GetBytes("5.x.x\0" + "2022.3.62f3\0"));
+            long sizeAt = bundle.Position;
+            bundle.Write(new byte[8]);
+            Int(bundle, packed.Length); Int(bundle, (int)info.Length); Int(bundle, 0x43);
+            while (bundle.Length % 16 != 0) bundle.WriteByte(0);
+            bundle.Write(packed);
+            bundle.Write(data);
+            byte[] result = new byte[offset + bundle.Length];
+            bundle.ToArray().CopyTo(result, offset);
+            BinaryPrimitives.WriteInt64BigEndian(result.AsSpan(offset + (int)sizeAt), bundle.Length);
+            return result;
+        }
+
+        private static void Int(Stream stream, int value)
+        {
+            var bytes = new byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(bytes, value);
+            stream.Write(bytes);
+        }
+
+        private static byte[] Lz4(byte[] source)
+        {
+            var output = new MemoryStream();
+            int start = 0, at = 0;
+            while (at < source.Length)
+            {
+                int from = -1, length = 3;
+                for (int i = 0; i < at; i++)
+                {
+                    int n = 0;
+                    while (at + n < source.Length && source[i + n] == source[at + n]) n++;
+                    if (n > length) { from = i; length = n; }
+                }
+                if (from < 0) { at++; continue; }
+                Token(output, at - start, length - 4);
+                Rest(output, at - start);
+                output.Write(source, start, at - start);
+                output.WriteByte((byte)(at - from)); output.WriteByte((byte)((at - from) >> 8));
+                Rest(output, length - 4);
+                start = at += length;
+            }
+            Token(output, at - start, 0);
+            Rest(output, at - start);
+            output.Write(source, start, at - start);
+            return output.ToArray();
+        }
+
+        private static void Token(Stream output, int literals, int match) => output.WriteByte((byte)(Math.Min(literals, 15) << 4 | Math.Min(match, 15)));
+
+        private static void Rest(Stream output, int length)
+        {
+            for (length -= 15; length >= 255; length -= 255) output.WriteByte(255);
+            if (length >= 0) output.WriteByte((byte)length);
+        }
+    }
+}
+'@
+}
 function New-Key([string] $Name) {
     $rsa = [Security.Cryptography.RSA]::Create(3072)
     Set-Content -LiteralPath (Join-Path $work "$Name.pem") -Value $rsa.ExportPkcs8PrivateKeyPem() -NoNewline
@@ -156,6 +249,7 @@ try {
             't-nested' = (Environment 'qa' 'x') | ForEach-Object { $_.store = @{ kind = 'local'; path = (Join-Path $build 'store') }; $_ }
             't-faultqa' = Environment 'qa' 'store-x' $true
             't-cos' = Environment 'qa' (CosStore)
+            't-new' = Environment $settings.PatchChannel (CosStore)
             't-cos-http' = Environment 'qa' (CosStore) $false 'http://patch.test.invalid'
             't-cos-remote' = Environment 'qa' (CosStore 'http://192.0.2.30:9000')
             't-nostore' = Environment 'qa' $null
@@ -673,6 +767,75 @@ try {
     $otherStore = $cosStore.PSObject.Copy(); $otherStore.Bucket = 'other-patch-1250000000'
     Check '记录绑定桶：别的桶不复用' ((Get-PatchVerifyRecord $cos $otherStore 'c4').Reason -eq 'Verify 记录不是本环境、本桶的这个发布号')
 
+    '== 新安装包换渠道：同一个桶里另起入口，代次从 1 起，旧渠道不动（#727）'
+    $new = Read-PatchEnvironment $envFile 't-new'
+    $newKey = (Get-PatchLayout $new $settings 'n1').EntryKey
+    $oldEntry = Get-PatchSha256 $mock.Body($cosEntryKey)
+    Check '新渠道的入口与旧渠道分开，桶里还没有' ($newKey -ne $cosEntryKey -and -not $mock.Has($newKey)) $newKey
+    New-Sample $build 'n1' 'n1' | Out-Null
+    Invoke-PatchUpload (Plan 'n1' '' $new) $cosStore $testKey | Out-Null
+    Expect-Throw '新渠道不接着旧渠道的代次' { Invoke-PatchSwitch $new $cosStore $settings 'n1' ((Read-PatchCurrentEntry $cos $cosStore $settings).Generation + 1) $testKey } '代次不符*'
+    $ne = Invoke-PatchSwitch $new $cosStore $settings 'n1' 1 $testKey
+    $read = [DGame.Patch.PatchProtocol]::ReadEntry($mock.Body($newKey), (Scope -Channel $settings.PatchChannel), 0)
+    Check '新渠道入口从代次 1 起，新安装包读得到' ($ne.generation -eq 1 -and $read.Generation -eq 1 -and $read.Release -eq 'n1') "$($settings.PatchChannel) 代次 $($read.Generation) → $($read.Release)"
+    Check '旧渠道入口没有变' ((Get-PatchSha256 $mock.Body($cosEntryKey)) -eq $oldEntry)
+
+    '== 出包检查：密钥、构建结果（#727、#367 R4）'
+    Check '构建提交要在密钥移出客户端之后' ((Test-PatchKeylessCommit 'HEAD') -and -not (Test-PatchKeylessCommit "$PatchKeylessCommit^"))
+    New-KeySampleType
+    # 假样本：标记和字段名拆开写，免得本文件自己被当成命中。PEM 只有头尾，中间不是密钥。
+    $mark = '-----BEGIN ' + 'PRIVATE KEY-----'
+    $pem = "$mark`nnot a key`n-----END " + 'PRIVATE KEY-----'
+    $cert = '-----BEGIN ' + 'CERTIFICATE-----'
+    $field = 'AccountToken' + 'PrivateKeyPem'
+    # 前文先出现标记的各段，压缩后标记本身只剩引用，直接搜文件搜不到。
+    $pieces = '-----BEG;GIN PRIV;RIVATE K;KEY-----;'
+    $ascii = [Text.Encoding]::ASCII; $wide = [Text.Encoding]::Unicode
+    $table = @{ 'table.bundle' = $ascii.GetBytes('tbfuncparamconfig'); 'code.rawfile' = $ascii.GetBytes('TbFuncParamConfig EnvironmentId') }
+    function Scan-Sample([hashtable] $Extra, [hashtable] $Base = $table, [switch] $Broken) {
+        $apk = Join-Path $work 'sample.apk'
+        $files = [Collections.Generic.Dictionary[string, byte[]]]::new()
+        foreach ($set in $Base, $Extra) {
+            foreach ($name in $set.Keys) {
+                $files["assets/yoo/DefaultPackage/$name"] = if ($name -match '\.(bundle|rawfile)$') { [DGame.PatchTest.KeySample]::Bundle($set[$name], $(if ($name -like '*.rawfile') { 32 } else { 0 })) } else { $set[$name] }
+            }
+        }
+        if ($Broken) { $files['assets/yoo/DefaultPackage/broken.bundle'] = $ascii.GetBytes('not a bundle') }
+        [DGame.PatchTest.KeySample]::Apk($apk, $files)
+        $script:rawHit = $ascii.GetString([IO.File]::ReadAllBytes($apk)).Contains($mark)
+        Test-PatchPackageKeys $apk
+    }
+    $clean = Scan-Sample @{ 'system.rawfile' = $wide.GetBytes($cert) }
+    Check 'KeyFieldScanFindsPlantedSamples：干净的包通过，类库自带的证书标记常量不算' $clean.Ok $clean.Line
+    $found = @(
+        @{ Name = '读表代码里有密钥字段名'; Extra = @{ 'code.rawfile' = $ascii.GetBytes("TbFuncParamConfig $field") }; Line = '*密钥字段名 1 处，PEM 标记 0 处' }
+        @{ Name = '压缩的资源包里有 PEM'; Extra = @{ 'ui.bundle' = $ascii.GetBytes($pieces + $pem) }; Line = '*密钥字段名 0 处，PEM 标记 1 处' }
+        @{ Name = '加了偏移的资源包里有 PEM'; Extra = @{ 'dll.rawfile' = $ascii.GetBytes($pieces + $pem) }; Line = '*密钥字段名 0 处，PEM 标记 1 处' }
+        @{ Name = '代码里写死了 PEM（UTF-16）'; Extra = @{ 'dll.rawfile' = $wide.GetBytes($pem) }; Line = '*密钥字段名 0 处，PEM 标记 1 处' }
+    )
+    foreach ($case in $found) {
+        $scan = Scan-Sample $case.Extra
+        Check "KeyFieldScanFindsPlantedSamples：$($case.Name)" (-not $scan.Ok -and $scan.Line -like $case.Line -and -not $script:rawHit -and -not $scan.Line.Contains('BEGIN') -and -not $scan.Line.Contains($field)) $scan.Line
+    }
+    $scan = Scan-Sample @{} -Broken
+    Check '有解不开的资源包时不通过' (-not $scan.Ok -and $scan.Line -like '*解不开 1 个*') $scan.Line
+    $scan = Scan-Sample @{} @{ 'other.bundle' = $ascii.GetBytes('x') }
+    Check '没查到功能参数表时不通过' (-not $scan.Ok -and $scan.Line -like '*没有找到功能参数表*') $scan.Line
+    # 资源清单里写着每个资源的路径，表没进包时它也在。
+    $scan = Scan-Sample @{ 'DefaultPackage_1.bytes' = $ascii.GetBytes('assets/config/tbfuncparamconfig TbFuncParamConfig') } @{ 'other.bundle' = $ascii.GetBytes('x') }
+    Check '只有资源清单提到功能参数表时不通过' (-not $scan.Ok -and $scan.Line -like '*没有找到功能参数表*') $scan.Line
+    $resultFile = Join-Path $work 'build-result.json'
+    $text = Format-PatchBuildResult $resultFile
+    Check '没有构建结果文件时提醒可能仍在构建' ($text -like '没有构建结果文件*仍在构建*Editor 状态*') $text
+    '{"ok":false,"summ' | Set-Content -LiteralPath $resultFile
+    $text = try { Format-PatchBuildResult $resultFile } catch { "抛出：$_" }
+    Check '构建结果只写了一半时给出文件位置，不盖过原来的错误' ($text -like "构建结果文件读不出*$resultFile") $text
+    '{"ok":false,"summary":{"platform":"Android","result":"Failed","errors":2,"warnings":1,"seconds":63},"firstError":"Gradle failed: https://patch.test.invalid/x"}' | Set-Content -LiteralPath $resultFile
+    $text = Format-PatchBuildResult $resultFile $sources
+    Check '构建失败时打印摘要和第一条错误，不带补丁地址' ($text -eq "构建结果：Android Failed，错误 2、警告 1，用时 63 秒`n第一条错误：Gradle failed: <补丁地址>/x") $text
+    '{"ok":false,"summary":null,"firstError":"CS0103"}' | Set-Content -LiteralPath $resultFile
+    Check '没走到打安装包时也打印第一条错误' ((Format-PatchBuildResult $resultFile) -eq "构建结果：没有走到打安装包这一步`n第一条错误：CS0103")
+
     '== COS 存储：权限探测（不破坏数据）'
     $absent = "$($cosLayout.Prefix)/permission-probe.absent"
     $probe = @(Test-PatchCosPermission $cosStore $absent)
@@ -707,7 +870,7 @@ try {
     Client-Throws '客户端拒绝错渠道' { [DGame.Patch.PatchProtocol]::ReadEntry($entryBytes, (Scope -Channel 'qa-fault'), 0) } '错渠道*' 'Entry'
     $r1Manifest = [IO.File]::ReadAllBytes((Join-Path $store.Root $layout.ManifestKey))
     Client-Throws '客户端拒绝与入口摘要不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r1Manifest, $client, $clientEntry) } '*摘要不符*' 'Manifest'
-    Client-Throws '客户端拒绝宿主不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r2Manifest, (Scope -App 'com.other.app'), $clientEntry) } '*本机为 com.other.app*' 'Host'
+    Client-Throws '客户端拒绝宿主不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r2Manifest, (Scope -App 'com.other.app'), $clientEntry) } '*本机为 com.other.app*' 'Manifest'
     $sample = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Patch/patch-environments.sample.json') -Raw | ConvertFrom-Json
     $asset = Get-Content -LiteralPath (Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Setting/UpdateSettings.asset') -Raw
     $shipped = [ordered]@{}
