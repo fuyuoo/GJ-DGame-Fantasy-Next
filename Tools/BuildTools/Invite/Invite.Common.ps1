@@ -231,7 +231,7 @@ function Write-InvitePlan($Plan) {
     "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，运行环境与签发材料 /etc/$($Plan.Service)"
     "版本协商绑定  $(if ($Plan.Binding.Count) { $Plan.Binding -join '，' } else { '无' })"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
-    '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：映射改回上一版本的目标和代次后 -Action Install -Release <上一版本>，存档不回滚；装新版后激活过实现或换过规则的，要用旧代码 Upload 一份更高代次的版本'
+    '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：映射改回上一版本的目标和代次后 -Action Install -Release <上一版本>，存档不回滚；装新版后只激活过实现的，改用旧代码 Upload、Install 一份更高代次的版本；换过规则的，先在运行中撤回规则，再这样做。步骤见出包检查清单第 6 节「安装失败怎么退」'
     if ($Plan.Problems.Count -eq 0) { '结论          可以部署' }
     else { '结论          阻止部署'; foreach ($problem in $Plan.Problems) { "  BLOCK $problem" } }
 }
