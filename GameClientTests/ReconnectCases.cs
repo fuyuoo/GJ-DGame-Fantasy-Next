@@ -6,7 +6,8 @@ internal static class ReconnectCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(ReconnectRoundsStartAtOnceAfterADrop), ReconnectRoundsStartAtOnceAfterADrop),
-        (nameof(ReconnectRoundsRestartAtOnceWhenAbandoned), ReconnectRoundsRestartAtOnceWhenAbandoned),
+        (nameof(ReconnectRoundsSkipTheIntervalOnRetry), ReconnectRoundsSkipTheIntervalOnRetry),
+        (nameof(ReconnectRoundsRestartAtOnceWhenAbandoned),ReconnectRoundsRestartAtOnceWhenAbandoned),
         (nameof(ReconnectRoundsTellTheDropOnce), ReconnectRoundsTellTheDropOnce)
     ];
 
@@ -39,17 +40,30 @@ internal static class ReconnectCases
         Check.True(!rounds.IsDue(false, 114.9), "再下一轮也要等");
         Check.True(rounds.IsDue(false, 115), "再下一轮满 3 秒");
 
-        rounds.StartRound();
-        rounds.FinishRound(116);
-        rounds.SkipInterval();
-        Check.True(rounds.IsDue(false, 116), "玩家点重试，不等间隔");
-        Check.True(!rounds.Abandoned, "点重试不作废进行中的一轮");
         rounds.End();
         Check.True(!rounds.Running, "重连结束");
 
         rounds = Begun(connected: true, now: 200);
         Check.True(!rounds.IsDue(false, 202.9), "连接还在，先等一个间隔");
         Check.True(rounds.IsDue(false, 203), "满一个间隔");
+    }
+
+    /// <summary>玩家点重试：不等间隔，下一轮立即开始，但不作废进行中的一轮；之后恢复正常间隔。</summary>
+    private static void ReconnectRoundsSkipTheIntervalOnRetry()
+    {
+        var rounds = Begun(connected: false, now: 100);
+        rounds.StartRound();
+        rounds.FinishRound(101);
+        Check.True(!rounds.IsDue(false, 101), "点重试前要等间隔");
+        rounds.SkipInterval();
+        Check.True(!rounds.Abandoned, "点重试不作废进行中的一轮");
+        Check.True(!rounds.IsDue(true, 101), "还在发送");
+        Check.True(rounds.IsDue(false, 101), "不等间隔");
+
+        rounds.StartRound();
+        rounds.FinishRound(102);
+        Check.True(!rounds.IsDue(false, 104.9), "之后仍隔 3 秒");
+        Check.True(rounds.IsDue(false, 105), "之后满 3 秒");
     }
 
     /// <summary>作废后不等间隔立即重来，仍要等在途发送收尾；到新一轮开始前都算作废（会话据此不把它算作失败），之后恢复正常间隔。</summary>
@@ -69,6 +83,7 @@ internal static class ReconnectCases
         }
 
         // 切网、切回前台时还没在重连：断线后才开始的第一轮照样立即开始。
+        // 会话里这时连接已断；这里按连接还在传入（本来要等一个间隔），证明立即开始来自作废。
         var idle = new MergeReconnectRounds(INTERVAL);
         idle.Abandon();
         idle.Begin(connected: true, now: 100);

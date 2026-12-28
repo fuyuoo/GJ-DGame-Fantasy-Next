@@ -1,7 +1,7 @@
 namespace GameLogic
 {
     /// <summary>
-    /// 断线重连的安排：第几时开始下一轮、要不要作废重来、这次断线提示过没有。时间都由调用方传入（真实秒）；
+    /// 断线重连的安排：何时开始下一轮、要不要作废重来、这次断线提示过没有。时间都由调用方传入（真实秒）；
     /// 等帧、开局、发送和改状态由会话负责。
     /// </summary>
     internal sealed class MergeReconnectRounds
