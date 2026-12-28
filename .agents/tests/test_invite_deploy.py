@@ -16,18 +16,21 @@ from test_invite_backup import INVITE, bash
 SERVICE, MONGO = "dgame-invite-b2", "dgame-invite-b2-mongod"
 OLD, NEW = "aaaaaaaaaa-20260101000000", "bbbbbbbbbb-20260102000000"
 
-# 改系统的命令只记到 $STUB/calls；ln、readlink 把指向存成普通文件（Git Bash 的 ln -s 会复制目录）。
+# 改系统的命令只记到 $STUB/calls，归属和权限另记到 $STUB/modes（Windows 上设不出来，只能看参数）；$STUB/broken 写着的那条 systemctl 命令会失败。
+# ln、readlink 把指向存成普通文件（Git Bash 的 ln -s 会复制目录）；ln 没带 -n 就失败：真实主机上会把链接建进旧版本目录里。
 LOG = 'echo "${0##*/} $*" >>"$STUB/calls"\n'
 STUBS = {
-    "systemctl": 'if [ "$1" = restart ]; then set -- "$@" "$(cat "$STUB/srv/current")"; fi\n' + LOG,
+    "systemctl": 'command="$*"; if [ "$1" = restart ]; then set -- "$@" "$(cat "$STUB/srv/current")"; fi\n' + LOG +
+                 '[ "$command" != "$(cat "$STUB/broken" 2>/dev/null)" ]',
     "useradd": LOG,
-    "chown": "exit 0",
+    "chown": 'echo "chown $*" >>"$STUB/modes"',
+    "chmod": 'echo "chmod $*" >>"$STUB/modes"',
     "id": "exit 1",
     "sleep": "exit 0",
     "curl": LOG + "exit 1",
     "openssl": "echo key",
     "journalctl": 'cat "$STUB/journal"',
-    "ln": 'printf %s "${@: -2:1}" >"${!#}"',
+    "ln": '[[ $1 == -*n* ]] || { echo "ln 缺 -n"; exit 1; }\nprintf %s "${@: -2:1}" >"${!#}"',
     "readlink": 'cat "$1" 2>/dev/null',
     "install": 'paths=()\nwhile [ $# -gt 0 ]; do case $1 in -d) dir=1 ;; -m|-o|-g) shift ;; *) paths+=("$1") ;; esac; shift; done\n'
                'if [ -n "${dir:-}" ]; then mkdir -p "${paths[@]}"; else cp "${paths[@]}"; fi',
@@ -124,6 +127,10 @@ class InviteUploadTests(InviteHost):
         self.assertFalse(archive.exists())
         self.assertEqual(self.files("etc"), {"etc/systemd": None, "etc/systemd/system": None})
         self.assertEqual(self.calls(), [])
+        # 归 root、只读，两个程序入口有执行位：没有执行位服务起不来。
+        target = f"{posix(self.root)}/releases/{NEW}"
+        self.assertEqual((self.dir / "modes").read_text(encoding="utf-8").splitlines(),
+                         [f"chown -R root:root {target}", f"chmod -R u=rwX,go=rX {target}", f"chmod 755 {target}/server/Main {target}/tools/InviteAccess"])
 
     def test_upload_leaves_the_running_version_alone(self):
         self.write("srv/.dgame-invite", f"{SERVICE}\n")
@@ -216,6 +223,25 @@ class InviteInstallTests(InviteHost):
             self.assertEqual(self.files(), before)
             self.assertEqual(self.calls(), [])
 
+    def test_interrupted_install_can_be_repeated(self):
+        self.assertIn("要退回就 Install 上一版本", self.ok(self.install(OLD, "r-1", "1")))
+        # 上一次断在切换之后、重启之前：当前版本已是新版，进程还是旧的。
+        self.write("srv/current", f"releases/{NEW}")
+        again = self.install(NEW, "r-2", "2")
+        self.installed(again, NEW)
+        self.assertNotIn("要退回就", again.stdout)
+
+    def test_unit_that_cannot_start_is_reported(self):
+        for command, message in ((f"enable --now {MONGO}", "数据库单元启动失败"), (f"enable {SERVICE}", "游戏单元启用失败"),
+                                 (f"restart {SERVICE}", "游戏单元重启失败")):
+            with self.subTest(command):
+                self.write("broken", command)
+                self.refused(self.install(NEW, "r-2", "2"), f"FAIL {message}")
+
+    def test_failed_download_is_reported(self):
+        shutil.rmtree(self.dir / "opt")
+        self.refused(self.install(NEW, "r-2", "2"), "FAIL 下载 MongoDB 失败")
+
     def test_service_that_does_not_start_is_reported(self):
         for journal in ("部署未就绪：缺少表\n", "Main process exited\n"):
             with self.subTest(journal):
@@ -224,20 +250,21 @@ class InviteInstallTests(InviteHost):
 
 
 class DeployInviteInstallTests(unittest.TestCase):
-    """Deploy-Invite.ps1 的 Install：ssh、scp 是只记参数的替身，映射用仓库里的脱敏样例（主机名不可解析）。"""
+    """Deploy-Invite.ps1 的 Install：ssh、scp 是只记参数的替身，映射用仓库里的脱敏样例（主机名不可解析）。
+    Upload 的本机一侧（构建、打包、传归档、交给远端的命令）没有自动用例守着：改到它时用替身跑一次真实的 -Action Upload。"""
 
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="invite-install-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         for name in ("ssh", "scp"):
             (self.dir / f"{name}.ps1").write_text(
-                f"Add-Content -LiteralPath $PSScriptRoot/calls -Value \"{name} $args\"\nexit [int] $env:STUB_EXIT\n", encoding="utf-8")
+                f"Add-Content -LiteralPath $PSScriptRoot/calls -Value \"{name} $args\"\nexit [int] $env:STUB_{name.upper()}_EXIT\n", encoding="utf-8")
 
-    def deploy(self, *args, code=0):
+    def deploy(self, *args, ssh=0, scp=0):
         # 替身没排在最前就不跑脚本。
         command = (f"foreach ($name in 'ssh', 'scp') {{ if ((Get-Command $name).Source -ne (Join-Path '{self.dir}' \"$name.ps1\")) {{ exit 97 }} }}\n"
                    f"& '{INVITE.parent / 'Deploy-Invite.ps1'}' -Mapping '{INVITE / 'invite.sample.json'}' {' '.join(args)}")
-        env = os.environ | {"PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}", "STUB_EXIT": str(code)}
+        env = os.environ | {"PATH": f"{self.dir}{os.pathsep}{os.environ['PATH']}", "STUB_SSH_EXIT": str(ssh), "STUB_SCP_EXIT": str(scp)}
         result = subprocess.run(["pwsh.exe", "-NoProfile", "-Command", command], capture_output=True, text=True,
                                 encoding="utf-8", errors="replace", env=env, timeout=180)
         self.assertNotEqual(result.returncode, 97, "ssh、scp 替身没生效")
@@ -265,10 +292,24 @@ class DeployInviteInstallTests(unittest.TestCase):
         self.assertTrue(copy.startswith("scp ") and copy.endswith(f"invite-remote.sh invite-sample-host:/tmp/{NEW}.sh"), copy)
         self.assertIn(f"sudo -n bash /tmp/{NEW}.sh /srv/dgame-invite dgame-invite dgame-invite-mongod 27117 "
                       f"install {NEW} 192.0.2.10 192.0.2.10 sample-release-1 1;", run)
+        # 清理之后仍以远端脚本的退出码结束，否则装失败会报成已安装。
+        self.assertTrue(run.endswith("; exit $code"), run)
 
-        failed = self.deploy("-Action", "Install", "-Release", NEW, code=1)
+    def test_failed_install_is_reported(self):
+        failed = self.deploy("-Action", "Install", "-Release", NEW, ssh=57)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(len(self.calls()), 2)
+        self.assertNotIn("已安装", failed.stdout)
+        # 报错走标准错误，中文按本机代码页输出，只认退出码。
+        self.assertIn("57", failed.stderr)
+
+    def test_failed_copy_leaves_nothing_on_the_host(self):
+        failed = self.deploy("-Action", "Install", "-Release", NEW, scp=1)
         self.assertNotEqual(failed.returncode, 0)
         self.assertNotIn("已安装", failed.stdout)
+        copy, clean = self.calls()
+        self.assertTrue(copy.startswith("scp "), copy)
+        self.assertTrue(clean.endswith(f"invite-sample-host rm -f /tmp/{NEW}.sh /tmp/{NEW}.tgz"), clean)
 
 
 if __name__ == "__main__":

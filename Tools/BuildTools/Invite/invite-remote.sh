@@ -97,8 +97,8 @@ inspect() {
 install_mongo() {
     if [ ! -x "$MONGO_BIN/mongod" ]; then
         local work; work=$(mktemp -d)
-        curl -fsS --max-time 600 -o "$work/m.tgz" "https://fastdl.mongodb.org/linux/$MONGO_TGZ.tgz"
-        local expected; expected=$(curl -fsS --max-time 60 "https://fastdl.mongodb.org/linux/$MONGO_TGZ.tgz.sha256" | awk '{print $1}')
+        curl -fsS --max-time 600 -o "$work/m.tgz" "https://fastdl.mongodb.org/linux/$MONGO_TGZ.tgz" || die "下载 MongoDB 失败"
+        local expected; expected=$(curl -fsS --max-time 60 "https://fastdl.mongodb.org/linux/$MONGO_TGZ.tgz.sha256" | awk '{print $1}') || die "下载 MongoDB 摘要失败"
         echo "$expected  $work/m.tgz" | sha256sum -c --quiet || die "MongoDB 归档摘要不符"
         mkdir -p "$OPT" && tar -xzf "$work/m.tgz" -C "$OPT"
         rm -rf "$work"
@@ -106,9 +106,9 @@ install_mongo() {
     fi
     if [ ! -x "$TOOLS_BIN/mongodump" ]; then
         local work; work=$(mktemp -d)
-        curl -fsS --max-time 600 -o "$work/t.deb" "$TOOLS_REPO/$TOOLS_DEB"
+        curl -fsS --max-time 600 -o "$work/t.deb" "$TOOLS_REPO/$TOOLS_DEB" || die "下载数据库工具失败"
         local expected; expected=$(curl -fsS --max-time 60 "$TOOLS_REPO/Packages.gz" | gunzip |
-            awk -v f="Filename: dists/resolute/mongodb-org/8.0/multiverse/binary-amd64/$TOOLS_DEB" '$0==f{hit=1} hit&&/^SHA256:/{print $2; exit}')
+            awk -v f="Filename: dists/resolute/mongodb-org/8.0/multiverse/binary-amd64/$TOOLS_DEB" '$0==f{hit=1} hit&&/^SHA256:/{print $2; exit}') || die "下载数据库工具索引失败"
         echo "$expected  $work/t.deb" | sha256sum -c --quiet || die "数据库工具包摘要不符"
         dpkg-deb -x "$work/t.deb" "$OPT/mongodb-database-tools-$TOOLS_VERSION"
         rm -rf "$work"
@@ -234,7 +234,8 @@ gameplay() {
         3) echo "FAIL 放行复检不过，这一批已取消，原规则接着服务"; exit 3 ;;
         1) die "执行中出错，原因见上面的 message：先用 gameplay status 看实际状态，再决定要不要重做" ;;
         4) echo "FAIL 写到一半出错，服务自动按数据库接着做：先用 gameplay status 看 switch.batch.state，Committed 等它补完，AllSettled 是没有放行、要重新 release，没有这一批时以 current 为准"; exit 4 ;;
-        *) die "玩法命令被拒绝（${code:-结果不可读}），路由没有改变" ;;
+        # 命令没做，但服务可能顺带补完了已放行的批次，所以不说路由没变。
+        *) die "玩法命令没有执行（${code:-结果不可读}），实际版本看上面的 current" ;;
     esac
 }
 
@@ -334,18 +335,20 @@ install_release() {
     local previous; previous=$(readlink "$ROOT/current" 2>/dev/null || echo 无)
     if grep -q '^DGAME_GAMEPLAY_ROOT=' "$home/release.env"; then prepare_gameplay "$home"; fi
     ln -sfn "releases/$release" "$ROOT/current"
-    say "当前版本 $release（上一版本 ${previous#releases/}；要退回就 Install 上一版本）"
+    # 重装同一版（上次断线或没起来）时，前一个指向就是它自己，不能当成退回目标。
+    if [ "$previous" = "releases/$release" ]; then say "当前版本 $release（重装同一版）"
+    else say "当前版本 $release（上一版本 ${previous#releases/}；要退回就 Install 上一版本）"; fi
 
     write_units
     systemctl daemon-reload
-    systemctl enable --now "$MONGO_SERVICE" >/dev/null 2>&1
+    systemctl enable --now "$MONGO_SERVICE" >/dev/null 2>&1 || die "数据库单元启动失败"
     for _ in $(seq 1 30); do
         "$MONGO_BIN/mongod" --version >/dev/null && (exec 3<>/dev/tcp/127.0.0.1/"$MONGO_PORT") 2>/dev/null && break
         sleep 1
     done
     local since; since=$(date '+%Y-%m-%d %H:%M:%S')
-    systemctl enable "$SERVICE" >/dev/null 2>&1
-    systemctl restart "$SERVICE"
+    systemctl enable "$SERVICE" >/dev/null 2>&1 || die "游戏单元启用失败"
+    systemctl restart "$SERVICE" || die "游戏单元重启失败"
     wait_started "$since"
 }
 

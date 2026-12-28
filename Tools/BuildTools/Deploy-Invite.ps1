@@ -46,10 +46,17 @@ function Invoke-Remote([string] $Command, [string] $InputText = $null) {
     if ($LASTEXITCODE -ne 0) { throw "远端 $Command 失败（退出码 $LASTEXITCODE）" }
 }
 
+# 传到主机 /tmp/<版本名>.<扩展名>。失败时删掉传到一半的和先传上去的：归档含入口地址，重试又会换版本名。
+function Send-ReleaseFile([string] $Version, [string] $Path, [string] $Extension) {
+    scp -q -o BatchMode=yes $Path "$($map.alias):/tmp/$Version.$Extension"
+    if ($LASTEXITCODE -eq 0) { return }
+    ssh -o BatchMode=yes $map.alias "rm -f /tmp/$Version.sh /tmp/$Version.tgz"
+    throw "上传 $(Split-Path $Path -Leaf) 失败，线上没有变化$(if ($LASTEXITCODE -ne 0) { "；主机 /tmp 没清理成，可能留有 $Version.*" })"
+}
+
 # Upload、Install：用本次检出里的远端脚本（版本目录里的可能是旧的），跑完删掉脚本和没用上的归档。
 function Invoke-ReleaseScript([string] $Version, [string] $Command) {
-    scp -q -o BatchMode=yes $InviteRemoteScript "$($map.alias):/tmp/$Version.sh"
-    if ($LASTEXITCODE -ne 0) { throw '上传远端脚本失败' }
+    Send-ReleaseFile $Version $InviteRemoteScript 'sh'
     ssh -o BatchMode=yes $map.alias "sudo -n bash /tmp/$Version.sh $remoteArgs $Command; code=`$?; rm -f /tmp/$Version.sh /tmp/$Version.tgz; exit `$code"
 }
 
@@ -87,8 +94,7 @@ switch ($Action) {
         # 用 Windows 自带的 bsdtar：从 Git Bash 启动时 PATH 里的 GNU tar 会把 C: 当成远程主机。
         & (Join-Path $env:SystemRoot 'System32/tar.exe') -czf $archive -C (Join-Path $private 'stage') $version
         if ($LASTEXITCODE -ne 0) { throw '打包失败' }
-        scp -q -o BatchMode=yes $archive "$($map.alias):/tmp/$version.tgz"
-        if ($LASTEXITCODE -ne 0) { throw '上传失败' }
+        Send-ReleaseFile $version $archive 'tgz'
         Invoke-ReleaseScript $version "upload $version"
         if ($LASTEXITCODE -ne 0) { throw "远端核对失败（退出码 $LASTEXITCODE），线上没有变化；排除原因后重新 Upload" }
         "已上传 $version，未安装"
@@ -98,7 +104,7 @@ switch ($Action) {
         if ($Release -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw 'Install 要给出 -Release <版本名>：Upload 最后一行打印的，或主机上已有的旧版本' }
         foreach ($name in 'targetRelease', 'generation') { if (-not $map.PSObject.Properties[$name]) { throw "部署映射缺少 $name，无从核对版本的目标" } }
         Invoke-ReleaseScript $Release "install $Release $($map.bindAddress) $(Get-InviteEntryAddress $map) $($map.targetRelease) $($map.generation)"
-        if ($LASTEXITCODE -ne 0) { throw "安装失败（退出码 $LASTEXITCODE），原因见上面的 FAIL；先用 -Action Status 查实际版本，再决定重装、装回上一版本还是撤回补丁入口" }
+        if ($LASTEXITCODE -ne 0) { throw "安装失败（退出码 $LASTEXITCODE），原因见上面的输出；断线或没有输出就重新执行同一条，其余按出包检查清单第 6 节「安装失败怎么退」" }
         "已安装 $Release"
     }
     'Status' { Invoke-Remote 'status' }
