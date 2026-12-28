@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Spine 源码没有可空注解，也有自己的一批警告。 -->
     <Nullable>disable</Nullable>
-    <NoWarn>$(NoWarn);CS0108;CS0162;CS0436;CS0618;CS0649;CS1570;CS1572;CS1573;CS1591</NoWarn>
+    <NoWarn>$(NoWarn);CS0108;CS0162;CS0436;CS0618;CS0649;CS1570;CS1572;CS1573;CS1591;CA2022</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

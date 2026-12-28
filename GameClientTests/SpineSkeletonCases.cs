@@ -6,7 +6,9 @@ internal static class SpineSkeletonCases
 {
     public static (string Name, Action Run)[] All() =>
     [
-        (nameof(SpineSkeletonConvertsAndMatches), SpineSkeletonConvertsAndMatches)
+        (nameof(SpineSkeletonConvertsAndMatches), SpineSkeletonConvertsAndMatches),
+        (nameof(SpineSkeletonCheckReportsDrift), SpineSkeletonCheckReportsDrift),
+        (nameof(SpineSkeletonRejectsUnsupportedFields), SpineSkeletonRejectsUnsupportedFields)
     ];
 
     // 覆盖工具支持的每一类内容；下面的用例按原文替换出各种变体。
@@ -94,6 +96,123 @@ internal static class SpineSkeletonCases
         string harmless = Edited("\"hash\":\"abc\"", "\"hash\":\"def\"").Replace("\"fps\":24", "\"fps\":60").Replace("\"images\":\"./\"", "\"images\":\"art/\"")
             .Replace("\"width\":10,\"height\":12,\"hull\":3", "\"width\":20,\"height\":22,\"hull\":2");
         Check.Sequence([], SkeletonComparer.Compare(harmless, binary), "校验值、帧率、图片路径、网格宽高和外轮廓点数");
+    }
+
+    private static void SpineSkeletonCheckReportsDrift()
+    {
+        InTemporaryFolder((folder, source, assets) =>
+        {
+            Check.True(folder.Check().Single().Contains("没有源 JSON"), "源目录是空的也要报");
+
+            Write(source, "Guide/ani_guide.json", SKELETON);
+            Write(source, "OrderRole/ani_role.json", SKELETON);
+            CheckReport(folder, "ani_guide", "convert ani_guide", "ani_role", "convert ani_role"); // 都缺二进制
+
+            var converted = folder.Convert(["ani_role"], assets);
+            Check.Equal(null, converted.Single().Problem, "转换 ani_role 的问题");
+            CheckReport(folder, "ani_guide", "convert ani_guide");
+            folder.Convert(null, assets);
+            Check.Sequence([], folder.Check(), "全部转换后的核对结果");
+
+            // 别处的二进制骨骼和 JSON 不在核对范围。
+            Write(assets, "UI/UIOutOfEnergy01.skel.bytes", "别的骨骼");
+            Write(assets, "UI/UIOutOfEnergy01.json", "{}");
+            Check.Sequence([], folder.Check(), "范围外的文件");
+
+            Write(source, "OrderRole/ani_role.json", Edited("\"x\":3.5", "\"x\":4"));
+            CheckReport(folder, "ani_role", "convert ani_role");
+            folder.Convert(["ani_role"], assets);
+
+            Write(assets, "OrderRole/ani_extra.skel.bytes", "多出来的");
+            CheckReport(folder, "ani_extra", "convert ani_extra");
+            File.Delete(Path.Combine(assets, "OrderRole/ani_extra.skel.bytes"));
+
+            Write(assets, "Guide/ani_guide.json", SKELETON);
+            CheckReport(folder, "ani_guide", "convert ani_guide");
+        });
+    }
+
+    // 每条问题写明角色和该跑的命令：成对给出（角色、命令）。
+    private static void CheckReport(SkeletonFolder folder, params string[] expected)
+    {
+        var problems = folder.Check();
+        Check.Equal(expected.Length / 2, problems.Count, $"核对报出的条数（{string.Join("；", problems)}）");
+        for (int index = 0; index < problems.Count; index++)
+        {
+            string name = expected[index * 2], command = expected[index * 2 + 1];
+            Check.True(problems[index].Contains(name) && problems[index].EndsWith(command), $"应写明 {name} 和 {command}：{problems[index]}");
+        }
+    }
+
+    private static void SpineSkeletonRejectsUnsupportedFields()
+    {
+        // 每一层各一处：多一个字段、不认识的取值或类型。
+        CheckRejected("\"animations\": {", "\"events\":{}, \"animations\": {", "root.events");
+        CheckRejected("\"fps\":24", "\"fps\":24,\"audio\":\"./\"", "root.skeleton.audio");
+        CheckRejected("\"length\":20", "\"length\":20,\"shearX\":5", "root.bones[arm].shearX");
+        CheckRejected("\"noScale\"", "\"sideways\"", "root.bones[arm].inherit = sideways");
+        CheckRejected("\"blend\":\"additive\"", "\"dark\":\"102030\"", "root.slots[body].dark");
+        CheckRejected("\"blend\":\"additive\"", "\"blend\":\"1\"", "root.slots[body].blend = 1");
+        CheckRejected("ffc4d400", "ffc4d4", "root.slots[body].color = ffc4d4");
+        CheckRejected("\"mix\":0.75", "\"softness\":3", "root.constraints[reach].softness");
+        CheckRejected("\"limit\":500", "\"wind\":1", "root.constraints[swing].wind");
+        CheckRejected("\"additive\":true", "\"loop\":true", "root.constraints[lid].loop");
+        CheckRejected("\"property\":\"y\"", "\"property\":\"shearX\"", "root.constraints[lid].property = shearX");
+        CheckRejected("\"type\":\"physics\"", "\"type\":\"transform\"", "约束类型：root.constraints[swing] = transform");
+        CheckRejected("{\"name\":\"default\",", "{\"name\":\"default\",\"bones\":[\"arm\"],", "root.skins[default].bones");
+        CheckRejected("\"skins\": [", "\"skins\": [{\"name\":\"winter\",\"attachments\":{}},", "winter");
+        CheckRejected("\"hull\":3", "\"color\":\"ffffffff\"", "root.skins[default].attachments.body.body.color");
+        CheckRejected("\"convex\":true", "\"inverse\":true", "root.skins[default].attachments.mask.mask.inverse");
+        CheckRejected("\"type\":\"clipping\"", "\"type\":\"point\"", "附件类型：root.skins[default].attachments.mask.mask = point");
+        CheckRejected("\"type\":\"clipping\",", "", "附件类型：root.skins[default].attachments.mask.mask = region");
+        CheckRejected("\"idle\": {", "\"idle\": {\"drawOrder\":[],", "root.animations.idle.drawOrder");
+        CheckRejected("\"alpha\":[", "\"rgb\":[", "root.animations.idle.slots.cloth.rgb");
+        CheckRejected("\"scale\":[", "\"shear\":[", "root.animations.idle.bones.arm.shear");
+        CheckRejected("{\"deform\":[{\"offset\"", "{\"sequence\":[],\"deform\":[{\"offset\"", "root.animations.blink.attachments.default.body.body.sequence");
+        // 每种时间轴的关键帧
+        CheckRejected("{\"time\":0.25,", "{\"time\":0.25,\"delay\":1,", "attachment[1].delay");
+        CheckRejected("\"value\":0.3", "\"value\":0.3,\"color\":\"ffffffff\"", "alpha[1].color");
+        CheckRejected("\"color\":\"ff804000\"", "\"color\":\"ff804000\",\"dark\":\"000000\"", "rgba[1].dark");
+        CheckRejected("\"color\":\"ff804000\"", "\"color\":\"red\"", "rgba[1].color = red");
+        CheckRejected("\"value\":10", "\"angle\":10", "rotate[1].angle");
+        CheckRejected("\"x\":3,\"y\":4", "\"x\":3,\"z\":4", "translate[1].z");
+        CheckRejected("\"y\":2}]", "\"value\":2}]", "scale[1].value");
+        CheckRejected("\"vertices\":[]", "\"vertices\":[],\"skin\":\"default\"", "deform[1].skin");
+        CheckRejected("\"value\":1,\"curve\":\"stepped\"", "\"value\":1,\"curve\":\"smooth\"", "alpha[0].curve = smooth");
+        CheckRejected("[0.1,2,0.4,8]", "[0.1,2,0.4,8,0.5]", "rotate[0].curve");
+    }
+
+    private static void CheckRejected(string old, string replacement, string where)
+    {
+        InTemporaryFolder((folder, source, assets) =>
+        {
+            Write(source, "OrderRole/ani_role.json", Edited(old, replacement));
+            string problem = folder.Convert(null, assets).Single().Problem;
+            Check.True(problem != null && problem.Contains("支持") && problem.Contains(where), $"应报出 {where}：{problem ?? "没有报错"}");
+            Check.Equal(0, Directory.GetFiles(assets, "*", SearchOption.AllDirectories).Length, $"{where} 不支持时写出的文件数");
+        });
+    }
+
+    private static void InTemporaryFolder(Action<SkeletonFolder, string, string> run)
+    {
+        var root = Directory.CreateTempSubdirectory("spine-skeleton-");
+        try
+        {
+            string source = root.CreateSubdirectory("Source").FullName;
+            string assets = root.CreateSubdirectory("Assets").FullName;
+            run(new SkeletonFolder(source, assets), source, assets);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    private static void Write(string root, string relative, string text)
+    {
+        string path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllText(path, text);
     }
 
     private static void CheckDifference(string old, string replacement, string where, params (string Old, string New)[] more)
