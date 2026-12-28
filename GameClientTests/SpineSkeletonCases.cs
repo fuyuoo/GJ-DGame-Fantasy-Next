@@ -9,6 +9,8 @@ internal static class SpineSkeletonCases
         (nameof(SpineSkeletonConvertsAndMatches), SpineSkeletonConvertsAndMatches),
         (nameof(SpineSkeletonCheckReportsDrift), SpineSkeletonCheckReportsDrift),
         (nameof(SpineSkeletonRejectsUnsupportedFields), SpineSkeletonRejectsUnsupportedFields),
+        (nameof(SpineSkeletonRejectsBrokenContent), SpineSkeletonRejectsBrokenContent),
+        (nameof(SpineSkeletonNamesTheUnreadableRoleAndGoesOn), SpineSkeletonNamesTheUnreadableRoleAndGoesOn),
         (nameof(SpineSkeletonSourcesMatchTheBundle), SpineSkeletonSourcesMatchTheBundle)
     ];
 
@@ -190,14 +192,51 @@ internal static class SpineSkeletonCases
         CheckRejected("[0.1,2,0.4,8]", "[0.1,2,0.4,8,0.5]", "rotate[0].curve");
     }
 
-    private static void CheckRejected(string old, string replacement, string where)
+    private static void SpineSkeletonRejectsBrokenContent()
+    {
+        CheckRejected("\"triangles\":[0,1,2],\"vertices\":[0,0,5", "\"triangles\":[0,1],\"vertices\":[0,0,5", "root.skins[default].attachments.body.body.triangles", "3 的倍数");
+        // 重复的键：后一个会悄悄盖掉前一个。
+        CheckRejected("\"animations\": {", "\"animations\": {\"blink\":{},", "root.animations.blink", "重复");
+        CheckRejected("\"mask\":{\"mask\":{", "\"mask\":{\"mask\":{},\"mask\":{", "root.skins[default].attachments.mask.mask", "重复");
+        CheckRejected("\"x\":3.5", "\"x\":1,\"x\":3.5", "root.bones[arm].x", "重复");
+        // 画面范围按骨骼头的宽高算，没有就算不出来。
+        CheckRejected("\"width\":30,", "", "root.skeleton.width", "缺少字段");
+        CheckRejected("\"height\":40,", "", "root.skeleton.height", "缺少字段");
+        CheckRejected("\"width\":30", "\"width\":0", "root.skeleton.width = 0");
+        CheckRejected("\"height\":40", "\"height\":-40", "root.skeleton.height = -40");
+    }
+
+    // 一份读不了：报出是哪个角色，其余照常转换、照常核对。
+    private static void SpineSkeletonNamesTheUnreadableRoleAndGoesOn()
+    {
+        var broken = new[]
+        {
+            ("只有半份", SKELETON[..(SKELETON.Length / 2)]),
+            ("读回来错位", Edited("\"vertexCount\":3,\"convex\":true,\"vertices\":[0,0,9,0,9,9]", "\"vertexCount\":300,\"convex\":true,\"vertices\":[0,0,0,0,0,0]"))
+        };
+        foreach (var (what, json) in broken)
+        {
+            InTemporaryFolder((folder, source, assets) =>
+            {
+                Write(source, "Guide/ani_guide.json", json);
+                Write(source, "OrderRole/ani_role.json", SKELETON);
+                var results = folder.Convert(null, assets);
+                Check.Sequence(["ani_guide", "ani_role"], results.Select(result => result.Name), $"{what}：转换结果");
+                Check.Sequence([true, false], results.Select(result => result.Problem != null), $"{what}：只有坏的那份有问题");
+                Check.Sequence(["ani_role.skel.bytes"], Directory.GetFiles(assets, "*", SearchOption.AllDirectories).Select(Path.GetFileName), $"{what}：写出的文件");
+                CheckReport(folder, "ani_guide", "convert ani_guide");
+            });
+        }
+    }
+
+    private static void CheckRejected(string old, string replacement, string where, string reason = "支持")
     {
         InTemporaryFolder((folder, source, assets) =>
         {
             Write(source, "OrderRole/ani_role.json", Edited(old, replacement));
             string problem = folder.Convert(null, assets).Single().Problem;
-            Check.True(problem != null && problem.Contains("支持") && problem.Contains(where), $"应报出 {where}：{problem ?? "没有报错"}");
-            Check.Equal(0, Directory.GetFiles(assets, "*", SearchOption.AllDirectories).Length, $"{where} 不支持时写出的文件数");
+            Check.True(problem != null && problem.Contains(reason) && problem.Contains(where), $"应报出 {where} {reason}：{problem ?? "没有报错"}");
+            Check.Equal(0, Directory.GetFiles(assets, "*", SearchOption.AllDirectories).Length, $"{where} 报错时写出的文件数");
         });
     }
 

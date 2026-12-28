@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Spine;
+
 namespace DGame.SpineSkeleton;
 
 /// <summary>骨骼不能转换：用到工具不支持的内容、缺字段，或转换后与源 JSON 不一致。消息写明位置。</summary>
@@ -14,6 +17,41 @@ internal sealed class JsonMap
     {
         _values = value as Dictionary<string, object> ?? throw new SkeletonException($"应为对象：{path}");
         Path = path;
+    }
+
+    /// <summary>读整份 JSON，用 Spine 自己的读法。它遇到重复的键只留后一个，不报错，所以先单独查一遍。</summary>
+    public static JsonMap Parse(string json)
+    {
+        const string ROOT = "root";
+        using (var document = JsonDocument.Parse(json))
+            RejectRepeatedKeys(document.RootElement, ROOT);
+        return new JsonMap(Json.Deserialize(new StringReader(json)), ROOT);
+    }
+
+    // 位置的写法与 Map、Maps 相同。
+    private static void RejectRepeatedKeys(JsonElement value, string path)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            var keys = new HashSet<string>();
+            foreach (JsonProperty property in value.EnumerateObject())
+            {
+                string where = $"{path}.{property.Name}";
+                if (!keys.Add(property.Name))
+                    throw new SkeletonException($"重复的键：{where}");
+                RejectRepeatedKeys(property.Value, where);
+            }
+        }
+        else if (value.ValueKind == JsonValueKind.Array)
+        {
+            int index = 0;
+            foreach (JsonElement item in value.EnumerateArray())
+            {
+                object name = item.ValueKind == JsonValueKind.Object && item.TryGetProperty("name", out JsonElement text) ? text : index;
+                RejectRepeatedKeys(item, $"{path}[{name}]");
+                index++;
+            }
+        }
     }
 
     public IEnumerable<string> Keys => _values.Keys;

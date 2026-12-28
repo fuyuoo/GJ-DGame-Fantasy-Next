@@ -1,5 +1,3 @@
-using System.Runtime.Serialization;
-
 namespace DGame.SpineSkeleton;
 
 /// <summary>一份骨骼的转换结果；Problem 为 null 表示已写出 Output。</summary>
@@ -78,9 +76,9 @@ public sealed class SkeletonFolder(string source, string assets)
         {
             return error.Message;
         }
-        catch (SerializationException error)
+        catch (Exception error) // 内容坏了时 Spine 抛什么都有可能；报给这个角色，其余角色继续。
         {
-            return $"Spine 读不出来：{error.InnerException?.Message ?? error.Message}";
+            return $"读不出来：{(error.InnerException ?? error).Message}";
         }
     }
 

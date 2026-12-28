@@ -26,7 +26,7 @@ public sealed class SkeletonConverter
 
     public static byte[] Convert(string json)
     {
-        var root = new JsonMap(Json.Deserialize(new StringReader(json)), "root").Only("skeleton", "bones", "slots", "constraints", "skins", "animations");
+        var root = JsonMap.Parse(json).Only("skeleton", "bones", "slots", "constraints", "skins", "animations");
         return new SkeletonConverter().Write(root);
     }
 
@@ -59,8 +59,11 @@ public sealed class SkeletonConverter
         output.Text(skeleton.Text("spine"));
         output.Float(skeleton.Number("x", 0));
         output.Float(skeleton.Number("y", 0));
-        output.Float(skeleton.Number("width", 0));
-        output.Float(skeleton.Number("height", 0));
+        foreach (string side in new[] { "width", "height" }) // 运行时按宽高算画面范围，用作除数
+        {
+            float size = skeleton.Number(side);
+            output.Float(size > 0 ? size : throw skeleton.Unsupported(side, size));
+        }
         output.Float(skeleton.Number("referenceScale", 100));
         output.Byte(0); // 不含编辑器用的附加数据
     }
@@ -237,6 +240,8 @@ public sealed class SkeletonConverter
         float[] triangles = mesh.Numbers("triangles");
         float[] vertices = mesh.Numbers("vertices");
         string path = mesh.OptionalText("path") ?? name;
+        if (triangles.Length % 3 != 0)
+            throw new SkeletonException($"三角形下标的个数不是 3 的倍数：{mesh.Path}.triangles 有 {triangles.Length} 个");
         // 二进制不存三角形数，由外轮廓点数反推；外轮廓只有编辑器用，所以按三角形数算，不用 JSON 里的 hull。
         int hull = uvs.Length - 2 - triangles.Length / 3;
         if (hull < 0)
