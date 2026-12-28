@@ -74,10 +74,10 @@ namespace Launcher
         public LauncherText Update_Not_Saved_Tips = new LauncherText
         {
             CN = "更新文件没能保存，请检查手机空间后重试",
-            EN = "Couldn't save the update. Check your storage and try again.",
+            EN = "Couldn't save the update.\nCheck your storage and try again.",
         };
 
-        // 启动：上次试用已退回、本次启动失败、解包前空间太少、内置资源没载入
+        // 启动：上次试用已退回、本次启动失败（补丁版本、内置版本）、解包前空间太少、内置资源没载入
         public LauncherText Patch_Trial_Recovered_Tips = new LauncherText
         {
             CN = "新版本没能启动，已换回原来的版本",
@@ -87,6 +87,11 @@ namespace Launcher
         {
             CN = "游戏没能启动\n重新打开会自动换回可用的版本",
             EN = "The game couldn't start\nReopen it to use a working version",
+        };
+        public LauncherText Builtin_Boot_Failed_Tips = new LauncherText
+        {
+            CN = "游戏没能启动，请重新打开再试",
+            EN = "The game couldn't start. Please reopen it and try again.",
         };
         public LauncherText Boot_Low_Storage_Tips = new LauncherText
         {

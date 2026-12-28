@@ -9,13 +9,16 @@ using UnityEngine;
 namespace Procedure
 {
     /// <summary>
-    /// 5 - 读签名入口，决定是否准备整版候选（#297）。入口读不到或不可信时提示一下就用本机完整版本继续（#725）。
+    /// 5 - 读签名入口，决定是否准备整版候选（#297）。刚打开游戏时入口读不到或不可信，提示一下就用本机完整版本继续（#725）；
+    /// 下载过再回来检查时断网，回到“网络断开”框由玩家选（#726）。
     /// </summary>
     public sealed class CreateDownloaderProcedure : ProcedureBase
     {
         public override bool UseNativeDialog { get; }
 
         private CancellationTokenSource m_cancellation;
+        /// <summary>本次启动已经检查过入口：再进来就是点了重试，或下载中途要重新检查。</summary>
+        private bool m_checked;
 
         public override void OnEnter()
         {
@@ -41,7 +44,9 @@ namespace Procedure
             // 正在检查新版本…
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Create_Downloader_Begin_Tips.Text);
             m_cancellation = new CancellationTokenSource();
-            Check(preparer, clock, nextFrame, m_cancellation.Token).Forget();
+            bool again = m_checked;
+            m_checked = true;
+            Check(preparer, again, clock, nextFrame, m_cancellation.Token).Forget();
         }
 
         public override void OnExit()
@@ -51,14 +56,14 @@ namespace Procedure
             m_cancellation = null;
         }
 
-        private async UniTaskVoid Check(PatchPreparer preparer, Func<double> clock, Func<UniTask> nextFrame, CancellationToken cancellationToken)
+        private async UniTaskVoid Check(PatchPreparer preparer, bool again, Func<double> clock, Func<UniTask> nextFrame, CancellationToken cancellationToken)
         {
             var check = await preparer.CheckAsync(cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
                 return;
             }
-            if (check.Kind != PatchCheckKind.Failed || check.Stage != PatchStage.Entry)
+            if (check.Kind != PatchCheckKind.Failed || check.Stage != PatchStage.Entry || (again && check.Reason == PatchReason.Network))
             {
                 HandleCheck(check);
                 return;

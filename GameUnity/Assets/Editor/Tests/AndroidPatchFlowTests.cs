@@ -784,6 +784,45 @@ namespace DGame.Tests
             Assert.That(m_fx.Store.Load().Pending?.Release, Is.EqualTo(pending ? "r2" : null), "待试版本留到下次启动");
         }
 
+        /// <summary>下载途中断网，没恢复就点重试：回到“网络断开”框，不自动进游戏；网络恢复后再点重试，不再问就接着下。</summary>
+        [Test]
+        public void RetryWhileStillOfflineReturnsToTheDisconnectedDialog()
+        {
+            var preparer = NewCandidate(out _);
+            var fsm = new RecordingFsm();
+            var procedure = new CreateDownloaderProcedure();
+            procedure.OnCreate(fsm);
+            void Check()
+            {
+                fsm.Switched.Clear();
+                procedure.Begin(null, preparer, () => 0, () => throw new InvalidOperationException("不该停下来提示"));
+                procedure.OnExit();
+            }
+            Check();
+            ClickConfirm();
+            m_fx.Transport.FailAfter = 1;
+            var check = fsm.GetShareData<PatchCheck>(DownloadFileProcedure.CHECK_KEY);
+            Assert.That(Run(DownloadThenShowFailure(preparer, check, () => UniTask.CompletedTask)).Kind, Is.EqualTo(PatchOutcomeKind.Failed));
+            LauncherMgr.CloseUI<LoadTipsUI>();
+
+            m_fx.Transport.FailAll = PatchNetError.Offline;
+            for (int retry = 0; retry < 2; retry++)
+            {
+                Check();
+                Assert.That(DialogText(), Is.EqualTo("网络断开，下载没有完成\n已下载的部分会保留\n\nE-01"));
+                Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EquivalentTo(new[] { "重试", "先进游戏" }));
+                Assert.That(fsm.Switched, Is.Empty, "不自动进游戏");
+                ClickConfirm();
+                Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(CreateDownloaderProcedure) }));
+            }
+
+            m_fx.Transport.FailAll = PatchNetError.None;
+            m_fx.Transport.FailAfter = -1;
+            Check();
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "不再问一次");
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadFileProcedure) }));
+        }
+
         [Test]
         public void OutdatedAppIsToldOnceAndContinuesWithOneTap()
         {
@@ -1036,6 +1075,20 @@ namespace DGame.Tests
             Assert.That(DialogText(), Is.EqualTo("游戏没能启动\n重新打开会自动换回可用的版本\n\nP-06"));
         }
 
+        [TestCase(true, "游戏没能启动，请重新打开再试")]
+        [TestCase(false, "The game couldn't start. Please reopen it and try again.")]
+        public void BuiltinBootFailureDoesNotPromiseAnotherVersion(bool chinese, string tips)
+        {
+            UpdateUIDefine.Instance.UseChinese = chinese;
+            foreach (var boot in new[] { null, new PatchBoot { Release = PatchProtocol.BUILTIN } })
+            {
+                LogAssert.Expect(LogType.Error, new Regex("启动失败 C-06 Config.*受控"));
+                BootGuard.Fail(boot, PatchStage.Config, "受控");
+                Assert.That(DialogText(), Is.EqualTo($"{tips}\n\nC-06"));
+                Assert.That(ButtonTexts(LauncherMgr.GetActiveUI<LoadTipsUI>()), Is.EqualTo(new[] { chinese ? "退出" : "Quit" }));
+            }
+        }
+
         public enum UpdateFault
         {
             Offline,
@@ -1057,7 +1110,7 @@ namespace DGame.Tests
             yield return new TestCaseData(UpdateFault.NotFound, BROKEN_CN, BROKEN_EN, "D-02");
             yield return new TestCaseData(UpdateFault.BrokenFile, BROKEN_CN, BROKEN_EN, "V-03");
             yield return new TestCaseData(UpdateFault.NoSpace, "手机空间不足，还需要 1 MB\n清理后再试", "Not enough storage. 1 MB more is needed.\nFree up space and try again.", "S-04");
-            yield return new TestCaseData(UpdateFault.NotSaved, "更新文件没能保存，请检查手机空间后重试", "Couldn't save the update. Check your storage and try again.", "W-05");
+            yield return new TestCaseData(UpdateFault.NotSaved, "更新文件没能保存，请检查手机空间后重试", "Couldn't save the update.\nCheck your storage and try again.", "W-05");
             yield return new TestCaseData(UpdateFault.ManifestOffline, OFFLINE_CN, OFFLINE_EN, "M-01");
             yield return new TestCaseData(UpdateFault.BrokenManifest, BROKEN_CN, BROKEN_EN, "M-03");
         }

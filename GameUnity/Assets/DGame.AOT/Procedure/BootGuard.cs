@@ -31,20 +31,23 @@ namespace Procedure
         {
             if (boot is { IsBuiltin: false })
             {
-                Fail(stage, detail);
+                Fail(boot, stage, detail);
                 return true;
             }
             return false;
         }
 
         /// <summary>启动失败：记下阶段，隔离本次版本，提示重新打开（下次新进程退回上个完整版本或内置基线）。</summary>
-        public static void Fail(PatchStage stage, string detail)
+        public static void Fail(PatchStage stage, string detail) => Fail(PatchRuntime.Boot, stage, detail);
+
+        /// <param name="boot">本次启动的版本，不走整版补丁时为空。内置版本没有别的版本可换，只提示重新打开再试。</param>
+        internal static void Fail(PatchBoot boot, PatchStage stage, string detail)
         {
-            DLogger.Error($"======== 启动失败 {ProcedureBase.FailureCode(stage, PatchReason.Load)} {stage}（版本 {PatchRuntime.Boot?.Release}）：{detail} ========");
+            DLogger.Error($"======== 启动失败 {ProcedureBase.FailureCode(stage, PatchReason.Load)} {stage}（版本 {boot?.Release}）：{detail} ========");
             PatchRuntime.FailBoot(stage, detail);
-            // 游戏没能启动，重新打开会自动换回可用的版本
-            LauncherMgr.ShowMessageBox(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Patch_Boot_Failed_Tips.Text, stage, PatchReason.Load),
-                UpdateUIDefine.Instance.Dialog_Quit_Text.Text, Application.Quit);
+            var texts = UpdateUIDefine.Instance;
+            var tips = boot is { IsBuiltin: false } ? texts.Patch_Boot_Failed_Tips : texts.Builtin_Boot_Failed_Tips;
+            LauncherMgr.ShowMessageBox(ProcedureBase.FailureTips(tips.Text, stage, PatchReason.Load), texts.Dialog_Quit_Text.Text, Application.Quit);
         }
     }
 }

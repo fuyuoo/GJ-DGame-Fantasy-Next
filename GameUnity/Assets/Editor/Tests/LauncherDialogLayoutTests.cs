@@ -35,7 +35,7 @@ namespace DGame.Tests
         private static readonly string[] DIALOGS =
         {
             "Update_Available_Tips", "Update_Disconnected_Tips", "Update_Incomplete_Tips", "Update_No_Space_Tips", "Update_Not_Saved_Tips",
-            "Patch_Host_Outdated_Tips", "Patch_Boot_Failed_Tips", "Boot_Low_Storage_Tips", "Load_Failed_Tips",
+            "Patch_Host_Outdated_Tips", "Patch_Boot_Failed_Tips", "Builtin_Boot_Failed_Tips", "Boot_Low_Storage_Tips", "Load_Failed_Tips",
         };
 
         [Test]

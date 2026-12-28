@@ -166,8 +166,8 @@ namespace DGame.Patch
         private readonly IPatchTransport m_transport;
         private readonly IPatchDisk m_disk;
         private readonly IPatchBuiltinFiles m_builtin;
-        /// <summary>本次启动读入口失败的原因；没失败过为空。</summary>
-        private PatchException m_entryUnreachable;
+        /// <summary>试用前读入口失败的原因，留给随后那次检查用一次，不让玩家再等一轮；之后的检查（点了重试）重新读。</summary>
+        private PatchException m_trialEntryFailure;
         /// <summary>试用前刚读到的入口，留给随后那次检查用一次（照样验真），免得慢网下等两遍；之后的检查重新读。</summary>
         private byte[] m_trialEntry;
         /// <summary>按名字以为本机有、实际读不出或内容不符的文件（内容摘要）。只能下载：之后的估算算进去，也不再试着复制。</summary>
@@ -191,6 +191,12 @@ namespace DGame.Patch
             string release = null;
             try
             {
+                var failure = m_trialEntryFailure;
+                m_trialEntryFailure = null;
+                if (failure != null)
+                {
+                    throw failure;
+                }
                 var bytes = m_trialEntry ?? await FetchEntryAsync(cancellationToken);
                 m_trialEntry = null;
                 var entry = m_store.RegisterEntry(bytes);
@@ -242,8 +248,8 @@ namespace DGame.Patch
             }
             catch (Exception e) when (!(e is OperationCanceledException))
             {
-                var failure = Fail(e, release);
-                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = failure.Stage, Reason = failure.Reason, Detail = failure.Message };
+                var failed = Fail(e, release);
+                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = failed.Stage, Reason = failed.Reason, Detail = failed.Message };
             }
         }
 
@@ -477,7 +483,15 @@ namespace DGame.Patch
             }
             try
             {
-                m_trialEntry = await FetchEntryAsync(cancellationToken);
+                try
+                {
+                    m_trialEntry = await FetchEntryAsync(cancellationToken);
+                }
+                catch (PatchException e)
+                {
+                    m_trialEntryFailure = e;
+                    throw;
+                }
                 m_store.RegisterEntry(m_trialEntry);
                 return await m_store.BeginTrialAsync(pending.Release);
             }
@@ -488,23 +502,8 @@ namespace DGame.Patch
         }
 
         /// <summary>读签名入口的内容，还没有验真。</summary>
-        private async UniTask<byte[]> FetchEntryAsync(CancellationToken cancellationToken)
-        {
-            // 本次启动已经等过一轮，不让玩家再等第二轮
-            if (m_entryUnreachable != null)
-            {
-                throw m_entryUnreachable;
-            }
-            try
-            {
-                return await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
-            }
-            catch (PatchException e)
-            {
-                m_entryUnreachable = e;
-                throw;
-            }
-        }
+        private UniTask<byte[]> FetchEntryAsync(CancellationToken cancellationToken) =>
+            FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
 
         private async UniTask<byte[]> FetchAsync(string key, PatchStage stage, CancellationToken cancellationToken, Action<long> onReceived = null)
         {
