@@ -36,7 +36,7 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 热更与出包 · COS 补丁源与新底包 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#301](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/301) 第一段 | 已验收 |
 | 热更与出包 · Game 玩法同进程热更与规则切换 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#301](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/301) 第二段 | 规划 |
 | 热更与出包 · 图集整矩形、删旧图与内存定位 | [设计](系统/热更与出包/设计.md#图集整矩形与内存日志715) | [#715](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/715) | 已验收 |
-| 热更与出包 · 新安装包（更新下载、启动提示、桌面名） | [设计](系统/热更与出包/设计.md#规划新安装包721) | [#721](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/721) | 规划（用户 2026-12-27 同意开工，先只开发不合入，见[顺序](系统/热更与出包/设计.md#规划新安装包721)） |
+| 热更与出包 · 新安装包（更新下载、启动提示、桌面名） | [设计](系统/热更与出包/设计.md#新安装包-11721) | [#721](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/721) | 规划（已合入、出包并上内测服；剩 #730 提高最低版本、#731） |
 | 热更与出包 · 换规则途中不许换实现，部署拆成上传和安装 | [设计](系统/热更与出包/设计.md#换规则防护与部署两步747) | [#747](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/747) | 已验收 |
 | 订单与经营日 · 订单角色 Spine | [设计](系统/订单与经营日/设计.md#表现) | [#312](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/312) | 已验收 |
 | 界面绑定 · 绑定检查与工具修复 | [设计](系统/界面绑定/设计.md#状态) | [#318](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/318) | 已验收 |
@@ -74,5 +74,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 棋盘代码整理 · 订单栏与信息栏拆出、窗口显隐回调、订单角色加载 | [棋盘与生产](系统/棋盘与生产/设计.md)、[新手引导](系统/新手引导/设计.md) | [#708](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/708) | 已验收 |
 | 开发工具链 · 门槛少跑整轮，测试脚本少误判 | [开发工具链](系统/开发工具链/设计.md#状态) | [#734](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/734) | 已验收 |
 | 二合玩法 · 登录失败提示收成一处，断线重连的安排可单独测 | [设计](系统/二合玩法/设计.md#正常游玩) | [#751](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/751) | 已验收 |
-| 订单角色 · 骨骼换二进制 | [设计](系统/订单与经营日/设计.md#角色骨骼758) | [#758](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/758) | 已验收（设备上未验证，投补丁后复核） |
+| 订单角色 · 骨骼换二进制 | [设计](系统/订单与经营日/设计.md#角色骨骼758) | [#758](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/758) | 已验收（真机未验证） |
 | 热更与出包 · 操作日志、字体裁字与音频压缩 | [设计](系统/热更与出包/设计.md#操作日志字体裁字与音频压缩765) | [#765](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/765) | 已验收 |
