@@ -24,7 +24,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 
 ### 界面字体裁字
 
-工程里的 `HanChanYunMoHei-Bold.ttf` 只留 GB2312、常用符号和工程里实际出现的字（导表结果、`BundleAssets/UI` 的 Prefab 文字、热更代码和共享玩法的字符串），清单在 `Tools/FontSubset/charset.txt`。别的字在手机上改用系统字体，粗细和字宽都会变。
+工程里的 `HanChanYunMoHei-Bold.ttf` 只留 GB2312、常用符号和工程里实际出现的字（导表结果、`BundleAssets/UI` 的 Prefab 文字、热更代码和共享玩法的字符串，不含 `Editor` 目录和 Fantasy 上游副本），清单在 `Tools/FontSubset/charset.txt`。别的字在手机上改用系统字体，粗细和字宽都会变。
 
 改文案、导表或改 Prefab 文字后跑一次检查，不开 Unity，几秒：
 

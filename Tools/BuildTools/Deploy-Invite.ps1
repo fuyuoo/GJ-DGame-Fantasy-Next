@@ -46,17 +46,17 @@ function Invoke-Remote([string] $Command, [string] $InputText = $null) {
     if ($LASTEXITCODE -ne 0) { throw "远端 $Command 失败（退出码 $LASTEXITCODE）" }
 }
 
-# 传到主机 /tmp/<版本名>.<扩展名>。失败时删掉传到一半的和先传上去的：归档含入口地址，重试又会换版本名。
-function Send-ReleaseFile([string] $Version, [string] $Path, [string] $Extension) {
-    scp -q -o BatchMode=yes $Path "$($map.alias):/tmp/$Version.$Extension"
+# 传到主机 /tmp，用第一个名字。失败时把列出的都删掉，含传到一半的和先传上去的：归档含入口地址，重试又会换版本名。
+function Send-File([string] $Path, [string[]] $Names) {
+    scp -q -o BatchMode=yes $Path "$($map.alias):/tmp/$($Names[0])"
     if ($LASTEXITCODE -eq 0) { return }
-    ssh -o BatchMode=yes $map.alias "rm -f /tmp/$Version.sh /tmp/$Version.tgz"
-    throw "上传 $(Split-Path $Path -Leaf) 失败，线上没有变化$(if ($LASTEXITCODE -ne 0) { "；主机 /tmp 没清理成，可能留有 $Version.*" })"
+    ssh -o BatchMode=yes $map.alias "rm -f $(($Names | ForEach-Object { "/tmp/$_" }) -join ' ')"
+    throw "上传 $(Split-Path $Path -Leaf) 失败，线上没有变化$(if ($LASTEXITCODE -ne 0) { "；主机 /tmp 没清理成，可能留有 $($Names -join '、')" })"
 }
 
 # Upload、Install：用本次检出里的远端脚本（版本目录里的可能是旧的），跑完删掉脚本和没用上的归档。
 function Invoke-ReleaseScript([string] $Version, [string] $Command) {
-    Send-ReleaseFile $Version $InviteRemoteScript 'sh'
+    Send-File $InviteRemoteScript "$Version.sh", "$Version.tgz"
     ssh -o BatchMode=yes $map.alias "sudo -n bash /tmp/$Version.sh $remoteArgs $Command; code=`$?; rm -f /tmp/$Version.sh /tmp/$Version.tgz; exit `$code"
 }
 
@@ -94,7 +94,7 @@ switch ($Action) {
         # 用 Windows 自带的 bsdtar：从 Git Bash 启动时 PATH 里的 GNU tar 会把 C: 当成远程主机。
         & (Join-Path $env:SystemRoot 'System32/tar.exe') -czf $archive -C (Join-Path $private 'stage') $version
         if ($LASTEXITCODE -ne 0) { throw '打包失败' }
-        Send-ReleaseFile $version $archive 'tgz'
+        Send-File $archive "$version.tgz"
         Invoke-ReleaseScript $version "upload $version"
         if ($LASTEXITCODE -ne 0) { throw "远端核对失败（退出码 $LASTEXITCODE），线上没有变化；排除原因后重新 Upload" }
         "已上传 $version，未安装"
@@ -123,8 +123,7 @@ switch ($Action) {
         $archive = Join-Path $private "stage/$name.candidate.tgz"
         & (Join-Path $env:SystemRoot 'System32/tar.exe') -czf $archive -C (Split-Path $source) $name
         if ($LASTEXITCODE -ne 0) { throw '打包失败' }
-        scp -q -o BatchMode=yes $archive "$($map.alias):/tmp/$name.tgz"
-        if ($LASTEXITCODE -ne 0) { throw '上传失败' }
+        Send-File $archive "$name.tgz"
         Invoke-Remote "gameplay admit $name"
     }
     'GameplayActivate' { Invoke-Remote "gameplay activate $Candidate" }
@@ -141,8 +140,7 @@ switch ($Action) {
         $envelope = Get-Content -LiteralPath $ClientRelease -Raw | ConvertFrom-Json
         $name = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)) | ConvertFrom-Json).release
         if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw "不是客户端补丁清单：$ClientRelease" }
-        scp -q -o BatchMode=yes $ClientRelease "$($map.alias):/tmp/$name.release.json"
-        if ($LASTEXITCODE -ne 0) { throw '上传失败' }
+        Send-File $ClientRelease "$name.release.json"
         Invoke-Remote "gameplay release $Generation $name"
     }
     'GameplayCancel' { Invoke-Remote "gameplay cancel $Generation" }

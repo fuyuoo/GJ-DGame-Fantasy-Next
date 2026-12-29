@@ -1,5 +1,6 @@
 """部署两步（#749）：跑真实的 invite-remote.sh，系统命令换成替身，/etc、/tmp、/opt 换到临时目录，看上传和安装各改了什么。"""
 
+import base64
 import hashlib
 import os
 from pathlib import Path
@@ -250,6 +251,43 @@ class InviteInstallTests(InviteHost):
                 self.refused(self.install(NEW, "r-2", "2"), "60 秒内未就绪")
 
 
+class InviteAdmitTests(InviteHost):
+    def setUp(self):
+        super().setUp()
+        for name in ("candidates", "commands"):
+            (self.root / "gameplay" / name).mkdir(parents=True)
+
+    def pack_candidate(self, name="candidate.json"):
+        source = self.write(f"stage/c-1/{name}", "{}")
+        with tarfile.open(self.dir / "tmp/c-1.tgz", "w:gz") as tar:
+            tar.add(source.parent, "c-1")
+
+    def left(self):
+        """/tmp 里的归档，和玩法目录里解包用的临时目录。"""
+        return [path.name for path in (*(self.dir / "tmp").iterdir(), *(self.root / "gameplay").glob("admit.*"))]
+
+    def test_candidate_is_admitted_once_and_a_refusal_leaves_nothing_behind(self):
+        self.pack_candidate()
+        self.ok(self.remote("gameplay", "admit", "c-1"))
+        self.assertEqual((self.root / "gameplay/candidates/c-1/candidate.json").read_text(), "{}")
+        self.assertEqual(self.left(), [])
+
+        before = self.files()
+        self.pack_candidate()
+        self.refused(self.remote("gameplay", "admit", "c-1"), "候选不可变")
+        self.assertEqual((self.files(), self.left()), (before, []))
+
+    def test_wrong_archive_leaves_nothing_behind(self):
+        before = self.files()
+        self.pack_candidate("other.json")
+        self.refused(self.remote("gameplay", "admit", "c-1"), "归档里没有 c-1/candidate.json")
+        self.assertEqual((self.files(), self.left()), (before, []))
+
+        self.write("tmp/c-1.tgz", "not a tgz")
+        self.refused(self.remote("gameplay", "admit", "c-1"), "解包失败")
+        self.assertEqual((self.files(), self.left()), (before, []))
+
+
 class DeployInviteInstallTests(unittest.TestCase):
     """Deploy-Invite.ps1 的 Install：ssh、scp 是只记参数的替身，映射用仓库里的脱敏样例（主机名不可解析）。
     Upload 的本机一侧（构建、打包、传归档、交给远端的命令）没有自动用例守着：改到它时用替身跑一次真实的 -Action Upload。"""
@@ -311,6 +349,15 @@ class DeployInviteInstallTests(unittest.TestCase):
         copy, clean = self.calls()
         self.assertTrue(copy.startswith("scp "), copy)
         self.assertTrue(clean.endswith(f"invite-sample-host rm -f /tmp/{NEW}.sh /tmp/{NEW}.tgz"), clean)
+
+    def test_failed_client_list_copy_leaves_nothing_on_the_host(self):
+        payload = base64.b64encode(b'{"release": "r-9"}').decode()
+        (self.dir / "release.json").write_text(f'{{"payload": "{payload}"}}', encoding="utf-8")
+        failed = self.deploy("-Action", "GameplayRelease", "-Generation", "9", "-ClientRelease", f"'{self.dir / 'release.json'}'", scp=1)
+        self.assertNotEqual(failed.returncode, 0)
+        copy, clean = self.calls()
+        self.assertTrue(copy.endswith("invite-sample-host:/tmp/r-9.release.json"), copy)
+        self.assertTrue(clean.endswith("invite-sample-host rm -f /tmp/r-9.release.json"), clean)
 
 
 if __name__ == "__main__":
