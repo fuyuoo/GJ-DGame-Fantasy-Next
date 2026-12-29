@@ -24,7 +24,7 @@ def check(name, ok):
 
 machines = [item for item in json.loads(run(MUMU / "MuMuManager.exe", "info", "-v", "all")).values() if isinstance(item, dict)]
 here = [item for item in machines if str(item.get("adb_port")) == serial.split(":")[1]]
-check("adb 序列号对应的实例是 DGame-QA", len(here) == 1 and here[0]["name"] == "DGame-QA" and bool(here[0].get("is_android_started")))
+check("adb 序列号对应的实例是 DGame-QA 或 DGame-QA-Clone", len(here) == 1 and here[0]["name"] in ("DGame-QA", "DGame-QA-Clone") and bool(here[0].get("is_android_started")))
 focus = [item for item in re.findall(r"mCurrentFocus=(.*)", run(MUMU / "adb.exe", "-s", serial, "shell", "dumpsys", "window")) if item.strip() != "null"]
 check(f"前台是 {package}", bool(focus) and all(re.search(rf"\s{re.escape(package)}/\S*UnityPlayerActivity\}}", item) for item in focus))
 mapping = json.loads((PRIVATE / "invite-b2.json").read_text(encoding="utf-8-sig"))
