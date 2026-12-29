@@ -212,9 +212,10 @@ def editor_wait(context, timeout=LIMIT, alive=None, limit=LIMIT, log=None):
         if stable_since is None:
             errors = editor_log.stalled(now)
             if errors:
-                print("\n".join([f"最近一次编译有 {len(errors)} 个错误，Editor 不会自己稳定（可能停在 Safe Mode 弹窗）；"
-                                 f"改好再重新编译或重开 Editor，不要重发本命令：", *errors[:ERRORS_SHOWN],
-                                 f"日志：{editor_log.path}"]))
+                # 结论放最后一行：输出常被接上 tail -1。
+                print("\n".join([*errors[:ERRORS_SHOWN], f"日志：{editor_log.path}",
+                                 f"最近一次编译有 {len(errors)} 个错误，Editor 不会自己稳定（可能停在 Safe Mode 弹窗）；"
+                                 f"改好再重新编译或重开 Editor，不要重发本命令"]))
                 return 2
         if remaining <= 0:
             last = describe(state) if state else f"还没有成功的查询，最后一次{last_failure}"
