@@ -10,6 +10,7 @@ from pathlib import Path
 account, host, serial, package = sys.argv[1:]
 MUMU = Path(r"C:\Program Files\Netease\MuMu\nx_main")
 PRIVATE = Path.home() / ".dgame-invite"
+ALLOWED = "com.dgame.fantasy.qa"  # 用户的授权只含这个包，冒烟包（.smoke）不在内
 
 
 def run(*args):
@@ -26,7 +27,7 @@ machines = [item for item in json.loads(run(MUMU / "MuMuManager.exe", "info", "-
 here = [item for item in machines if str(item.get("adb_port")) == serial.split(":")[1]]
 check("adb 序列号对应的实例是 DGame-QA 或它的两台复制机", len(here) == 1 and here[0]["name"] in ("DGame-QA", "DGame-QA-Clone", "DGame-QA-Clone2") and bool(here[0].get("is_android_started")))
 focus = [item for item in re.findall(r"mCurrentFocus=(.*)", run(MUMU / "adb.exe", "-s", serial, "shell", "dumpsys", "window")) if item.strip() != "null"]
-check(f"前台是 {package}", bool(focus) and all(re.search(rf"\s{re.escape(package)}/\S*UnityPlayerActivity\}}", item) for item in focus))
+check(f"前台是内测包 {ALLOWED}", package == ALLOWED and bool(focus) and all(re.search(rf"\s{re.escape(package)}/\S*UnityPlayerActivity\}}", item) for item in focus))
 mapping = json.loads((PRIVATE / "invite-b2.json").read_text(encoding="utf-8-sig"))
 check("入口主机与授权一致", mapping["entryHost"] == host)
 accounts = json.loads((PRIVATE / mapping["accounts"]).read_text(encoding="utf-8-sig"))

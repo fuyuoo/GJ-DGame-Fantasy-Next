@@ -76,6 +76,14 @@ class CscTests(TempProjectTestCase):
         self.assertEqual(out.count("error CS0246"), 1)
         self.assertNotIn("CS0168", out)
         self.assertIn("错误 1，警告 1", out)
+        self.assertNotIn("asmdef 引用了", out)
+
+    def test_a_failure_names_references_added_since_the_last_unity_compile(self):
+        write_files(self.unity, {"Assets/Game/Game.asmdef": '{"name": "Game", "references": ["Proto", "Added", "GUID:12"]}'})
+        self.outputs["Game"] = "Assets\\Game\\Kept.cs(1,1): error CS0246: missing"
+        code, out = self.csc("Game")
+        self.assertEqual(code, 1, out)
+        self.assertIn("asmdef 引用了 Added，上次 Unity 编译时还没有", out)
 
     def test_the_newest_editor_compile_is_used_and_player_builds_are_not(self):
         write_files(self.unity, {f"{BEE}/P.dag/Game.rsp": response(editor=False),

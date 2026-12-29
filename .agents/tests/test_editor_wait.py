@@ -133,7 +133,7 @@ class EditorWaitTests(TempProjectTestCase):
         self.assertEqual(code, 2, out)
         self.assertLess(self.now, wait.LIMIT)
         self.assertEqual(out.count("error CS0246"), 1)
-        self.assertIn("Safe Mode", out)
+        self.assertIn("Safe Mode", out.splitlines()[-1])
         self.assertNotIn(wait.AGAIN, out)
 
         log.write_text(FAILED + SUCCEEDED, encoding="utf-8")

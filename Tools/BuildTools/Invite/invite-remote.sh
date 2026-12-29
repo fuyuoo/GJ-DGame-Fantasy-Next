@@ -192,6 +192,11 @@ prepare_gameplay() {
 gameplay() {
     local action=${1:-} argument=${2:-} home="$ROOT/gameplay" body
     local name='[A-Za-z0-9][A-Za-z0-9._-]*'
+    # 被拒或中途失败也不留先传上来的文件；名字不合法的没有对应的上传。
+    case $action in
+        admit) if [[ $argument =~ ^$name$ ]]; then trap "rm -f '/tmp/$argument.tgz'" EXIT; fi ;;
+        release) if [[ ${3:-} =~ ^$name$ ]]; then trap "rm -f '/tmp/$3.release.json'" EXIT; fi ;;
+    esac
     [ -d "$home/commands" ] || die "没有玩法目录：部署映射没有给 patchChannel"
     case $action in
         admit|activate) [[ $argument =~ ^$name$ ]] || die "候选名不合法" ;;
@@ -215,7 +220,6 @@ gameplay() {
             [ -f "$upload" ] || die "缺少上传的客户端清单 $upload"
             install -d -m 755 -o root -g root "$home/clients"
             install -m 644 -o root -g root "$upload" "$home/clients/$client.json"
-            rm -f "$upload"
             body="{\"action\":\"release\",\"generation\":$argument,\"client\":\"$client\"}" ;;
         status) body='{"action":"status"}' ;;
         *) die "未知玩法动作 $action" ;;
@@ -244,13 +248,13 @@ admit_candidate() {
     [ -f "$archive" ] || die "缺少上传的候选归档 $archive"
     [ ! -e "$target" ] || die "准入目录已有 $name，候选不可变"
     work=$(mktemp -d "$ROOT/gameplay/admit.XXXXXX")
-    tar -xzf "$archive" -C "$work" --no-same-owner
-    [ -f "$work/$name/candidate.json" ] || { rm -rf "$work"; die "归档里没有 $name/candidate.json"; }
+    trap "rm -rf '$work' '$archive'" EXIT
+    tar -xzf "$archive" -C "$work" --no-same-owner || die "解包失败"
+    [ -f "$work/$name/candidate.json" ] || die "归档里没有 $name/candidate.json"
     chown -R root:root "$work/$name"
     chmod -R u=rwX,go=rX "$work/$name"
     # 同一文件系统内改名，服务端不会看到放到一半的候选。
     mv "$work/$name" "$target"
-    rm -rf "$work" "$archive"
     say "已放入准入目录 $name"
 }
 
@@ -315,10 +319,9 @@ install_release() {
 
     id -u "$GAME_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$GAME_USER"
     id -u "$DB_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$DB_USER"
-    install -d -m 755 -o root -g root "$ROOT" "$ROOT/releases" "$ETC"
+    install -d -m 755 -o root -g root "$ETC"
     install -d -m 700 -o "$DB_USER" -g "$DB_USER" "$ROOT/mongo"
     install -d -m 700 -o root -g root "$ROOT/backup"
-    [ -s "$MARKER" ] || echo "$SERVICE" >"$MARKER"
     install_mongo
 
     printf 'DGAME_INVITE_OUTER_IP=%s\nDGAME_INVITE_BIND_IP=%s\nDGAME_INVITE_MONGO=%s\n' "$entry" "$bind" "$MONGO_URI" >"$ETC/net.env"

@@ -22,7 +22,7 @@
 | `LogicMainDllName` | `GameLogic.dll` |
 | `AssemblyTextAssetPath` | `BundleAssets/DLL` |
 | `AssemblyTextAssetExtension` | `.bytes` |
-| `AOTMetaAssemblies` | 11 项，与 Generate/All 生成的 `PatchedAOTAssemblyList` 取同一集合：`mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`UnityEngine.CoreModule.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`DOTween.dll`、`Newtonsoft.Json.dll`、`Unity.InputSystem.dll`、`UnityEngine.UI.dll`。迁入 Spine（#192）后未重跑 Generate/All，是否要补 Spine 程序集未验证 |
+| `AOTMetaAssemblies` | 11 项，与 Generate/All 生成的 `PatchedAOTAssemblyList` 取同一集合：`mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`UnityEngine.CoreModule.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`DOTween.dll`、`Newtonsoft.Json.dll`、`Unity.InputSystem.dll`、`UnityEngine.UI.dll`。不含 Spine 程序集，打 `b3-a1` 时核对过两份清单相同（#453） |
 
 **新增或删除热更程序集**要同步 4 处：`GameLogic.asmdef` 的引用、`ProjectSettings/HybridCLRSettings.asset` 的 `hotUpdateAssemblies`、`ProjectSettings/Obfuz.asset` 的 `assembliesToObfuscate`（当前含 `DGame.SharedGameplay`、`GameProto`、`GameBattle`、`GameLogic`）、`UpdateSettings.asset` 的 `HotUpdateAssemblies`，然后执行 `HybridCLR/Generate/All`。后三处属于设置修改，按仓库授权边界先说明变更并取得确认；有已注册的 Unity 命令就用命令，不直接改文本。
 

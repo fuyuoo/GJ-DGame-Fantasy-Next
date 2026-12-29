@@ -24,7 +24,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 
 ### 界面字体裁字
 
-工程里的 `HanChanYunMoHei-Bold.ttf` 只留 GB2312、常用符号和工程里实际出现的字（导表结果、`BundleAssets/UI` 的 Prefab 文字、热更代码和共享玩法的字符串），清单在 `Tools/FontSubset/charset.txt`。别的字在手机上改用系统字体，粗细和字宽都会变。
+工程里的 `HanChanYunMoHei-Bold.ttf` 只留 GB2312、常用符号和工程里实际出现的字（导表结果、`BundleAssets/UI` 的 Prefab 文字、热更代码和共享玩法的字符串，不含 `Editor` 目录和 Fantasy 上游副本），清单在 `Tools/FontSubset/charset.txt`。别的字在手机上改用系统字体，粗细和字宽都会变。
 
 改文案、导表或改 Prefab 文字后跑一次检查，不开 Unity，几秒：
 
@@ -40,7 +40,7 @@ python -X utf8 Tools/FontSubset/subset.py build
 
 `build` 会列出工程里用到、源字体也没有的字和所在文件，标“新出现”的是这次才有的：它们在手机上用系统字体显示，之后检查不再报，不想这样就换字。
 
-然后在本线 Editor 刷新资源，再跑一次检查，把字体和 `charset.txt` 与文案一起提交。`.meta` 不动，Prefab 引用不变。换整份字体时替换 `Source/` 里的文件再 `build`；裁后的内部名是 `DGame UI Sans`，因为协议不许改过的字体沿用原名。
+然后在本线 Editor 刷新资源，再跑一次检查，把字体和 `charset.txt` 与文案一起提交。`.meta` 不动，Prefab 引用不变。换整份字体时替换 `Source/` 里的文件再 `build`；裁后的内部名是 `DGame UI Sans`，因为协议不许改过的字体沿用原名。在 Editor 里对比新旧字体时每轮只导入一次：每次重新导入约 18 MB 不释放，反复导入会吃光内存，只能重开 Editor。
 
 ### 音频导入
 

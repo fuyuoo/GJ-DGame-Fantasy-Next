@@ -55,8 +55,10 @@ def compile_assembly(run, name, built, summaries):
     summaries.append(f"{name}：错误 {len(errors)}，警告 {warnings}，源文件 {len(sources)}（比上次编译新增 {added}、"
                      f"去掉 {removed}{'' if name in owners.values() else '；没有 asmdef，新增的文件不会补上'}）")
     if completed.returncode:
-        raise WorkflowError("\n".join(errors[:ERRORS_SHOWN])
-                            or f"csc 退出码 {completed.returncode}：\n{output_tail(completed)}")
+        shown = errors[:ERRORS_SHOWN] or [f"csc 退出码 {completed.returncode}：\n{output_tail(completed)}"]
+        if missing := new_references(project, name, arguments, owners):
+            shown.append(f"asmdef 引用了 {'、'.join(missing)}，上次 Unity 编译时还没有：上面的错误可能是误报，先用 Unity 编译一次")
+        raise WorkflowError("\n".join(shown))
     return {"assembly": name, "sources": len(sources), "added": added, "removed": removed, "warnings": warnings}
 
 
@@ -72,6 +74,14 @@ def response_file(project, name):
     lines = max(found)[1]
     sources = [match[1].replace("\\", "/") for line in lines if (match := SOURCE.match(line))]
     return [line for line in lines if not SOURCE.match(line) and not OUTPUT.match(line)], sources
+
+
+def new_references(project, name, arguments, owners):
+    """Assemblies the definition references by name that the last Editor compile did not get."""
+    compiled = {match[1] for line in arguments if (match := re.search(r'^-r:"(?:.*/)?([^/"]+?)(?:\.ref)?\.dll"$', line))}
+    data = next((data for folder, owner in owners.items() if owner == name
+                 for path in (project / folder).glob("*.asmdef") if (data := read_json(path))["name"] == name), {})
+    return [item for item in data.get("references", []) if not item.startswith("GUID:") and item not in compiled]
 
 
 def unity_compiler(project):

@@ -45,7 +45,7 @@ def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("--project", type=Path, help="Unity project root; defaults to GameUnity.")
     commands = root.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="Validate DGame workflow structure and references.")
+    commands.add_parser("check", help="Validate DGame workflow structure and references, then run the Python tests (minutes).")
     verify = commands.add_parser("verify", help="Run a validation profile.")
     verify.add_argument("--profile", choices=("commit", "docs", "code", "pre-merge", "gate"), required=True,
                         help="commit: structure, red lines and unused Python names only (pre-commit hook); "

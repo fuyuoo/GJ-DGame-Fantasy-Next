@@ -18,7 +18,7 @@
 
 Luban 正式生成器、官方 Agent CLI / MCP 统一固定为 5.1.0，AI 工具通过 `python .agents/skills/luban-dev/scripts/luban_ai.py` 调用。工具缺失恢复、项目级 MCP 配置和生成器升级见 [工具恢复指南](skills/luban-dev/references/tool-recovery.md)；版本来源与部署见 [官方工具接入](skills/luban-dev/references/official-ai.md)，技能加载本身不注册工具。
 
-需要仓库结构检查时，从仓库根目录运行 Workflow：
+需要仓库结构检查时，从仓库根目录运行 Workflow。它也跑完整的 Python 回归，机器忙时超过 5 分钟，放[后台](#后台命令的等待)跑；没改脚本、只想查文档和结构用 `verify --profile commit`：
 
 ```powershell
 python .agents/scripts/workflow.py check
@@ -52,9 +52,9 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 | 工程状态和查询 | `editor_status` 核对工程路径与状态，使用对应场景/对象/资源查询工具 |
 | Editor 编译 | CLI：`test status` → `script recompile` → `script recompile_status`；MCP：`test_status` → `script_recompile` → `script_recompile_status` |
 | 不开 Unity 先查编译错误 | `python -X utf8 .agents/scripts/workflow.py csc <程序集名>…`：用上次 Editor 编译留下的参数和 Unity 自带的 csc 编译，源文件按当前目录增减，只打印错误和计数；从没编译过为 blocked。引用的是上次编译的产物，依赖也改了就写在前面（如 `csc GameProto GameLogic DGame.MergeBoard.PlayModeTests`）。开 Editor 前先跑它，不代替 Unity 编译 |
-| 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：会触发域重载的操作之后先跑它，返回 0 再发下一条 Editor 调用。触发场景、稳定条件与返回码见 [域重载](skills/unity-cli/references/operations.md#域重载) |
+| 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：会触发域重载的操作之后先跑它，返回 0 再发下一条 Editor 调用；写在同一条命令里时用 `&&` 接，不用 `;`。触发场景、稳定条件与返回码见 [域重载](skills/unity-cli/references/operations.md#域重载) |
 | 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`，Editor 模式同步返回结果。先选真实用例，再核对本次终态和数量 |
-| 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情。过滤带进的联机用例没有服务端会跳过：其余用例全部通过、且至少一条时算通过，并列出没跑的联机用例和补跑命令；命中的全是联机用例、或有别的原因的跳过，算未通过。有段零匹配或只匹配到 `[Explicit]` 用例时不跑，后者会打印手动跑的命令。`--shots` 自动建取图目录。返回 124 时再发同一命令接着等，不会重跑；预计超过 170 秒的一串加 `--timeout 秒`（上限 3600）[放后台跑](#后台命令的等待)，再用 `workflow.py wait` 等。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |
+| 单跑 PlayMode 用例（不需要服务端的） | `python -X utf8 .agents/scripts/workflow.py playmode --filter "A\|B" [--no-compile] [--shots]`：核对本线 Editor、编译（失败就停）、一次跑完并列出每条结果与失败详情。过滤带进的联机用例没有服务端会跳过：其余用例全部通过、且至少一条时算通过，并列出没跑的联机用例和补跑命令；命中的全是联机用例、或有别的原因的跳过，算未通过。有段零匹配或只匹配到 `[Explicit]` 用例时不跑，后者会打印手动跑的命令。`--shots` 自动建取图目录，里面的旧图先移到本次报告目录的 `old-shots/`。返回 124 时再发同一命令接着等，不会重跑；预计超过 170 秒的一串加 `--timeout 秒`（上限 3600）[放后台跑](#后台命令的等待)，再用 `workflow.py wait` 等。联机用例用 `Run-UnityOnline.ps1 -TestFilter` |
 | 玩家文案 | 不开 Unity：`dotnet run --project GameClientTests -- --filter PlayerText`，检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）。改 `GameLogic` 界面文案后运行 |
 | 文案扫描规则、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查扫描规则和详情、气泡文案；`BundleAssetTests` 检查收集范围内文件名唯一、资源按类型导入和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改扫描规则或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |

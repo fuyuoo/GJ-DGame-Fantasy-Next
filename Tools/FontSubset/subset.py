@@ -86,11 +86,11 @@ CODE_TOKEN = re.compile(
         |@"(?P<verbatim>(?:[^"]|"")*)"
         |"(?P<text>(?:[^"\\\n]|\\.)*)"
         |'(?P<char>\\[^\n]+?|[^'\\\n]{1,2})'
-        |(?P<brace>[{}])""", re.M | re.S | re.X)
+        |(?P<mark>[][(){}:])""", re.M | re.S | re.X)
 
 
 def code_strings(text: str) -> list[str]:
-    """C# 源码里的字符串和字符常量，不含注释；插值串的花括号里面继续按代码扫。"""
+    """C# 源码里的字符串和字符常量，不含注释；插值串的花括号里面继续按代码扫，冒号后的格式段算文字。"""
     found = []
 
     def code(position: int, inside: bool) -> int:
@@ -99,9 +99,14 @@ def code_strings(text: str) -> list[str]:
             position = match.end()
             if match["hole"]:
                 position = interpolated(position, "@" in match["hole"])
-            elif match["brace"] == "{":
+            elif match["mark"] == ":":
+                if inside and depth == 0:
+                    end = text.index("}", position)
+                    found.append(unescape(text[position:end]))
+                    return end + 1
+            elif match["mark"] and match["mark"] in "([{":
                 depth += 1
-            elif match["brace"]:
+            elif match["mark"]:
                 if inside and depth == 0:
                     return position
                 depth -= 1
@@ -136,13 +141,16 @@ SOURCES = (
     ("GameUnity/Assets/Scripts/HotFix", "*.cs", code_strings),
     ("GameUnity/Packages/com.dgame.shared-gameplay", "*.cs", code_strings),
 )
+UNSHOWN = {"Editor", "Fantasy-Next.Unity"}  # 编辑器代码和 Fantasy 上游副本，里面的字玩家看不到
 
 
 def used_chars() -> dict[str, list[str]]:
     """工程里用到的字 → 出现它的文件（仓库相对路径，按路径排序）。"""
     used: dict[str, list[str]] = {}
     for folder, pattern, read in SOURCES:
-        paths = sorted((REPO / folder).rglob(pattern), key=lambda path: path.as_posix())
+        root = REPO / folder
+        paths = sorted((path for path in root.rglob(pattern) if UNSHOWN.isdisjoint(path.relative_to(root).parts)),
+                       key=lambda path: path.as_posix())
         if not paths:
             raise SystemExit(f"没有扫描到文件：{folder}/**/{pattern}")
         for path in paths:

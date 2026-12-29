@@ -9,6 +9,7 @@ waiting instead of starting another run.
 from __future__ import annotations
 
 import re
+import shutil
 import time
 
 from . import editor_wait
@@ -53,12 +54,11 @@ class PlayMode:
         blocked(f"{AGAIN}（{what}）")
 
     def go(self, compile_first, shots):
-        if shots:
-            folder = self.run.context.project / SHOTS
-            folder.mkdir(parents=True, exist_ok=True)
-            print(f"取图目录：{folder}（看完删掉，否则之后每次都取图）", flush=True)
         with project_lock(self.run):
-            if self.resumable():
+            resuming = self.resumable()
+            if shots:
+                self.prepare_shots(self.run.context.project / SHOTS, resuming)
+            if resuming:
                 print("接着等上次没等完的那一轮，没有重新编译和启动", flush=True)
             else:
                 name, mode = ("unity-compile", "CompileOnly") if compile_first else ("unity-precheck", "PrecheckOnly")
@@ -66,6 +66,14 @@ class PlayMode:
                     if self.run.step(step, body)["status"] != "passed":
                         return
             self.run.step("playmode", self.collect)
+
+    def prepare_shots(self, folder, resuming):
+        if not resuming and folder.is_dir() and any(folder.iterdir()):
+            kept = self.run.path / "old-shots"
+            shutil.move(folder, kept)
+            print(f"取图目录里的旧图已移到 {kept}", flush=True)
+        folder.mkdir(parents=True, exist_ok=True)
+        print(f"取图目录：{folder}（看完删掉，否则之后每次都取图）", flush=True)
 
     def resumable(self):
         try:
