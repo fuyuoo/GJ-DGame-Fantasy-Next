@@ -80,6 +80,17 @@ class PlayModeTests(GateTestCase):
         self.assertEqual(result.calls[0], f"{ONLINE} PrecheckOnly")
         self.assertTrue((self.project_path / playmode.SHOTS).is_dir())
         self.assertIn("DGame.MergeBoard.Screenshots", result.output)
+        self.assertNotIn("旧图", result.output)
+
+    def test_shots_moves_the_old_pictures_into_the_report_directory(self):
+        folder = self.project_path / playmode.SHOTS
+        folder.mkdir(parents=True)
+        (folder / "old.png").write_text("old", encoding="utf-8")
+        result = self.play("--filter", "Alpha", "--shots")
+        self.assertEqual(result.code, 0, result.output)
+        self.assertEqual(list(folder.iterdir()), [])
+        [moved] = self.project_path.parent.rglob("old-shots/old.png")
+        self.assertIn(str(moved.parent.resolve()), result.output)
 
     def test_every_unmatched_fragment_is_listed_and_nothing_runs(self):
         result = self.play("--filter", "Alpha|Nope | Neither")
