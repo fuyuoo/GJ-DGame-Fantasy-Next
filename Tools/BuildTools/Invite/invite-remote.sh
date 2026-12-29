@@ -192,6 +192,11 @@ prepare_gameplay() {
 gameplay() {
     local action=${1:-} argument=${2:-} home="$ROOT/gameplay" body
     local name='[A-Za-z0-9][A-Za-z0-9._-]*'
+    # 被拒或中途失败也不留先传上来的文件；名字不合法的没有对应的上传。
+    case $action in
+        admit) if [[ $argument =~ ^$name$ ]]; then trap "rm -f '/tmp/$argument.tgz'" EXIT; fi ;;
+        release) if [[ ${3:-} =~ ^$name$ ]]; then trap "rm -f '/tmp/$3.release.json'" EXIT; fi ;;
+    esac
     [ -d "$home/commands" ] || die "没有玩法目录：部署映射没有给 patchChannel"
     case $action in
         admit|activate) [[ $argument =~ ^$name$ ]] || die "候选名不合法" ;;
@@ -215,7 +220,6 @@ gameplay() {
             [ -f "$upload" ] || die "缺少上传的客户端清单 $upload"
             install -d -m 755 -o root -g root "$home/clients"
             install -m 644 -o root -g root "$upload" "$home/clients/$client.json"
-            rm -f "$upload"
             body="{\"action\":\"release\",\"generation\":$argument,\"client\":\"$client\"}" ;;
         status) body='{"action":"status"}' ;;
         *) die "未知玩法动作 $action" ;;
@@ -242,8 +246,6 @@ gameplay() {
 admit_candidate() {
     local name=$1 archive="/tmp/$1.tgz" target="$ROOT/gameplay/candidates/$1" work
     [ -f "$archive" ] || die "缺少上传的候选归档 $archive"
-    # 放不进去也不留归档和解到一半的目录。
-    trap "rm -f '$archive'" EXIT
     [ ! -e "$target" ] || die "准入目录已有 $name，候选不可变"
     work=$(mktemp -d "$ROOT/gameplay/admit.XXXXXX")
     trap "rm -rf '$work' '$archive'" EXIT

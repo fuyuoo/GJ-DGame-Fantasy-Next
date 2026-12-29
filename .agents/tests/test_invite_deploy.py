@@ -277,6 +277,11 @@ class InviteAdmitTests(InviteHost):
         self.refused(self.remote("gameplay", "admit", "c-1"), "候选不可变")
         self.assertEqual((self.files(), self.left()), (before, []))
 
+    def test_refused_client_list_leaves_nothing_behind(self):
+        self.write("tmp/r-9.release.json", "{}")
+        self.refused(self.remote("gameplay", "release", "0", "r-9"), "要给出代次")
+        self.assertEqual(self.left(), [])
+
     def test_wrong_archive_leaves_nothing_behind(self):
         before = self.files()
         self.pack_candidate("other.json")
